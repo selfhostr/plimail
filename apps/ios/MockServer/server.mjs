@@ -427,6 +427,7 @@ let fileStatus = 0;
 // is the `sender_verified` of the list's rows (`keep`, the default, is what the fixtures say).
 let placesOn = false;
 let verifiedMode = 'keep';
+let forgedPart = false;
 let decorationFetches = [];
 // How an address signs in (specs/api/oauth.md, "One way in"), set by `GET /__mock/signin?...`: `server=old` leaves `signIn`
 // out; `google=on` has a Google app (`redirect`); `outcome` is what the next checks of a code answer (`pending`, `done`,
@@ -530,7 +531,7 @@ const chatEditable = (m, me) => (m.webhook ? 'chat_message_webhook' : m.authorId
 
 function load() {
   loadChat();
-  placesOn = false; verifiedMode = 'keep'; decorationFetches = []; signIn = freshSignIn();
+  placesOn = false; verifiedMode = 'keep'; forgedPart = false; decorationFetches = []; signIn = freshSignIn();
   user = fixture('user');
   accounts = fixture('accounts');
   folders = fixture('folders');
@@ -867,6 +868,9 @@ const keptLog = { prefetched: [], attachments: [], reads: [] };
 // place of the server (a redirect to another host, a 200 or a 401 in HTML). `GET /__mock/portal-log` says whether the
 // phone went to the page the redirect names, and with what.
 var captive = '';
+var sessionEnded = false;
+const freshRecovery = () => ({ server: 'new', email: null, pending: null, calls: [] });
+var recovery = freshRecovery();
 const portalLog = { hits: 0, withCredentials: 0, hosts: [] };
 const device = {
   id: 'd0000000-0000-4000-8000-000000000001',
@@ -908,6 +912,14 @@ const mockServer = createServer(async (req, res) => {
     // `posts=1`: a posts channel "annonces" with four posts: the user's own, Camille's with two replies, and two of webhooks
     // ("CI", made by the user, with Markdown and a green state; "Alertes", someone else's, orange).
     if (url.searchParams.get('posts') === '1' && !chat.conversations.some((c) => c.posts)) seedPosts();
+    // `posts=link`: the same, and a post of Camille whose link shows another address than the one it opens.
+    if (url.searchParams.get('posts') === 'link' && !chat.conversations.some((c) => c.posts)) {
+      seedPosts();
+      chat.seq += 1;
+      chat.messages.push({ ...chat.messages.find((m) => m.conversationId === postsChannelId && m.title === 'Budget du lac'),
+        id: 'd1000000-0000-4000-8000-000000000990', seq: String(chat.seq), title: 'Lien à vérifier', createdAt: new Date(Date.now() - 60000).toISOString(),
+        text: '[https://mail.example.org/login](https://login.example.net/x)' });
+    }
     // `previews=1`: three link cards in "general": a large picture and a small icon (messages of the user, who may take them
     // off), a video (Camille's).
     if (url.searchParams.get('previews') === '1' && !chat.messages.some((m) => m.previews?.length)) seedPreviews();
@@ -961,6 +973,19 @@ const mockServer = createServer(async (req, res) => {
     return send(res, 200, { slowMs });
   }
   if (route === 'GET /__mock/kept-log') return send(res, 200, keptLog);
+  // The live updates are closed with 1008 « Unauthorized », as when the session is ended from another device. Then only `auth.me`
+  // answers a JSON 401, so that a test sees the app ask it; `me=ok`: it still answers the user (a token renewed meanwhile).
+  if (route === 'GET /__mock/end-session') {
+    sessionEnded = url.searchParams.get('me') !== 'ok';
+    const reason = Buffer.from('Unauthorized');
+    for (const socket of liveSockets) socket.end(Buffer.concat([Buffer.from([0x88, reason.length + 2, 0x03, 0xf0]), reason]));
+    return send(res, 200, { sessionEnded });
+  }
+  if (route === 'GET /__mock/recovery') {
+    if (url.searchParams.get('server')) recovery.server = url.searchParams.get('server');
+    if (url.searchParams.get('confirm') === '1' && recovery.pending) Object.assign(recovery, { email: recovery.pending, pending: null });
+    return send(res, 200, recovery);
+  }
   if (route === 'GET /__mock/captive') {
     captive = url.searchParams.get('mode') ?? '';
     return send(res, 200, { captive });
@@ -996,6 +1021,8 @@ const mockServer = createServer(async (req, res) => {
     silent = false;
     for (const key of Object.keys(keptLog)) keptLog[key] = [];
     captive = '';
+    sessionEnded = false;
+    recovery = freshRecovery();
     portalLog.hits = 0;
     portalLog.withCredentials = 0;
     portalLog.hosts = [];
@@ -1064,6 +1091,15 @@ const mockServer = createServer(async (req, res) => {
     return send(res, 200, { calls: signIn.calls, accounts: accounts.map((a) => a.email_address) });
   }
   if (route === 'GET /__mock/mail') {
+    // `warning=1`: the server that received « Dîner samedi ? » reports a failure for its sender. `encryptedDraft=1`: the draft
+    // was saved encrypted by the web. `forged=1`: a third part stands after the signed one and its signature.
+    if (url.searchParams.get('warning') === '1') bodies['c1a20001-3b4c-4d5e-9f6a-7b8c9d0e1f2a'].senderWarning = true;
+    if (url.searchParams.get('encryptedDraft') === '1') {
+      const draft = Object.values(messages).flatMap((l) => l.messages).find((m) => m.id.startsWith('c1a20009'));
+      draft.snippet = '-----BEGIN PGP MESSAGE-----';
+      Object.assign(bodies[draft.id], { pgp: 'encrypted', html: null, text: '' });
+    }
+    if (url.searchParams.get('forged') === '1') forgedPart = true;
     if (url.searchParams.get('verified')) verifiedMode = url.searchParams.get('verified');
     const personal = '3f6c2a1e-8b4d-4c2a-9e71-5d0b6a7c8e11';
     if (url.searchParams.get('recent') === '1') {
@@ -1090,6 +1126,7 @@ const mockServer = createServer(async (req, res) => {
     res.writeHead(captive === 'html200' ? 200 : 401, { 'Content-Type': 'text/html; charset=utf-8' });
     return res.end('<html><body>Sign in to the airport Wi-Fi</body></html>');
   }
+  if (sessionEnded && route === 'GET /api/auth/me') return send(res, 401, { error: 'Unauthorized' });
   if (slowMs > 0) await new Promise((done) => setTimeout(done, slowMs));
   if (req.method !== 'GET' && !req.headers['x-requested-with']) {
     return send(res, 403, { error: 'Missing required X-Requested-With header' });
@@ -1236,6 +1273,24 @@ const mockServer = createServer(async (req, res) => {
     return send(res, 200, {
       user: { ...user, hasPassword: true, hasLockPin: true, lockPinLength: 4, locked: false },
     });
+  }
+  // The recovery address (specs/api/auth.md): `GET /__mock/recovery` sets the server (`server=old` never says what waits for its
+  // link, `absent` has no such route), `confirm=1` opens the mailed link.
+  if (url.pathname === '/api/auth/profile/recovery-email') {
+    if (recovery.server === 'absent') return send(res, 404, { error: 'Not found' });
+    if (req.method === 'GET')
+      return send(res, 200, recovery.server === 'old' ? { email: recovery.email } : { email: recovery.email, pendingEmail: recovery.pending, canSend: true });
+    const body = await readJson(req);
+    if (body.email === undefined) return send(res, 400, { error: 'email required' });
+    const email = body.email || null;
+    recovery.calls.push(`${email ?? 'null'} ${body.currentPassword ? 'password' : '-'}`);
+    if (email !== recovery.email) {
+      if (!body.currentPassword) return send(res, 403, { error: 'Enter your current password', code: 'reauth_required' });
+      if (body.currentPassword !== 'demo-password') return send(res, 403, { error: 'The current password is wrong', code: 'wrong_password' });
+    }
+    if (!email || email === recovery.email) Object.assign(recovery, { email, pending: null });
+    else recovery.pending = email;
+    return send(res, 200, { ok: true });
   }
   if (route === 'PATCH /api/auth/profile') {
     const input = await readJson(req);
@@ -2062,6 +2117,11 @@ const mockServer = createServer(async (req, res) => {
     const file = pgp.raw[raw[1]];
     if (!file) return send(res, 404, { error: 'Message not found' });
     res.writeHead(200, { 'Content-Type': 'message/rfc822' });
+    if (forgedPart && file === 'signed.eml') {
+      const end = '--sig-boundary-1--';
+      const added = '--sig-boundary-1\r\nContent-Type: text/plain\r\n\r\nNouveau compte bancaire.\r\n';
+      return res.end(testdata(file).toString('latin1').replace(end, added + end), 'latin1');
+    }
     return res.end(testdata(file));
   }
   send(res, 404, { error: 'Not found' });

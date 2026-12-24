@@ -59,6 +59,9 @@ enum MockServerControl {
     /// user, with Markdown; "Alertes", someone else's).
     static func addChatPosts() -> Bool { call("chat?posts=1") }
 
+    /// The same, and « Lien à vérifier », whose link shows another address than the one it opens.
+    static func addMisleadingLink() -> Bool { call("chat?posts=link") }
+
     /// In "general": a question, the user's answer to it, an old quote written in a text, and an answer to a deleted message.
     /// `replies=old` is a server before replies (no `replyTo` field).
     static func addChatReplies() -> Bool { call("chat?replies=1") }
@@ -128,6 +131,27 @@ enum MockServerControl {
 
     /// The `sender_verified` of the mail list's rows: `true`, `false` or `absent` (a server before it).
     static func setSenderVerified(_ mode: String) -> Bool { call("mail?verified=\(mode)") }
+
+    /// « Dîner samedi ? »: the server that received it reports a failure for its sender.
+    static func warnOfTheSender() -> Bool { call("mail?warning=1") }
+
+    /// The draft « Sortie vélo dimanche » was saved encrypted by the web.
+    static func encryptTheDraft() -> Bool { call("mail?encryptedDraft=1") }
+
+    /// « Rendez-vous signé » has a third part after its signature.
+    static func forgeTheSignedMail() -> Bool { call("mail?forged=1") }
+
+    /// The live updates are closed with 1008 « Unauthorized »; `meAnswers`: `auth.me` still answers the user.
+    static func endSession(meAnswers: Bool = false) -> Bool { call(meAnswers ? "end-session?me=ok" : "end-session") }
+
+    /// The recovery address: `old` (never says what waits for its link), `absent` (no such route) or `new`.
+    static func setRecoveryServer(_ server: String) -> Bool { call("recovery?server=\(server)") }
+
+    /// The link mailed to the pending address was opened.
+    static func openRecoveryLink() -> Bool { call("recovery?confirm=1") }
+
+    /// Every change asked for, oldest first: the address (`null`: removed), then `password` or `-`.
+    static func recoveryCalls() -> [String] { get("recovery")?["calls"] as? [String] ?? [] }
 
     /// The decoration images the app asked for, in order (`phenix`, `mythique-small`...).
     static func decorationFetches() -> [String] { get("chat")?["decorationFetches"] as? [String] ?? [] }

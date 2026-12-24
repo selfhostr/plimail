@@ -338,3 +338,46 @@ describe('UNTIL against the start or due date (RFC 5545 3.3.10)', () => {
     expect(rruleProblem('FREQ=DAILY;UNTIL=20261231T080000Z')).toBeNull();
   });
 });
+
+describe('rules that turn before any date is tried', () => {
+  // Every 400 years the calendar repeats, so this one falls on Februaries of four Mondays for ever.
+  const rule = 'FREQ=MONTHLY;INTERVAL=4800;BYDAY=5MO';
+
+  it('refuses a monthly rule whose interval only falls on months without its day', () => {
+    const since = performance.now();
+    const problem = rruleProblem(rule, { value: '2026-02-02', dateOnly: true });
+    expect(performance.now() - since).toBeLessThan(3000);
+    expect([NEVER_TEXT, TOO_DEAR_TEXT]).toContain(problem);
+  });
+
+  it('guard alone stops it, with no cause from elsewhere', () => {
+    const few = { left: 100, deadline: Number.POSITIVE_INFINITY };
+    let err: unknown;
+    try {
+      nextInstance(ICAL.Recur.fromString(rule), ICAL.Time.fromDateString('2026-02-02'), few);
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toBeInstanceOf(RecurrenceRuleError);
+    expect((err as Error).cause).toBeUndefined();
+  });
+
+  it('refuses a rule of a thousand BYDAY values within the time of a check', () => {
+    const days = Array.from({ length: 53 }, (_, i) =>
+      ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'].flatMap((d) => [
+        `${i + 1}${d}`,
+        `+${i + 1}${d}`,
+        `-${i + 1}${d}`,
+      ]),
+    ).flat();
+    const start = ICAL.Time.fromDateString('2026-02-02');
+    const since = performance.now();
+    expect(nextInstance(ICAL.Recur.fromString('FREQ=DAILY;COUNT=1'), start)).toBeNull();
+    try {
+      nextInstance(ICAL.Recur.fromString(`FREQ=YEARLY;BYDAY=${days.join(',')};BYSETPOS=300`), start);
+    } catch (err) {
+      expect(err).toBeInstanceOf(RecurrenceRuleError);
+    }
+    expect(performance.now() - since).toBeLessThan(3000);
+  });
+});

@@ -218,7 +218,9 @@ the same transaction), so a token handed out never covers a change missing from 
     `<D:error xmlns:D="DAV:"><D:valid-sync-token/></D:error>`. DAVx5 and iOS then sync from scratch and drop
     the cards they no longer see, which is how a card deleted elsewhere (web, another device) leaves them.
 - Body containing `addressbook-multiget`: one response per `D:href` sent, in order and as sent (absolute URL or
-  path): the card, or a bare `HTTP/1.1 404 Not Found` status when it is gone.
+  path): the card, or a bare `HTTP/1.1 404 Not Found` status when it is gone. An href sent twice is answered once.
+  Past 100 million characters of cards, the rest get a bare `HTTP/1.1 507 Insufficient Storage`.
+- A REPORT body over 4 MiB is **413**.
 - Otherwise (addressbook-query): a plain multistatus with every card of the book; filters are ignored.
 
 Cards come with `getetag`, `getcontenttype` and `C:address-data` (the stored vCard text, XML-escaped).

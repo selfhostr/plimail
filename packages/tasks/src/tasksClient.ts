@@ -21,6 +21,7 @@ import {
   CaldavError,
   type CaldavTransport,
   digestHeader,
+  eventLoopYielder,
   hrefKey,
   MAX_EVENT_DATA_BYTES,
   MAX_LISTING_BYTES,
@@ -569,7 +570,9 @@ export class TasksClient {
     const changed: RemoteTask[] = [];
     const noLongerTasks: string[] = [];
     const invalid = fetched.invalid;
+    const pause = eventLoopYielder();
     for (const obj of fetched.objects) {
+      await pause();
       const key = hrefKey(obj.url);
       let task: Task | null;
       try {

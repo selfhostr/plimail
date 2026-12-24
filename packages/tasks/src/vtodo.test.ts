@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { rruleProblem } from './rrule.ts';
 import { parseTask, serializeTask, type Task, TaskFormatError } from './vtodo.ts';
+import { propPatchFailures } from './xml.ts';
 
 const NOW = new Date('2026-12-01T10:00:00Z');
 
@@ -413,3 +414,25 @@ function blank(uid: string): Task {
     messageUrl: null,
   };
 }
+
+describe('objects too large to handle', () => {
+  it('refuses a line of thousands of parameters and an object of thousands of rules', () => {
+    const object = (...lines: string[]) =>
+      ['BEGIN:VCALENDAR', 'BEGIN:VTODO', 'UID:a', ...lines, 'END:VTODO', 'END:VCALENDAR', ''].join('\r\n');
+    const since = performance.now();
+    expect(() => parseTask(object(`X-A${';a=b'.repeat(400_000)}:x`))).toThrow(TaskFormatError);
+    expect(() => parseTask(object(...Array.from({ length: 5000 }, () => 'RRULE:FREQ=DAILY')))).toThrow(
+      TaskFormatError,
+    );
+    expect(performance.now() - since).toBeLessThan(3000);
+    expect(parseTask(object('SUMMARY:Fine', 'RRULE:FREQ=DAILY'))?.summary).toBe('Fine');
+  });
+
+  it('reads a long status line of a server in one pass', () => {
+    const status = `HTTP/1.1 ${'403 '.repeat(200_000)}\n.`;
+    const xml = `<multistatus><response><propstat><prop><displayname/></prop><status>${status}</status></propstat></response></multistatus>`;
+    const since = performance.now();
+    expect(propPatchFailures(xml)[0]).toMatch(/^displayname \(403 /);
+    expect(performance.now() - since).toBeLessThan(3000);
+  });
+});

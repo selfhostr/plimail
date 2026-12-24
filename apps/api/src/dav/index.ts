@@ -15,6 +15,7 @@ import {
   notFoundResponse,
   response,
   syncMultistatus,
+  tooLargeResponse,
   validSyncTokenError,
   xmlEscape,
   xmlUnescape,
@@ -22,6 +23,10 @@ import {
 
 /** A vCard with a large photo stays well under this; the same bound the old nginx put in front. */
 export const CARDDAV_BODY_LIMIT_BYTES = 50 * 1024 * 1024;
+/** A REPORT only names cards: this is tens of thousands of them. */
+export const CARDDAV_REPORT_LIMIT_BYTES = 4 * 1024 * 1024;
+/** The most card text one multiget answers, in characters; the cards after that are 507 (RFC 4918 11.5). */
+export const CARDDAV_MULTIGET_MAX_CHARS = 100_000_000;
 
 type DavEnv = { Variables: AppEnv['Variables'] & { davUserId: string } };
 type DavContext = Context<DavEnv>;
@@ -30,9 +35,9 @@ const xml = (c: DavContext, status: 207, body: string) =>
   c.body(body, status, { 'Content-Type': 'application/xml; charset=utf-8' });
 
 /** The request body as text; null (after a 413 was prepared by the caller) when over the limit. */
-async function readBody(c: DavContext): Promise<string | null> {
+async function readBody(c: DavContext, limit = CARDDAV_BODY_LIMIT_BYTES): Promise<string | null> {
   const declared = Number(c.req.header('content-length'));
-  if (declared > CARDDAV_BODY_LIMIT_BYTES) return null;
+  if (declared > limit) return null;
   const stream = c.req.raw.body;
   if (!stream) return '';
   const chunks: Uint8Array[] = [];
@@ -42,7 +47,7 @@ async function readBody(c: DavContext): Promise<string | null> {
     const { done, value } = await reader.read();
     if (done) break;
     received += value.length;
-    if (received > CARDDAV_BODY_LIMIT_BYTES) {
+    if (received > limit) {
       await reader.cancel();
       return null;
     }
@@ -91,20 +96,33 @@ export function etagList(header: string | undefined): string[] | '*' | null {
     .filter(Boolean);
 }
 
-/** The text of the `sync-token` element of a sync-collection body; '' for an initial sync. */
-export function sentSyncToken(body: string): string {
-  const m = /<(?:[\w-]+:)?sync-token(?:\s[^>]*)?>([\s\S]*?)<\/(?:[\w-]+:)?sync-token\s*>/.exec(body);
-  return m ? xmlUnescape(m[1] ?? '').trim() : '';
+/**
+ * The texts of the elements `name` of a body, whatever their prefix, in one pass: each search goes on from
+ * where the one before ended, and an element left open ends the reading.
+ */
+function* elementTexts(body: string, name: string): Generator<string> {
+  const open = new RegExp(`<(?:[\\w-]+:)?${name}(?:\\s[^<>]*)?>`, 'g');
+  const close = new RegExp(`</(?:[\\w-]+:)?${name}\\s*>`, 'g');
+  for (let start = open.exec(body); start; start = open.exec(body)) {
+    close.lastIndex = open.lastIndex;
+    const end = close.exec(body);
+    if (!end) return;
+    yield xmlUnescape(body.slice(open.lastIndex, end.index)).trim();
+    open.lastIndex = close.lastIndex;
+  }
 }
 
-/** The `href` elements of an addressbook-multiget body, as sent. */
+/** The text of the `sync-token` element of a sync-collection body; '' for an initial sync. */
+export function sentSyncToken(body: string): string {
+  for (const token of elementTexts(body, 'sync-token')) return token;
+  return '';
+}
+
+/** The `href` elements of an addressbook-multiget body, as sent, each one once. */
 export function multigetHrefs(body: string): string[] {
-  const out: string[] = [];
-  for (const m of body.matchAll(/<(?:[\w-]+:)?href(?:\s[^>]*)?>([\s\S]*?)<\/(?:[\w-]+:)?href\s*>/g)) {
-    const href = xmlUnescape(m[1] ?? '').trim();
-    if (href) out.push(href);
-  }
-  return out;
+  const out = new Set<string>();
+  for (const href of elementTexts(body, 'href')) if (href) out.add(href);
+  return [...out];
 }
 
 /** The card uid an href names (absolute URL or path, percent-encoded); null when it is not a .vcf member. */
@@ -227,7 +245,7 @@ export function mountDav(app: Hono<AppEnv>): void {
     const { db } = deps(c);
     const book = await ownedBook(db, userId, c.req.param('bookId'));
     if (!book) return c.body(null, 404);
-    const body = await readBody(c);
+    const body = await readBody(c, CARDDAV_REPORT_LIMIT_BYTES);
     if (body === null) return c.body(null, 413);
     const bookPath = `/carddav/${userId}/${book.id}/`;
     const isSync = body.includes('sync-collection');
@@ -260,12 +278,18 @@ export function mountDav(app: Hono<AppEnv>): void {
       ]);
     let responses: string[];
     if (asked) {
-      // A multiget answers each href it was sent, as sent: 404 for a card that is gone (or never was).
+      // A multiget answers each href it was sent, as sent: 404 for a card that is gone (or never was). One card
+      // may be named by many spellings of its href, and each gets a copy: the total is bounded.
+      let chars = 0;
       const byUid = new Map(cards.map((card) => [card.uid, card]));
       responses = asked.map((href) => {
         const uid = uidOfHref(href);
         const card = uid === null ? undefined : byUid.get(uid);
-        return card ? cardResponse(href, card) : notFoundResponse(href);
+        if (!card) return notFoundResponse(href);
+        if (chars > CARDDAV_MULTIGET_MAX_CHARS) return tooLargeResponse(href);
+        const answer = cardResponse(href, card);
+        chars += answer.length;
+        return answer;
       });
     } else {
       responses = cards.map((card) => cardResponse(cardHref(bookPath, card.uid), card));

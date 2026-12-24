@@ -8,6 +8,16 @@ import { randomUUID } from 'node:crypto';
 import ICAL from 'ical.js';
 import { CalendarCodeError, CalendarNotFoundError, CostlyRecurrenceError, isCostly } from './errors.ts';
 import { icalColorHex, icalColorName } from './eventColor.ts';
+import {
+  type Budget,
+  MAX_STEPS_PER_RULE,
+  parseIcal,
+  pay,
+  refusedRule,
+  withBudget,
+  ZONE_STEPS,
+  zoneTransitions,
+} from './icalGuard.ts';
 
 type Component = InstanceType<typeof ICAL.Component>;
 type Property = InstanceType<typeof ICAL.Property>;
@@ -28,54 +38,10 @@ const DAY_MS = 86400000;
 /** The last instant a JS Date can hold, minus a day: "no end" for a window. */
 export const FAR_FUTURE_MS = 8.64e15 - DAY_MS;
 
-// ical.js finds each next occurrence by testing candidates in a loop that, for DAILY and finer
-// rules, has no bound: FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30 never returns, and a VTIMEZONE rule of
-// FREQ=SECONDLY walks every second since 1601. Every candidate goes through check_contracting_rules,
-// so counting those calls bounds the work whatever the rule: per occurrence, which is the longest
-// stretch that cannot give the event loop back; per rule; and per resource while one is read here,
-// timezone definitions included. Over a budget, the resource throws like a malformed one.
-export const MAX_STEPS_PER_OCCURRENCE = 2000;
-export const MAX_STEPS_PER_RULE = 60000;
+// Steps (icalGuard.ts) one resource may take: to expand it for one window, and to read it where nothing is
+// expanded.
 export const EXPANSION_STEPS = 60000;
-const RESOURCE_INFO_STEPS = 5000;
-const ZONE_STEPS = 5000;
-
-type Budget = { left: number };
-let budget: Budget | null = null;
-
-type CountedIterator = {
-  plimailSteps?: number;
-  plimailTotal?: number;
-  next(...args: unknown[]): unknown;
-  check_contracting_rules(): boolean;
-};
-const recurProto = ICAL.RecurIterator.prototype as unknown as CountedIterator;
-const recurNext = recurProto.next;
-const recurCheck = recurProto.check_contracting_rules;
-recurProto.next = function next(this: CountedIterator, ...args: unknown[]) {
-  this.plimailSteps = 0;
-  return recurNext.apply(this, args);
-};
-recurProto.check_contracting_rules = function checkContractingRules(this: CountedIterator) {
-  this.plimailSteps = (this.plimailSteps ?? 0) + 1;
-  this.plimailTotal = (this.plimailTotal ?? 0) + 1;
-  if (this.plimailSteps > MAX_STEPS_PER_OCCURRENCE || this.plimailTotal > MAX_STEPS_PER_RULE) {
-    throw new CostlyRecurrenceError();
-  }
-  if (budget && --budget.left < 0) throw new CostlyRecurrenceError();
-  return recurCheck.call(this);
-};
-
-// Runs fn, which is synchronous, against a resource's step budget.
-function withBudget<T>(steps: Budget, fn: () => T): T {
-  const outer = budget;
-  budget = steps;
-  try {
-    return fn();
-  } finally {
-    budget = outer;
-  }
-}
+const RESOURCE_INFO_STEPS = 10000;
 
 /**
  * This process also runs the mail engine, so long CPU work gives the event loop back: the function
@@ -112,7 +78,10 @@ const timeFromString = (value: string): Time => ICAL.Time.fromString(value, null
 
 // Building a formatter is by far the slowest step of expanding a long series.
 const formatters = new Map<string, Intl.DateTimeFormat | null>();
+// Longer than any zone name, prefix included: every suffix of the name is tried below.
+const MAX_TZID = 255;
 function formatterFor(tz: string): Intl.DateTimeFormat | null {
+  if (tz.length > MAX_TZID) return null;
   const known = formatters.get(tz);
   if (known !== undefined) return known;
   let formatter: Intl.DateTimeFormat | null = null;
@@ -172,8 +141,16 @@ function wallToUtc(t: Wall, tz: string): number {
   return wall - offsetMs(first, tz);
 }
 
-/** The time zones a resource defines, and the zone floating times are read in. */
-type Zones = { byId: Map<string, Timezone>; floatingTz: string | null };
+/**
+ * The time zones a resource defines, each expanded when a date first needs it, and the zone floating times are
+ * read in. `steps` is what all of them together may take: an object can hold hundreds of definitions.
+ */
+type Zones = {
+  defined: Map<string, Component>;
+  byId: Map<string, Timezone>;
+  steps: Budget;
+  floatingTz: string | null;
+};
 
 // Date-times are resolved through Intl for real IANA zones and through the resource's own
 // VTIMEZONE otherwise (Outlook's "Romance Standard Time"). A floating time, or an unknown zone with
@@ -181,7 +158,7 @@ type Zones = { byId: Map<string, Timezone>; floatingTz: string | null };
 function toUtcMs(time: Time, tzid: string | null, zones: Zones | null): number {
   if (isUtc(time)) return time.toUnixTime() * 1000;
   if (isIana(tzid)) return wallToUtc(time, tzid);
-  const zone = tzid ? zones?.byId.get(tzid) : undefined;
+  const zone = zoneOf(zones, tzid);
   if (zone) {
     const copy = time.clone();
     copy.zone = zone;
@@ -194,42 +171,77 @@ function toUtcMs(time: Time, tzid: string | null, zones: Zones | null): number {
 // An ICAL.Timezone works out its transitions from the definition's start, often 1601, and keeps
 // them on the instance. Every event of a server repeats the same VTIMEZONE, so instances are shared
 // by definition: one per event took 50 ms each and blocked the process on a large calendar.
-const sharedZones = new Map<string, Timezone | null>();
-function sharedZone(vtz: Component, tzid: string): Timezone {
+type SharedZone = { zone: Timezone | null; weight: number };
+const sharedZones = new Map<string, SharedZone>();
+const SHARED_ZONES = 200;
+// What the cache holds, counted in characters of definition and in transitions.
+const SHARED_ZONES_WEIGHT = 20_000_000;
+let sharedWeight = 0;
+
+function sharedZone(vtz: Component, tzid: string, steps: Budget): Timezone {
   const key = JSON.stringify(vtz.toJSON());
-  if (!sharedZones.has(key)) {
-    if (sharedZones.size >= 200) sharedZones.clear();
+  let entry = sharedZones.get(key);
+  // Taken out and put back, so that the first entry is the one not used for longest.
+  sharedZones.delete(key);
+  if (!entry) {
     let zone: Timezone | null = new ICAL.Timezone({ component: vtz, tzid });
     // ical.js expands a definition in one go, from its start to a few years ahead, on first use.
     // Doing that here against a budget of its own refuses a definition whose rules would take long
     // (FREQ=SECONDLY since 1601) before reading an event in it can hold the process. Any other
     // failure is left to surface where the zone is used.
+    const alone = steps.left >= ZONE_STEPS;
     try {
       const z = zone;
-      withBudget({ left: ZONE_STEPS }, () => z.utcOffset(ICAL.Time.now()));
+      withBudget(steps, () => z.utcOffset(ICAL.Time.now()));
     } catch (err) {
-      if (isCostly(err)) zone = null;
+      if (isCostly(err)) {
+        // The other zones of the object spent the budget. This one may be fine, and the cache serves everybody.
+        if (!alone) throw err;
+        zone = null;
+      }
     }
-    sharedZones.set(key, zone);
+    entry = { zone, weight: key.length + (zone ? 100 * zoneTransitions(zone) : 0) };
+    sharedWeight += entry.weight;
   }
-  const zone = sharedZones.get(key);
-  if (!zone) throw new CostlyRecurrenceError();
-  return zone;
+  sharedZones.set(key, entry);
+  for (const [oldest, { weight }] of sharedZones) {
+    if (oldest === key || (sharedZones.size <= SHARED_ZONES && sharedWeight <= SHARED_ZONES_WEIGHT)) break;
+    sharedZones.delete(oldest);
+    sharedWeight -= weight;
+  }
+  if (!entry.zone) throw new CostlyRecurrenceError();
+  return entry.zone;
 }
 
 function zonesOf(root: Component, floatingTz?: string | null): Zones {
-  const zones: Zones = { byId: new Map(), floatingTz: isIana(floatingTz) ? floatingTz : null };
+  const defined = new Map<string, Component>();
   for (const vtz of root.getAllSubcomponents('vtimezone')) {
     const tzid = vtz.getFirstPropertyValue('tzid');
-    if (typeof tzid === 'string' && tzid) zones.byId.set(tzid, sharedZone(vtz, tzid));
+    if (typeof tzid === 'string' && tzid) defined.set(tzid, vtz);
   }
-  return zones;
+  return {
+    defined,
+    byId: new Map(),
+    steps: { left: ZONE_STEPS },
+    floatingTz: isIana(floatingTz) ? floatingTz : null,
+  };
+}
+
+function zoneOf(zones: Zones | null, tzid: string | null): Timezone | undefined {
+  if (!zones || !tzid) return undefined;
+  const known = zones.byId.get(tzid);
+  if (known) return known;
+  const vtz = zones.defined.get(tzid);
+  if (!vtz) return undefined;
+  const zone = sharedZone(vtz, tzid, zones.steps);
+  zones.byId.set(tzid, zone);
+  return zone;
 }
 
 // The wall clock of an instant in a zone, by the same rules as toUtcMs.
 function utcToWall(ms: number, tzid: string | null, zones: Zones | null): Wall {
   if (isIana(tzid)) return wallParts(ms, tzid);
-  const zone = tzid ? zones?.byId.get(tzid) : undefined;
+  const zone = zoneOf(zones, tzid);
   if (zone) {
     const { year, month, day, hour, minute, second } = ICAL.Time.fromJSDate(new Date(ms), true).convertToZone(
       zone,
@@ -249,7 +261,7 @@ function utcToWall(ms: number, tzid: string | null, zones: Zones | null): Wall {
 }
 
 function parseRoot(ics: string): Component {
-  const root = new ICAL.Component(ICAL.parse(ics) as unknown[]);
+  const root = parseIcal(ics);
   if (root.name !== 'vcalendar') throw new Error('Not an iCalendar object');
   return root;
 }
@@ -315,11 +327,22 @@ const rulesOf = (vevent: Component): Recur[] =>
     .map((p) => p.getFirstValue())
     .filter((r): r is Recur => r instanceof ICAL.Recur);
 
+// The rules an expansion follows. One that is refused gives the first occurrence only (icalGuard.ts).
+const followedRules = (vevent: Component): Recur[] => rulesOf(vevent).filter((r) => !refusedRule(r));
+
+// Every occurrence of a series from `start`, DTSTART unless given. What ICAL.Event.iterator returns, without
+// ICAL.Event, which sorts the exceptions of the resource again for each one it finds.
+const walkFrom = (master: Component, start?: Time): Expansion =>
+  new ICAL.RecurExpansion({
+    component: master,
+    dtstart: start ?? (master.getFirstPropertyValue('dtstart') as Time),
+  });
+
 // The end of a series' last occurrence: read from UNTIL where every rule has one, walked for only a
 // short COUNT. Null for a series that never ends or would take too long to walk, which only makes
 // its row match more date ranges.
 function seriesEnd(master: Component, b: Bounds, zones: Zones): number | null {
-  const rules = rulesOf(master);
+  const rules = followedRules(master);
   if (rules.some((r) => !r.until && !r.count)) return null;
   const duration = b.endMs - b.startMs;
   if (rules.length && rules.every((r) => r.until) && !master.hasProperty('rdate')) {
@@ -335,7 +358,7 @@ function seriesEnd(master: Component, b: Bounds, zones: Zones): number | null {
   if (rules.some((r) => (r.count ?? 0) > RANGE_SCAN_LIMIT)) return null;
   let end = Number.NEGATIVE_INFINITY;
   try {
-    const it = new ICAL.Event(master).iterator();
+    const it = walkFrom(master);
     let n = 0;
     for (let next = it.next(); next; next = it.next()) {
       if (++n > RANGE_SCAN_LIMIT) return null;
@@ -383,10 +406,13 @@ function readResourceInfo(ics: string): ResourceInfo | null {
     }
   }
   const uid = first.getFirstPropertyValue('uid');
+  if (!Number.isFinite(new Date(rangeStart - DAY_MS).getTime())) throw new Error('Unreadable start');
   return {
     uid: uid ? String(uid) : null,
     rangeStart: new Date(rangeStart - DAY_MS),
-    rangeEnd: rangeEnd === null ? null : new Date(rangeEnd + DAY_MS),
+    // An end no Date can hold (DURATION:P9999999999W) is no end: an invalid Date would refuse the whole batch
+    // of rows it is written with.
+    rangeEnd: rangeEnd === null || !(rangeEnd <= FAR_FUTURE_MS) ? null : new Date(rangeEnd + DAY_MS),
   };
 }
 
@@ -431,9 +457,10 @@ function recurrenceOf(
   b: Bounds,
   zones: Zones,
 ): { recurrence: Recurrence | null; custom: boolean } {
-  const rules = rulesOf(master);
+  const rules = followedRules(master);
   const rule = rules[0];
-  if (!rule) return { recurrence: null, custom: master.hasProperty('rdate') };
+  // A refused rule is "custom": the web shows it as such and never rewrites it.
+  if (!rule) return { recurrence: null, custom: master.hasProperty('rdate') || rulesOf(master).length > 0 };
   const parts = rule.parts as unknown as RecurParts;
   const names = Object.keys(parts ?? {});
   const w = utcToWall(b.startMs, b.tzid, zones);
@@ -446,7 +473,7 @@ function recurrenceOf(
     byday?.length === 1 &&
     byday[0] === weekday;
   const custom =
-    rules.length > 1 ||
+    rulesOf(master).length > 1 ||
     master.hasProperty('rdate') ||
     !['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY'].includes(rule.freq) ||
     (names.length > 0 && !plainWeekly);
@@ -486,8 +513,21 @@ export type Occurrence = {
 
 type Extra = Pick<Occurrence, 'recurrenceId' | 'isRecurring' | 'recurrence' | 'recurrenceCustom'>;
 
-function describe(vevent: Component, b: Bounds, startMs: number, extra: Extra): Occurrence {
-  const duration = b.endMs - b.startMs;
+type Details = Pick<
+  Occurrence,
+  | 'summary'
+  | 'location'
+  | 'description'
+  | 'url'
+  | 'status'
+  | 'organizer'
+  | 'attendees'
+  | 'reminderMinutes'
+  | 'color'
+>;
+
+// What every occurrence of a VEVENT shares: read once for a series, not for each of its occurrences.
+function detailsOf(vevent: Component): Details {
   const organizerProp = vevent.getFirstProperty('organizer');
   let organizer: Occurrence['organizer'] = null;
   if (organizerProp) {
@@ -499,15 +539,48 @@ function describe(vevent: Component, b: Bounds, startMs: number, extra: Extra): 
     location: text(vevent, 'location'),
     description: text(vevent, 'description'),
     url: text(vevent, 'url'),
-    allDay: b.allDay,
-    start: b.allDay ? msToDate(startMs) : new Date(startMs).toISOString(),
-    end: b.allDay ? msToDate(startMs + duration) : new Date(startMs + duration).toISOString(),
-    timezone: b.allDay ? null : b.tzid,
     status: text(vevent, 'status'),
     organizer,
     attendees: vevent.getAllProperties('attendee').map(person),
     reminderMinutes: reminderOf(vevent),
     color: icalColorHex(text(vevent, 'color')),
+  };
+}
+
+// The steps one occurrence pays for its size: a long description and thousands of attendees come back with
+// every occurrence of the series.
+export const CHARS_PER_STEP = 512;
+const CHARS_PER_ATTENDEE = 100;
+export const detailsCost = (d: Details): number =>
+  (d.summary.length +
+    (d.location?.length ?? 0) +
+    (d.description?.length ?? 0) +
+    (d.url?.length ?? 0) +
+    d.attendees.length * CHARS_PER_ATTENDEE) /
+  CHARS_PER_STEP;
+
+function describe(
+  vevent: Component,
+  b: Bounds,
+  startMs: number,
+  extra: Extra,
+  details: Details = detailsOf(vevent),
+): Occurrence {
+  const duration = b.endMs - b.startMs;
+  return {
+    summary: details.summary,
+    location: details.location,
+    description: details.description,
+    url: details.url,
+    allDay: b.allDay,
+    start: b.allDay ? msToDate(startMs) : new Date(startMs).toISOString(),
+    end: b.allDay ? msToDate(startMs + duration) : new Date(startMs + duration).toISOString(),
+    timezone: b.allDay ? null : b.tzid,
+    status: details.status,
+    organizer: details.organizer,
+    attendees: details.attendees,
+    reminderMinutes: details.reminderMinutes,
+    color: details.color,
     ...extra,
   };
 }
@@ -519,6 +592,8 @@ export type ExpandOptions = {
   limit?: number;
   /** Occurrences a series may walk for one window before it is cut off. Defaults to MAX_ITERATIONS. */
   maxIterations?: number;
+  /** What the expansion may take, EXPANSION_STEPS unless given (OccurrenceQuota). */
+  steps?: Budget;
   /** Told when a series stops expanding at `maxIterations`. */
   onWarning?: (message: string) => void;
 };
@@ -535,7 +610,7 @@ export function expandResource(
   opts?: ExpandOptions,
 ): Occurrence[] {
   const steps = expansion(ics, fromMs, toMs, opts);
-  const left = { left: EXPANSION_STEPS };
+  const left = opts?.steps ?? { left: EXPANSION_STEPS };
   for (;;) {
     const r = withBudget(left, () => steps.next());
     if (r.done) return r.value;
@@ -554,7 +629,7 @@ export async function expandResourceAsync(
   pause: () => Promise<void> = eventLoopYielder(),
 ): Promise<Occurrence[]> {
   const steps = expansion(ics, fromMs, toMs, opts);
-  const left = { left: EXPANSION_STEPS };
+  const left = opts?.steps ?? { left: EXPANSION_STEPS };
   for (;;) {
     const r = withBudget(left, () => steps.next());
     if (r.done) return r.value;
@@ -631,8 +706,9 @@ function seriesIterator(
   zones: Zones,
   fromMs: number,
 ): { it: Expansion; skipped: boolean } {
-  const walk = () => ({ it: new ICAL.Event(master).iterator(), skipped: false });
+  const walk = () => ({ it: walkFrom(master), skipped: false });
   const rules = rulesOf(master);
+  if (rules.some(refusedRule)) return walk();
   if (rules.length !== 1) return walk();
   const rule = rules[0] as Recur;
   const freq = String(rule.freq);
@@ -660,9 +736,9 @@ function seriesIterator(
       k -= Math.max(1, Math.ceil((startMs - limitMs) / periodMs));
       continue;
     }
-    if (!rule.count) return { it: new ICAL.Event(master).iterator(start), skipped: true };
+    if (!rule.count) return { it: walkFrom(master, start), skipped: true };
     // The instances before `start` are k of the COUNT: the series from there holds the rest.
-    const it = new ICAL.Event(master).iterator(start);
+    const it = walkFrom(master, start);
     const left = rule.clone();
     left.count = rule.count - k;
     const ruleIt = left.iterator(start);
@@ -674,25 +750,34 @@ function seriesIterator(
   return walk();
 }
 
-// Yields once per occurrence walked, returns the occurrences.
+// Steps an exception and an excluded date of a series pay to be read.
+const OVERRIDE_STEPS = 0.25;
+const EXDATE_STEPS = 0.5;
+
+// Yields once per occurrence walked, exception or excluded date read; returns the occurrences.
 function* expansion(
   ics: string,
   fromMs: number,
   toMs: number,
-  {
-    floatingTz,
-    limit = Number.POSITIVE_INFINITY,
-    maxIterations = MAX_ITERATIONS,
-    onWarning,
-  }: ExpandOptions = {},
+  opts: ExpandOptions = {},
+): Generator<void, Occurrence[], void> {
+  const root = parseRoot(ics);
+  return yield* expandRoot(root, zonesOf(root, opts.floatingTz), fromMs, toMs, opts);
+}
+
+function* expandRoot(
+  root: Component,
+  zones: Zones,
+  fromMs: number,
+  toMs: number,
+  { limit = Number.POSITIVE_INFINITY, maxIterations = MAX_ITERATIONS, onWarning }: ExpandOptions = {},
   // Told of each occurrence with the VEVENT it comes from (remindersBetween reads its VALARMs).
   seen?: (vevent: Component, occ: Occurrence) => void,
 ): Generator<void, Occurrence[], void> {
-  const root = parseRoot(ics);
-  const zones = zonesOf(root, floatingTz);
   const { master, overrides } = masterAndOverrides(root);
   const out: Occurrence[] = [];
   const keep = (vevent: Component, occ: Occurrence) => {
+    pay(detailsCost(occ));
     out.push(occ);
     seen?.(vevent, occ);
   };
@@ -711,6 +796,8 @@ function* expansion(
       ? recurrenceOf(master, masterBounds, zones)
       : { recurrence: null, custom: false };
   for (const override of overrides) {
+    yield;
+    pay(OVERRIDE_STEPS);
     const ridProp = override.getFirstProperty('recurrence-id');
     const rid = timeValue(ridProp);
     if (!rid) continue;
@@ -757,11 +844,14 @@ function* expansion(
   const excluded = new Set<OccurrenceKey>();
   for (const prop of master.getAllProperties('exdate')) {
     for (const value of prop.getValues() as Time[]) {
+      yield;
+      pay(EXDATE_STEPS);
       excluded.add(occurrenceKey(value, tzidOf(prop) || b.tzid, zones));
     }
   }
   const { recurrence, custom } = seriesRule;
   const { it } = seriesIterator(master, b, zones, fromMs);
+  const details = detailsOf(master);
   let n = 0;
   for (let next = it.next(); next; next = it.next()) {
     if (++n > maxIterations) {
@@ -776,12 +866,13 @@ function* expansion(
     if (!overlaps(startMs, startMs + duration, b.allDay)) continue;
     keep(
       master,
-      describe(master, b, startMs, {
-        recurrenceId: next.toString(),
-        isRecurring: true,
-        recurrence,
-        recurrenceCustom: custom,
-      }),
+      describe(
+        master,
+        b,
+        startMs,
+        { recurrenceId: next.toString(), isRecurring: true, recurrence, recurrenceCustom: custom },
+        details,
+      ),
     );
     if (out.length >= limit) break;
   }
@@ -845,6 +936,9 @@ function instantOf(value: string, allDay: boolean, tz: string | null): number {
   return wallToUtc({ year, month, day, hour: 0, minute: 0, second: 0 }, tz);
 }
 
+// Steps each alarm of an event pays for each of its occurrences.
+const ALARM_STEPS = 1 / 16;
+
 const ridOf = (vevent: Component): string => String(vevent.getFirstPropertyValue('recurrence-id') ?? '');
 
 /** One reminder of one occurrence, as `GET /api/calendar/reminders/due` returns it before the route adds ids. */
@@ -867,6 +961,8 @@ export type ReminderOptions = {
   defaultMinutes?: number | null;
   /** The user's addresses: an occurrence where one of them is an attendee that declined rings for nothing. */
   myEmails?: readonly string[];
+  /** What reading the resource may take, EXPANSION_STEPS unless given (StepQuota). */
+  steps?: Budget;
 };
 
 /** The hour of the day, in the user's zone, the default reminder of an all-day event rings. */
@@ -924,9 +1020,12 @@ export async function remindersBetween(
       ? Math.floor(opts.defaultMinutes)
       : 0;
   const mine = new Set((opts.myEmails ?? []).map((e) => e.toLowerCase()));
-  const left = { left: EXPANSION_STEPS };
+  const left = opts.steps ?? { left: EXPANSION_STEPS };
+  // Read once: the expansions below go over the same object.
+  const root = parseRoot(ics);
+  const zones = withBudget(left, () => zonesOf(root, tz));
   const run = async (from: number, to: number, seen: (vevent: Component, occ: Occurrence) => void) => {
-    const steps = expansion(ics, from, to, { floatingTz: tz }, seen);
+    const steps = expandRoot(root, zones, from, to, {}, seen);
     for (;;) {
       const r = withBudget(left, () => steps.next());
       if (r.done) return;
@@ -943,15 +1042,13 @@ export async function remindersBetween(
     found.set(key, { recurrenceId, summary, location, allDay, start, end, at: new Date(atMs).toISOString() });
   };
 
-  const plan = withBudget(left, () => {
-    const root = parseRoot(ics);
-    const zones = zonesOf(root, tz);
-    return root.getAllSubcomponents('vevent').map((vevent) => ({
+  const plan = withBudget(left, () =>
+    root.getAllSubcomponents('vevent').map((vevent) => ({
       vevent,
       alarms: alarmsOf(vevent),
       bounds: bounds(vevent, zones),
-    }));
-  });
+    })),
+  );
   let before = 0;
   let after = 0;
   for (const { alarms } of plan) {
@@ -980,6 +1077,7 @@ export async function remindersBetween(
         alarms = alarmsOf(vevent);
         cache.set(vevent, alarms);
       }
+      pay(alarms.length * ALARM_STEPS);
       for (const a of alarms) {
         if (a.kind !== 'relative') continue;
         const atMs = instantOf(a.related === 'end' ? occ.end : occ.start, occ.allDay, tz) + a.offsetMs;
@@ -991,14 +1089,18 @@ export async function remindersBetween(
   // Absolute: on the VEVENT that holds it, so an override's own occurrence, or a series' first one.
   for (const { vevent, alarms, bounds: b } of plan) {
     if (!b) continue;
+    const instants = alarms.filter((a) => a.kind === 'absolute' && due(a.atMs, a.ackMs));
+    if (!instants.length) continue;
     const rid = ridOf(vevent);
-    for (const a of alarms) {
-      if (a.kind !== 'absolute' || !due(a.atMs, a.ackMs)) continue;
-      await run(b.startMs, b.startMs + 1, (other, occ) => {
-        if (ridOf(other) !== rid || silenced(occ, mine)) return;
-        if (!rid && instantOf(occ.start, occ.allDay, null) !== b.startMs) return;
-        add(occ, a.atMs);
-      });
+    // The occurrence is the same for every alarm of the VEVENT, so it is looked for once.
+    const own: Occurrence[] = [];
+    await run(b.startMs, b.startMs + 1, (other, occ) => {
+      if (ridOf(other) !== rid || silenced(occ, mine)) return;
+      if (!rid && instantOf(occ.start, occ.allDay, null) !== b.startMs) return;
+      own.push(occ);
+    });
+    for (const a of instants) {
+      if (a.kind === 'absolute') for (const occ of own) add(occ, a.atMs);
     }
   }
   return [...found.values()].sort((x, y) => Date.parse(x.at) - Date.parse(y.at));
@@ -1102,7 +1204,7 @@ function dateProp(name: string, dateStr: string): Property {
 
 function instantProp(name: string, ms: number, tzid: string | null, zones: Zones | null): Property {
   const prop = new ICAL.Property(name);
-  if (tzid && tzid !== 'UTC' && (isIana(tzid) || zones?.byId.has(tzid))) {
+  if (tzid && tzid !== 'UTC' && (isIana(tzid) || zones?.defined.has(tzid))) {
     prop.setParameter('tzid', tzid);
     prop.setValue(newTime({ ...utcToWall(ms, tzid, zones), isDate: false }));
   } else {
@@ -1344,11 +1446,11 @@ export function inviteInfo(ics: string): InviteInfo {
   const root = parseRoot(ics);
   const events = root.getAllSubcomponents('vevent');
   const organizer = events.map((v) => emailOf(v.getFirstProperty('organizer'))).find(Boolean) || null;
-  const attendees: string[] = [];
+  const attendees = new Set<string>();
   for (const v of events) {
     for (const prop of v.getAllProperties('attendee')) {
       const email = emailOf(prop);
-      if (email && email !== organizer && !attendees.includes(email)) attendees.push(email);
+      if (email && email !== organizer) attendees.add(email);
     }
   }
   const { master } = masterAndOverrides(root);
@@ -1356,7 +1458,7 @@ export function inviteInfo(ics: string): InviteInfo {
   const uid = first?.getFirstPropertyValue('uid');
   return {
     organizer,
-    attendees,
+    attendees: [...attendees],
     summary: first ? text(first, 'summary') || '' : '',
     uid: uid ? String(uid) : null,
   };
@@ -1477,6 +1579,9 @@ function findOverride(overrides: Component[], key: OccurrenceKey, zones: Zones):
   });
 }
 
+// Steps an edit may take to find its occurrence, all the rules of the series together.
+const EDIT_STEPS = 2 * MAX_STEPS_PER_RULE;
+
 function assertOccurs(
   master: Component | null,
   b: Bounds | null,
@@ -1484,15 +1589,18 @@ function assertOccurs(
   zones: Zones,
 ): asserts master is Component {
   if (!master || !b) throw new CalendarNotFoundError('Occurrence not found');
-  // Walked from near the occurrence, so one years into an old series is still found.
-  const { it } = seriesIterator(master, b, zones, typeof key === 'number' ? key : dateToMs(key));
-  let n = 0;
-  for (let next = it.next(); next && ++n <= MAX_ITERATIONS; next = it.next()) {
-    const k = next.isDate ? isoDate(next) : toUtcMs(next, b.tzid, zones);
-    if (k === key) return;
-    if (typeof k === typeof key && k > key) break;
-  }
-  throw new CalendarNotFoundError('Occurrence not found');
+  const found = withBudget({ left: EDIT_STEPS }, () => {
+    // Walked from near the occurrence, so one years into an old series is still found.
+    const { it } = seriesIterator(master, b, zones, typeof key === 'number' ? key : dateToMs(key));
+    let n = 0;
+    for (let next = it.next(); next && ++n <= MAX_ITERATIONS; next = it.next()) {
+      const k = next.isDate ? isoDate(next) : toUtcMs(next, b.tzid, zones);
+      if (k === key) return true;
+      if (typeof k === typeof key && k > key) break;
+    }
+    return false;
+  });
+  if (!found) throw new CalendarNotFoundError('Occurrence not found');
 }
 
 function ridValue(recurrenceId: string, b: Bounds | null, name: string): Property {
@@ -2063,13 +2171,16 @@ type SplitPoint = {
   previous: Time | null;
 };
 
-function splitPoint(root: Component, recurrenceId: string, zones: Zones): SplitPoint {
+const splitPoint = (root: Component, recurrenceId: string, zones: Zones): SplitPoint =>
+  withBudget({ left: EDIT_STEPS }, () => findSplitPoint(root, recurrenceId, zones));
+
+function findSplitPoint(root: Component, recurrenceId: string, zones: Zones): SplitPoint {
   const { master, overrides } = masterAndOverrides(root);
   const b = master ? bounds(master, zones) : null;
   if (!master || !b || !isSeries(master)) throw new CalendarNotFoundError('Occurrence not found');
   const key = ridKey(recurrenceId, b, zones);
   const target = typeof key === 'number' ? key : dateToMs(key);
-  const it = new ICAL.Event(master).iterator();
+  const it = walkFrom(master);
   let previous: Time | null = null;
   let n = 0;
   for (let next = it.next(); next && ++n <= MAX_ITERATIONS; next = it.next()) {
@@ -2241,7 +2352,8 @@ export function splitSeries(
   const next = parseRoot(ics);
   const nextZones = zonesOf(next, input.timezone);
   const uid = randomUUID();
-  seriesFrom(next, splitPoint(next, recurrenceId, nextZones), nextZones, uid);
+  const nextPoint = splitPoint(next, recurrenceId, nextZones);
+  withBudget({ left: EDIT_STEPS }, () => seriesFrom(next, nextPoint, nextZones, uid));
   editSeries(next, input, recurrenceId, nextZones, { asAttendee });
   endSeriesBefore(root, point, zones);
   return { before: root.toString(), after: next.toString(), uid };
@@ -2510,6 +2622,7 @@ export function validWireRule(rule: WireRule): boolean {
 
 function wireRuleOf(master: Component, b: Bounds, zones: Zones): WireRule | null {
   const rules = rulesOf(master);
+  if (rules.some(refusedRule)) return null;
   const rule = rules[0];
   // Not representable without changing what it means: several rules, RDATEs, BYSETPOS, BYMONTH... The web
   // opens such a series as "custom" and never rewrites it.
@@ -2658,7 +2771,7 @@ export function importPreview(ics: string): ImportPreview {
     if (!b || !Number.isFinite(b.startMs) || !Number.isFinite(b.endMs)) throw new Error('Unreadable start');
     const recurring = master ? isSeries(master) : false;
     // The first step of the walk the calendar does for every display: a rule that cannot take it is refused.
-    if (master && recurring) new ICAL.Event(master).iterator().next();
+    if (master && recurring) walkFrom(master).next();
     const uid = first.getFirstPropertyValue('uid');
     return {
       uid: uid ? String(uid) : null,

@@ -19029,6 +19029,9 @@
                       "items": {
                         "$ref": "#/components/schemas/Occurrence"
                       }
+                    },
+                    "truncated": {
+                      "type": "boolean"
                     }
                   },
                   "required": [

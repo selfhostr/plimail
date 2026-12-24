@@ -17,7 +17,7 @@
     "load": "node test/load/run.ts"
   },
   "dependencies": {
-    "@hono/node-server": "^2.1.11",
+    "@hono/node-server": "^2.1.13",
     "@huggingface/tokenizers": "0.2.0",
     "@plimail/calendar": "workspace:*",
     "@plimail/carddav": "workspace:*",
@@ -33,9 +33,9 @@
     "@simplewebauthn/server": "^14.1.0",
     "bcryptjs": "^3.0.3",
     "fast-xml-parser": "^5.12.1",
-    "hono": "^4.13.23",
+    "hono": "^4.13.26",
     "jpeg-js": "^0.4.4",
-    "kysely": "^0.29.9",
+    "kysely": "^0.29.10",
     "nodemailer": "^10.6.2",
     "onnxruntime-web": "1.21.0",
     "openpgp": "^6.3.2",
@@ -43,7 +43,7 @@
     "pdfjs-dist": "^6.5.438",
     "pngjs": "^7.0.0",
     "qrcode": "^1.5.4",
-    "ws": "^8.23.1",
+    "ws": "^8.23.4",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
     "zod": "^4.6.7"
   },

@@ -210,8 +210,8 @@ importers:
   apps/api:
     dependencies:
       '@hono/node-server':
-        specifier: ^2.1.11
-        version: 2.1.11(hono@4.13.23)
+        specifier: ^2.1.13
+        version: 2.1.13(hono@4.13.26)
       '@huggingface/tokenizers':
         specifier: 0.2.0
         version: 0.2.0
@@ -258,14 +258,14 @@ importers:
         specifier: ^5.12.1
         version: 5.12.1
       hono:
-        specifier: ^4.13.23
-        version: 4.13.23
+        specifier: ^4.13.26
+        version: 4.13.26
       jpeg-js:
         specifier: ^0.4.4
         version: 0.4.4
       kysely:
-        specifier: ^0.29.9
-        version: 0.29.9
+        specifier: ^0.29.10
+        version: 0.29.10
       nodemailer:
         specifier: ^10.6.2
         version: 10.6.2
@@ -288,8 +288,8 @@ importers:
         specifier: ^1.5.4
         version: 1.5.4
       ws:
-        specifier: ^8.23.1
-        version: 8.23.1
+        specifier: ^8.23.4
+        version: 8.23.4
       xlsx:
         specifier: https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz
         version: https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz
@@ -326,7 +326,7 @@ importers:
         version: 5.1.2(vitest@5.1.2)
       kysely-pglite-dialect:
         specifier: ^1.4.0
-        version: 1.4.0(@electric-sql/pglite@0.6.1)(kysely@0.29.9)
+        version: 1.4.0(@electric-sql/pglite@0.6.1)(kysely@0.29.10)
       pg:
         specifier: ^8.23.1
         version: 8.23.1
@@ -343,11 +343,11 @@ importers:
   apps/oauth-relay:
     dependencies:
       '@hono/node-server':
-        specifier: ^2.1.11
-        version: 2.1.11(hono@4.13.23)
+        specifier: ^2.1.13
+        version: 2.1.13(hono@4.13.26)
       hono:
-        specifier: ^4.13.23
-        version: 4.13.23
+        specifier: ^4.13.26
+        version: 4.13.26
     devDependencies:
       '@types/node':
         specifier: ^22.20.7
@@ -365,11 +365,11 @@ importers:
   apps/push-relay:
     dependencies:
       '@hono/node-server':
-        specifier: ^2.1.11
-        version: 2.1.11(hono@4.13.23)
+        specifier: ^2.1.13
+        version: 2.1.13(hono@4.13.26)
       hono:
-        specifier: ^4.13.23
-        version: 4.13.23
+        specifier: ^4.13.26
+        version: 4.13.26
     devDependencies:
       '@plimail/push':
         specifier: workspace:*
@@ -724,8 +724,8 @@ importers:
         specifier: ^2.2.1
         version: 2.2.1
       kysely:
-        specifier: ^0.29.9
-        version: 0.29.9
+        specifier: ^0.29.10
+        version: 0.29.10
     devDependencies:
       '@types/node':
         specifier: ^22.20.7
@@ -769,8 +769,8 @@ importers:
         version: 4.6.7
     devDependencies:
       '@hono/node-server':
-        specifier: ^2.1.11
-        version: 2.1.11(hono@4.13.23)
+        specifier: ^2.1.13
+        version: 2.1.13(hono@4.13.26)
       '@plimail/api':
         specifier: workspace:*
         version: link:../../apps/api
@@ -796,8 +796,8 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@napi-rs/canvas@1.2.1)(@noble/hashes@2.4.0))(msw@3.0.8(@types/node@22.20.7)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.4.0(@types/node@22.20.7)))(vite@8.4.0(@types/node@22.20.7))
       ws:
-        specifier: ^8.23.1
-        version: 8.23.1
+        specifier: ^8.23.4
+        version: 8.23.4
 
   packages/contract:
     dependencies:
@@ -824,8 +824,8 @@ importers:
         specifier: workspace:*
         version: link:../contract
       kysely:
-        specifier: ^0.29.9
-        version: 0.29.9
+        specifier: ^0.29.10
+        version: 0.29.10
       pg:
         specifier: ^8.23.1
         version: 8.23.1
@@ -844,7 +844,7 @@ importers:
         version: 8.23.1
       kysely-codegen:
         specifier: ^0.20.0
-        version: 0.20.0(kysely@0.29.9)(pg@8.23.1)(typescript@7.0.2)
+        version: 0.20.0(kysely@0.29.10)(pg@8.23.1)(typescript@7.0.2)
       typescript:
         specifier: ^7.0.2
         version: 7.0.2
@@ -870,8 +870,8 @@ importers:
         specifier: ^2.12.2
         version: 2.12.2
       kysely:
-        specifier: ^0.29.9
-        version: 0.29.9
+        specifier: ^0.29.10
+        version: 0.29.10
       re2js:
         specifier: ^2.10.0
         version: 2.10.0
@@ -904,8 +904,8 @@ importers:
         specifier: workspace:*
         version: link:../mime
       kysely:
-        specifier: ^0.29.9
-        version: 0.29.9
+        specifier: ^0.29.10
+        version: 0.29.10
     devDependencies:
       '@plimail/lab':
         specifier: workspace:*
@@ -926,8 +926,8 @@ importers:
         specifier: workspace:*
         version: link:../core
       kysely:
-        specifier: ^0.29.9
-        version: 0.29.9
+        specifier: ^0.29.10
+        version: 0.29.10
       parse5:
         specifier: ^8.1.1
         version: 8.1.1
@@ -972,8 +972,8 @@ importers:
         specifier: workspace:*
         version: link:../core
       kysely:
-        specifier: ^0.29.9
-        version: 0.29.9
+        specifier: ^0.29.10
+        version: 0.29.10
       web-push:
         specifier: ^4.0.0
         version: 4.0.0(supports-color@7.2.0)
@@ -1028,8 +1028,8 @@ importers:
         specifier: workspace:*
         version: link:../core
       kysely:
-        specifier: ^0.29.9
-        version: 0.29.9
+        specifier: ^0.29.10
+        version: 0.29.10
       nodemailer:
         specifier: ^10.6.2
         version: 10.6.2
@@ -1312,8 +1312,8 @@ packages:
   '@hexagon/base64@1.1.28':
     resolution: {integrity: sha512-lhqDEAvWixy3bZ+UOYbPwUbBkwBq5C1LAJ/xPC8Oi+lL54oyakv/npbA0aU2hgCsx/1NUd4IBvV03+aUBWxerw==}
 
-  '@hono/node-server@2.1.11':
-    resolution: {integrity: sha512-KzKz9vl4vvr1vgLHamj+g5uonbrj5NwAdO3yzOS6cd2HjALVeOgTgeZOyAzNxejbkfOOPIcvuf/Tg8l1pEFLog==}
+  '@hono/node-server@2.1.13':
+    resolution: {integrity: sha512-/GunSCimhJKMmv3jREzs5qk1DlWxjETtyxlqsQBSEsG7LUUeVpD2VEwrDsCqU4jdedRodnhJpOHW/64iugnQiw==}
     engines: {node: '>=20'}
     peerDependencies:
       hono: ^4 || ^5.0.0-0
@@ -2684,8 +2684,8 @@ packages:
   headers-polyfill@5.0.1:
     resolution: {integrity: sha512-1TJ6Fih/b8h5TIcv+1+Hw0PDQWJTKDKzFZzcKOiW1wJza3XoAQlkCuXLbymPYB8+ZQyw8mHvdw560e8zVFIWyA==}
 
-  hono@4.13.23:
-    resolution: {integrity: sha512-OS90dj7dcsftEEWCOef8jRbnHE5lbrOq0hNRqjSyPsOnaGZvvfof1KS05hQNb4kUOCfDq1mG3PmHoX37DMnHQg==}
+  hono@4.13.26:
+    resolution: {integrity: sha512-VHFrQfA69ha3J0bpxZ0P0GgoKVv6vMH6kmhYC5jmWfRrDt3z5GspR7UrCSyDAc63reI9VvsfdWvPUXjzNU3xYQ==}
     engines: {node: '>=16.9.0'}
 
   hookable@6.1.2:
@@ -2867,8 +2867,8 @@ packages:
       '@electric-sql/pglite': ^0.2.0 || ^0.3.0 || ^0.4.0 || ^0.5.0
       kysely: '>=0.23.0'
 
-  kysely@0.29.9:
-    resolution: {integrity: sha512-K48ErswC3MlIcBqR0pYIIEl+n9rIgwxgzaM1FxKHMXn7egxr1NHj7bCeF98mXl9A3/QoL5I7mo5S/mLXgeDgGA==}
+  kysely@0.29.10:
+    resolution: {integrity: sha512-iA90P/U8gpUd2LNn3rm4Y+aZnOdBkN+AWzHHgBPe8tVNC3BtOvmMY1uYngwFSK/bZ71a9b6EXY8hoEwAt2rgNA==}
     engines: {node: '>=22.0.0'}
 
   launder@1.7.2:
@@ -3825,8 +3825,8 @@ packages:
     resolution: {integrity: sha512-42AtmgqjV+X1VpdOfyTGOYRi0/zsoLqtXQckTmqTeybT+BDIbM/Guxo7x3pE2vtpr1ok6xRqM9OpBe+Jyoqyww==}
     engines: {node: '>=18'}
 
-  ws@8.23.1:
-    resolution: {integrity: sha512-1rzWDSN0NOi3tpwgHsQExjWRoKUGtjCkJ2gZRaaRtzhYLboMytOI9pj9PU7yCgY37auqdd4OyLofZDbkeuZmPA==}
+  ws@8.23.4:
+    resolution: {integrity: sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==}
     engines: {node: '>=10.0.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -4101,9 +4101,9 @@ snapshots:
 
   '@hexagon/base64@1.1.28': {}
 
-  '@hono/node-server@2.1.11(hono@4.13.23)':
+  '@hono/node-server@2.1.13(hono@4.13.26)':
     dependencies:
-      hono: 4.13.23
+      hono: 4.13.26
 
   '@huggingface/tokenizers@0.2.0': {}
 
@@ -5299,7 +5299,7 @@ snapshots:
       '@types/set-cookie-parser': 2.4.10
       set-cookie-parser: 3.2.3
 
-  hono@4.13.23: {}
+  hono@4.13.26: {}
 
   hookable@6.1.2: {}
 
@@ -5447,14 +5447,14 @@ snapshots:
       jwa: 2.0.1
       safe-buffer: 5.2.1
 
-  kysely-codegen@0.20.0(kysely@0.29.9)(pg@8.23.1)(typescript@7.0.2):
+  kysely-codegen@0.20.0(kysely@0.29.10)(pg@8.23.1)(typescript@7.0.2):
     dependencies:
       chalk: 4.1.2
       cosmiconfig: 9.0.2(typescript@7.0.2)
       diff: 8.0.4
       dotenv: 17.4.2
       dotenv-expand: 12.0.3
-      kysely: 0.29.9
+      kysely: 0.29.10
       micromatch: 4.0.8
       minimist: 1.2.8
       pluralize: 8.0.0
@@ -5464,12 +5464,12 @@ snapshots:
     transitivePeerDependencies:
       - typescript
 
-  kysely-pglite-dialect@1.4.0(@electric-sql/pglite@0.6.1)(kysely@0.29.9):
+  kysely-pglite-dialect@1.4.0(@electric-sql/pglite@0.6.1)(kysely@0.29.10):
     dependencies:
       '@electric-sql/pglite': 0.6.1
-      kysely: 0.29.9
+      kysely: 0.29.10
 
-  kysely@0.29.9: {}
+  kysely@0.29.10: {}
 
   launder@1.7.2:
     dependencies:
@@ -6394,7 +6394,7 @@ snapshots:
       string-width: 7.2.0
       strip-ansi: 7.2.0
 
-  ws@8.23.1: {}
+  ws@8.23.4: {}
 
   xlsx@https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz: {}
 

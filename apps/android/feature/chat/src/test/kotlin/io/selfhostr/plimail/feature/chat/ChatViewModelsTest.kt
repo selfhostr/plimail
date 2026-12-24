@@ -409,7 +409,8 @@ class ChatThreadViewModelTest {
         routes.on(messages, 200, page(message("m9", 9, OMAR, "Omar", "Salut", reactions = """[{"emoji":"👍","count":1,"me":false}]""")))
         val add = "PUT /api/chat/conversations/$TEAM/messages/m9/reactions/%F0%9F%91%8D"
         val remove = "DELETE /api/chat/conversations/$TEAM/messages/m9/reactions/%F0%9F%91%8D"
-        routes.on(add, 200, """{"reactions":[{"emoji":"👍","count":2,"me":true}]}""")
+        // Somebody else reacted meanwhile: the answer is not the optimistic count, so it can be waited for.
+        routes.on(add, 200, """{"reactions":[{"emoji":"👍","count":3,"me":true}]}""")
         routes.on(remove, 200, """{"reactions":[{"emoji":"👍","count":1,"me":false}]}""")
         val vm = vm()
         vm.sync()
@@ -418,8 +419,7 @@ class ChatThreadViewModelTest {
         vm.toggleReaction("m9", "👍")
         // Before the answer: the optimistic count.
         assertEquals(listOf(ChatReaction("👍", 2, true)), vm.state.value.messages.single().reactions)
-        routes.awaitCalls(add)
-        vm.state.until { !it.messages.single().reactions.single().let { r -> r.count != 2 || !r.me } }
+        vm.state.until { it.messages.single().reactions.single().let { r -> r.count == 3 && r.me } }
 
         vm.toggleReaction("m9", "👍")
         routes.awaitCalls(remove)

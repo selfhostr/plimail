@@ -77,7 +77,10 @@ import kotlin.math.roundToInt
 
 /** The text of a [ToastText], from the strings of the module that posted it. */
 @Composable
-fun ToastText.resolve(): String = if (count > 1 && many != 0) stringResource(many, count) else stringResource(res)
+fun ToastText.resolve(): String {
+    val text = if (count > 1 && many != 0) stringResource(many, count) else stringResource(res)
+    return subject?.let { stringResource(R.string.toast_about, it, text) } ?: text
+}
 
 /** Space between the toast and the bar under it (or the bottom of the screen): the floating button's own margin. */
 private val ToastLift = 16.dp

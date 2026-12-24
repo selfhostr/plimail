@@ -279,7 +279,7 @@ class ReadViewModelTest {
             assertEquals(setOf(MESSAGE), undo.hidden.value)
             assertTrue(undo.toast.value!!.undoable)
             until { undo.toast.value?.undoable == false }
-            assertEquals(ToastText(R.string.read_notice_no_archive), undo.toast.value!!.text)
+            assertEquals(R.string.read_notice_no_archive, undo.toast.value!!.text.res)
             assertEquals("""{"ids":["$MESSAGE"]}""", routes.calls("POST /api/mail/messages/bulk-archive").single().body.readUtf8())
         }
     }
@@ -327,7 +327,7 @@ class ReadViewModelTest {
             vm.delete()
             assertEquals(ReadEvent.Close, awaitItem())
             until { undo.toast.value?.undoable == false }
-            assertEquals(ToastText(R.string.read_notice_no_trash), undo.toast.value!!.text)
+            assertEquals(R.string.read_notice_no_trash, undo.toast.value!!.text.res)
         }
     }
 
@@ -354,7 +354,7 @@ class ReadViewModelTest {
             vm.markSpam()
             assertEquals(ReadEvent.Close, awaitItem())
             until { undo.toast.value?.undoable == false }
-            assertEquals(ToastText(R.string.read_notice_no_junk), undo.toast.value!!.text)
+            assertEquals(R.string.read_notice_no_junk, undo.toast.value!!.text.res)
         }
     }
 
@@ -548,7 +548,7 @@ class ReadViewModelTest {
             vm.delete()
             assertEquals(ReadEvent.Close, awaitItem())
             until { undo.toast.value?.undoable == false }
-            assertEquals(ToastText(R.string.read_notice_failed), undo.toast.value!!.text)
+            assertEquals(R.string.read_notice_failed, undo.toast.value!!.text.res)
         }
     }
 
@@ -594,7 +594,7 @@ class ReadViewModelTest {
             vm.moveToAccount(OTHER_ACCOUNT, "Famille")
             assertEquals(ReadEvent.Close, awaitItem())
             until { undo.toast.value?.undoable == false }
-            assertEquals(ToastText(R.string.read_notice_move_copied), undo.toast.value!!.text)
+            assertEquals(R.string.read_notice_move_copied, undo.toast.value!!.text.res)
         }
     }
 

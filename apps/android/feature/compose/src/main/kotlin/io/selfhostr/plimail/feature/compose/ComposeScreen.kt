@@ -714,7 +714,13 @@ private fun BottomBar(state: ComposeUiState, actions: ComposeActions) {
         when (val phase = state.phase) {
             is SendPhase.Held -> HeldBar(stringResource(R.string.compose_held, phase.secondsLeft), actions::undo)
             is SendPhase.Scheduled -> HeldBar(stringResource(R.string.compose_scheduled, scheduleLabel(phase.at, h24 = uses24Hour())), null)
-            SendPhase.Sending, SendPhase.Delivering, SendPhase.Sent -> HeldBar(stringResource(R.string.compose_sending), null)
+            SendPhase.Delivering -> when (state.waiting) {
+                0 -> HeldBar(stringResource(R.string.compose_sending), null)
+                1 -> HeldBar(stringResource(R.string.compose_waiting), null)
+                // After a minute: the send goes on without this screen, which may be closed.
+                else -> HeldBar(stringResource(R.string.compose_waiting_long), actions::cancel, stringResource(R.string.compose_leave))
+            }
+            SendPhase.Sending, SendPhase.Sent -> HeldBar(stringResource(R.string.compose_sending), null)
             else -> Row(
                 modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -732,7 +738,7 @@ private fun BottomBar(state: ComposeUiState, actions: ComposeActions) {
 }
 
 @Composable
-private fun HeldBar(text: String, onUndo: (() -> Unit)?) {
+private fun HeldBar(text: String, onUndo: (() -> Unit)?, action: String = stringResource(R.string.compose_undo)) {
     val colors = PlimailTheme.colors
     Row(
         modifier = Modifier.fillMaxWidth().navigationBarsPadding().heightIn(min = 60.dp).padding(horizontal = Space.s8)
@@ -742,7 +748,7 @@ private fun HeldBar(text: String, onUndo: (() -> Unit)?) {
         Text(text, modifier = Modifier.weight(1f), color = colors.ink, style = TextStyle(fontSize = FontSize.lg))
         if (onUndo != null) {
             TextButton(onClick = onUndo, modifier = Modifier.heightIn(min = Size.touch)) {
-                Text(stringResource(R.string.compose_undo), color = colors.info, style = TextStyle(fontSize = FontSize.input, fontWeight = FontWeight.SemiBold))
+                Text(action, color = colors.info, style = TextStyle(fontSize = FontSize.input, fontWeight = FontWeight.SemiBold))
             }
         }
     }

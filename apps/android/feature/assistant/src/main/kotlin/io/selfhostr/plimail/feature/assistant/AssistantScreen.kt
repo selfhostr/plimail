@@ -37,6 +37,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -70,6 +71,7 @@ interface AssistantActions {
     fun askDeleteAll(ask: Boolean) {}
     fun deleteAll() {}
     fun openMessage(id: String) {}
+    fun allowOtherMails() {}
 }
 
 @Composable
@@ -89,6 +91,7 @@ fun AssistantRoute(onBack: () -> Unit, onOpenMessage: (String) -> Unit, viewMode
         override fun askDeleteAll(ask: Boolean) = viewModel.askDeleteAll(ask)
         override fun deleteAll() = viewModel.deleteAll()
         override fun openMessage(id: String) = onOpenMessage(id)
+        override fun allowOtherMails() = viewModel.allowOtherMails()
     }
     AssistantScreen(state, actions, onBack)
 }
@@ -167,7 +170,10 @@ private fun Chat(state: AssistantUiState, actions: AssistantActions, onBack: () 
             if (state.turns.isEmpty()) {
                 item { Text(stringResource(R.string.assistant_intro), color = colors.ink2, style = TextStyle(fontSize = FontSize.lg)) }
             }
-            items(state.turns.size) { index -> Turn(state.turns[index], running = state.running && index == state.turns.lastIndex, actions) }
+            items(state.turns.size) { index ->
+                val isLast = index == state.turns.lastIndex
+                Turn(state.turns[index], running = state.running && isLast, last = isLast, actions)
+            }
             state.failure?.let { item { Text(stringResource(it.text()), color = colors.warningInk, style = TextStyle(fontSize = FontSize.base)) } }
             item { Box(Modifier.size(1.dp)) }
         }
@@ -176,7 +182,7 @@ private fun Chat(state: AssistantUiState, actions: AssistantActions, onBack: () 
 }
 
 @Composable
-private fun Turn(turn: ChatTurn, running: Boolean, actions: AssistantActions) {
+private fun Turn(turn: ChatTurn, running: Boolean, last: Boolean, actions: AssistantActions) {
     val colors = PlimailTheme.colors
     Column(verticalArrangement = Arrangement.spacedBy(Space.s3), modifier = Modifier.fillMaxWidth()) {
         Box(modifier = Modifier.fillMaxWidth(), contentAlignment = if (turn.fromUser) Alignment.CenterEnd else Alignment.CenterStart) {
@@ -192,7 +198,39 @@ private fun Turn(turn: ChatTurn, running: Boolean, actions: AssistantActions) {
         turn.searches.forEach {
             Text(stringResource(R.string.assistant_searched, it), color = colors.ink2, style = TextStyle(fontSize = FontSize.md))
         }
+        // Beside the searches: the mails it opened by itself, each once, a tap opens the mail.
+        turn.reads.forEach { mail ->
+            Text(
+                stringResource(R.string.assistant_read, mail.subject?.takeIf { it.isNotBlank() } ?: stringResource(R.string.assistant_no_subject)),
+                modifier = Modifier.fillMaxWidth().heightIn(min = Size.touch).clickable(role = Role.Button) { actions.openMessage(mail.id) }
+                    .padding(vertical = Space.s3),
+                color = colors.info, style = TextStyle(fontSize = FontSize.md), maxLines = 2, overflow = TextOverflow.Ellipsis,
+            )
+        }
         if (turn.found.isNotEmpty()) Found(turn.found, actions::openMessage)
+        if (last && !running) turn.asks?.let { OtherMails(it, actions::allowOtherMails) }
+    }
+}
+
+/** The assistant wanted to look at other mails, with a stranger's text in front of it: the person says whether it may. */
+@Composable
+private fun OtherMails(asks: OtherMailsAsk, onAllow: () -> Unit) {
+    val colors = PlimailTheme.colors
+    val wanted = asks.searches.map { "« $it »" } + listOfNotNull(
+        when (asks.inbox) {
+            "unread" -> stringResource(R.string.assistant_inbox_unread)
+            "waiting" -> stringResource(R.string.assistant_inbox_waiting)
+            else -> null
+        },
+    )
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            stringResource(R.string.assistant_other_mails, wanted.joinToString(", ")),
+            color = colors.ink2, style = TextStyle(fontSize = FontSize.md),
+        )
+        TextButton(onClick = onAllow, modifier = Modifier.heightIn(min = Size.touch)) {
+            Text(stringResource(R.string.assistant_search_toggle), color = colors.info)
+        }
     }
 }
 

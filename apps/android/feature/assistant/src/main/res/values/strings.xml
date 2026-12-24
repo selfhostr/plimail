@@ -9,6 +9,11 @@
     <string name="assistant_new">Nouvelle conversation</string>
     <string name="assistant_history">Historique</string>
     <string name="assistant_searched">Recherche : %1$s</string>
+    <!-- The same words as the web (screens/ai/strings.ts). -->
+    <string name="assistant_read">Lu : %1$s</string>
+    <string name="assistant_other_mails">L’assistant voudrait aussi chercher dans vos autres mails : %1$s.</string>
+    <string name="assistant_inbox_unread">Mails non lus</string>
+    <string name="assistant_inbox_waiting">Mails sans réponse</string>
     <string name="assistant_found_one">1 mail trouvé</string>
     <string name="assistant_found_many">%1$d mails trouvés</string>
     <string name="assistant_unknown_sender">(expéditeur inconnu)</string>

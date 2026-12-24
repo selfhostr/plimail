@@ -6,21 +6,37 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
  * What a toast says, in the strings of the module that posts it: [res] for one item, [many] (with `%1$d`) for
  * [count] above one. Two strings rather than plurals: the single case has no number, which lint refuses.
+ * [subject]: the mail it is about, put before the text (« Objet » : text) when a toast is told after the person
+ * has left the screen, so that it is known which mail it is.
  */
-data class ToastText(@StringRes val res: Int, @StringRes val many: Int = 0, val count: Int = 1)
+data class ToastText(@StringRes val res: Int, @StringRes val many: Int = 0, val count: Int = 1, val subject: String? = null)
+
+/** The subject as a toast quotes it: one line, short; null when the mail has none worth quoting. */
+fun String?.forToast(): String? {
+    val line = this?.replace(Regex("\\s+"), " ")?.trim().orEmpty()
+    if (line.isEmpty()) return null
+    return if (line.length <= SUBJECT_MAX) line else line.take(SUBJECT_MAX - 1).trimEnd() + "…"
+}
+
+private const val SUBJECT_MAX = 60
 
 /** The toast on screen. [undoable]: it offers « Annuler » for [durationMs]. */
 data class ActionToast(val id: Long, val text: ToastText, val undoable: Boolean, val durationMs: Long)
@@ -36,7 +52,7 @@ data class ActionToast(val id: Long, val text: ToastText, val undoable: Boolean,
  * taking a move back afterwards would mean finding it again: holding it is simpler and safer.
  */
 @Singleton
-class UndoCenter(private val scope: CoroutineScope, val windowMs: Long) {
+class UndoCenter(private val scope: CoroutineScope, val windowMs: Long, private val slowMs: Long = SLOW_MS) {
     @Inject
     constructor() : this(CoroutineScope(SupervisorJob() + Dispatchers.IO), UNDO_MS)
 
@@ -51,9 +67,19 @@ class UndoCenter(private val scope: CoroutineScope, val windowMs: Long) {
     @Volatile
     var timeout: (baseMs: Long, undoable: Boolean) -> Long = { base, _ -> base }
 
+    /**
+     * Whether the person is looking at the app (set by the application). What happens while they are not is not told
+     * at once to nobody: [tellLater] keeps it for their next opening.
+     */
+    @Volatile
+    var visible: () -> Boolean = { true }
+
     private val lock = Any()
     private var slot: Slot? = null
     private var nextId = 1L
+
+    /** What was refused while the person was away: told once, at their next opening ([tellMissed]). */
+    private val missed = ArrayList<ToastText>()
 
     private val _toast = MutableStateFlow<ActionToast?>(null)
 
@@ -70,6 +96,55 @@ class UndoCenter(private val scope: CoroutineScope, val windowMs: Long) {
 
     /** A toast without « Annuler » (what happened, or why an action failed). */
     fun inform(text: ToastText) = replace(text, undo = null, held = null, durationMs = timeout(INFO_MS, false))
+
+    /**
+     * Something the person must know, that may come when they are not there (a refusal after a long wait): told now when
+     * they are in the app, else kept and told once at their next opening. A line of its own, longer than [inform].
+     */
+    fun tellLater(text: ToastText) {
+        if (visible()) {
+            replace(text, undo = null, held = null, durationMs = timeout(LATE_MS, false))
+        } else {
+            synchronized(lock) { if (missed.size < MISSED_MAX) missed += text }
+        }
+    }
+
+    /** The app is in front again: what [tellLater] kept is told, once, in one toast. */
+    fun tellMissed() {
+        val told = synchronized(lock) { missed.toList().also { missed.clear() } }
+        when {
+            told.isEmpty() -> Unit
+            told.size == 1 -> replace(told[0], undo = null, held = null, durationMs = timeout(LATE_MS, false))
+            else -> replace(ToastText(R.string.toast_missed_many, R.string.toast_missed_many, told.size), undo = null, held = null, durationMs = timeout(LATE_MS, false))
+        }
+    }
+
+    /**
+     * Runs [block]; when the server has not answered after [slowMs] and the person is looking, says so once, as long as
+     * nothing they can take back is on screen. The line goes when the answer comes.
+     */
+    suspend fun <T> awaiting(block: suspend () -> T): T = coroutineScope {
+        val shown = AtomicLong(0)
+        val timer = launch {
+            delay(slowMs)
+            if (visible()) {
+                synchronized(lock) {
+                    if (slot?.toast?.undoable != true) {
+                        val toast = ActionToast(nextId++, ToastText(R.string.toast_slow), undoable = false, durationMs = timeout(LATE_MS, false))
+                        install(Slot(toast, undo = null, held = null))
+                        shown.set(toast.id)
+                    }
+                }
+            }
+        }
+        try {
+            block()
+        } finally {
+            // Joined, so that a line set at this very moment is seen below.
+            withContext(NonCancellable) { timer.cancelAndJoin() }
+            shown.get().takeIf { it != 0L }?.let(::dismiss)
+        }
+    }
 
     /**
      * An action held back: [ids] are hidden at once, [commit] runs after the window (or sooner, see the
@@ -166,6 +241,7 @@ class UndoCenter(private val scope: CoroutineScope, val windowMs: Long) {
             val s = slot
             slot = null
             _toast.value = null
+            missed.clear()
             s?.held
         }
         held?.timer?.cancel()
@@ -188,7 +264,7 @@ class UndoCenter(private val scope: CoroutineScope, val windowMs: Long) {
         held.timer.cancel()
         scope.launch {
             try {
-                held.commit()
+                awaiting { held.commit() }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -205,5 +281,14 @@ class UndoCenter(private val scope: CoroutineScope, val windowMs: Long) {
 
         /** How long a toast without « Annuler » stays. */
         const val INFO_MS = 4_000L
+
+        /** How long the server may take before the person is told that it has not answered yet. */
+        const val SLOW_MS = 5_000L
+
+        /** How long a toast stays that says what a long wait ended in. */
+        const val LATE_MS = 8_000L
+
+        /** Things told at the next opening, at most: the older ones are no news any more. */
+        const val MISSED_MAX = 5
     }
 }

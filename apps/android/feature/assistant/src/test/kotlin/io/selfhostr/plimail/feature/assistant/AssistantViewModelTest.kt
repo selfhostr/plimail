@@ -274,4 +274,46 @@ class AssistantViewModelTest {
         until("loaded") { it.history?.items != null }
         assertFalse(vm.state.value.history!!.failed)
     }
+
+    @Test
+    fun `a mail the assistant reads is a line once, is kept with the conversation, and a look at the calendar is none`() {
+        onStream(
+            "event: search\ndata: {\"query\":\"facture\"}\n\n" +
+                "event: read\ndata: {\"message\":$FOUND}\n\n" +
+                "event: read\ndata: {\"calendar\":{\"from\":\"2026-12-24\",\"to\":\"2026-12-30\"}}\n\n" +
+                "event: read\ndata: {\"message\":$FOUND}\n\n" +
+                "event: delta\ndata: {\"text\":\"Voici.\"}\n\nevent: done\ndata: {}\n\n",
+        )
+        on("POST /api/ai/conversations", 200, conversation("c1"))
+        vm.setDraft("Ma facture")
+        vm.send()
+        until("answer") { !it.running && it.conversationId == "c1" }
+        val turn = vm.state.value.turns.last()
+        assertEquals(listOf("m1"), turn.reads.map { it.id })
+        assertEquals("Facture novembre", turn.reads.single().subject)
+        val stored = json(sent("POST /api/ai/conversations").single())["messages"]!!.jsonArray.last().jsonObject
+        assertEquals("m1", stored["reads"]!!.jsonArray.single().jsonObject["message"]!!.jsonObject["id"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `what the assistant may not look up is asked, and the same question goes again with other mails allowed`() {
+        onStream("event: delta\ndata: {\"text\":\"Je ne peux pas.\"}\n\nevent: ask\ndata: {\"searches\":[\"from:marc devis\"]}\n\nevent: done\ndata: {}\n\n")
+        onStream(answer)
+        on("POST /api/ai/conversations", 200, conversation("c1"))
+        on("PUT /api/ai/conversations/c1", 200, conversation("c1"))
+        vm.setDraft("Retrouve le devis de Marc")
+        vm.send()
+        until("first answer") { !it.running && it.turns.last().asks != null }
+        assertEquals(OtherMailsAsk(listOf("from:marc devis"), null), vm.state.value.turns.last().asks)
+        assertNull(json(sent("POST /api/ai/chat").single())["context"]!!.jsonObject["otherMails"])
+
+        vm.allowOtherMails()
+        until("second answer") { !it.running && sent("POST /api/ai/chat").size == 2 && it.turns.last().text == "Voici la facture." }
+        val again = json(sent("POST /api/ai/chat").last())
+        assertTrue(again["context"]!!.jsonObject["otherMails"]!!.jsonPrimitive.boolean)
+        // The question once, without the first answer.
+        assertEquals(listOf("user"), again["messages"]!!.jsonArray.map { it.jsonObject["role"]!!.jsonPrimitive.content })
+        assertEquals(2, vm.state.value.turns.size)
+        assertNull(vm.state.value.turns.last().asks)
+    }
 }

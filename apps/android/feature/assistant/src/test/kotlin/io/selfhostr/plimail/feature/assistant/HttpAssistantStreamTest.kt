@@ -10,10 +10,13 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import okhttp3.mockwebserver.MockResponse
 import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.util.concurrent.TimeUnit
@@ -69,5 +72,37 @@ class HttpAssistantStreamTest {
         main.scheduler.advanceUntilIdle()
         assertTrue(job.isCompleted)
         assertTrue(ended is CancellationException, "ended with $ended")
+    }
+
+    private fun body() = AiChatBody(
+        messages = listOf(AiChatMessage(AiChatRole.USER, "Bonjour")),
+        context = AiChatContext(draft = null, replyTo = null, message = null, search = true),
+    )
+
+    @Test
+    fun `the mails the model reads and what it asks to look up come in order, and a look it cannot say is left out`() {
+        val message = """{"id":"m1","accountId":"a1","folder":"INBOX","subject":"Devis 2027","fromName":"Luc","fromEmail":"luc@exemple.ch","date":null,"snippet":null,"isRead":true,"hasAttachments":false}"""
+        mock.server.enqueue(
+            MockResponse().setResponseCode(200).setHeader("Content-Type", "text/event-stream").setBody(
+                "event: search\ndata: {\"query\":\"devis\"}\n\n" +
+                    "event: read\ndata: {\"message\":$message}\n\n" +
+                    // A look of a later server: the line is left out, the answer goes on.
+                    "event: read\ndata: {\"inbox\":\"unseen\"}\n\n" +
+                    "event: read\ndata: {\"calendar\":{\"from\":\"2026-12-24\",\"to\":\"2026-12-30\"}}\n\n" +
+                    "event: delta\ndata: {\"text\":\"Voici\"}\n\n" +
+                    "event: ask\ndata: {\"searches\":[\"from:marc devis\"],\"inbox\":\"unread\"}\n\n" +
+                    "event: ask\ndata: {\"searches\":[]}\n\n" +
+                    "event: done\ndata: {}\n\n",
+            ),
+        )
+        val events = kotlinx.coroutines.runBlocking { stream.chat(body()).toList() }
+        assertEquals(ChatEvent.Search("devis"), events[0])
+        val read = events[1] as ChatEvent.Read
+        assertEquals("Devis 2027", read.read.message!!.subject)
+        // The calendar look reads as it is, with no mail in it.
+        assertNull((events[2] as ChatEvent.Read).read.message)
+        assertEquals(ChatEvent.Delta("Voici"), events[3])
+        assertEquals(ChatEvent.Ask(listOf("from:marc devis"), "unread"), events[4])
+        assertEquals(5, events.size)
     }
 }

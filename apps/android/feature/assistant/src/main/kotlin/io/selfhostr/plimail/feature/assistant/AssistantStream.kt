@@ -6,6 +6,7 @@ import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import io.selfhostr.plimail.api.models.AiChatBody
 import io.selfhostr.plimail.api.models.AiFoundMessage
+import io.selfhostr.plimail.api.models.AiRead
 import io.selfhostr.plimail.api.models.AiResult
 import io.selfhostr.plimail.api.models.AiRunBody
 import io.selfhostr.plimail.api.models.SseDelta
@@ -15,6 +16,7 @@ import io.selfhostr.plimail.core.network.ApiException
 import io.selfhostr.plimail.core.network.ErrorPayload
 import io.selfhostr.plimail.core.network.PlimailHttp
 import io.selfhostr.plimail.core.network.ServerUrlInterceptor
+import io.selfhostr.plimail.core.network.decodeLenient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.awaitCancellation
@@ -24,6 +26,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.MediaType.Companion.toMediaType
@@ -34,11 +37,20 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 
-/** What the chat stream says, in order: pieces of the answer, the searches the model runs, the mails it found. */
+/**
+ * What the chat stream says, in order: pieces of the answer, the searches the model runs, the mails it reads or finds, and
+ * what it wanted to look up in other mails and may not without the person ([Ask]).
+ */
 sealed interface ChatEvent {
     data class Delta(val text: String) : ChatEvent
     data class Search(val query: String) : ChatEvent
+
+    /** `event: read`: what the model reads as it does (a mail, a part of the calendar, ...), as the contract's `SseRead`. */
+    data class Read(val read: AiRead) : ChatEvent
     data class Found(val messages: List<AiFoundMessage>) : ChatEvent
+
+    /** `event: ask` (`SseAsk`): the searches (and the inbox list, `unread` or `waiting`) to allow for this question. */
+    data class Ask(val searches: List<String>, val inbox: String?) : ChatEvent
 }
 
 /** The assistant's conversation (`ai.chat`). */
@@ -78,9 +90,12 @@ class HttpAssistantStream @Inject constructor(client: OkHttpClient) : AssistantS
     override fun chat(body: AiChatBody): Flow<ChatEvent> =
         sse("chat", "text/event-stream", PlimailHttp.requestJson.encodeToString(AiChatBody.serializer(), body), json = null) { event, payload ->
             when (event) {
-                "delta" -> PlimailHttp.json.decodeFromString<SseDelta>(payload).text.takeIf { it.isNotEmpty() }?.let { send(ChatEvent.Delta(it)) }
-                "search" -> send(ChatEvent.Search(PlimailHttp.json.decodeFromString<SseSearch>(payload).query))
-                "found" -> send(ChatEvent.Found(PlimailHttp.json.decodeFromString<SseFound>(payload).messages))
+                "delta" -> PlimailHttp.json.decodeLenient<SseDelta>(payload).text.takeIf { it.isNotEmpty() }?.let { send(ChatEvent.Delta(it)) }
+                "search" -> send(ChatEvent.Search(PlimailHttp.json.decodeLenient<SseSearch>(payload).query))
+                // What a later server adds to a read it can say (a new kind of look) is no failure: the line is left out.
+                "read" -> runCatching { PlimailHttp.json.decodeLenient<AiRead>(payload) }.getOrNull()?.let { send(ChatEvent.Read(it)) }
+                "found" -> send(ChatEvent.Found(PlimailHttp.json.decodeLenient<SseFound>(payload).messages))
+                "ask" -> askOf(payload)?.let { send(it) }
                 "done" -> return@sse true
             }
             false
@@ -91,15 +106,15 @@ class HttpAssistantStream @Inject constructor(client: OkHttpClient) : AssistantS
         "text/event-stream, application/json",
         PlimailHttp.requestJson.encodeToString(AiRunBody.serializer(), body),
         json = { text ->
-            val result = PlimailHttp.json.decodeFromString<AiResult>(text)
+            val result = PlimailHttp.json.decodeLenient<AiResult>(text)
             if (result.text.isNotEmpty()) send(RunEvent.Delta(result.text))
             send(RunEvent.Result(result))
         },
     ) { event, payload ->
         when (event) {
-            "delta" -> PlimailHttp.json.decodeFromString<SseDelta>(payload).text.takeIf { it.isNotEmpty() }?.let { send(RunEvent.Delta(it)) }
+            "delta" -> PlimailHttp.json.decodeLenient<SseDelta>(payload).text.takeIf { it.isNotEmpty() }?.let { send(RunEvent.Delta(it)) }
             "result" -> {
-                send(RunEvent.Result(PlimailHttp.json.decodeFromString<AiResult>(payload)))
+                send(RunEvent.Result(PlimailHttp.json.decodeLenient<AiResult>(payload)))
                 return@sse true
             }
         }
@@ -183,6 +198,14 @@ class HttpAssistantStream @Inject constructor(client: OkHttpClient) : AssistantS
 
     private companion object {
         val JSON = "application/json".toMediaType()
+
+        /** The `ask` event, read by hand: not a schema of the spec the client is generated from. Nothing to ask for: null. */
+        fun askOf(payload: String): ChatEvent.Ask? {
+            val o = runCatching { PlimailHttp.json.decodeFromString<JsonObject>(payload) }.getOrNull() ?: return null
+            val searches = (o["searches"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }
+            val inbox = (o["inbox"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it == "unread" || it == "waiting" }
+            return if (searches.isEmpty() && inbox == null) null else ChatEvent.Ask(searches, inbox)
+        }
     }
 }
 

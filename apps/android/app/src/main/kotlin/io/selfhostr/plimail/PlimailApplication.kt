@@ -88,12 +88,15 @@ class PlimailApplication : Application() {
         // What other apps shared: at a sign-out it waits for the same account, never seen nor sent by another; and the direct share.
         ShareWork.follow(this, sessions.state, scope)
         ShareShortcuts.follow(this, sessions, appLock, push, recentChats, scope)
+        // What a long wait ended in while nobody looked is kept, and told at the next opening.
+        undo.visible = { screen.now }
         // The whole app (not one screen, not a rotation) going to the background and back.
         ProcessLifecycleOwner.get().lifecycle.addObserver(
             object : DefaultLifecycleObserver {
                 override fun onStart(owner: LifecycleOwner) {
                     // First: only from here on may the token be renewed.
                     screen.now = true
+                    undo.tellMissed()
                     sessions.retryIfUnavailable()
                     appLock.onForeground()
                     scope.launch {

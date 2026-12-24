@@ -177,4 +177,21 @@ class ComposeDraftTest {
         assertEquals("un\ndeux", RichText.toggleList(listed.copy(selection = TextRange(0, listed.text.length))).text)
         assertEquals("ab😀c", RichText.insert(TextFieldValue("abc", TextRange(2)), "😀").text)
     }
+
+    @Test
+    fun `an answer that goes elsewhere says where, and a name never passes for an address`() {
+        val asked = message(replyTo = listOf(MailAddress("camille@exemple.ch", "autre@ailleurs.example")))
+        val draft = startingDraft(ComposeMode.Reply, asked, null, setOf("noe@exemple.ch"), emptyList())
+        assertEquals(listOf("autre@ailleurs.example"), draft.replyElsewhere)
+        assertEquals(listOf("autre@ailleurs.example"), draft.to.map { it.label })
+        val state = ComposeUiState(to = draft.to, replyElsewhere = draft.replyElsewhere)
+        assertEquals(listOf("autre@ailleurs.example"), state.replyTo)
+        // Taken off the message: nothing to say.
+        assertEquals(emptyList<String>(), state.copy(to = emptyList()).replyTo)
+        // The sender's own address, in another case.
+        val same = startingDraft(ComposeMode.Reply, message(replyTo = listOf(MailAddress("", "Camille@exemple.ch"))), null, emptySet(), emptyList())
+        assertEquals(emptyList<String>(), same.replyElsewhere)
+        assertEquals("x@y.example", Recipient("x@y.example", "camille\uFF20exemple.ch").label)
+        assertEquals("Camille", Recipient("x@y.example", "Camille").label)
+    }
 }

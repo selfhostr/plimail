@@ -3,6 +3,9 @@
 import { encrypt } from '@plimail/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { normalizeAddress, PROOF_VALID_MS } from '../accounts/addressVerification.ts';
+import type { ProbeResult } from '../accounts/probe.ts';
+import { backgroundIdle } from '../background.ts';
+import { addressProved } from '../calendar/shareHolders.ts';
 import * as shares from '../calendar/shares.ts';
 import { addUser } from '../calendar/testDb.ts';
 import { createKit, ics, type Kit, XRW } from '../calendar/testKit.ts';
@@ -346,6 +349,146 @@ describe('who receives a share', () => {
     await mailAccount(m.id, 'team@example.org');
     expect((await json(await asBob('GET', '/api/calendar/shared-with-me'))).calendars).toHaveLength(1);
     expect((await json(await m.as('GET', '/api/calendar/shared-with-me'))).calendars).toEqual([]);
+  });
+
+  /** Bob has the calendar, accepted, with a proof a month old; Mallory adds the same address. */
+  async function changedHands(server = 'imap.example.org') {
+    const s = await setup();
+    const bobId = (await kit.pg.pool.query("SELECT id FROM users WHERE username = 'bob'")).rows[0]
+      .id as string;
+    await kit.pg.pool.query('UPDATE email_account_verifications SET verified_at = $1 WHERE user_id = $2', [
+      new Date(Date.now() - 30 * 86_400_000),
+      bobId,
+    ]);
+    const { id } = await json(await s.share('bob@example.org'));
+    await s.asBob('POST', `/api/calendar/shared-with-me/${id}`, { accept: true });
+    const m = await mallory();
+    const theirs = await mailAccount(m.id, 'bob@example.org', false);
+    await kit.pg.pool.query('UPDATE email_accounts SET imap_host = $1 WHERE id = $2', [server, theirs]);
+    const logins: { host: string; user: string; pass: string }[] = [];
+    /** The new holder proves the address, `answer` being what the server says to the former one's password. */
+    const proves = async (answer: ProbeResult | Error) => {
+      kit.deps.mailAccounts.prober.imap = async (t) => {
+        logins.push({ host: t.host, user: t.user, pass: t.pass });
+        if (answer instanceof Error) throw answer;
+        return answer;
+      };
+      await prove(theirs, m.id, 'bob@example.org');
+      await addressProved(kit.deps, theirs, 'bob@example.org');
+      await backgroundIdle();
+    };
+    const holds = async () => ({
+      bob: (await json(await s.asBob('GET', s.window))).events.length,
+      mallory: (await json(await m.as('GET', '/api/calendar/shared-with-me'))).calendars.map(
+        (c: { status: string }) => c.status,
+      ),
+    });
+    const notices = async () =>
+      (await json(await kit.call('GET', '/api/notifications'))).notifications.map(
+        (n: { kind: string; ref: string; title: string; detail: string }) => [
+          n.kind,
+          n.ref,
+          n.title,
+          n.detail,
+        ],
+      );
+    const shares = `/api/calendar/calendars/${s.cal.calendarId}/shares`;
+    return { ...s, id, bobId, m, proves, holds, notices, logins, shares };
+  }
+  const refused = {
+    ok: false as const,
+    code: 'auth_failed' as const,
+    error: 'IMAP: [AUTHENTICATIONFAILED] Invalid credentials',
+  };
+
+  it('two people who read one mailbox keep what they have, whoever proves it last', async () => {
+    const t = await changedHands();
+    await t.proves({ ok: true });
+    expect(await t.holds()).toEqual({ bob: 1, mallory: [] });
+    expect(await t.notices()).toEqual([]);
+    expect(t.logins).toEqual([{ host: 'imap.example.org', user: 'Bob@Example.org', pass: 'pw' }]);
+    // Nothing moves by itself afterwards either.
+    await json(await t.m.as('GET', '/api/calendar/shared-with-me'));
+    await json(await t.asBob('GET', '/api/calendar/shared-with-me'));
+    expect(await t.holds()).toEqual({ bob: 1, mallory: [] });
+  });
+
+  it('a former holder whose server refuses the password loses the calendar, and its owner is told', async () => {
+    const t = await changedHands();
+    await t.proves(refused);
+    expect(await t.holds()).toEqual({ bob: 0, mallory: ['pending'] });
+    expect(await t.notices()).toEqual([
+      ['calendar_share', `moved:${t.cal.calendarId}`, 'Family', 'bob@example.org'],
+    ]);
+    expect((await t.asBob('POST', `/api/calendar/shared-with-me/${t.id}`, { accept: true })).status).toBe(
+      404,
+    );
+  });
+
+  it('a server that cannot answer ends nothing: the owner is asked, and decides', async () => {
+    const said = (error: string, code: 'auth_failed' | 'connection' = 'connection') => ({
+      ok: false as const,
+      code,
+      error,
+    });
+    for (const answer of [
+      said('IMAP connection timed out after 15s'),
+      said('IMAP: connect ECONNREFUSED 192.0.2.1:993'),
+      said('IMAP: [UNAVAILABLE] Temporary authentication failure', 'auth_failed'),
+      said('IMAP: [AUTHENTICATIONFAILED] Too many login attempts, try again later', 'auth_failed'),
+      new Error('boom'),
+    ]) {
+      const t = await changedHands();
+      await t.proves(answer);
+      expect(await t.holds()).toEqual({ bob: 1, mallory: [] });
+      expect(await t.notices()).toEqual([
+        ['calendar_share', `ask:${t.cal.calendarId}`, 'Family', 'bob@example.org'],
+      ]);
+      await kit.close();
+    }
+    // A mailbox that still opens, but on another server than the one the address was proved on.
+    const t = await changedHands('imap.elsewhere.example');
+    await t.proves({ ok: true });
+    expect(await t.holds()).toEqual({ bob: 1, mallory: [] });
+    expect((await t.notices())[0]?.[1]).toBe(`ask:${t.cal.calendarId}`);
+    const [share] = (await json(await kit.call('GET', t.shares))).shares;
+    expect(share).toMatchObject({ name: 'Bob B.', status: 'active', newHolder: { name: null } });
+    const given = await kit.call('PATCH', `${t.shares}/${t.id}`, { permission: 'read', toNewHolder: true });
+    expect(await json(given)).toMatchObject({ status: 'pending' });
+    expect(await t.holds()).toEqual({ bob: 0, mallory: ['pending'] });
+    expect((await json(await kit.call('GET', t.shares))).shares[0]).not.toHaveProperty('newHolder');
+    // Asked again, there is nobody newer to give it to.
+    await kit.call('PATCH', `${t.shares}/${t.id}`, { permission: 'read', toNewHolder: true });
+    expect(await t.holds()).toEqual({ bob: 0, mallory: ['pending'] });
+  });
+
+  it('a former holder who removed the account loses the calendar at the next proof, and its owner is told', async () => {
+    const t = await changedHands();
+    await kit.pg.pool.query('DELETE FROM email_accounts WHERE user_id = $1', [t.bobId]);
+    await t.proves(refused);
+    expect(t.logins).toEqual([]);
+    expect(await t.holds()).toEqual({ bob: 0, mallory: ['pending'] });
+    expect((await t.notices())[0]?.[1]).toBe(`moved:${t.cal.calendarId}`);
+  });
+
+  it('a sign-in without a password is live while its session is open, and unclear otherwise', async () => {
+    for (const [connected, ref] of [
+      [true, undefined],
+      [false, 'ask'],
+    ] as const) {
+      const t = await changedHands();
+      await kit.pg.pool.query("UPDATE email_accounts SET oauth_provider = 'google' WHERE user_id = $1", [
+        t.bobId,
+      ]);
+      const { health } = kit.deps.engine;
+      kit.deps.engine.health = (id) => ({ ...health.call(kit.deps.engine, id), connected });
+      await t.proves(refused);
+      expect(t.logins).toEqual([]);
+      expect(await t.holds()).toEqual({ bob: 1, mallory: [] });
+      expect((await t.notices())[0]?.[1].split(':')[0]).toBe(ref);
+      await kit.close();
+    }
+    await setup();
   });
 
   it('a share stored with a non-ASCII domain as typed matches the proof of that address', async () => {

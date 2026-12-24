@@ -7,7 +7,7 @@ import type { MessageRef } from '@plimail/contract';
 import { parseMessage } from '@plimail/mime';
 import { SmtpDisabledError } from '@plimail/smtp';
 import { SystemEmailNotConfigured } from '../auth/mailer.ts';
-import { syncShareBindings } from '../calendar/shares.ts';
+import { addressProved } from '../calendar/shareHolders.ts';
 import type { AppDeps } from '../env.ts';
 import { MailOps } from '../mail/engine.ts';
 import { adjustCounts, mappingsOf, rolePaths } from '../mail/store.ts';
@@ -276,7 +276,7 @@ export class AddressVerifier {
 
   /** Calendar shares made to this address while nobody proved it are this user's now (pending). */
   private async bindShares(accountId: string, address: string): Promise<void> {
-    await syncShareBindings(this.deps.db, [address]).catch((err: unknown) =>
+    await addressProved(this.deps, accountId, address).catch((err: unknown) =>
       this.deps.log.warn({ err, accountId }, 'calendar shares not bound after an address proof'),
     );
   }

@@ -169,6 +169,10 @@ export const ts: Shape<typeof fr> = {
     scheduledFailed: 'Invio programmato non riuscito',
     scheduledUncertain: 'Invio programmato incerto',
     scheduledUncertainHint: "Il server non ha confermato l'invio: controlla prima di inviare di nuovo.",
+    shareMoved: (calendar: string, address: string) =>
+      `La condivisione di «${calendar}» con ${address} passa a un'altra persona, che ha verificato questo indirizzo`,
+    shareAsk: (calendar: string, address: string) =>
+      `Un'altra persona ha verificato ${address}: per chi è «${calendar}»?`,
     ruleFailed: (rule: string) => `Regola non riuscita: ${rule}`,
     newSignIn: 'Nuovo accesso tramite codice QR',
     security: {

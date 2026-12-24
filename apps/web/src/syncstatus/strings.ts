@@ -169,6 +169,10 @@ export const ts = defineStrings('syncstatus.strings.ts', {
     scheduledFailed: 'Envoi programmé échoué',
     scheduledUncertain: 'Envoi programmé incertain',
     scheduledUncertainHint: "Le serveur n'a pas confirmé l'envoi : vérifiez avant de renvoyer.",
+    shareMoved: (calendar: string, address: string) =>
+      `Le partage de « ${calendar} » avec ${address} passe à une autre personne, qui a prouvé cette adresse`,
+    shareAsk: (calendar: string, address: string) =>
+      `Une autre personne a prouvé ${address} : à qui partager « ${calendar} » ?`,
     ruleFailed: (rule: string) => `Règle en échec : ${rule}`,
     newSignIn: 'Nouvelle connexion par code QR',
     security: {

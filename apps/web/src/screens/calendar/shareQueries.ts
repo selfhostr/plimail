@@ -27,10 +27,10 @@ export function useAddShare(calendarId: string) {
 export function useUpdateShare(calendarId: string) {
   const refresh = useRefresh(calendarId);
   return useMutation({
-    mutationFn: (v: { shareId: string; permission: 'read' | 'write' }) =>
+    mutationFn: (v: { shareId: string; permission: 'read' | 'write'; toNewHolder?: boolean }) =>
       api.call(shRoutes.update, {
         params: { id: calendarId, shareId: v.shareId },
-        body: { permission: v.permission },
+        body: { permission: v.permission, ...(v.toNewHolder ? { toNewHolder: true } : {}) },
       }),
     onSettled: refresh,
   });

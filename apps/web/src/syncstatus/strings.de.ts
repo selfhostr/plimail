@@ -171,6 +171,10 @@ export const ts: Shape<typeof fr> = {
     scheduledFailed: 'Geplanter Versand fehlgeschlagen',
     scheduledUncertain: 'Geplanter Versand ungewiss',
     scheduledUncertainHint: 'Der Server hat den Versand nicht bestätigt: Vor einem erneuten Versand prüfen.',
+    shareMoved: (calendar: string, address: string) =>
+      `Die Freigabe von „${calendar}“ für ${address} geht an eine andere Person über, die diese Adresse bestätigt hat`,
+    shareAsk: (calendar: string, address: string) =>
+      `Jemand anderes hat ${address} bestätigt: Für wen ist „${calendar}“?`,
     ruleFailed: (rule: string) => `Regel fehlgeschlagen: ${rule}`,
     newSignIn: 'Neue Anmeldung per QR-Code',
     security: {

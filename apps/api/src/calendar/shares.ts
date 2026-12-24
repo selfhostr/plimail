@@ -15,6 +15,7 @@ import {
   firstVerifiedAddressSql,
   isVerifiedAddressOf,
   normalizeAddress,
+  PROOF_VALID_MS,
   provenAddressSql,
   verifiedAddressesOf,
   verifiedAddressHolders,
@@ -58,6 +59,8 @@ export type ShareView = {
   name: string | null;
   permission: 'read' | 'write';
   status: 'active' | 'pending';
+  /** Somebody else proved the address after the person who has the calendar. */
+  newHolder?: { name: string | null };
 };
 
 /** A calendar the user owns (shares are managed by its owner only). */
@@ -106,21 +109,27 @@ export async function recipientFor(db: Database, ownerId: string, email: string)
 /** The form a share's address is stored in: normalized when it can be, else as typed in lower case. */
 export const shareAddress = (email: string): string => normalizeAddress(email) ?? email.trim().toLowerCase();
 
+/** A share that went from one user to another. */
+export type ShareMove = { ownerId: string; calendarId: string; calendarName: string; email: string };
+
 /**
  * Brings the bindings of the shares made to these addresses in line with the proofs: a share whose bound user no
  * longer proves its address, or that nobody was bound to, goes to the one other user who proves it now (pending
- * again), or to nobody. A binding to a user who still proves the address is kept.
+ * again), or to nobody. A binding to a user who still proves the address is kept. Returns the shares that went from one
+ * user to another, for their owners to be told.
  */
-export async function syncShareBindings(db: Database, addresses: string[]): Promise<void> {
+export async function syncShareBindings(db: Database, addresses: string[]): Promise<ShareMove[]> {
+  const moves: ShareMove[] = [];
   const wanted = [...new Set(addresses.map(shareAddress))];
-  if (!wanted.length) return;
+  if (!wanted.length) return moves;
   await normalizeStoredShareAddresses(db);
   const holders = await verifiedAddressHolders(db, wanted);
   const shares = await sharing(db)
     .selectFrom('calendar_shares as s')
     .innerJoin('calendars as c', 'c.id', 's.calendar_id')
     .leftJoin('calendar_share_recipients as r', 'r.share_id', 's.id')
-    .select(['s.id', 's.email', 'c.user_id as owner_id', 'r.user_id as bound'])
+    .select(['s.id', 's.email', 's.calendar_id', 'c.user_id as owner_id', 'r.user_id as bound'])
+    .select(sql<string>`COALESCE(NULLIF(c.display_name, ''), c.name)`.as('calendar_name'))
     .where('s.email', 'in', wanted)
     .execute();
   for (const sh of shares) {
@@ -153,8 +162,81 @@ export async function syncShareBindings(db: Database, addresses: string[]): Prom
         .set({ status: 'pending' })
         .where('id', '=', sh.id)
         .execute();
+      if (sh.bound && next)
+        moves.push({
+          ownerId: sh.owner_id,
+          calendarId: sh.calendar_id,
+          calendarName: sh.calendar_name,
+          email: sh.email,
+        });
     });
   }
+  return moves;
+}
+
+/**
+ * Gives the share to the last other user who proved its address, as its owner asks (`calendar.updateShare`
+ * `toNewHolder`): pending for them. False when nobody else proves it.
+ */
+export async function giveToNewHolder(db: Database, ownerId: string, shareId: string): Promise<boolean> {
+  return db.transaction().execute(async (trx) => {
+    const share = await sharing(trx)
+      .selectFrom('calendar_shares')
+      .select(['id', 'email', 'permission', 'status'])
+      .where('id', '=', shareId)
+      .forUpdate()
+      .executeTakeFirst();
+    const next = share && (await newHolders(trx, ownerId, [share])).get(share.id);
+    if (!next) return false;
+    await sharing(trx).deleteFrom('calendar_share_recipients').where('share_id', '=', shareId).execute();
+    await sharing(trx)
+      .insertInto('calendar_share_recipients')
+      .values({ share_id: shareId, user_id: next.userId })
+      .execute();
+    await sharing(trx)
+      .updateTable('calendar_shares')
+      .set({ status: 'pending' })
+      .where('id', '=', shareId)
+      .execute();
+    return true;
+  });
+}
+
+/**
+ * For each share held by somebody, the user who proved its address after them, if any: never its owner, nor somebody
+ * the owner is not to learn of.
+ */
+async function newHolders(
+  db: Database,
+  ownerId: string,
+  shares: ShareRow[],
+): Promise<Map<string, { userId: string; name: string | null }>> {
+  const out = new Map<string, { userId: string; name: string | null }>();
+  if (!shares.length) return out;
+  const { rows } = await sql<{ share_id: string; user_id: string; name: string | null }>`
+    WITH proofs AS (
+      SELECT v.address, e.user_id, max(v.verified_at) AS at
+      FROM email_accounts e JOIN email_account_verifications v ON v.account_id = e.id AND v.user_id = e.user_id
+      WHERE v.address = ANY(${[...new Set(shares.map((s) => s.email))]}::text[]) AND v.verified_at IS NOT NULL
+        AND v.account_email = e.email_address
+        AND v.verified_at > now() - ${PROOF_VALID_MS / 1000}::int * interval '1 second'
+      GROUP BY v.address, e.user_id)
+    SELECT DISTINCT ON (s.id) s.id AS share_id, p.user_id, u.display_name AS name
+    FROM calendar_shares s
+    JOIN calendar_share_recipients r ON r.share_id = s.id
+    JOIN proofs held ON held.address = s.email AND held.user_id = r.user_id
+    JOIN proofs p ON p.address = s.email AND p.user_id <> r.user_id AND p.user_id <> ${ownerId}::uuid AND p.at > held.at
+    JOIN users u ON u.id = p.user_id
+    WHERE s.id = ANY(${shares.map((s) => s.id)}::uuid[])
+    ORDER BY s.id, p.at DESC, p.user_id`.execute(db);
+  const strangers = await strangersTo(
+    db,
+    ownerId,
+    rows.map((r) => r.user_id),
+  );
+  for (const r of rows)
+    if (!strangers.has(r.user_id)) out.set(r.share_id, { userId: r.user_id, name: r.name });
+  return out;
 }
 
 /**
@@ -181,8 +263,8 @@ export async function normalizeStoredShareAddresses(db: Database): Promise<void>
 }
 
 /** syncShareBindings for the addresses the user proves now. */
-export async function syncSharesFor(db: Database, userId: string): Promise<void> {
-  await syncShareBindings(db, await verifiedAddressesOf(db, userId));
+export async function syncSharesFor(db: Database, userId: string): Promise<ShareMove[]> {
+  return syncShareBindings(db, await verifiedAddressesOf(db, userId));
 }
 
 type ShareRow = { id: string; email: string; permission: string; status: string };
@@ -207,6 +289,7 @@ export async function viewShares(db: Database, ownerId: string, rows: ShareRow[]
   const names = new Map(
     bound.filter((b) => !masked.has(b.share_id)).map((b) => [b.share_id, b.display_name]),
   );
+  const newer = await newHolders(db, ownerId, rows);
   return rows.map((r) => ({
     id: r.id,
     kind: names.has(r.id) ? 'user' : 'email',
@@ -214,6 +297,7 @@ export async function viewShares(db: Database, ownerId: string, rows: ShareRow[]
     name: names.get(r.id) ?? null,
     permission: r.permission === 'write' ? 'write' : 'read',
     status: r.status === 'active' && !masked.has(r.id) ? 'active' : 'pending',
+    ...(newer.has(r.id) ? { newHolder: { name: newer.get(r.id)?.name ?? null } } : {}),
   }));
 }
 

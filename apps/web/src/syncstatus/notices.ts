@@ -126,6 +126,11 @@ function serverNotice(n: ServerNotice): Notice {
       href: '/settings/security',
     };
   }
+  if (n.kind === 'calendar_share') {
+    // The calendar's name and the address it is shared with, in one line; `ref` starts with what happened.
+    const said = n.ref?.startsWith('ask:') ? ts.notices.shareAsk : ts.notices.shareMoved;
+    return { ...base, level: 'info', title: said(n.title, n.detail ?? ''), detail: null, href: '/calendar' };
+  }
   return {
     ...base,
     level: n.kind === 'rule_failed' ? 'error' : 'warn',

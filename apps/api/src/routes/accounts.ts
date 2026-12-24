@@ -42,7 +42,7 @@ import {
 import { clientIp } from '../auth/http.ts';
 import { rateLimitAddress } from '../auth/limits.ts';
 import { SystemEmailNotConfigured } from '../auth/mailer.ts';
-import { syncShareBindings } from '../calendar/shares.ts';
+import { addressProved } from '../calendar/shareHolders.ts';
 import type { AppEnv } from '../env.ts';
 import type { EngineExtras } from '../mail/engine.ts';
 import { protocolRefusal } from '../mail/protocolEngine.ts';
@@ -1286,7 +1286,7 @@ export const registerAccountRoutes: RouteModule = (api) => {
       if (sameHash(codeHash(verifyKey, account.id, row.address, cleanCode(body.code)), pending)) {
         if (await store.markAddressVerified(account.id, pending, now)) {
           // Calendar shares made to this address while nobody proved it are this user's now (pending).
-          await syncShareBindings(deps.db, [row.address]).catch((err: unknown) => {
+          await addressProved(deps, account.id, row.address).catch((err: unknown) => {
             log.warn({ err, accountId: account.id }, 'calendar shares not bound after an address proof');
           });
           return c.json({ verified: true as const }, 200);

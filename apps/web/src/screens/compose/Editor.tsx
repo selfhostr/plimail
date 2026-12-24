@@ -6,6 +6,7 @@
 import { Extension, type Extensions } from '@tiptap/core';
 import Image from '@tiptap/extension-image';
 import { Color, FontFamily, FontSize, TextStyle } from '@tiptap/extension-text-style';
+import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { EditorContent, type Editor as TiptapEditor, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { type CSSProperties, useLayoutEffect, useRef, useState } from 'react';
@@ -40,21 +41,41 @@ function filesOf(data: DataTransfer | null): File[] {
   return data ? [...data.files] : [];
 }
 
-/** A picture drawn from `sourceOf`, its place marked when there is nothing to show; the message keeps its address. */
+/** What a picture is drawn as: from `sourceOf`, its place marked when there is nothing to show. */
+function drawPicture(attributes: Record<string, unknown>, sourceOf: (src: string) => string | null) {
+  const dom = document.createElement('img');
+  const { src, ...rest } = attributes;
+  for (const [name, value] of Object.entries(rest))
+    if (value !== null && value !== undefined) dom.setAttribute(name, String(value));
+  const shown = typeof src === 'string' ? sourceOf(src) : null;
+  if (shown === null) dom.dataset.held = '';
+  else dom.src = shown;
+  return { dom };
+}
+
+/**
+ * Pictures drawn from `sourceOf`; the message keeps their own address. The rule is given twice. Tiptap takes the views of
+ * its extensions away when the window closes and draws the text again without them: each picture was then fetched from
+ * its sender at that instant, who saw the reader's address. The view of a ProseMirror plugin stays.
+ */
 const imageShownFrom = (sourceOf: (src: string) => string | null) =>
   Image.extend({
     addNodeView:
       () =>
-      ({ HTMLAttributes }) => {
-        const dom = document.createElement('img');
-        const { src, ...rest } = HTMLAttributes as Record<string, unknown>;
-        for (const [name, value] of Object.entries(rest))
-          if (value !== null && value !== undefined) dom.setAttribute(name, String(value));
-        const shown = typeof src === 'string' ? sourceOf(src) : null;
-        if (shown === null) dom.dataset.held = '';
-        else dom.src = shown;
-        return { dom };
-      },
+      ({ HTMLAttributes }) =>
+        drawPicture(HTMLAttributes, sourceOf),
+    addProseMirrorPlugins() {
+      const { HTMLAttributes } = this.options;
+      return [
+        ...(this.parent?.() ?? []),
+        new Plugin({
+          key: new PluginKey('pictureSource'),
+          props: {
+            nodeViews: { [this.name]: (node) => drawPicture({ ...HTMLAttributes, ...node.attrs }, sourceOf) },
+          },
+        }),
+      ];
+    },
   });
 
 /** The editor's schema and keys. `sourceOf`: where a picture is shown from (`pictureSource`). */

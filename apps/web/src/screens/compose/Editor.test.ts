@@ -1,5 +1,5 @@
 import { Editor } from '@tiptap/core';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { composeExtensions } from './Editor.tsx';
 import { pictureSource } from './savedDraft.ts';
 
@@ -62,5 +62,29 @@ describe('compose editor, images in the text', () => {
     // Typing beside it reads the page again: the address stays.
     editor.chain().setTextSelection(3).insertContent('!').run();
     expect(editor.getHTML()).toContain('src="https://t.test/a.png"');
+  });
+
+  it('loads none either when the window closes, although the views of the editor are taken away then', () => {
+    const html = '<p>Bonjour <img src="https://t.test/a.png"></p>';
+    editor = new Editor({ extensions: composeExtensions(() => {}, pictureSource(html, {})), content: html });
+    const drawn: string[] = [];
+    const set = Element.prototype.setAttribute;
+    const spy = vi.spyOn(Element.prototype, 'setAttribute').mockImplementation(function (
+      this: Element,
+      name,
+      value,
+    ) {
+      // An <img> of the page fetches its address as soon as it has one, in the page or not.
+      if (name === 'src' && this.ownerDocument === document) drawn.push(value);
+      set.call(this, name, value);
+    });
+    // What EditorContent does as it unmounts.
+    editor.view.setProps({ nodeViews: {} });
+    spy.mockRestore();
+    expect(drawn).toEqual([]);
+    const img = editor.view.dom.querySelector('img');
+    expect(img?.hasAttribute('src')).toBe(false);
+    expect(img?.hasAttribute('data-held')).toBe(true);
+    expect(editor.getHTML()).toBe(html);
   });
 });

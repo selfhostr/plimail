@@ -12,7 +12,6 @@ import io.selfhostr.plimail.api.models.AiRunBody
 import io.selfhostr.plimail.api.models.CancelSendResult
 import io.selfhostr.plimail.api.models.DraftPointer
 import io.selfhostr.plimail.api.models.ForwardedAttachment
-import io.selfhostr.plimail.api.models.HeldSendStatusName
 import io.selfhostr.plimail.api.models.MailSendGetReplyDraft200ResponseDraftUidValidity
 import io.selfhostr.plimail.api.models.MailSendRescheduleScheduledRequestSendAt
 import io.selfhostr.plimail.api.models.SaveDraftBody
@@ -55,7 +54,7 @@ class ComposeTimings(
     val now: () -> LocalTime,
 ) {
     @Inject
-    constructor() : this(autosaveMs = 3_000, suggestMs = 200, pollMs = 2_000, pollForMs = 5 * 60_000, now = { LocalTime.now() })
+    constructor() : this(autosaveMs = 3_000, suggestMs = 200, pollMs = 2_000, pollForMs = POLL_FOR_MS, now = { LocalTime.now() })
 }
 
 @HiltViewModel
@@ -65,6 +64,8 @@ class ComposeViewModel @Inject constructor(
     private val timings: ComposeTimings,
     private val recipients: RecipientCache,
     private val shares: ShareStore? = null,
+    /** Takes over a held send when this screen goes while the server still has not answered. */
+    private val watcher: SendWatcher? = null,
 ) : ViewModel() {
     private val _state = MutableStateFlow(ComposeUiState())
     val state: StateFlow<ComposeUiState> = _state.asStateFlow()
@@ -91,6 +92,10 @@ class ComposeViewModel @Inject constructor(
     private var autosaveJob: Job? = null
     private var suggestJob: Job? = null
     private var heldJob: Job? = null
+
+    /** The held send of this screen, and when its outcome began to be asked for (`System.nanoTime`). */
+    private var heldId: String? = null
+    private var watchedAt = 0L
     private val uploads = mutableMapOf<String, Job>()
     private val saveLock = Mutex()
     private val keys = AtomicInteger()
@@ -550,6 +555,9 @@ class ComposeViewModel @Inject constructor(
         val s = _state.value
         if (s.loading || s.loadError != null || s.pristine || s.phase == SendPhase.Unknown) {
             close()
+        } else if (s.phase == SendPhase.Delivering && s.waiting >= 2) {
+            // Said to the person: the send goes on without this screen.
+            close()
         } else if (s.phase == SendPhase.Editing) {
             _state.update { it.copy(dialog = ComposeDialog.Discard) }
         }
@@ -696,6 +704,7 @@ class ComposeViewModel @Inject constructor(
 
     /** The undo window, then the outcome (spec mail-send, "Undo send"). */
     private fun hold(pendingId: String, windowMs: Long) {
+        heldId = pendingId
         heldJob?.cancel()
         heldJob = viewModelScope.launch {
             var left = ((windowMs + 999) / 1000).toInt()
@@ -711,26 +720,32 @@ class ComposeViewModel @Inject constructor(
     }
 
     private suspend fun watch(pendingId: String) {
-        var waited = 0L
-        while (true) {
-            val status = try {
-                repo.status(pendingId)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                null // A failed poll is tried again until the deadline.
+        watchedAt = System.nanoTime()
+        val end = followHeldSend(repo::status, pendingId, fromMs = 0, baseMs = timings.pollMs, forMs = timings.pollForMs) { level ->
+            _state.update { it.copy(waiting = level) }
+        }
+        _state.update {
+            when (end) {
+                HeldEnd.Sent -> it.copy(phase = SendPhase.Sent, closed = true)
+                HeldEnd.Cancelled -> it.copy(phase = SendPhase.Editing, waiting = 0)
+                is HeldEnd.Failed -> it.copy(phase = SendPhase.Editing, waiting = 0, error = ComposeError.SendFailed(end.error))
+                HeldEnd.Unknown -> it.copy(phase = SendPhase.Unknown, waiting = 0, error = ComposeError.SendUnknown)
             }
-            when (status?.status) {
-                HeldSendStatusName.SENT -> return _state.update { it.copy(phase = SendPhase.Sent, closed = true) }
-                HeldSendStatusName.CANCELLED -> return _state.update { it.copy(phase = SendPhase.Editing) }
-                HeldSendStatusName.FAILED, HeldSendStatusName.LOST ->
-                    return _state.update { it.copy(phase = SendPhase.Editing, error = ComposeError.SendFailed(status.error)) }
-                HeldSendStatusName.UNKNOWN -> return _state.update { it.copy(phase = SendPhase.Unknown, error = ComposeError.SendUnknown) }
-                else -> Unit
-            }
-            if (waited >= timings.pollForMs) return _state.update { it.copy(phase = SendPhase.Unknown, error = ComposeError.SendUnknown) }
-            delay(timings.pollMs)
-            waited += timings.pollMs
+        }
+    }
+
+    /**
+     * The screen goes while the send is held or being delivered (it was left after the minute notice, or the system took the
+     * screen away): the app goes on asking, and tells the outcome later.
+     */
+    override fun onCleared() = handOver()
+
+    internal fun handOver() {
+        val id = heldId ?: return
+        when (val phase = _state.value.phase) {
+            is SendPhase.Held -> watcher?.watch(id, _state.value.subject, startsInMs = phase.secondsLeft * 1_000L)
+            SendPhase.Delivering -> watcher?.watch(id, _state.value.subject, elapsedMs = (System.nanoTime() - watchedAt) / 1_000_000)
+            else -> Unit
         }
     }
 

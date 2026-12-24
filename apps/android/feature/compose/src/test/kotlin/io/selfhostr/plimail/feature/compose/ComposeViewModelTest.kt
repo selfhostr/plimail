@@ -31,6 +31,7 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
+import kotlinx.coroutines.cancel
 import java.util.concurrent.CopyOnWriteArrayList
 
 private const val ACCOUNTS = """[{"id":"a1","name":"Perso","sender_name":"Noé","email_address":"noe@exemple.ch","color":"#7da9ff",
@@ -384,6 +385,64 @@ class ComposeViewModelTest {
         advance(11_000)
         until("failed") { it.phase == SendPhase.Editing }
         assertEquals(ComposeError.SendFailed("Mailbox unavailable"), vm.state.value.error)
+    }
+
+    @Test
+    fun `a mail server that takes minutes is said, the screen may be left after a minute, and the send is handed over`() {
+        baseRoutes()
+        on("POST /api/mail/send", 202, HELD)
+        on("GET /api/mail/send/$PENDING_ID", 200, """{"status":"sending","awaitingServer":true}""")
+        val asked = CopyOnWriteArrayList<String>()
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Job())
+        val watcher = SendWatcher({ id -> asked += id; error("no answer in this test") }, io.selfhostr.plimail.core.ui.UndoCenter(), scope, 2_000, POLL_FOR_MS)
+        val slow = ComposeViewModel(
+            ComposeRepository(mock.api(), mock.api(), mock.api(), mock.api(), mock.api(), mock.api(), client),
+            HttpAttachmentUploader(client),
+            ComposeTimings(autosaveMs = 3_000, suggestMs = 200, pollMs = 2_000, pollForMs = POLL_FOR_MS, now = { LocalTime.of(10, 42) }),
+            this.kept,
+            shares,
+            watcher,
+        )
+        // The virtual clock moves 2 s at a time, the real one lets each answer of the mock server come back.
+        fun until(what: String, condition: (ComposeUiState) -> Boolean) {
+            var steps = 0
+            while (!condition(slow.state.value)) {
+                check(steps++ < 2_000) { "timed out waiting for $what: ${slow.state.value}" }
+                advance(2_000)
+                Thread.sleep(15)
+            }
+        }
+        slow.start(ComposeMode.New, null)
+        until("ready") { !it.loading }
+        slow.onRecipientInput(RecipientField.To, "luc@exemple.ch ")
+        slow.onSubject("Devis 2027")
+        slow.onBody(TextFieldValue("Bonjour", TextRange(7)))
+        slow.send()
+        until("held") { it.phase is SendPhase.Held }
+        until("delivering") { it.phase == SendPhase.Delivering }
+        assertEquals(0, slow.state.value.waiting)
+        // Held on the bar: not said, and the screen is not left before it was said.
+        slow.cancel()
+        assertFalse(slow.state.value.closed)
+        val from = main.dispatcher.scheduler.currentTime
+        until("said once") { it.waiting == 1 }
+        assertTrue(main.dispatcher.scheduler.currentTime - from in 18_000..30_000)
+        slow.cancel()
+        assertFalse(slow.state.value.closed)
+        until("said twice") { it.waiting == 2 }
+        assertTrue(main.dispatcher.scheduler.currentTime - from in 58_000..70_000)
+        // Said to the person: the screen may be left.
+        slow.cancel()
+        assertTrue(slow.state.value.closed)
+        assertEquals(SendPhase.Delivering, slow.state.value.phase)
+        slow.handOver()
+        val end = System.currentTimeMillis() + 5_000
+        while (asked.isEmpty()) {
+            check(System.currentTimeMillis() < end) { "the send was not handed over" }
+            Thread.sleep(20)
+        }
+        assertEquals(PENDING_ID, asked.first())
+        scope.cancel()
     }
 
     private val quoteRoute = "GET /api/mail/messages/11111111-1111-4111-8111-111111111111/quote"

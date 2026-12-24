@@ -39,6 +39,7 @@ import io.selfhostr.plimail.feature.chat.RecentChat
 import io.selfhostr.plimail.feature.chat.RecentChats
 import io.selfhostr.plimail.feature.compose.PrefsRecipientCache
 import io.selfhostr.plimail.feature.compose.Recipient
+import io.selfhostr.plimail.feature.compose.SendWatcher
 import io.selfhostr.plimail.feature.maillist.PrefsRecentSearches
 import io.selfhostr.plimail.feature.maillist.data.FaviconCache
 import io.selfhostr.plimail.feature.maillist.data.MailRepository
@@ -47,6 +48,8 @@ import io.selfhostr.plimail.core.ui.secretClip
 import io.selfhostr.plimail.feature.widgets.AgendaSnapshot
 import io.selfhostr.plimail.feature.widgets.AgendaWidgetStore
 import io.selfhostr.plimail.feature.widgets.WidgetEvent
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -94,6 +97,7 @@ class ForgetPersonTest {
         MailRepository(mock.api(), mock.api(), mock.api(), storage, TestNetwork(), ConversationGrouping(InMemoryConversationGroupingPrefs(), mock.api(), mock.api())),
         PushRegistrar(mock.api(), mock.api(), PushRelayClient(), pushStore, fcm, mock.current, PushAppInfo("0", "fr-CH")),
         reminders, agenda, requests, recipients, searches, RecentChats(), decorations, FaviconCache(mock.api()), undo, SecretClipboard(context),
+        SendWatcher({ error("no question is asked") }, undo, CoroutineScope(Job()), 1, 1),
     )
     private val notifications = context.getSystemService(NotificationManager::class.java)
 

@@ -1,6 +1,8 @@
 package io.selfhostr.plimail.core.ui
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -106,5 +108,96 @@ class UndoCenterTest {
         center.inform(text)
         assertFalse(center.toast.value!!.undoable)
         assertFalse(center.undo())
+    }
+
+    @Test
+    fun `a server that has not answered after 5 s is said once, and the line goes with the answer`() = runTest {
+        val center = center()
+        val answer = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val job = launch { center.awaiting { answer.await() } }
+        advanceTimeBy(4_999)
+        runCurrent()
+        assertNull(center.toast.value)
+        advanceTimeBy(2)
+        runCurrent()
+        assertEquals(R.string.toast_slow, center.toast.value!!.text.res)
+        assertFalse(center.toast.value!!.undoable)
+        answer.complete(Unit)
+        job.join()
+        assertNull(center.toast.value)
+    }
+
+    @Test
+    fun `a quick answer says nothing, and a slow one is not said to somebody who is not looking`() = runTest {
+        val center = center()
+        center.awaiting { delay(4_000) }
+        advanceTimeBy(10_000)
+        runCurrent()
+        assertNull(center.toast.value)
+        center.visible = { false }
+        center.awaiting { delay(8_000) }
+        assertNull(center.toast.value)
+    }
+
+    @Test
+    fun `a slow line never takes the place of an action that can still be taken back`() = runTest {
+        val center = center()
+        center.hold(text, listOf("m1")) { }
+        val id = center.toast.value!!.id
+        val job = launch { center.awaiting { delay(5_500) } }
+        advanceTimeBy(5_200)
+        runCurrent()
+        assertEquals(id, center.toast.value!!.id)
+        assertTrue(center.toast.value!!.undoable)
+        job.join()
+    }
+
+    @Test
+    fun `a refusal met away is told once at the next opening, with its subject`() = runTest {
+        val center = center()
+        var looking = false
+        center.visible = { looking }
+        center.tellLater(ToastText(res = 7, subject = "Devis"))
+        assertNull(center.toast.value)
+        center.tellMissed()
+        assertNull(center.toast.value)
+        looking = true
+        center.tellMissed()
+        assertEquals(ToastText(res = 7, subject = "Devis"), center.toast.value!!.text)
+        center.dismiss(center.toast.value!!.id)
+        center.tellMissed()
+        assertNull(center.toast.value)
+    }
+
+    @Test
+    fun `several refusals met away are told in one line`() = runTest {
+        val center = center()
+        center.visible = { false }
+        center.tellLater(ToastText(res = 7, subject = "A"))
+        center.tellLater(ToastText(res = 8, subject = "B"))
+        center.visible = { true }
+        center.tellMissed()
+        assertEquals(2, center.toast.value!!.text.count)
+    }
+
+    @Test
+    fun `a refusal while the person looks is told at once, and signing out forgets what waited`() = runTest {
+        val center = center()
+        center.tellLater(ToastText(res = 7))
+        assertEquals(7, center.toast.value!!.text.res)
+        center.visible = { false }
+        center.tellLater(ToastText(res = 9, subject = "Secret"))
+        center.forget()
+        center.visible = { true }
+        center.tellMissed()
+        assertNull(center.toast.value)
+    }
+
+    @Test
+    fun `a subject is quoted on one short line`() {
+        assertNull(null.forToast())
+        assertNull("  ".forToast())
+        assertEquals("Un objet sur deux lignes", "Un objet\n  sur   deux lignes".forToast())
+        assertEquals(60, ("x".repeat(100)).forToast()!!.length)
     }
 }

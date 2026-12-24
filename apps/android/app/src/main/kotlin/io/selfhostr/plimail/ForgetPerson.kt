@@ -17,6 +17,7 @@ import io.selfhostr.plimail.feature.agenda.AlarmReminderScheduler
 import io.selfhostr.plimail.feature.chat.RecentChats
 import io.selfhostr.plimail.feature.chat.ShareWork
 import io.selfhostr.plimail.feature.compose.RecipientCache
+import io.selfhostr.plimail.feature.compose.SendWatcher
 import io.selfhostr.plimail.feature.maillist.RecentSearches
 import io.selfhostr.plimail.feature.maillist.data.FaviconCache
 import io.selfhostr.plimail.feature.maillist.data.MailRepository
@@ -54,6 +55,7 @@ class ForgetPerson @Inject constructor(
     private val favicons: FaviconCache,
     private val undo: UndoCenter,
     private val clipboard: SecretClipboard,
+    private val sends: SendWatcher,
 ) {
     /** Follows the session for the whole app. Called once by the application, on the main thread, before any screen. */
     fun follow(auth: StateFlow<AuthState>, scope: CoroutineScope) {
@@ -80,6 +82,8 @@ class ForgetPerson @Inject constructor(
     suspend fun forget(signedOut: Boolean = true): Unit = coroutineScope {
         if (signedOut) launch { step("mail") { mail.clear() } }
         step("undo") { undo.forget() }
+        // A held send being asked about would tell the next person which mail it was.
+        step("sends") { sends.forget() }
         step("chat") { recentChats.clear() }
         // The pictures and files of the chat with them.
         step("chat pictures") { decorations.reset() }

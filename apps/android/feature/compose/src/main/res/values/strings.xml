@@ -52,6 +52,11 @@
     <string name="compose_save_failed">Brouillon non enregistré.</string>
     <string name="compose_held">Envoi dans %1$d s</string>
     <string name="compose_sending">Envoi…</string>
+    <!-- A mail server that takes its time to accept the message; the same words as the web. -->
+    <string name="compose_waiting">Le serveur de mail vérifie le message.</string>
+    <string name="compose_waiting_long">Le serveur de mail vérifie encore le message, cela peut prendre quelques minutes. Vous pouvez fermer cette fenêtre : l’envoi continue.</string>
+    <string name="compose_leave">Fermer</string>
+    <string name="compose_sent">Message envoyé.</string>
     <string name="compose_undo">Annuler</string>
     <string name="compose_retry">Réessayer</string>
     <string name="compose_close">Fermer</string>

@@ -73,7 +73,7 @@ sealed interface SendPhase {
     /** Delivered: the screen closes. */
     data object Sent : SendPhase
 
-    /** The outcome is unknown (`unknown`, or no answer within 5 minutes): the user should check Sent. */
+    /** The outcome is unknown (`unknown`, or no answer for as long as the server may wait): the user should check Sent. */
     data object Unknown : SendPhase
 }
 
@@ -117,6 +117,11 @@ data class ComposeUiState(
     val draft: DraftRef? = null,
     val draftStatus: DraftStatus = DraftStatus.Idle,
     val phase: SendPhase = SendPhase.Editing,
+    /**
+     * With [SendPhase.Delivering]: what the slow mail server was said to take (see [waitingLevel]): 0 nothing, 1 it checks
+     * the message, 2 it may take minutes and the screen may be left, the send goes on.
+     */
+    val waiting: Int = 0,
     val dialog: ComposeDialog? = null,
     val error: ComposeError? = null,
     /** Set once the screen should close (sent, discarded, or saved and left). */

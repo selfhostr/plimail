@@ -10,7 +10,8 @@
 //                           model runs, and one `event: found` `data: {"messages": AiFoundMessage[]}` before `done`.
 //                           The Assistant sends `found` too, when its text cites messages as `[m1]` or events as
 //                           `[e1]`: those cited, each with its `ref`; and `event: read` `data: AiRead` for each mail
-//                           it reads and each look into the calendar, as it does.
+//                           it reads and each look into the calendar, as it does. `event: ask` `data: SseAsk`: what it
+//                           wanted to look up in other mails and may not without the user (`context.otherMails`).
 //   Errors before the first byte are JSON `{ error, code }` with the same codes and statuses as `ai.run`.
 import { NetworkError } from '@plimail/client';
 import {
@@ -22,6 +23,7 @@ import {
   type ProposedEvent,
   type ProposedOverlap,
   type ProposedTask,
+  SseAsk,
   SseDelta,
   SseDone,
   SseFound,
@@ -47,6 +49,10 @@ export type ChatMessage = {
   events?: AiEventItem[];
   /** What the assistant went to read by itself for this answer. */
   reads?: AiRead[];
+  /** What it wanted to look up in other mails, for the user to allow. */
+  asks?: SseAsk;
+  /** A question of the user: other mails may be looked at for it. */
+  otherMails?: boolean;
   /** A question of the user: the mail that went with it, named above it. */
   mail?: AiFoundMessage & { messageId?: string | null };
   /** A question of the user: the event that went with it. */
@@ -87,6 +93,8 @@ export type ChatContext = {
   calendar?: boolean;
   /** The zone days and times are said in. */
   timeZone?: string;
+  /** The user agreed that other mails than what is open be looked at for this question. */
+  otherMails?: boolean;
   /** "Chercher dans mes mails": the model searches the user's mail. Without a draft and a message only. */
   search?: boolean;
 };
@@ -131,7 +139,7 @@ export function keptText(m: ChatMessage): string {
 
 export type ChatAnswer = { text: string } & Pick<
   ChatMessage,
-  'found' | 'events' | 'proposed' | 'overlaps' | 'model'
+  'found' | 'events' | 'asks' | 'proposed' | 'overlaps' | 'model'
 >;
 
 export async function streamChat(
@@ -206,6 +214,9 @@ export async function streamChat(
           ...(list.data.events ? { events: list.data.events } : {}),
         };
       }
+    } else if (event === 'ask') {
+      const asks = SseAsk.safeParse(json);
+      if (asks.success) found = { ...found, asks: asks.data };
     } else if (event === 'proposal') {
       const p = SseProposal.safeParse(json);
       if (p.success) {

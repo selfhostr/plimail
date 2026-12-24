@@ -129,6 +129,7 @@ function ReadChat({ autoFocus, onClose }: Common) {
       message: q.mail ? { messageId: q.mail.id } : null,
       ...(q.event ? { event: { eventId: q.event.eventId, recurrenceId: q.event.recurrenceId } } : {}),
       ...(q.files ? { files: q.files.map((f) => f.id) } : {}),
+      ...(q.otherMails ? { otherMails: true } : {}),
       calendar: true,
       timeZone: zone,
     }),
@@ -142,7 +143,14 @@ function ReadChat({ autoFocus, onClose }: Common) {
   }, [openEvent]);
   const about = { ...(mail ? { mail } : {}), ...(event ? { event } : {}) };
   const ask = (content: string, kind?: string) =>
-    chat.send({ content, ...about, ...filesToSend(), ...(kind ? { kind } : {}) });
+    chat.send({
+      content,
+      ...about,
+      ...filesToSend(),
+      ...(kind ? { kind } : {}),
+      // These two are for the mails about the event: that is what was pressed.
+      ...(kind === 'prepare' || kind === 'related' ? { otherMails: true } : {}),
+    });
 
   const mine = new Set((accounts.data ?? []).map((x) => x.email_address?.toLowerCase()));
   const guestsOf = (e: ChatMessage['event']) =>

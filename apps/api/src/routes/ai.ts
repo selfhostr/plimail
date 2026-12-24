@@ -881,6 +881,7 @@ export function registerAiRoutes(api: Api): void {
           let last = false;
           while (res.calls.length > 0 && !last) {
             exchange.push(res.assistant);
+            session.nextRound();
             const results: string[] = [];
             for (const call of res.calls) {
               results.push(
@@ -909,6 +910,8 @@ export function registerAiRoutes(api: Api): void {
               await stream.writeSSE({ event: 'found', data: JSON.stringify(data) });
             }
           }
+          const asked = session.asked();
+          if (asked) await stream.writeSSE({ event: 'ask', data: JSON.stringify(asked) });
           const proposal = o.calendar?.proposal;
           if (proposal) await stream.writeSSE({ event: 'proposal', data: JSON.stringify(proposal) });
           await stream.writeSSE({
@@ -1066,7 +1069,7 @@ export function registerAiRoutes(api: Api): void {
         return bad(c, 'invalid_request', 'The last message must be a non-empty message of the user');
       }
       // One mail in context: the one answered while writing, or the one open while reading.
-      const { draft, replyTo, message, event, calendar, search } = body.context;
+      const { draft, replyTo, message, event, calendar, search, otherMails } = body.context;
       if (draft ? message : replyTo) {
         return bad(
           c,
@@ -1156,7 +1159,11 @@ export function registerAiRoutes(api: Api): void {
         files: given,
         model,
       });
-      if (draft) return streamedChat(c, target, services, run, plain);
+      // « Chercher dans mes mails » turned off means no tool at all. The iPhone app says so by leaving `search` out:
+      // its request has nothing open and no zone either, which every client with the tools of the Assistant sends.
+      const lookedUp =
+        search !== false && (mailRef || event || calendar || body.context.timeZone !== undefined);
+      if (draft || !lookedUp) return streamedChat(c, target, services, run, plain);
       const addresses = () => calendarRuntime(deps).invites.knownAddresses(userId);
       let about: Awaited<ReturnType<typeof loadResources>>;
       let calendarSession: CalendarSession | undefined;
@@ -1203,6 +1210,7 @@ export function registerAiRoutes(api: Api): void {
           attachments: attachmentsFor(userId, message?.messageId),
           lookup: { addresses, now: services.now(), language: r.state.language ?? null },
           ...(calendarSession ? { calendar: calendarSession } : {}),
+          ...(otherMails ? {} : { guard: { open: mail !== undefined || open !== undefined } }),
         }),
         rounds: AI_ASSISTANT_MAX_ROUNDS + (calendar ? AI_CALENDAR_MAX_CALLS : 0),
         action: 'chat',

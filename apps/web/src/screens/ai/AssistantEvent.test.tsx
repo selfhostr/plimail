@@ -75,6 +75,8 @@ describe('an event in context', () => {
           replyTo: null,
           message: null,
           event: { eventId: LUNCH, recurrenceId: null },
+          // What this button is for: the mails about the event.
+          otherMails: true,
           calendar: true,
           timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         },

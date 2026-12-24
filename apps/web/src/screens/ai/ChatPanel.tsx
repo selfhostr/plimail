@@ -2,13 +2,14 @@
 // what can be done with what is open; then questions in bubbles, answers straight on the panel. An answer goes
 // anywhere only on one of its buttons. Text is rendered as text, never as markup.
 
-import { AI_FILES_MAX, type AiFoundMessage } from '@plimail/contract';
+import { AI_FILES_MAX, type AiFoundMessage, type SseAsk } from '@plimail/contract';
 import {
   IconButton,
   IconCalendar,
   IconChevronLeft,
   IconClose,
   IconPlus,
+  IconSearch,
   Button as UiButton,
 } from '@plimail/ui';
 import { Fragment, type ReactNode, useEffect, useId, useRef, useState } from 'react';
@@ -268,20 +269,33 @@ export function ChatPanel({
                 );
               }
               const question = state.messages.slice(0, i).findLast((x) => x.role === 'user');
-              const writing = i === state.messages.length - 1 && state.running;
+              const last = i === state.messages.length - 1;
+              const writing = last && state.running;
+              const offered =
+                m.content && !writing && !m.found && !m.tasks && m.proposed === undefined
+                  ? { actions: question ? actions(question) : [] }
+                  : null;
+              const looked =
+                m.searches?.length || m.reads?.length ? (
+                  <>
+                    {m.searches?.length ? (
+                      <ul className={s.searches} aria-label={ta.search.searchesLabel}>
+                        {m.searches.map((q, k) => (
+                          // biome-ignore lint/suspicious/noArrayIndexKey: append-only, a query may come twice.
+                          <li key={k}>{ta.search.searched(q)}</li>
+                        ))}
+                      </ul>
+                    ) : null}
+                    {m.reads?.length ? <AnswerReads reads={m.reads} /> : null}
+                  </>
+                ) : null;
+              // A text that can leave as a mail says what it may hold where it is sent from, not far above.
+              const besideButtons = looked !== null && offered?.actions.some((a) => a.mail) === true;
               return (
                 // biome-ignore lint/suspicious/noArrayIndexKey: append-only conversation.
                 <div key={i} className={s.answer}>
                   <span className="sr-only">{c.ai}</span>
-                  {m.searches?.length ? (
-                    <ul className={s.searches} aria-label={ta.search.searchesLabel}>
-                      {m.searches.map((q, k) => (
-                        // biome-ignore lint/suspicious/noArrayIndexKey: append-only, a query may come twice.
-                        <li key={k}>{ta.search.searched(q)}</li>
-                      ))}
-                    </ul>
-                  ) : null}
-                  {m.reads?.length ? <AnswerReads reads={m.reads} /> : null}
+                  {besideButtons ? null : looked}
                   {m.tasks ? (
                     <TasksProposal
                       tasks={m.tasks}
@@ -307,10 +321,19 @@ export function ChatPanel({
                     />
                   ) : null}
                   {m.found ? <FoundList found={m.found} /> : null}
-                  {m.content && !writing && !m.found && !m.tasks && m.proposed === undefined ? (
+                  {m.asks && last && !writing ? (
+                    <OtherMails asks={m.asks} onAllow={chat.allowOtherMails} />
+                  ) : null}
+                  {besideButtons ? (
+                    <>
+                      <p className={s.chatHint}>{ta.about.mayHold}</p>
+                      {looked}
+                    </>
+                  ) : null}
+                  {offered ? (
                     <AnswerButtons
                       text={plainCitations(m.content)}
-                      actions={question ? actions(question) : []}
+                      actions={offered.actions}
                       files={question?.files ?? []}
                       done={applied?.index === i ? applied.how : null}
                       onDone={(how) => setApplied({ index: i, how })}
@@ -416,6 +439,24 @@ function waiting(m: ChatMessage): string {
   if (read?.contact !== undefined) return ta.about.searchingContacts;
   if (read && !read.message) return ta.about.searchingCalendar;
   return m.searches?.length ? ta.search.searching : c.thinking;
+}
+
+/** The assistant wanted to look at other mails, with a stranger's text in front of it: the user says whether it may. */
+function OtherMails({ asks, onAllow }: { asks: SseAsk; onAllow: () => void }) {
+  const wanted = [
+    ...asks.searches,
+    ...(asks.inbox ? [asks.inbox === 'unread' ? ta.about.unread : ta.about.waiting] : []),
+  ];
+  return (
+    <>
+      <p className={s.chatHint}>{ta.otherMails.wants(wanted)}</p>
+      <div className={s.turnActions}>
+        <UiButton variant="secondary" icon={<IconSearch />} onPress={onAllow}>
+          {ta.otherMails.allow}
+        </UiButton>
+      </div>
+    </>
+  );
 }
 
 /** Under an answer: the useful action first, as the main button, then the others, then copy as an icon. */

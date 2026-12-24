@@ -8,6 +8,7 @@
 // About an event (`context.event`) it says so; "semaine" or "libre" looks into the calendar fixtures (`context.calendar`):
 // a `read` event, then an answer citing the events of the week as `[e1]`.
 // Files (`context.files`) are named in a whole mail; one the mock does not have is a 404, as on the server.
+// "Compare" with a mail open wants the other mails: an `ask` event, then, once allowed, a search, a mail read and a reply.
 // Search mode (`context.search`) searches the mail fixtures with each word of 4 letters or more of the request in
 // turn, as the model would, until one finds something: a `search` event for each, then `found` and a sentence.
 import type { AiEventItem, AiFoundMessage, AiRead, SseProposal } from '@plimail/contract';
@@ -240,12 +241,18 @@ export const aiChatHandlers = [
               ? weekFor()
               : null;
     const search = body.context.search ? searchFor(body) : null;
+    const wants = free && !!body.context.message && !!asked?.includes('compare');
+    const others = wants && body.context.otherMails ? citedFor().found : [];
     const pieces = (search?.text ?? cites?.text ?? answerTo(body)).match(/\S+\s*|\s+/g) ?? [];
     const stream = new ReadableStream<Uint8Array>({
       async start(ctrl) {
         for (const query of search?.queries ?? []) {
           if (paceMs) await wait(paceMs * 5);
           ctrl.enqueue(send('search', { query }));
+        }
+        if (others[0]) {
+          ctrl.enqueue(send('search', { query: 'shadow' }));
+          ctrl.enqueue(send('read', { message: others[0] }));
         }
         if (cites?.read) {
           ctrl.enqueue(send('read', cites.read));
@@ -260,6 +267,7 @@ export const aiChatHandlers = [
           ctrl.enqueue(
             send('found', { messages: cites.found, ...(cites.events ? { events: cites.events } : {}) }),
           );
+        if (wants && !body.context.otherMails) ctrl.enqueue(send('ask', { searches: ['shadow'] }));
         if (cites?.proposal) ctrl.enqueue(send('proposal', cites.proposal));
         ctrl.enqueue(send('done', { model: MOCK_MODEL }));
         ctrl.close();

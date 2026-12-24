@@ -53,7 +53,7 @@ const stored = (m: ChatMessage) => ({
 /** Without its empty answer: what a conversation cut short keeps. */
 const settled = (list: ChatMessage[]) => {
   const last = list.at(-1);
-  return last?.role === 'assistant' && !last.content && !last.found && !last.proposed
+  return last?.role === 'assistant' && !last.content && !last.found && !last.proposed && !last.asks
     ? list.slice(0, -1)
     : list;
 };
@@ -227,6 +227,14 @@ export function useChat(context: (question: ChatMessage) => ChatContext, memory?
     void ask(last?.role === 'assistant' ? history.slice(0, -1) : history);
   }, [ask]);
 
+  /** Asks the last question again, other mails allowed this time. */
+  const allowOtherMails = useCallback(() => {
+    const history = messages.current;
+    const at = history.findLastIndex((m) => m.role === 'user');
+    const question = history[at];
+    if (question) void ask([...history.slice(0, at), { ...question, otherMails: true }]);
+  }, [ask]);
+
   const stop = useCallback(() => {
     ctrl.current?.abort();
     ctrl.current = null;
@@ -270,5 +278,5 @@ export function useChat(context: (question: ChatMessage) => ChatContext, memory?
     [adopt],
   );
 
-  return { state, send, settle, stop, retry, reset, open, savedId };
+  return { state, send, settle, stop, retry, allowOtherMails, reset, open, savedId };
 }

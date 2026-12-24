@@ -13,10 +13,6 @@ export const ta = defineStrings('screens.ai.strings.ta', {
     title: 'Chercher dans mes mails',
     intro:
       "Décrivez avec vos mots le mail que vous cherchez : l'IA lance des recherches dans votre boîte et vous liste ce qu'elle trouve.",
-    notice: (provider: string) =>
-      `La recherche IA envoie votre demande, les en-têtes et de courts extraits des mails trouvés à ${provider}. Si les extraits ne suffisent pas, elle peut aussi lire le texte de 3 mails au plus.`,
-    noticeLocal: (provider: string) =>
-      `La recherche IA envoie votre demande, les en-têtes et de courts extraits des mails trouvés au modèle de ce serveur (${provider}) : rien ne quitte le serveur.`,
     placeholder: 'Ex. : la facture Swisscom de novembre',
     suggestions: [
       'La facture Swisscom de novembre',
@@ -105,6 +101,12 @@ export const ta = defineStrings('screens.ai.strings.ta', {
     searchingContacts: 'Recherche dans les contacts…',
     readingInbox: 'Lecture de la boîte de réception…',
     model: (name: string) => `Répondu par ${name}`,
+    mayHold: 'Ce texte peut reprendre des éléments de :',
+  },
+  otherMails: {
+    wants: (searches: readonly string[]) =>
+      `L’assistant voudrait aussi chercher dans vos autres mails : ${searches.map((q) => `« ${q} »`).join(', ')}.`,
+    allow: 'Chercher dans mes mails',
   },
   /** The files given to the assistant, above the field. */
   files: {
@@ -158,9 +160,6 @@ export const ta = defineStrings('screens.ai.strings.ta', {
     week: { label: 'Que contient ma semaine ?', ask: 'Que contient ma semaine ?' },
     write: { label: 'Écrire un mail', ask: 'Écris un mail à ' },
   },
-  /** What leaves the server, said where the user acts. */
-  sendsTo: (provider: string) => `Le texte part chez ${provider}.`,
-  sendsToLocal: (provider: string) => `Le texte reste sur ce serveur (${provider}).`,
   disabled: "L'assistant IA est désactivé : rien n'est envoyé.",
   enableIn: 'Activer dans les réglages',
   openSettings: "Ouvrir les réglages de l'assistant",

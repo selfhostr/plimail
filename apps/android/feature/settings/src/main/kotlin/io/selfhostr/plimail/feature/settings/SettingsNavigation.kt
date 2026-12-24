@@ -60,6 +60,9 @@ data object AgendaSettingsDestination
 @Serializable
 data object LockSettingsDestination
 
+@Serializable
+data object RecoveryAddressDestination
+
 /**
  * Sessions et appareils. [afterRefusal]: opened by "Ce n'était pas moi" on the approval screen of a browser
  * sign-in (the app navigates here from the QR scan), which adds a line on what to do next.
@@ -93,6 +96,7 @@ fun NavGraphBuilder.settingsGraph(
                         SettingsEntry.Appearance -> AppearanceDestination
                         SettingsEntry.Agenda -> AgendaSettingsDestination
                         SettingsEntry.Lock -> LockSettingsDestination
+                        SettingsEntry.Recovery -> RecoveryAddressDestination
                         SettingsEntry.Devices -> DevicesDestination()
                         SettingsEntry.Pgp -> PgpDestination
                         SettingsEntry.About -> AboutDestination
@@ -120,6 +124,7 @@ fun NavGraphBuilder.settingsGraph(
         composable<AppearanceDestination> { AppearanceRoute(onBack = back) }
         composable<AgendaSettingsDestination> { AgendaSettingsRoute(onBack = back) }
         composable<LockSettingsDestination> { LockSettingsRoute(onBack = back) }
+        composable<RecoveryAddressDestination> { RecoveryAddressRoute(onBack = back) }
         composable<DevicesDestination> { DevicesRoute(onBack = back) }
         composable<PgpDestination> { PgpRoute(onBack = back) }
         composable<AboutDestination> { AboutScreen(onBack = back) }

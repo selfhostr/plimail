@@ -11,13 +11,14 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.TimeUnit
 
 /**
  * Answers by method and path (the view models start several calls at once, so a queue would race), and
  * records what was asked. `"GET /api/contacts"` matches any query; an unknown route is a 500.
  */
 class Routes(server: MockWebServer) {
-    private val answers = mutableMapOf<String, ArrayDeque<Pair<Int, String>>>()
+    private val answers = mutableMapOf<String, ArrayDeque<Triple<Int, String, Long>>>()
     val requests = CopyOnWriteArrayList<RecordedRequest>()
 
     init {
@@ -26,16 +27,16 @@ class Routes(server: MockWebServer) {
                 requests += request
                 val key = "${request.method} ${request.requestUrl!!.encodedPath}"
                 val queue = synchronized(answers) { answers[key] }
-                val (status, body) = synchronized(answers) { if (queue != null && queue.size > 1) queue.removeFirst() else queue?.firstOrNull() }
-                    ?: (500 to """{"error":"no route $key"}""")
-                return MockResponse().setResponseCode(status).setHeader("Content-Type", "application/json").setBody(body)
+                val (status, body, late) = synchronized(answers) { if (queue != null && queue.size > 1) queue.removeFirst() else queue?.firstOrNull() }
+                    ?: Triple(500, """{"error":"no route $key"}""", 0L)
+                return MockResponse().setResponseCode(status).setHeader("Content-Type", "application/json").setBody(body).setHeadersDelay(late, TimeUnit.MILLISECONDS)
             }
         }
     }
 
-    /** Several calls queue answers in order; the last one repeats. */
-    fun on(route: String, status: Int, body: String) = synchronized(answers) {
-        answers.getOrPut(route) { ArrayDeque() }.addLast(status to body)
+    /** Several calls queue answers in order; the last one repeats. [lateMs]: how long the answer takes. */
+    fun on(route: String, status: Int, body: String, lateMs: Long = 0) = synchronized(answers) {
+        answers.getOrPut(route) { ArrayDeque() }.addLast(Triple(status, body, lateMs))
     }
 
     fun reset(route: String) = synchronized(answers) { answers.remove(route) }

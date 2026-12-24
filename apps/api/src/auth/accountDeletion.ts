@@ -1,7 +1,7 @@
 // Deleting a user and everything Plimail holds for them (specs/api/auth.md#account-deletion). The admin's deletion
 // and the user's own one, which a background tick runs once its grace period is over, are the same function.
-// Their mail and DAV servers keep what they hold. Only an administrator's deletion talks to one: it stops the filters
-// and the reply Plimail put there, which nobody could stop from Plimail afterwards.
+// Their mail and DAV servers keep what they hold, except the filters and the reply Plimail put there: those are
+// stopped, since nobody could stop them from Plimail afterwards.
 import type { DB } from '@plimail/core';
 import { type Kysely, sql } from 'kysely';
 import type { AppDeps } from '../env.ts';
@@ -97,15 +97,13 @@ export async function deleteUserAccount(
     log.warn({ err, userId }, 'OAuth grants not read before the user delete');
     return null;
   });
-  const stopFilters = opts.by
-    ? await prepareStopFilters(deps, userId).catch((err) => {
-        log.warn(
-          { err, userId },
-          'mail accounts not read before the user delete: server filters left as they are',
-        );
-        return null;
-      })
-    : null;
+  const stopFilters = await prepareStopFilters(deps, userId).catch((err) => {
+    log.warn(
+      { err, userId },
+      'mail accounts not read before the user delete: server filters left as they are',
+    );
+    return null;
+  });
   await deps.auth.mail.disconnectUser(userId);
   const done = await deleteUserRow(db, userId, opts).catch((err: unknown) => {
     // The account stays: its mail accounts must not stay stopped behind a failed delete.

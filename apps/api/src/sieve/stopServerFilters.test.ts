@@ -112,22 +112,27 @@ it('refuses another value and removes nothing', async () => {
   expect(store.accounts.has(id)).toBe(true);
 });
 
-it("stops them when an administrator deletes the user, not at the user's own deletion", async () => {
+it('stops them when the user goes, deleted by an administrator or by themselves', async () => {
   const admin = await pg.db
     .insertInto('users')
     .values({ username: `a${randomUUID().slice(0, 8)}`, password_hash: 'x', is_admin: true })
     .returning('id')
     .executeTakeFirstOrThrow();
-  const mine = await setup();
-  expect(await deleteUserAccount(mine.deps, mine.userId)).toMatchObject({ outcome: 'deleted' });
-  await new Promise((r) => setTimeout(r, 100));
-  expect(mine.server.connections).toBe(0);
-  await mine.server.close();
+  for (const opts of [{ by: admin.id }, {}]) {
+    const { server, deps, userId } = await setup();
+    const info = vi.spyOn(deps.log, 'info');
+    expect(await deleteUserAccount(deps, userId, opts)).toMatchObject({ outcome: 'deleted' });
+    await vi.waitFor(() => expect(server.scripts.get('mine')).toBe(MINE));
+    await vi.waitFor(() =>
+      expect(info).toHaveBeenCalledWith(expect.objectContaining({ result: 'off' }), expect.any(String)),
+    );
+    await server.close();
+  }
+});
+
+it('deletes the user although the mail server does not answer', async () => {
   const { server, deps, userId } = await setup();
-  const info = vi.spyOn(deps.log, 'info');
-  expect(await deleteUserAccount(deps, userId, { by: admin.id })).toMatchObject({ outcome: 'deleted' });
-  await vi.waitFor(() => expect(server.scripts.get('mine')).toBe(MINE));
-  await vi.waitFor(() =>
-    expect(info).toHaveBeenCalledWith(expect.objectContaining({ result: 'off' }), expect.any(String)),
-  );
+  await server.close();
+  sieve = null;
+  expect(await deleteUserAccount(deps, userId)).toMatchObject({ outcome: 'deleted' });
 });

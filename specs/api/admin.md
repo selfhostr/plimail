@@ -90,8 +90,8 @@ Source: `backend/src/routes/admin.js:100-189`
   closed. The deletion is the one a user's own deletion runs (`deleteUserAccount`, see
   [Account deletion](auth.md#account-deletion)).
 - Once the user is gone, the filters and out-of-office replies Plimail put on their mail servers are stopped, in the
-  background, as `accounts.delete?serverFilters=off` does; the server's log says the outcome for each account. A
-  user's own deletion leaves them. Nothing else is sent to the user's mail or DAV servers.
+  background, as `accounts.delete?serverFilters=off` does; the server's log says the outcome for each account. A user's own
+  deletion does the same. Nothing else is sent to the user's mail or DAV servers.
 - Event `admin_user_delete` with `user_id` NULL and the deleted username (the row is gone).
 - The user's Google accounts: their refresh tokens are read before the delete and revoked at Google after it,
   in the background, with the rules of `specs/api/oauth.md` ("Removal").

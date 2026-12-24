@@ -66,6 +66,11 @@ export function notFoundResponse(href: string): string {
   return `<D:response><D:href>${xmlEscape(href)}</D:href><D:status>HTTP/1.1 404 Not Found</D:status></D:response>`;
 }
 
+/** A member left out of an answer that is already too large: a bare 507 status (RFC 4918 section 11.5). */
+export function tooLargeResponse(href: string): string {
+  return `<D:response><D:href>${xmlEscape(href)}</D:href><D:status>HTTP/1.1 507 Insufficient Storage</D:status></D:response>`;
+}
+
 /** The 403 body of a sync-collection whose token is unknown or out of date (RFC 6578 section 3.2). */
 export function validSyncTokenError(): string {
   return `${HEADER}<D:error xmlns:D="${DAV_NS}"><D:valid-sync-token/></D:error>`;

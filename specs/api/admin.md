@@ -295,7 +295,7 @@ Source: `backend/src/routes/admin.js:609-621`
 - It needs the administrator's [confirmation](#adminbackupconfirm): else `403 reauth_required`
   (this server carries the reset links and sign-in codes of everyone).
 - `pass` empty or equal to the placeholder `"••••••••"` keeps the stored password; otherwise it is
-  stored encrypted (AES-256-GCM, `ENCRYPTION_KEY`). The stored one is only kept while `host`, `port`, `tls` and
+  stored encrypted (AES-256-GCM, `ENCRYPTION_KEY`). Without `tls`, the stored one stays. The stored password is only kept while `host`, `port`, `tls` and
   `user` stay the same: else `400 { error, code: "password_required" }`, nothing written.
 - Event `admin_system_email_update`, `detail` the server and user (`old:587 → new:587, user`).
 - Stored JSON: `port` parsed, default 587; `tls` default `STARTTLS`; `fromName` default `Plimail`;
@@ -357,7 +357,8 @@ Source: `backend/src/routes/admin.js:912-919`
 `GET /api/admin/backup/reauth`, admin. A backup holds every account's credentials and a restore replaces the
 whole instance, so an unlocked admin browser is not enough for either: the admin confirms who they are
 first, and the confirmation lasts **5 minutes, in this session only** (`session.data.backupConfirmation =
-{ userId, until }`). Locking the screen ends it.
+{ userId, until, gen }`). Locking the screen ends it, also one that was still being checked then: `gen` is the session's
+`lockGen`, which every unlock moves.
 
 The same confirmation is asked, with `403 { "error": "Confirm your identity first", "code": "reauth_required" }`, by
 every administrator route that would otherwise lead around it: [admin.setUserPassword](#adminsetuserpassword),

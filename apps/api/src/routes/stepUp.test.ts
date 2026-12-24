@@ -9,6 +9,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { hashPassword } from '../auth/password.ts';
 import { backgroundIdle } from '../background.ts';
 import { PgSessionStore } from '../pgSessionStore.ts';
+import { serializeBundleCookie } from '../session.ts';
 import { createTestDb, type TestDb } from '../testing/db.ts';
 import {
   createTestApp,
@@ -74,11 +75,18 @@ async function user(username: string, opts: { admin?: boolean; totp?: boolean } 
 }
 
 /** An open browser session of `id`. `recent`: signed in a moment ago. */
-async function open(id: string, username: string, admin: boolean, recent = true, sessionEpoch = 0) {
+async function open(
+  id: string,
+  username: string,
+  admin: boolean,
+  recent = true,
+  sessionEpoch = 0,
+  sessionId: string = randomUUID(),
+) {
   let cookie = await loginCookie(
     deps,
     { userId: id, username, isAdmin: admin, sessionEpoch, ...(recent && { reauthAt: clock }) },
-    randomUUID(),
+    sessionId,
   );
   return async (method: string, path: string, body?: unknown) => {
     const res = await app.request(path, {
@@ -231,6 +239,60 @@ describe('the routes that lead to a confirmation', () => {
   });
 });
 
+it('a confirmation still being checked when the screen is locked does not outlive the lock', async () => {
+  const id = await user('root', { admin: true });
+  await t.db
+    .updateTable('users')
+    .set({ lock_pin_hash: await hashPassword('1234', 4) })
+    .execute();
+  const sessionId = randomUUID();
+  const data = { userId: id, username: 'root', isAdmin: true, sessionEpoch: 0 };
+  const call = await open(id, 'root', true, true, 0, sessionId);
+  const sessions = deps.sessions;
+  const late = {
+    ...data,
+    reauthAt: clock,
+    backupConfirmation: { userId: id, until: clock + 5 * 60_000, gen: 0 },
+  };
+  const save = () => sessions.update(sessionId, late, new Date(clock + 60 * 60_000));
+  const asked = async () => {
+    expect(await call('DELETE', '/api/admin/system-email')).toMatchObject(REAUTH);
+    expect((await call('POST', '/api/auth/lock-pin', { pin: '9999' })).status).toBe(403);
+  };
+  // Saved between the lock and the PIN.
+  await call('POST', '/api/auth/lock');
+  await save();
+  expect((await call('POST', '/api/auth/unlock', { pin: '1234' })).status).toBe(200);
+  await asked();
+  // Saved after the PIN.
+  await save();
+  expect(await call('DELETE', '/api/admin/system-email')).toMatchObject(REAUTH);
+  // One given after the PIN counts.
+  await call('POST', '/api/admin/backup/confirm', { password: PASSWORD });
+  expect((await call('DELETE', '/api/admin/system-email')).status).toBe(200);
+});
+
+it('locking a browser also ends the confirmation of the other sessions it holds', async () => {
+  const id = await user('root', { admin: true });
+  const other = randomUUID();
+  await deps.sessions.create(
+    other,
+    { userId: id, sessionEpoch: 0, reauthAt: clock, backupConfirmation: { userId: id, until: clock + 60_000 } },
+    new Date(clock + 60 * 60_000),
+  );
+  const cookie = await loginCookie(deps, { userId: id, isAdmin: true, sessionEpoch: 0 }, randomUUID());
+  const bundle = serializeBundleCookie([other], deps.config.sessionSecret, false, clock).split(';')[0];
+  const res = await app.request('/api/auth/lock', {
+    method: 'POST',
+    headers: { 'X-Requested-With': 'Plimail', cookie: `${cookie}; ${bundle}` },
+  });
+  expect(res.status).toBe(200);
+  const data = (await deps.sessions.get(other))?.data;
+  expect(data).toMatchObject({ userId: id, locked: true });
+  expect(data).not.toHaveProperty('reauthAt');
+  expect(data).not.toHaveProperty('backupConfirmation');
+});
+
 describe('the authenticator', () => {
   for (const admin of [false, true]) {
     it(`is not replaced while one is on (admin: ${admin})`, async () => {
@@ -304,6 +366,12 @@ it('the stored SMTP password stays with the server, the user and the encryption 
   expect((await save({ host: 'SMTP.example.com', port: '587', fromName: 'Our mail' })).status).toBe(200);
   expect(await stored()).toMatchObject({ pass: before.pass, fromName: 'Our mail' });
   expect((await save({ host: 'smtp.elsewhere.example', pass: 'its-own' })).status).toBe(200);
+  // An encryption an older version stored, which the form neither shows nor sends, is no change of server.
+  for (const tls of ['SSL', 'none']) {
+    expect((await save({ tls, pass: 'its-own' })).status).toBe(200);
+    expect((await save({ tls: undefined, fromName: 'Another name' })).status).toBe(200);
+    expect(await stored()).toMatchObject({ tls, fromName: 'Another name' });
+  }
 });
 
 describe('a passkey', () => {

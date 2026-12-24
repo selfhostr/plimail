@@ -15,6 +15,13 @@ export const adu: Shape<typeof fr> = {
   mfaFailed: 'The setting could not be saved.',
   totpSetup: 'This instance requires two-factor authentication: turn yours on first in Settings, Security.',
   noPassword: 'Your account has no password: this action is not possible from it.',
+  tooNew: {
+    password: (time: string) =>
+      `Your password was changed less than an hour ago: it cannot confirm who you are yet. Possible from ${time}.`,
+    totp: (time: string) =>
+      `Your authenticator was added less than an hour ago: it cannot confirm who you are yet. Possible from ${time}.`,
+    passkey: 'A passkey added earlier can do it right now.',
+  },
   reasons: {
     auth_refused: 'Username or password refused.',
     unreachable: 'The server does not answer.',

@@ -166,6 +166,7 @@ fun ActionToastView(
         modifier = modifier,
         onUndo = if (toast.undoable) onUndo else null,
         remaining = { left },
+        action = toast.action?.let { a -> stringResource(a.label) to { a.run(); onDismiss() } },
     )
 }
 
@@ -182,6 +183,7 @@ fun ToastCard(
     modifier: Modifier = Modifier,
     onUndo: (() -> Unit)? = null,
     remaining: () -> Float = { 1f },
+    action: Pair<String, () -> Unit>? = null,
 ) {
     val colors = PlimailTheme.colors
     val density = LocalDensity.current
@@ -218,7 +220,7 @@ fun ToastCard(
             .testTag("toast"),
     ) {
         Row(
-            Modifier.heightIn(min = 56.dp).padding(start = 18.dp, end = if (onUndo != null) 6.dp else 18.dp),
+            Modifier.heightIn(min = 56.dp).padding(start = 18.dp, end = if (onUndo != null || action != null) 6.dp else 18.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -231,6 +233,16 @@ fun ToastCard(
             if (onUndo != null) {
                 Spacer(Modifier.width(12.dp))
                 UndoButton(onUndo, remaining)
+            }
+            if (action != null) {
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    action.first,
+                    modifier = Modifier.heightIn(min = 46.dp).clip(RoundedCornerShape(23.dp)).clickable(role = Role.Button, onClick = action.second)
+                        .padding(horizontal = 14.dp, vertical = 12.dp).testTag("toastAction"),
+                    style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
+                    color = colors.onPrimary,
+                )
             }
         }
     }

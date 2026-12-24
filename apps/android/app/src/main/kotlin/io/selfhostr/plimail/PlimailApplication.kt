@@ -23,6 +23,7 @@ import io.selfhostr.plimail.core.push.PushCheck
 import io.selfhostr.plimail.core.push.PushFirebase
 import io.selfhostr.plimail.core.push.PushRegistrar
 import io.selfhostr.plimail.core.ui.UndoCenter
+import io.selfhostr.plimail.feature.compose.SendWatcher
 import io.selfhostr.plimail.feature.chat.RecentChats
 import io.selfhostr.plimail.feature.chat.ShareWork
 import io.selfhostr.plimail.feature.maillist.offline.OfflineWork
@@ -52,6 +53,9 @@ class PlimailApplication : Application() {
 
     @Inject
     lateinit var undo: UndoCenter
+
+    @Inject
+    lateinit var sends: SendWatcher
 
     @Inject
     lateinit var recentChats: RecentChats
@@ -97,6 +101,8 @@ class PlimailApplication : Application() {
                     // First: only from here on may the token be renewed.
                     screen.now = true
                     undo.tellMissed()
+                    // The sends a process that ended left held, and the ones that ended while the app was away.
+                    if (sessions.state.value is AuthState.SignedIn) sends.resume()
                     sessions.retryIfUnavailable()
                     appLock.onForeground()
                     scope.launch {

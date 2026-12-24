@@ -326,6 +326,26 @@ fun resumedDraft(answer: MailSendGetReplyDraft200Response, identities: List<Iden
     )
 }
 
+/** The [ResumedDraft] of a saved message [message] with its [body] (the draft [ref] a failed send left in Drafts). */
+fun resumedDraftOf(message: MessageDetail, body: MessageBody, ref: DraftRef, identities: List<Identity>): ResumedDraft {
+    val ofAccount = identities.filter { it.accountId == message.accountId }
+    val from = ofAccount.firstOrNull { it.email.equals(message.fromEmail?.trim(), ignoreCase = true) } ?: ofAccount.firstOrNull { it.aliasId == null }
+    return ResumedDraft(
+        ref = ref,
+        to = message.toAddresses.orEmpty().map { Recipient(it.email, it.name.ifBlank { null }) }.let { addRecipients(emptyList(), it) },
+        cc = message.ccAddresses.orEmpty().map { Recipient(it.email, it.name.ifBlank { null }) }.let { addRecipients(emptyList(), it) },
+        bcc = body.bccAddresses.map { Recipient(it.email, it.name.ifBlank { null }) }.let { addRecipients(emptyList(), it) },
+        subject = message.subject.orEmpty(),
+        body = (body.text ?: body.html?.let(::signatureText)).orEmpty().replace("\r\n", "\n").trimEnd(),
+        inReplyTo = message.inReplyTo?.ifBlank { null },
+        references = message.threadReferences?.ifBlank { null },
+        highPriority = false,
+        readReceipt = false,
+        files = body.attachments.filter { it.disposition != "inline" }.map { DraftFile(message.id, it.part, it.filename, it.type, it.propertySize.toLong()) },
+        fromKey = from?.key,
+    )
+}
+
 /** The `to_addresses` of a stored row: `[{ "name", "email" }]` (`address` also read), anything else as none. */
 internal fun addressesOf(value: JsonElement?): List<Recipient> {
     val list = value as? JsonArray ?: return emptyList()

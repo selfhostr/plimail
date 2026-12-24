@@ -2,6 +2,7 @@ package io.selfhostr.plimail.feature.compose
 
 import io.selfhostr.plimail.api.models.HeldSendStatus
 import io.selfhostr.plimail.api.models.HeldSendStatusName
+import io.selfhostr.plimail.core.ui.ToastAction
 import io.selfhostr.plimail.core.ui.ToastText
 import io.selfhostr.plimail.core.ui.UndoCenter
 import io.selfhostr.plimail.core.ui.forToast
@@ -11,6 +12,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
@@ -101,8 +105,11 @@ internal suspend fun followHeldSend(
 
 /**
  * The held sends whose composer is gone (closed after the minute notice, or ended by the system): the app goes on asking,
- * and tells the person what it ended in, at once when they are in the app, else at their next opening. In memory: a
- * process that ends takes the question with it, the server delivers all the same.
+ * and tells the person what it ended in, at once when they are in the app, else at their next opening. Until the server
+ * says « envoyé », the message exists in the Drafts folder (the server deletes that copy only once the mail server has
+ * accepted the message), and [store] keeps, on the phone, the id of the send and the pointer of that draft: a failed or
+ * doubtful end is told with « Rouvrir », which brings the composer back with the whole message ([reopens]), also after the
+ * process ended ([resume]).
  */
 @Singleton
 class SendWatcher(
@@ -111,20 +118,34 @@ class SendWatcher(
     private val scope: CoroutineScope,
     private val baseMs: Long,
     private val forMs: Long,
+    private val store: HeldSendStore = NoHeldSends,
 ) {
     @Inject
-    constructor(repo: ComposeRepository, undo: UndoCenter) :
-        this(repo::status, undo, CoroutineScope(SupervisorJob() + Dispatchers.IO), POLL_BASE_MS, POLL_FOR_MS)
+    constructor(repo: ComposeRepository, undo: UndoCenter, store: HeldSendStore) :
+        this(repo::status, undo, CoroutineScope(SupervisorJob() + Dispatchers.IO), POLL_BASE_MS, POLL_FOR_MS, store)
 
     private val watched = ConcurrentHashMap<String, Job>()
 
+    private val _reopens = MutableSharedFlow<DraftRef>(extraBufferCapacity = 1)
+
+    /** The draft a tap on « Rouvrir » asks to open: the navigation of the app collects it. */
+    val reopens: SharedFlow<DraftRef> = _reopens.asSharedFlow()
+
+    /** [pendingId] is held with [draft] as its copy: kept on the phone until the send is over. */
+    fun track(pendingId: String, draft: DraftRef) = store.put(HeldEntry(HeldEntry.Kind.Held, pendingId, draft))
+
+    /** The composer saw the end of [pendingId] itself (it is on screen, with the message). */
+    fun release(pendingId: String) = store.remove(pendingId)
+
     /**
      * Takes over [pendingId]: its window ends in [startsInMs], and [elapsedMs] have passed since the end of it. [subject]
-     * is what the person is told it was about.
+     * is what the person is told it was about. [draft] is the copy to reopen (read from the store when null).
      */
-    fun watch(pendingId: String, subject: String?, startsInMs: Long = 0, elapsedMs: Long = 0) {
+    fun watch(pendingId: String, subject: String?, startsInMs: Long = 0, elapsedMs: Long = 0, draft: DraftRef? = null) {
         if (watched.containsKey(pendingId)) return
         val quoted = subject.forToast()
+        val copy = draft ?: store.all().firstOrNull { it.pendingId == pendingId }?.draft
+        if (draft != null) track(pendingId, draft)
         watched[pendingId] = scope.launch {
             try {
                 delay(startsInMs + 1_000)
@@ -132,10 +153,13 @@ class SendWatcher(
                 val end = followHeldSend(status, pendingId, elapsedMs, baseMs, forMs) { said = it }
                 when (end) {
                     // A send that was said to take its time is told when it is over; the others went as the person saw.
-                    HeldEnd.Sent -> if (said > 0) undo.tellLater(ToastText(R.string.compose_sent, subject = quoted))
-                    HeldEnd.Cancelled -> Unit
-                    is HeldEnd.Failed -> undo.tellLater(ToastText(R.string.compose_error_send, subject = quoted))
-                    HeldEnd.Unknown -> undo.tellLater(ToastText(R.string.compose_error_unknown, subject = quoted))
+                    HeldEnd.Sent -> {
+                        store.remove(pendingId)
+                        if (said > 0) undo.tellLater(ToastText(R.string.compose_sent, subject = quoted))
+                    }
+                    HeldEnd.Cancelled -> store.remove(pendingId)
+                    is HeldEnd.Failed -> ended(HeldEntry.Kind.Failed, pendingId, copy, quoted)
+                    HeldEnd.Unknown -> ended(HeldEntry.Kind.Unknown, pendingId, copy, quoted)
                 }
             } finally {
                 watched.remove(pendingId)
@@ -143,10 +167,48 @@ class SendWatcher(
         }
     }
 
-    /** The person left: nothing is told about them any more. */
+    /** What the phone kept from a process that ended: the sends still held are asked about again, the ended ones told. */
+    fun resume() {
+        store.all().forEach { entry ->
+            when (entry.kind) {
+                HeldEntry.Kind.Held -> watch(entry.pendingId, null, draft = entry.draft)
+                else -> if (!watched.containsKey(entry.pendingId)) tell(entry.kind, entry.pendingId, entry.draft, null)
+            }
+        }
+    }
+
+    private fun ended(kind: HeldEntry.Kind, pendingId: String, draft: DraftRef?, subject: String?) {
+        if (draft == null) {
+            // Nothing to reopen: told as before.
+            store.remove(pendingId)
+            undo.tellLater(ToastText(textOf(kind), subject = subject))
+            return
+        }
+        // Kept until the person has been told: a kill between the end and the next opening does not lose the way back.
+        store.put(HeldEntry(kind, pendingId, draft))
+        tell(kind, pendingId, draft, subject)
+    }
+
+    private val told = ConcurrentHashMap.newKeySet<String>()
+
+    private fun tell(kind: HeldEntry.Kind, pendingId: String, draft: DraftRef, subject: String?) {
+        // Once per process: the app coming to the front again does not tell it twice.
+        if (!told.add(pendingId)) return
+        undo.tellLater(
+            ToastText(textOf(kind), subject = subject),
+            action = ToastAction(R.string.compose_reopen) { _reopens.tryEmit(draft) },
+            onShown = { store.remove(pendingId) },
+        )
+    }
+
+    private fun textOf(kind: HeldEntry.Kind) = if (kind == HeldEntry.Kind.Unknown) R.string.compose_error_unknown else R.string.compose_error_send
+
+    /** The person left: nothing is told about them any more, nothing kept. */
     fun forget() {
         watched.values.forEach { it.cancel() }
         watched.clear()
+        told.clear()
+        store.clear()
     }
 
     private companion object {

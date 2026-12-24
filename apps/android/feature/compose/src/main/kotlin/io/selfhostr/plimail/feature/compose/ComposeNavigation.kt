@@ -23,6 +23,10 @@ data class ComposeDestination(
     val subject: String? = null,
     /** What another app shared (an item of the ShareStore): its files, text and subject open the new message. */
     val sharedId: String? = null,
+    /** A draft to open as it was saved (a send that failed, brought back): its uid, folder and account. */
+    val draftUid: Long? = null,
+    val draftFolder: String? = null,
+    val draftAccountId: String? = null,
 )
 
 /** A new message from a `mailto:` link: its addresses and subject fill the fields, its body the text. Nothing is sent. */
@@ -35,6 +39,11 @@ fun NavController.navigateToCompose(link: MailtoLink) = navigate(
         bcc = link.bcc.joinToString("\n").takeIf { it.isNotEmpty() },
         subject = link.subject.takeIf { it.isNotEmpty() },
     ),
+)
+
+/** The composer with the saved draft [draft], the whole message as it was written. */
+fun NavController.navigateToCompose(draft: DraftRef) = navigate(
+    ComposeDestination(ComposeMode.New.arg, draftUid = draft.uid, draftFolder = draft.folder, draftAccountId = draft.accountId),
 )
 
 /** Opens the composer, e.g. `navController.navigateToCompose(ComposeMode.Reply, message.id)`. */
@@ -55,6 +64,11 @@ fun NavGraphBuilder.composeGraph(navController: NavController) {
                 subject = destination.subject.orEmpty(),
             ),
             sharedId = destination.sharedId,
+            draft = if (destination.draftUid != null && destination.draftFolder != null && destination.draftAccountId != null) {
+                DraftRef(destination.draftUid, destination.draftFolder, destination.draftAccountId)
+            } else {
+                null
+            },
             onClose = { navController.popBackStack() },
         )
     }

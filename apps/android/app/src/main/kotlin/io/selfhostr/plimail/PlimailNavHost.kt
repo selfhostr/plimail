@@ -114,6 +114,12 @@ fun PlimailNavHost(
         onPauseOrDispose {}
     }
 
+    // « Rouvrir » on the notice of a send that did not go through: the composer with the whole message.
+    val reopen: ReopenViewModel = hiltViewModel()
+    LaunchedEffect(reopen, signedIn) {
+        reopen.drafts.collect { if (signedIn) navController.navigateToCompose(it) }
+    }
+
     // A tapped notification: its message, over the inbox.
     val opening by app.openMessage.collectAsStateWithLifecycle()
     LaunchedEffect(opening, signedIn) {

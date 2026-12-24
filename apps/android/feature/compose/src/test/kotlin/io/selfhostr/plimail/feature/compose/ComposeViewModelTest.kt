@@ -392,6 +392,7 @@ class ComposeViewModelTest {
         baseRoutes()
         on("POST /api/mail/send", 202, HELD)
         on("GET /api/mail/send/$PENDING_ID", 200, """{"status":"sending","awaitingServer":true}""")
+        on("POST /api/mail/draft", 200, """{"uid":41,"folder":"Drafts"}""")
         val asked = CopyOnWriteArrayList<String>()
         val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Job())
         val watcher = SendWatcher({ id -> asked += id; error("no answer in this test") }, io.selfhostr.plimail.core.ui.UndoCenter(), scope, 2_000, POLL_FOR_MS)
@@ -419,6 +420,10 @@ class ComposeViewModelTest {
         slow.onBody(TextFieldValue("Bonjour", TextRange(7)))
         slow.send()
         until("held") { it.phase is SendPhase.Held }
+        // The message is in Drafts before it goes: what the person can reopen is what was sent.
+        assertEquals(1, sent("POST /api/mail/draft").size)
+        val draftOfSend = json(sent("POST /api/mail/send").single())["draft"]!!.jsonObject
+        assertEquals("41", draftOfSend["uid"]!!.jsonPrimitive.content)
         until("delivering") { it.phase == SendPhase.Delivering }
         assertEquals(0, slow.state.value.waiting)
         // Held on the bar: not said, and the screen is not left before it was said.
@@ -443,6 +448,39 @@ class ComposeViewModelTest {
         }
         assertEquals(PENDING_ID, asked.first())
         scope.cancel()
+    }
+
+    @Test
+    fun `a draft left by a send that failed reopens with everything it held`() {
+        baseRoutes()
+        val draftId = "33333333-3333-4333-8333-333333333333"
+        val row = MESSAGE.replace("11111111-1111-4111-8111-111111111111", draftId).replace("\"uid\":\"7\"", "\"uid\":\"41\"")
+            .replace("\"folder\":\"INBOX\"", "\"folder\":\"Drafts\"").replace("\"in_reply_to\":null", "\"in_reply_to\":\"<orig@exemple.ch>\"")
+            .replace("\"thread_references\":null", "\"thread_references\":\"<orig@exemple.ch>\"").replace("Réunion de jeudi", "Devis 2027")
+            .replace("\"from_email\":\"camille@exemple.ch\"", "\"from_email\":\"noe@exemple.ch\"")
+        on("GET /api/mail/messages", 200, """{"messages":[$row],"total":1,"nextCursor":null}""")
+        on("GET /api/mail/messages/$draftId", 200, row)
+        on("GET /api/mail/messages/$draftId/body", 200, BODY.replace(Regex("\"attachments\":\\[.*\\]"), "\"attachments\":[]").replace("On se voit jeudi ?", "Voici le devis."))
+        vm.start(ComposeMode.New, null, draft = DraftRef(41, "Drafts", "a1"))
+        until("draft") { !it.loading }
+        val s = vm.state.value
+        assertNull(s.loadError)
+        assertEquals("Devis 2027", s.subject)
+        assertEquals(listOf("support@exemple.ch", "luc@exemple.ch"), s.to.map { it.email })
+        assertEquals(listOf("lea@exemple.ch"), s.cc.map { it.email })
+        assertTrue(s.body.text.contains("Voici le devis."))
+        assertEquals("<orig@exemple.ch>", s.quote?.inReplyTo)
+        // The next save replaces this copy, it does not make another.
+        assertEquals(DraftRef(41, "Drafts", "a1"), s.draft)
+    }
+
+    @Test
+    fun `a draft that is not there any more says it cannot be loaded`() {
+        baseRoutes()
+        on("GET /api/mail/messages", 200, """{"messages":[],"total":0,"nextCursor":null}""")
+        vm.start(ComposeMode.New, null, draft = DraftRef(41, "Drafts", "a1"))
+        until("failed") { it.loadError != null }
+        assertEquals(ComposeError.LoadFailed, vm.state.value.loadError)
     }
 
     private val quoteRoute = "GET /api/mail/messages/11111111-1111-4111-8111-111111111111/quote"

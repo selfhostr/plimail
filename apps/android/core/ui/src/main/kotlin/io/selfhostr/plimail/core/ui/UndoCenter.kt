@@ -38,8 +38,14 @@ fun String?.forToast(): String? {
 
 private const val SUBJECT_MAX = 60
 
-/** The toast on screen. [undoable]: it offers « Annuler » for [durationMs]. */
-data class ActionToast(val id: Long, val text: ToastText, val undoable: Boolean, val durationMs: Long)
+/** A line told later: [onShown] runs when it reaches the screen. */
+private class Late(val text: ToastText, val action: ToastAction?, val onShown: (() -> Unit)?)
+
+/** A button of a toast told later, beside its text (« Rouvrir »): [run] when it is tapped. */
+data class ToastAction(@StringRes val label: Int, val run: () -> Unit)
+
+/** The toast on screen. [undoable]: it offers « Annuler » for [durationMs]. [action]: another button, without the ring. */
+data class ActionToast(val id: Long, val text: ToastText, val undoable: Boolean, val durationMs: Long, val action: ToastAction? = null)
 
 /**
  * The last action of the app and how to take it back, shared by every screen (the reader closes after an
@@ -79,7 +85,7 @@ class UndoCenter(private val scope: CoroutineScope, val windowMs: Long, private 
     private var nextId = 1L
 
     /** What was refused while the person was away: told once, at their next opening ([tellMissed]). */
-    private val missed = ArrayList<ToastText>()
+    private val missed = ArrayList<Late>()
 
     private val _toast = MutableStateFlow<ActionToast?>(null)
 
@@ -101,21 +107,35 @@ class UndoCenter(private val scope: CoroutineScope, val windowMs: Long, private 
      * Something the person must know, that may come when they are not there (a refusal after a long wait): told now when
      * they are in the app, else kept and told once at their next opening. A line of its own, longer than [inform].
      */
-    fun tellLater(text: ToastText) {
+    fun tellLater(text: ToastText, action: ToastAction? = null, onShown: (() -> Unit)? = null) {
         if (visible()) {
-            replace(text, undo = null, held = null, durationMs = timeout(LATE_MS, false))
+            show(Late(text, action, onShown))
         } else {
-            synchronized(lock) { if (missed.size < MISSED_MAX) missed += text }
+            synchronized(lock) { if (missed.size < MISSED_MAX) missed += Late(text, action, onShown) }
         }
+    }
+
+    private fun show(late: Late) {
+        replace(late.text, undo = null, held = null, durationMs = timeout(if (late.action != null) ACTION_MS else LATE_MS, false), action = late.action)
+        late.onShown?.invoke()
     }
 
     /** The app is in front again: what [tellLater] kept is told, once, in one toast. */
     fun tellMissed() {
         if (!visible()) return
-        val told = synchronized(lock) { missed.toList().also { missed.clear() } }
+        // A line with a button of its own (a send to reopen) is told alone, the others at the next opening.
+        val told = synchronized(lock) {
+            val withAction = missed.firstOrNull { it.action != null }
+            if (withAction != null) {
+                missed.remove(withAction)
+                listOf(withAction)
+            } else {
+                missed.toList().also { missed.clear() }
+            }
+        }
         when {
             told.isEmpty() -> Unit
-            told.size == 1 -> replace(told[0], undo = null, held = null, durationMs = timeout(LATE_MS, false))
+            told.size == 1 -> show(told[0])
             else -> replace(ToastText(R.string.toast_missed_many, R.string.toast_missed_many, told.size), undo = null, held = null, durationMs = timeout(LATE_MS, false))
         }
     }
@@ -249,8 +269,8 @@ class UndoCenter(private val scope: CoroutineScope, val windowMs: Long, private 
         _hidden.value = emptySet()
     }
 
-    private fun replace(text: ToastText, undo: (() -> Unit)?, held: Held?, durationMs: Long = timeout(windowMs, true)) = synchronized(lock) {
-        install(Slot(ActionToast(nextId++, text, undoable = undo != null || held != null, durationMs = durationMs), undo, held))
+    private fun replace(text: ToastText, undo: (() -> Unit)?, held: Held?, durationMs: Long = timeout(windowMs, true), action: ToastAction? = null) = synchronized(lock) {
+        install(Slot(ActionToast(nextId++, text, undoable = undo != null || held != null, durationMs = durationMs, action = action), undo, held))
     }
 
     /** Puts [next] on screen; the action it replaces, if held, goes to the server. Called under [lock]. */
@@ -288,6 +308,9 @@ class UndoCenter(private val scope: CoroutineScope, val windowMs: Long, private 
 
         /** How long a toast stays that says what a long wait ended in. */
         const val LATE_MS = 8_000L
+
+        /** How long a toast with a button of its own stays: the time to read it and to decide. */
+        const val ACTION_MS = 15_000L
 
         /** Things told at the next opening, at most: the older ones are no news any more. */
         const val MISSED_MAX = 5

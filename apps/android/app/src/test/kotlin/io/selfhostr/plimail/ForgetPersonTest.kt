@@ -37,6 +37,9 @@ import io.selfhostr.plimail.feature.agenda.EventToOpen
 import io.selfhostr.plimail.feature.agenda.SharedPreferencesAgendaViewStore
 import io.selfhostr.plimail.feature.chat.RecentChat
 import io.selfhostr.plimail.feature.chat.RecentChats
+import io.selfhostr.plimail.feature.compose.DraftRef
+import io.selfhostr.plimail.feature.compose.HeldEntry
+import io.selfhostr.plimail.feature.compose.PrefsHeldSendStore
 import io.selfhostr.plimail.feature.compose.PrefsRecipientCache
 import io.selfhostr.plimail.feature.compose.Recipient
 import io.selfhostr.plimail.feature.compose.SendWatcher
@@ -80,6 +83,7 @@ class ForgetPersonTest {
     private val requests = AgendaOpenRequests()
     private val recipients = PrefsRecipientCache(context)
     private val searches = PrefsRecentSearches(context)
+    private val heldSends = PrefsHeldSendStore(context)
     private val undo = UndoCenter()
     private var picturesReset = 0
     private val decorations = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(DecorationSource::class.java)) { _, method, _ ->
@@ -97,7 +101,7 @@ class ForgetPersonTest {
         MailRepository(mock.api(), mock.api(), mock.api(), storage, TestNetwork(), ConversationGrouping(InMemoryConversationGroupingPrefs(), mock.api(), mock.api())),
         PushRegistrar(mock.api(), mock.api(), PushRelayClient(), pushStore, fcm, mock.current, PushAppInfo("0", "fr-CH")),
         reminders, agenda, requests, recipients, searches, RecentChats(), decorations, FaviconCache(mock.api()), undo, SecretClipboard(context),
-        SendWatcher({ error("no question is asked") }, undo, CoroutineScope(Job()), 1, 1),
+        SendWatcher({ error("no question is asked") }, undo, CoroutineScope(Job()), 1, 1, heldSends),
     )
     private val notifications = context.getSystemService(NotificationManager::class.java)
 
@@ -119,6 +123,7 @@ class ForgetPersonTest {
         requests.open(EventToOpen(MARK, null, "2026-12-07"))
         recipients.remember(listOf(Recipient("$MARK@exemple.ch", MARK)))
         searches.save(listOf(MARK))
+        heldSends.put(HeldEntry(HeldEntry.Kind.Failed, "p-$MARK", DraftRef(7, "Drafts", "a-$MARK")))
         AgendaWidgetStore(context).save(AgendaSnapshot(1, listOf(WidgetEvent("e", MARK, start = 1, end = 2, allDay = false)), null))
         storage.putValue("k", null, MARK)
         listOf("attachments/m1/2/$MARK.pdf", "attachments/chat/k/$MARK.pdf", "voice/$MARK.m4a", "later/$MARK").forEach {
@@ -145,6 +150,7 @@ class ForgetPersonTest {
         assertEquals(listOf("share:share-held"), notifications.activeNotifications.map { it.tag })
         assertEquals(0, context.getSystemService(ShortcutManager::class.java).dynamicShortcuts.size)
         assertEquals(emptyList<Recipient>(), recipients.matches(MARK, 8))
+        assertEquals(emptyList<HeldEntry>(), heldSends.all())
         assertNull(requests.pending.value)
         assertNull(undo.toast.value)
         assertNull(pushStore.state)

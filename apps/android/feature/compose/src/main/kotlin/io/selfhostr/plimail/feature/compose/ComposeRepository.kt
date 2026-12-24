@@ -16,6 +16,7 @@ import io.selfhostr.plimail.api.models.HeldSendStatus
 import io.selfhostr.plimail.api.models.MailSendGetReplyDraft200Response
 import io.selfhostr.plimail.api.models.MessageBody
 import io.selfhostr.plimail.api.models.MessageDetail
+import io.selfhostr.plimail.api.models.MessageListResponse
 import io.selfhostr.plimail.api.models.SaveDraftBody
 import io.selfhostr.plimail.api.models.SaveDraftResult
 import io.selfhostr.plimail.api.models.SendBody
@@ -95,6 +96,22 @@ class ComposeRepository @Inject constructor(
         send.mailSendGetReplyDraft(id, `open` = "true").bodyOrThrow()
 
     /**
+     * The saved draft [ref] with its body, found by its uid among the newest messages of its folder (a draft just saved is
+     * the newest); null when it is not there any more.
+     */
+    suspend fun openDraft(ref: DraftRef, identities: List<Identity>): ResumedDraft? {
+        val page = mail.mailListMessages(accountId = ref.accountId, folder = ref.folder, limit = DRAFTS_PAGE).bodyOrThrow()
+        val rows = when (page) {
+            is MessageListResponse.FlatMessageListValue -> page.value.messages
+            is MessageListResponse.ThreadedMessageListValue -> return null
+        }
+        val row = rows.firstOrNull { it.uid == ref.uid.toString() } ?: return null
+        val message = message(row.id)
+        val body = body(row.id)
+        return resumedDraftOf(message, body, ref, identities)
+    }
+
+    /**
      * A file of a saved draft as a [PickedFile], read from the server when it is uploaded again: the draft is replaced
      * by the next save, so the composer carries its files as its own uploads, never as parts of the old copy.
      */
@@ -125,6 +142,8 @@ class ComposeRepository @Inject constructor(
     suspend fun cancel(pendingId: String): CancelSendResult = send.mailSendCancelSend(pendingId).bodyOrThrow()
 
     companion object {
+        private const val DRAFTS_PAGE = 100
+
         const val DEFAULT_UNDO_SECONDS = 10
     }
 }

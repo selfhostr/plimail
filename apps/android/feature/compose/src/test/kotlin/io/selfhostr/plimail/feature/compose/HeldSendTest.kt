@@ -4,6 +4,7 @@ import io.selfhostr.plimail.api.models.HeldSendStatus
 import io.selfhostr.plimail.api.models.HeldSendStatusName
 import io.selfhostr.plimail.core.ui.UndoCenter
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
@@ -110,6 +111,93 @@ class HeldSendTest {
         runCurrent()
         assertEquals(R.string.compose_error_unknown, undo.toast.value!!.text.res)
         assertEquals("Offre", undo.toast.value!!.text.subject)
+    }
+
+    private class MemoryStore : HeldSendStore {
+        val entries = mutableListOf<HeldEntry>()
+        override fun all() = entries.toList()
+        override fun put(entry: HeldEntry) { entries.removeAll { it.pendingId == entry.pendingId }; entries += entry }
+        override fun remove(pendingId: String) { entries.removeAll { it.pendingId == pendingId } }
+        override fun clear() = entries.clear()
+    }
+
+    private val draft = DraftRef(41, "Drafts", "acc")
+
+    @Test
+    fun `a failed send is told with Rouvrir, and the way back is kept until the person was told`() = runTest {
+        val undo = UndoCenter(backgroundScope, 6_000)
+        var looking = false
+        undo.visible = { looking }
+        val store = MemoryStore()
+        val watcher = SendWatcher({ status(HeldSendStatusName.FAILED, error = "x") }, undo, backgroundScope, 2_000, POLL_FOR_MS, store)
+        val opened = mutableListOf<DraftRef>()
+        val job = backgroundScope.launch { watcher.reopens.collect { opened += it } }
+        runCurrent()
+        watcher.watch("a", "Facture", draft = draft)
+        // Held on the phone from the start: a process killed now still finds it.
+        assertEquals(listOf(HeldEntry(HeldEntry.Kind.Held, "a", draft)), store.entries)
+        advanceTimeBy(5_000)
+        runCurrent()
+        // Ended, nobody looking: still kept, as failed.
+        assertEquals(listOf(HeldEntry(HeldEntry.Kind.Failed, "a", draft)), store.entries)
+        assertNull(undo.toast.value)
+        looking = true
+        undo.tellMissed()
+        val toast = undo.toast.value!!
+        assertEquals(R.string.compose_error_send, toast.text.res)
+        assertEquals(R.string.compose_reopen, toast.action!!.label)
+        assertTrue(store.entries.isEmpty())
+        toast.action!!.run()
+        runCurrent()
+        assertEquals(listOf(draft), opened)
+        job.cancel()
+    }
+
+    @Test
+    fun `a maybe-sent message says to look in Envoyes, and can be reopened`() = runTest {
+        val undo = UndoCenter(backgroundScope, 6_000)
+        val store = MemoryStore()
+        val watcher = SendWatcher({ status(HeldSendStatusName.UNKNOWN) }, undo, backgroundScope, 2_000, POLL_FOR_MS, store)
+        watcher.watch("b", "Offre", draft = draft)
+        advanceTimeBy(5_000)
+        runCurrent()
+        assertEquals(R.string.compose_error_unknown, undo.toast.value!!.text.res)
+        assertEquals(R.string.compose_reopen, undo.toast.value!!.action!!.label)
+    }
+
+    @Test
+    fun `after the process ended, the sends found on the phone are asked about again, and the ended ones told`() = runTest {
+        val undo = UndoCenter(backgroundScope, 6_000)
+        val store = MemoryStore()
+        store.put(HeldEntry(HeldEntry.Kind.Held, "h", draft))
+        val asked = mutableListOf<String>()
+        val watcher = SendWatcher({ asked += it; status(HeldSendStatusName.FAILED) }, undo, backgroundScope, 2_000, POLL_FOR_MS, store)
+        watcher.resume()
+        advanceTimeBy(5_000)
+        runCurrent()
+        assertEquals(listOf("h"), asked)
+        assertEquals(R.string.compose_error_send, undo.toast.value!!.text.res)
+        assertTrue(store.entries.isEmpty())
+        // An ended one that was never told, found again.
+        undo.dismiss(undo.toast.value!!.id)
+        store.put(HeldEntry(HeldEntry.Kind.Unknown, "u", DraftRef(5, "Drafts", "acc")))
+        watcher.resume()
+        watcher.resume()
+        assertEquals(R.string.compose_error_unknown, undo.toast.value!!.text.res)
+    }
+
+    @Test
+    fun `a send that went well leaves nothing on the phone, and forgetting the person erases it`() = runTest {
+        val undo = UndoCenter(backgroundScope, 6_000)
+        val store = MemoryStore()
+        val ok = SendWatcher({ status(HeldSendStatusName.SENT) }, undo, backgroundScope, 2_000, POLL_FOR_MS, store)
+        ok.watch("a", "Facture", draft = draft)
+        advanceTimeBy(5_000)
+        runCurrent()
+        assertTrue(store.entries.isEmpty())
+        store.put(HeldEntry(HeldEntry.Kind.Failed, "z", draft))
+        ok.forget()
+        assertTrue(store.entries.isEmpty())
     }
 
     @Test

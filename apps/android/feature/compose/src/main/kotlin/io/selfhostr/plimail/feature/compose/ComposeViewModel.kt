@@ -73,6 +73,9 @@ class ComposeViewModel @Inject constructor(
     private var mode = ComposeMode.New
     private var sourceId: String? = null
 
+    /** The saved draft this composer was asked to open (a failed send brought back). */
+    private var reopened: DraftRef? = null
+
     /** Text the composer opens with (the assistant's reply), put in the body. */
     private var initialText: String? = null
 
@@ -95,6 +98,9 @@ class ComposeViewModel @Inject constructor(
 
     /** The held send of this screen, and when its outcome began to be asked for (`System.nanoTime`). */
     private var heldId: String? = null
+
+    /** Something changed since the last save of the draft. */
+    private var dirty = false
     private var watchedAt = 0L
     private val uploads = mutableMapOf<String, Job>()
     private val saveLock = Mutex()
@@ -111,8 +117,9 @@ class ComposeViewModel @Inject constructor(
     private val scheduleKey: String = UUID.randomUUID().toString()
 
     /** Opens the composer once for its destination; later calls (recomposition, rotation) do nothing. */
-    fun start(mode: ComposeMode, sourceId: String?, initialText: String? = null, link: MailtoLink? = null, sharedId: String? = null) {
+    fun start(mode: ComposeMode, sourceId: String?, initialText: String? = null, link: MailtoLink? = null, sharedId: String? = null, draft: DraftRef? = null) {
         if (started) return
+        this.reopened = draft
         started = true
         this.link = link.takeIf { mode == ComposeMode.New }
         this.initialText = initialText?.takeIf { it.isNotBlank() }
@@ -154,6 +161,11 @@ class ComposeViewModel @Inject constructor(
                     throw e
                 } catch (_: Exception) {
                     ComposeRepository.DEFAULT_UNDO_SECONDS
+                }
+                val back = reopened
+                if (back != null) {
+                    val saved = repo.openDraft(back, identities) ?: throw IOException("The draft is not there")
+                    return@launch resume(saved, identities, emptyList())
                 }
                 val id = sourceId
                 val start = if (id != null) {
@@ -326,6 +338,7 @@ class ComposeViewModel @Inject constructor(
     /** A change by the user: marks the message edited and starts the autosave countdown. */
     private fun edit(change: (ComposeUiState) -> ComposeUiState) {
         if (!_state.value.editable) return
+        dirty = true
         _state.update { change(it).copy(edited = true) }
         scheduleAutosave()
     }
@@ -422,6 +435,7 @@ class ComposeViewModel @Inject constructor(
             }
             val key = "u${keys.incrementAndGet()}"
             val item = ComposeAttachment.Upload(key, file.name, size, progress = if (size != null && size > 0) 0f else null)
+            dirty = true
             _state.update { it.copy(attachments = it.attachments + item, edited = true) }
             uploads[key] = viewModelScope.launch { upload(key, file, keep) }
         }
@@ -506,6 +520,7 @@ class ComposeViewModel @Inject constructor(
         // Files still uploading have no id yet: the next autosave (when they are done) takes them.
         if (s.uploading) return@withLock true
         _state.update { it.copy(draftStatus = DraftStatus.Saving) }
+        dirty = false
         try {
             val ref = s.draft
             val result = repo.saveDraft(
@@ -540,6 +555,7 @@ class ComposeViewModel @Inject constructor(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            dirty = true
             if (e.isDraftEncrypted()) {
                 // Never tried again, and not a lost draft: the encrypted copy stays as it is; the next save is a new copy.
                 _state.update { it.copy(draftStatus = DraftStatus.Failed, draft = null, error = ComposeError.DraftEncrypted) }
@@ -555,7 +571,7 @@ class ComposeViewModel @Inject constructor(
         val s = _state.value
         if (s.loading || s.loadError != null || s.pristine || s.phase == SendPhase.Unknown) {
             close()
-        } else if (s.phase == SendPhase.Delivering && s.waiting >= 2) {
+        } else if (s.phase == SendPhase.Delivering && s.waiting >= 2 && s.draft != null) {
             // Said to the person: the send goes on without this screen.
             close()
         } else if (s.phase == SendPhase.Editing) {
@@ -685,6 +701,9 @@ class ComposeViewModel @Inject constructor(
         _state.update { it.copy(phase = SendPhase.Sending, error = null, suggestions = emptyList()) }
         viewModelScope.launch {
             try {
+                // The draft is the copy the person can reopen if the delivery fails: the text that goes is the text it holds.
+                // A failed save does not stop the send (the screen still holds the message while it is open).
+                if (dirty || _state.value.draft == null) saveDraft()
                 // A save in flight would replace the draft under the send: wait for it.
                 val s = saveLock.withLock { _state.value }
                 val result = repo.send(s.sendBody(undoSeconds), sendKey)
@@ -705,6 +724,7 @@ class ComposeViewModel @Inject constructor(
     /** The undo window, then the outcome (spec mail-send, "Undo send"). */
     private fun hold(pendingId: String, windowMs: Long) {
         heldId = pendingId
+        _state.value.draft?.let { watcher?.track(pendingId, it) }
         heldJob?.cancel()
         heldJob = viewModelScope.launch {
             var left = ((windowMs + 999) / 1000).toInt()
@@ -724,6 +744,8 @@ class ComposeViewModel @Inject constructor(
         val end = followHeldSend(repo::status, pendingId, fromMs = 0, baseMs = timings.pollMs, forMs = timings.pollForMs) { level ->
             _state.update { it.copy(waiting = level) }
         }
+        // The screen is here to show the end, with the message: nothing to find again.
+        watcher?.release(pendingId)
         _state.update {
             when (end) {
                 HeldEnd.Sent -> it.copy(phase = SendPhase.Sent, closed = true)
@@ -743,8 +765,9 @@ class ComposeViewModel @Inject constructor(
     internal fun handOver() {
         val id = heldId ?: return
         when (val phase = _state.value.phase) {
-            is SendPhase.Held -> watcher?.watch(id, _state.value.subject, startsInMs = phase.secondsLeft * 1_000L)
-            SendPhase.Delivering -> watcher?.watch(id, _state.value.subject, elapsedMs = (System.nanoTime() - watchedAt) / 1_000_000)
+            is SendPhase.Held -> watcher?.watch(id, _state.value.subject, startsInMs = phase.secondsLeft * 1_000L, draft = _state.value.draft)
+            SendPhase.Delivering ->
+                watcher?.watch(id, _state.value.subject, elapsedMs = (System.nanoTime() - watchedAt) / 1_000_000, draft = _state.value.draft)
             else -> Unit
         }
     }
@@ -768,6 +791,7 @@ class ComposeViewModel @Inject constructor(
                 is CancelSendResult.SendNotCancelledValue -> false
             }
             if (cancelled) {
+                watcher?.release(held.pendingId)
                 _state.update { it.copy(phase = SendPhase.Editing) }
             } else {
                 _state.update { it.copy(error = ComposeError.UndoTooLate) }

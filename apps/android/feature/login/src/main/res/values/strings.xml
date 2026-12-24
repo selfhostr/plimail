@@ -3,6 +3,7 @@
      (apps/web/src/screens/auth/strings.ts) for what the mockups do not show. -->
 <resources xmlns:tools="http://schemas.android.com/tools" tools:locale="fr">
     <string name="login_welcome">Bienvenue</string>
+    <string name="login_session_ended">Le serveur a mis fin à votre session sur ce téléphone : reconnectez-vous pour retrouver votre courrier.</string>
     <string name="login_server">Serveur</string>
     <string name="login_server_placeholder">mail.exemple.ch</string>
     <string name="login_scan_qr">Scanner le QR code</string>

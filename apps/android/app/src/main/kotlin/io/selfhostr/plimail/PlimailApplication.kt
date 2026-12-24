@@ -22,6 +22,7 @@ import io.selfhostr.plimail.core.push.PushRegistrar
 import io.selfhostr.plimail.core.ui.UndoCenter
 import io.selfhostr.plimail.feature.chat.RecentChats
 import io.selfhostr.plimail.feature.chat.ShareWork
+import io.selfhostr.plimail.feature.compose.RecipientCache
 import io.selfhostr.plimail.feature.maillist.offline.OfflineWork
 import io.selfhostr.plimail.feature.widgets.AgendaWidgets
 import kotlinx.coroutines.CoroutineScope
@@ -53,6 +54,9 @@ class PlimailApplication : Application() {
     @Inject
     lateinit var recentChats: RecentChats
 
+    @Inject
+    lateinit var recipients: RecipientCache
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     override fun onCreate() {
@@ -68,7 +72,14 @@ class PlimailApplication : Application() {
         scope.launch {
             var signedOut = false
             sessions.state.collect {
-                if (it is AuthState.SignedOut) appLock.reset()
+                if (it is AuthState.SignedOut) {
+                    appLock.reset()
+                    // Refused in the background, no screen does it (AppViewModel): the addresses kept, and the pushes.
+                    launch(Dispatchers.IO) {
+                        recipients.clear()
+                        push.forget()
+                    }
+                }
                 if (it is AuthState.SignedIn && signedOut) launch { appLock.sync() }
                 signedOut = it is AuthState.SignedOut
             }
@@ -84,7 +95,7 @@ class PlimailApplication : Application() {
         ProcessLifecycleOwner.get().lifecycle.addObserver(
             object : DefaultLifecycleObserver {
                 override fun onStart(owner: LifecycleOwner) {
-                    // First: only from here on may the token be renewed, or a refused session end.
+                    // First: only from here on may the token be renewed.
                     screen.now = true
                     sessions.retryIfUnavailable()
                     appLock.onForeground()

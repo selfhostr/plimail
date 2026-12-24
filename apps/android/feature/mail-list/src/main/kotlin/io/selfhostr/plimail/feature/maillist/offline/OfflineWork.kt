@@ -26,6 +26,7 @@ import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import io.selfhostr.plimail.core.auth.AuthState
+import io.selfhostr.plimail.core.auth.SessionRepository
 import io.selfhostr.plimail.core.auth.shareOwner
 import io.selfhostr.plimail.core.network.AppOnScreen
 import io.selfhostr.plimail.core.network.NetworkMonitor
@@ -88,6 +89,7 @@ internal interface OfflineModule {
 internal interface OfflineEntryPoint {
     fun offline(): OfflineMail
     fun mail(): MailRepository
+    fun sessions(): SessionRepository
 }
 
 /**
@@ -174,10 +176,13 @@ object OfflineWork {
 class OfflineMailWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         try {
-            val offline = EntryPointAccessors.fromApplication(applicationContext, OfflineEntryPoint::class.java).offline()
+            val deps = EntryPointAccessors.fromApplication(applicationContext, OfflineEntryPoint::class.java)
+            val offline = deps.offline()
             offline.pass(relist = true)
             // A push while it ran; more than that waits for the next work.
             repeat(MORE) { if (offline.newMailWaits) offline.pass() }
+            // The server refused the session: erased before the system may end the process, not only by [OfflineWork.follow].
+            if (deps.sessions().state.value is AuthState.SignedOut) deps.mail().clear()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

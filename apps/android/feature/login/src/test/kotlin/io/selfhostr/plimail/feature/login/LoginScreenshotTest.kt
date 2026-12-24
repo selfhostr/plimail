@@ -42,6 +42,9 @@ class LoginScreenshotTest {
     fun welcome() = shot("welcome", LoginUiState())
 
     @Test
+    fun welcomeAfterTheSessionEnded() = shot("welcome_session_ended", LoginUiState(sessionEnded = true))
+
+    @Test
     fun credentialsEmpty() = shot("credentials_empty", LoginUiState(step = LoginStep.Credentials))
 
     @Test

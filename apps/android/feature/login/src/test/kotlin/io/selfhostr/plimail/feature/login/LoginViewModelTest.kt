@@ -28,7 +28,7 @@ class LoginViewModelTest {
     private val current = CurrentServer()
     private val retrofit = io.selfhostr.plimail.core.network.PlimailHttp.let { it.retrofit(it.client(current)) }
     private val sessions = SessionRepository(InMemorySessionStore(), current)
-    private val vm = LoginViewModel(DeviceSignIn(retrofit.create(AuthApi::class.java), current, sessions), DeviceName { "Pixel 8" })
+    private val vm = LoginViewModel(DeviceSignIn(retrofit.create(AuthApi::class.java), current, sessions), DeviceName { "Pixel 8" }, sessions)
     private val address = mock.server.url("/").toString()
 
     @AfterEach

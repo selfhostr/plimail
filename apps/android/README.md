@@ -99,8 +99,9 @@ work on a new-mail push, when the app leaves the screen before the end, and ever
 `@Background` client (two requests at a time) and gives way to the requests of the user (`UserRequests`). Whatever
 is written after a request goes through `guarded(generation)`, so that nothing is written after an erase.
 
-Background work never renews the device token nor ends a session (`AppOnScreen`): a refused token stops it
-(`CurrentServer.waitsForApp`) until the app is opened.
+Background work never renews the device token (`AppOnScreen`). A `401` of the API on the session ends it and erases the
+mail wherever it is found out (`SessionRepository.refused`), but one that may be of a token just replaced is first checked
+with the kept token. The sign-in screen then says why (`SessionRepository.ended`).
 
 `NetworkMonitor` (`core/network`) follows the default network: without one, a thin « Hors ligne » banner sits
 over the app, actions that change mail (read, star, archive, delete, move) are refused at once with a toast

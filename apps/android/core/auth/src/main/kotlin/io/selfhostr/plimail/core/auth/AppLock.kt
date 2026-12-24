@@ -301,7 +301,9 @@ class AppLock @Inject constructor(
     /** Only the API's own words count: what else answers on the way must neither refuse a PIN nor sign out. */
     private fun sorted(status: Int, said: ErrorPayload?): Answer = when {
         said == null || said.error.isBlank() || status >= 500 -> Answer.None
-        status == 401 && (said.signedOut == true || said.isInvalidToken) -> Answer.SignedOut
+        status == 401 && said.signedOut == true -> Answer.SignedOut
+        // The session, not the PIN: it ended already, unless its token was being renewed (SessionRepository).
+        status == 401 && said.isInvalidToken -> if (sessions.session == null) Answer.SignedOut else Answer.None
         status == 401 && (said.attemptsLeft != null || said.error == "Incorrect PIN") -> Answer.Wrong(said.attemptsLeft)
         status == 400 && said.error.contains("No lock PIN", ignoreCase = true) -> Answer.NoPin
         // The refusals `auth.unlock` has. Another (a 404) comes from what stands in the place of our server.
@@ -497,6 +499,7 @@ class AppLock @Inject constructor(
                 last()
             } finally {
                 signedOut()
+                sessions.endedByUser()
             }
         }.await()
     }

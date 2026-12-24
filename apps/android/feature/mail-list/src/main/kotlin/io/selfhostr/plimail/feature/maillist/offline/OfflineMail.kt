@@ -130,8 +130,7 @@ class OfflineMail @Inject constructor(
         }
     }
 
-    /** Signed out, or the server refused the token and only the app on the screen can do something about it. */
-    private fun noSession() = current.bearer == null || current.waitsForApp
+    private fun noSession() = current.bearer == null
 
     /** Ends the pass: not our server, no session, or an erase ([Erased]). */
     private open class Ended : Exception()

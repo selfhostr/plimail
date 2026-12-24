@@ -13,26 +13,14 @@ class CurrentServer @Inject constructor() {
     val url: ServerUrl? get() = server.get()
     val bearer: String? get() = token.get()
 
-    private val refused = AtomicReference<String?>(null)
-
-    /**
-     * The server refused the current token while the app was not on the screen: the session stays, and the work of the
-     * background stops asking until the app is opened, which sorts it out.
-     */
-    val waitsForApp: Boolean get() = token.get().let { it != null && it == refused.get() }
-
-    fun refusedInBackground(bearer: String) {
-        refused.set(bearer)
-    }
-
     fun set(url: ServerUrl, bearer: String?) {
         server.set(url)
         token.set(bearer)
     }
 
     /**
-     * Called (on an OkHttp thread) when the server answered `401 invalid_token` to a request that carried
-     * [bearer]: the token is dead (revoked, expired, reused), the app must sign in again. Set by the session.
+     * Called (on an OkHttp thread) when the API refused the session (`401`, [isInvalidToken]) to a request that
+     * carried this token, the current one or one replaced since. Set by the session, which decides.
      */
     @Volatile
     var onInvalidToken: ((token: String) -> Unit)? = null

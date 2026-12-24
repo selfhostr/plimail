@@ -107,7 +107,9 @@ interface LoginActions {
 
 @Composable
 fun LoginRoute(onScanQr: () -> Unit, viewModel: LoginViewModel = hiltViewModel()) {
-    val state by viewModel.state.collectAsStateWithLifecycle()
+    val typed by viewModel.state.collectAsStateWithLifecycle()
+    val ended by viewModel.sessionEnded.collectAsStateWithLifecycle()
+    val state = typed.copy(sessionEnded = ended)
     val actions = object : LoginActions {
         override fun onServer(value: String) = viewModel.onServer(value)
         override fun onUsername(value: String) = viewModel.onUsername(value)
@@ -134,7 +136,7 @@ fun LoginScreen(state: LoginUiState, actions: LoginActions) {
     val back = if (state.step == LoginStep.Credentials && !state.loading) actions::backToWelcome else null
     AuthFrame(onBack = back) {
         when (val step = state.step) {
-            LoginStep.Welcome -> Welcome(actions)
+            LoginStep.Welcome -> Welcome(state.sessionEnded, actions)
             LoginStep.Credentials, LoginStep.Done -> Credentials(state, actions)
             is LoginStep.Totp -> SecondFactor(state, actions, step.recovery, email = null)
             is LoginStep.EmailCode -> SecondFactor(state, actions, recovery = false, email = step)
@@ -192,10 +194,18 @@ private fun Brand(welcome: String? = null, iconSize: Dp = 72.dp) {
 
 /** The first screen: no server field, the QR code carries the address. */
 @Composable
-private fun ColumnScope.Welcome(actions: LoginActions) {
+private fun ColumnScope.Welcome(sessionEnded: Boolean, actions: LoginActions) {
     // The block in the middle of the free space above the buttons.
     Column(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.Center) {
         Brand(stringResource(R.string.login_welcome), iconSize = AppIconSize)
+        if (sessionEnded) {
+            Text(
+                stringResource(R.string.login_session_ended),
+                Modifier.fillMaxWidth().padding(top = Space.s6),
+                style = MaterialTheme.typography.bodyMedium,
+                textAlign = TextAlign.Center,
+            )
+        }
     }
     Spacer(Modifier.height(40.dp))
     Column(verticalArrangement = Arrangement.spacedBy(Space.s6)) {

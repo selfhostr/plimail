@@ -4,7 +4,6 @@ import io.selfhostr.plimail.core.auth.AuthState
 import io.selfhostr.plimail.core.auth.SessionRepository
 import io.selfhostr.plimail.core.auth.shareOwner
 import io.selfhostr.plimail.core.network.ApiException
-import io.selfhostr.plimail.core.network.CurrentServer
 import io.selfhostr.plimail.core.ui.ChatFocus
 import io.selfhostr.plimail.core.ui.share.Outgoing
 import io.selfhostr.plimail.core.ui.share.SendAttempt
@@ -51,8 +50,8 @@ internal class ShareProgress @Inject constructor() {
     fun done(id: String) = _sent.update { it - id }
 }
 
-/** [Held]: the session ended, or is another account's; the share waits for its own. [WaitsForApp]: until the app is opened. */
-internal enum class ShareOutcome { Done, Retry, Failed, Expired, Held, WaitsForApp }
+/** [Held]: the session ended, or is another account's; the share waits for its own. */
+internal enum class ShareOutcome { Done, Retry, Failed, Expired, Held }
 
 /**
  * Sends a shared item to its conversation, once.
@@ -69,12 +68,10 @@ internal class ShareSender(
     private val progress: ShareProgress,
     private val session: () -> AuthState,
     private val now: () -> Long,
-    /** The server refused the token while the app is not on the screen: nothing is asked until it is opened. */
-    private val waitsForApp: () -> Boolean = { false },
 ) {
     @Inject
-    constructor(repository: ChatRepository, store: ShareStore, progress: ShareProgress, sessions: SessionRepository, server: CurrentServer) :
-        this(repository, store, progress, { sessions.state.value }, System::currentTimeMillis, { server.waitsForApp })
+    constructor(repository: ChatRepository, store: ShareStore, progress: ShareProgress, sessions: SessionRepository) :
+        this(repository, store, progress, { sessions.state.value }, System::currentTimeMillis)
 
     private val lock = Mutex()
 
@@ -91,7 +88,6 @@ internal class ShareSender(
             is AuthState.SignedOut -> return ShareOutcome.Held
             is AuthState.SignedIn -> if (item.owner != auth.session.shareOwner) return ShareOutcome.Held
         }
-        if (waitsForApp()) return later(id)
         progress.set(id, 0f)
         try {
             change(id) { it.copy(waiting = false) }
@@ -125,8 +121,6 @@ internal class ShareSender(
             !tell(id) { it.copy(waiting = true) } -> notTold(id)
             // The answer that failed was the end of the session.
             session() is AuthState.SignedOut -> ShareOutcome.Held
-            // Kept, and sent when the app is opened (ShareWork.resume): trying again before that is of no use.
-            waitsForApp() -> ShareOutcome.WaitsForApp
             else -> ShareOutcome.Retry
         }
 

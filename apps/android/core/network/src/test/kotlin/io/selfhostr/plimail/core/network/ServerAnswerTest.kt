@@ -91,12 +91,17 @@ class ServerAnswerTest {
         )
         unlock()
         assertEquals(0, signedOut)
+        for (other in listOf("""{"error":"Incorrect PIN","attemptsLeft":3}""", """{"error":"Invalid code"}""", """{"message":"login first"}""")) {
+            answer(401, "application/json", other)
+            unlock()
+            assertEquals(0, signedOut)
+        }
         answer(401, "application/json", """{"error":"Not authenticated"}""")
         unlock()
-        assertEquals(0, signedOut)
+        assertEquals(1, signedOut)
         answer(401, "application/json", """{"error":"Not authenticated","code":"invalid_token"}""")
         unlock()
-        assertEquals(1, signedOut)
+        assertEquals(2, signedOut)
     }
 
     @Test

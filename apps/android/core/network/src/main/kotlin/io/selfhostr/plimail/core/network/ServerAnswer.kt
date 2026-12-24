@@ -24,10 +24,11 @@ fun Throwable.meansNoServer(): Boolean = when (this) {
 }
 
 /**
- * The device token is dead: only the API's own body says so (`401`, `code: invalid_token`). A `401` in HTML, or
- * from a proxy on the way, says nothing of it, whatever its headers: a sign-out erases the mail kept here.
+ * The session is refused: of a `401`, only the API's own body says so, with the words it has for nothing else (`Not
+ * authenticated`, most often with `code: invalid_token`). A wrong PIN or code is another `401`, of what was typed. One in
+ * HTML, or from a proxy on the way, says nothing, whatever its headers: a sign-out erases the mail kept here.
  */
-val ErrorPayload?.isInvalidToken: Boolean get() = this?.code == "invalid_token"
+val ErrorPayload?.isInvalidToken: Boolean get() = this != null && (code == "invalid_token" || error == "Not authenticated")
 
 /**
  * A file our server sent (an attachment, whole or a range of it): these are not JSON, but always carry their

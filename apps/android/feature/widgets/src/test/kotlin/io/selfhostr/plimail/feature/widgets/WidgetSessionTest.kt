@@ -4,7 +4,6 @@ import io.selfhostr.plimail.core.auth.AuthState
 import io.selfhostr.plimail.core.auth.InMemorySessionStore
 import io.selfhostr.plimail.core.auth.SessionRepository
 import io.selfhostr.plimail.core.auth.StoredSession
-import io.selfhostr.plimail.core.network.AppOnScreen
 import io.selfhostr.plimail.core.testing.MockServer
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
@@ -20,16 +19,16 @@ class WidgetSessionTest {
     fun close() = mock.close()
 
     @Test
-    fun `a widget that finds the token ended keeps what it shows and the session, and renews nothing`() = runTest {
-        val sessions = SessionRepository(InMemorySessionStore(), mock.current, screen = AppOnScreen(false))
+    fun `a widget that finds the session refused ends it, and renews nothing`() = runTest {
+        val sessions = SessionRepository(InMemorySessionStore(), mock.current)
         sessions.signedIn(StoredSession(mock.server.url("/").toString(), "plmd_test", "d", "noe"))
         repeat(4) { mock.enqueueJson(401, """{"error":"Not authenticated","code":"invalid_token"}""") }
         val before = AgendaSnapshot(updatedAt = 1, events = emptyList(), calendars = emptyList())
         val read = AgendaSnapshotReader(mock.api()).read(2, ZoneId.of("Europe/Zurich"), before)
         assertEquals(before.copy(updatedAt = 2), read)
-        assertTrue(sessions.state.value is AuthState.SignedIn)
-        // AgendaWidgetWorker asks nothing more until the app is opened.
-        assertTrue(mock.current.waitsForApp)
+        // AgendaWidgetWorker then empties the store.
+        assertTrue(sessions.state.value is AuthState.SignedOut)
+        assertTrue(sessions.ended.value)
         repeat(mock.server.requestCount) { assertEquals("GET", mock.server.takeRequest().method) }
     }
 }

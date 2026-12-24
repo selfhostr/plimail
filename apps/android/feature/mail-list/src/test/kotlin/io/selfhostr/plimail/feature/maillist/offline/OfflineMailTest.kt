@@ -8,7 +8,6 @@ import io.selfhostr.plimail.core.auth.SessionRepository
 import io.selfhostr.plimail.core.auth.StoredSession
 import io.selfhostr.plimail.core.database.RoomMailCache
 import io.selfhostr.plimail.core.network.AnswerLimitInterceptor
-import io.selfhostr.plimail.core.network.AppOnScreen
 import io.selfhostr.plimail.core.network.PlimailHttp
 import io.selfhostr.plimail.core.network.UserRequests
 import io.selfhostr.plimail.core.testing.MockServer
@@ -519,10 +518,10 @@ class OfflineMailTest {
     }
 
     @Test
-    fun `an ended token stops the work quietly, nothing is erased and nothing asked again`() = runBlocking {
+    fun `a refused session ends in the background too, and nothing is asked nor written after it`() = runBlocking {
         mails = listOf(ticket)
         engine().pass()
-        val sessions = SessionRepository(InMemorySessionStore(), mock.current, clock, AppOnScreen(false))
+        val sessions = SessionRepository(InMemorySessionStore(), mock.current, clock)
         sessions.signedIn(StoredSession(mock.server.url("/").toString(), "plmd_test", "d", "noe"))
         special = { json("""{"error":"Not authenticated","code":"invalid_token"}""", 401) }
         requests.clear()
@@ -530,9 +529,26 @@ class OfflineMailTest {
         engine.pass(relist = true)
         engine.pass(relist = true)
         assertEquals(1, requests.size)
-        assertTrue(sessions.state.value is AuthState.SignedIn)
-        assertNotNull(store.attachment(ticket.id, "2"))
+        assertTrue(sessions.state.value is AuthState.SignedOut)
         assertTrue(requests.none { "device-refresh" in it.path!! })
+        MailRepository(mock.api(), mock.api(), mock.api(), store, TestNetwork(), mock.grouping(), engine).clear()
+        assertTrue(store.messages().isEmpty())
+        assertNull(store.attachment(ticket.id, "2"))
+    }
+
+    @Test
+    fun `a 401 that is not the API's word on the session erases nothing`() = runBlocking {
+        mails = listOf(ticket)
+        engine().pass()
+        val sessions = SessionRepository(InMemorySessionStore(), mock.current, clock)
+        sessions.signedIn(StoredSession(mock.server.url("/").toString(), "plmd_test", "d", "noe"))
+        val html = MockResponse().setResponseCode(401).setHeader("WWW-Authenticate", "Bearer error=\"invalid_token\"").setHeader("Content-Type", "text/html").setBody("<html>invalid_token</html>")
+        for (answer in listOf(html, json("""{"message":"login"}""", 401))) {
+            special = { answer }
+            engine().pass(relist = true)
+            assertTrue(sessions.state.value is AuthState.SignedIn)
+            assertNotNull(store.attachment(ticket.id, "2"))
+        }
     }
 
     /** Test 1 and 2, the list: received while the app was away, then a server that says nothing. */

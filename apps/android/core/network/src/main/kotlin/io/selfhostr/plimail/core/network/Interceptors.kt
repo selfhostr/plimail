@@ -114,10 +114,10 @@ class BearerInterceptor(private val current: CurrentServer) : Interceptor {
 }
 
 /**
- * A `401 invalid_token` (specs/api/auth.md#device-tokens: revoked, past its lifetime, a replaced token reused)
- * to a request sent with the current token tells [CurrentServer.onInvalidToken]. An answer to an older token
- * (one replaced by a refresh, still in flight) says nothing about the current one and is ignored. The API always
- * says it in its JSON body: the header alone may come from a proxy on the way.
+ * A `401` of the API on the session ([isInvalidToken], specs/api/auth.md#device-tokens: revoked, past its lifetime, a
+ * replaced token reused) tells [CurrentServer.onInvalidToken] which token was refused: it may no longer be the current
+ * one, replaced while the request was on its way. The API always says it in its JSON body: the header alone may come from
+ * a proxy.
  */
 class InvalidTokenInterceptor(private val current: CurrentServer) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
@@ -125,7 +125,6 @@ class InvalidTokenInterceptor(private val current: CurrentServer) : Interceptor 
         val response = chain.proceed(request)
         if (response.code != 401) return response
         val sent = request.header("Authorization")?.removePrefix("Bearer ")?.takeIf { it.startsWith("plmd_") } ?: return response
-        if (sent != current.bearer) return response
         val payload = runCatching { errorPayload(response.peekBody(4096).string()) }.getOrNull()
         if (payload.isInvalidToken) current.onInvalidToken?.invoke(sent)
         return response

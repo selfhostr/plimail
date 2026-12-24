@@ -1,6 +1,5 @@
 package io.selfhostr.plimail.core.auth
 
-import io.selfhostr.plimail.core.network.AppOnScreen
 import io.selfhostr.plimail.core.network.CurrentServer
 import io.selfhostr.plimail.core.network.ServerUrl
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,16 +23,63 @@ class SessionRepository @Inject constructor(
     private val store: SessionStore,
     private val current: CurrentServer,
     private val clock: Clock = Clock.systemUTC(),
-    private val screen: AppOnScreen = AppOnScreen(true),
+    private val notice: EndedNotice = InMemoryEndedNotice(),
 ) {
     private val _state = MutableStateFlow<AuthState>(AuthState.SignedOut)
     val state: StateFlow<AuthState> = _state.asStateFlow()
     private val lock = Any()
 
     init {
-        // A `401 invalid_token` to the current token, on any call: the token is dead, sign in again.
-        // In the background nothing is ended nor erased: the work stops, and the app finds out when it is opened.
-        current.onInvalidToken = { token -> if (session?.token == token) if (screen.now) signOut() else current.refusedInBackground(token) }
+        current.onInvalidToken = ::refused
+    }
+
+    private val _ended = MutableStateFlow(notice.ended)
+
+    /** The server ended the last session, not the user: the sign-in screen says why it is there, until the next sign-in. */
+    val ended: StateFlow<Boolean> = _ended.asStateFlow()
+
+    private var renewing = false
+
+    /** Asks the server again with the token kept now ([DeviceTokenRefresher]), when a refusal may not be of it. */
+    @Volatile
+    internal var askAgain: (() -> Unit)? = null
+
+    /**
+     * The API refused the session to a request that carried [token], on the screen or in the background (a worker, a push,
+     * a widget, a share): the session ends, and its mail is erased with it. But when the token is being renewed, or was
+     * since that request left, the refusal may be of the old one only: the kept one is asked about first.
+     */
+    private fun refused(token: String) {
+        val sure = synchronized(lock) {
+            val now = session ?: return
+            (now.token == token && !renewing).also { if (it) end() }
+        }
+        if (!sure) askAgain?.invoke()
+    }
+
+    /** The refused session goes, and the user will be told. */
+    internal fun end(): Unit = synchronized(lock) {
+        if (session == null) return
+        tell(true)
+        signOut()
+    }
+
+    /** The user's own sign-out: there is nothing to explain, even if the server's refusal came first. */
+    internal fun endedByUser() = tell(false)
+
+    private fun tell(ended: Boolean) {
+        notice.ended = ended
+        _ended.value = ended
+    }
+
+    /** The token is being replaced while [block] runs: see [refused]. */
+    internal suspend fun <T> whileRenewing(block: suspend () -> T): T {
+        synchronized(lock) { renewing = true }
+        try {
+            return block()
+        } finally {
+            synchronized(lock) { renewing = false }
+        }
     }
 
     val session: StoredSession? get() = (_state.value as? AuthState.SignedIn)?.session
@@ -59,6 +105,7 @@ class SessionRepository @Inject constructor(
         val dated = if (session.refreshedAt == null) session.copy(refreshedAt = clock.millis()) else session
         store.write(dated)
         ServerUrl.parse(dated.serverUrl)?.let { current.set(it, dated.token) }
+        tell(false)
         _state.value = AuthState.SignedIn(dated)
     }
 

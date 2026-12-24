@@ -31,7 +31,6 @@ import io.selfhostr.plimail.api.endpoints.CalendarApi
 import io.selfhostr.plimail.core.auth.AuthState
 import io.selfhostr.plimail.core.auth.SessionRepository
 import io.selfhostr.plimail.core.auth.WidgetPrivacy
-import io.selfhostr.plimail.core.network.CurrentServer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -121,7 +120,6 @@ class WeekWidgetReceiver : AgendaWidgetReceiver() {
 interface AgendaWidgetEntryPoint {
     fun calendarApi(): CalendarApi
     fun sessions(): SessionRepository
-    fun currentServer(): CurrentServer
     fun widgetPrivacy(): WidgetPrivacy
 }
 
@@ -208,11 +206,10 @@ class AgendaWidgetWorker(context: Context, params: WorkerParameters) : Coroutine
         val deps = EntryPointAccessors.fromApplication(context, AgendaWidgetEntryPoint::class.java)
         val store = AgendaWidgetStore(context)
         when (deps.sessions().state.value) {
-            // The server refused the token: the app sorts it out when it is opened, the widget keeps what it has.
-            is AuthState.SignedIn -> if (deps.currentServer().waitsForApp) store.tick() else {
+            is AuthState.SignedIn -> {
                 val read = AgendaSnapshotReader(deps.calendarApi())
                     .read(System.currentTimeMillis(), ZoneId.systemDefault(), store.snapshot())
-                // A sign-out while the server answered: nothing of the account goes back into the store.
+                // A sign-out while the server answered, or by its answer: nothing of the account goes back into the store.
                 if (deps.sessions().state.value is AuthState.SignedIn) store.save(read) else store.clear()
             }
             is AuthState.SignedOut -> store.clear()

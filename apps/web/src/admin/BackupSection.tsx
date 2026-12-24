@@ -332,6 +332,9 @@ function Restore({ last }: { last: Attempt | null }) {
     });
   };
 
+  // Nothing brings it back: apart from the other warnings, and said again where the restore is confirmed.
+  const chatWarning = plan?.warnings.find((w) => w.code === 'chat_deleted');
+  const chatLost = chatWarning ? warningText(chatWarning) : null;
   // The admin who restores is one of them.
   const others = plan?.needsWipeConfirm ? Math.max(1, (plan.existing.users ?? 0) - 1) : 0;
   return (
@@ -379,6 +382,7 @@ function Restore({ last }: { last: Attempt | null }) {
         <div className={s.rows}>
           <h3 className={s.sub}>{b.previewTitle}</h3>
           <Note>{b.previewHint}</Note>
+          {chatLost && <ErrorText>{chatLost}</ErrorText>}
           <Row
             label={b.createdAt}
             hint={`${dayTime(plan.createdAt)} (${plan.app.name} ${plan.app.version})`}
@@ -392,7 +396,7 @@ function Restore({ last }: { last: Attempt | null }) {
           <Counts counts={plan.counts} empty={b.nothingToRemove} />
           <h3 className={s.sub}>{b.toRemove}</h3>
           <Counts counts={plan.existing} empty={b.nothingToRemove} />
-          <Warnings list={plan.warnings} />
+          <Warnings list={plan.warnings.filter((w) => w.code !== 'chat_deleted')} />
           <Note>{plan.staysSignedIn ? b.staysSignedIn : b.signsOut}</Note>
           {plan.alreadyRestored && <Note>{b.alreadyRestored}</Note>}
           <div className={s.actions}>
@@ -418,6 +422,7 @@ function Restore({ last }: { last: Attempt | null }) {
         }}
         onConfirm={run}
       >
+        {chatLost && <ErrorText>{chatLost}</ErrorText>}
         <Field label={c.typeLabel} value={typed} onChange={setTyped} autoComplete="off" />
       </ConfirmDialog>
     </>

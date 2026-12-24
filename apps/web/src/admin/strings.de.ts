@@ -294,8 +294,7 @@ export const ad: Shape<typeof fr> = {
         'Diese Datei stammt aus einer älteren Version: Kontakte, Kalender und die Benutzerliste sind darin ohne Passphrase lesbar. Erstellen Sie nach der Wiederherstellung eine neue Sicherung und löschen Sie diese Datei.',
       scheduled_paused:
         'Geplante E-Mails kommen pausiert zurück: Einige wurden vielleicht schon gesendet. Jede Person entscheidet, welche noch gesendet werden.',
-      chat_deleted:
-        'Backups enthalten den Chat nicht: Der Chat dieser Instanz wird mit allen Nachrichten gelöscht.',
+      chat_deleted: 'Alle Chat-Unterhaltungen werden endgültig gelöscht: Backups enthalten sie nicht.',
       other_version: 'Dieses Backup stammt aus einer anderen Version von Plimail.',
     },
     errors: {

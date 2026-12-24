@@ -299,6 +299,7 @@ export function mockPlan() {
     warnings: [
       { code: 'passkeys_excluded', message: 'Passkeys are never part of a backup.' },
       { code: 'admins_back', message: 'Will be administrators: bob.', items: ['bob'] },
+      { code: 'chat_deleted', message: 'The team chat of this server is deleted.' },
     ],
     planHash: PLAN_HASH,
   };

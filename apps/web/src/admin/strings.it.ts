@@ -293,7 +293,7 @@ export const ad: Shape<typeof fr> = {
       scheduled_paused:
         'Gli invii programmati tornano in pausa: alcuni potrebbero essere già partiti. Ognuno sceglie quali inviare ancora.',
       chat_deleted:
-        'I backup non contengono la chat: quella di questa istanza, con tutti i messaggi, sarà eliminata.',
+        'Tutte le conversazioni della Chat saranno eliminate definitivamente: i backup non le contengono.',
       other_version: 'Questo backup proviene da un’altra versione di Plimail.',
     },
     errors: {

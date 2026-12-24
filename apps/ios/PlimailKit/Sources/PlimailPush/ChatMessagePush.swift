@@ -53,15 +53,19 @@ public struct ChatMessageNotification: Equatable, Sendable {
     public static let messageKey = "chatMessageId"
 
     /// Title: the conversation's name, else the author's. Body: the excerpt, else "Nouveau message". Thread: the
-    /// conversation, so its messages stack.
-    public init(_ push: ChatMessagePush) {
+    /// conversation, so its messages stack. `preview` leaves out what the user chose not to show, as for a mail: the text
+    /// with `.sender`, the names too with `.hidden`, whatever the push carries.
+    public init(_ push: ChatMessagePush, preview: NotificationPreview = .standard) {
         let name = push.conversationName.trimmingCharacters(in: .whitespacesAndNewlines)
         let author = push.authorName.trimmingCharacters(in: .whitespacesAndNewlines)
-        title = name.isEmpty ? author : name
+        let shownName = name.isEmpty ? author : name
+        title = preview == .hidden || shownName.isEmpty ? Self.fallbackBody : shownName
         // A direct message's conversation is the author: no need to say it twice.
-        subtitle = NotificationKind.chat.subtitle(detail: (!name.isEmpty && name != author) ? author : "")
-        let excerpt = push.excerpt?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        body = excerpt.isEmpty ? Self.fallbackBody : excerpt
+        subtitle = NotificationKind.chat.subtitle(
+            detail: preview != .hidden && !name.isEmpty && name != author ? author : "")
+        let excerpt = preview == .full ? push.excerpt?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" : ""
+        // « Nouveau message » once: not under itself.
+        body = excerpt.isEmpty ? (title == Self.fallbackBody ? "" : Self.fallbackBody) : excerpt
         // Prefixed: a chat thread can never be a mail's ("account:...") nor the agenda's.
         threadIdentifier = NotificationKind.chat.threadPrefix + push.conversationId
         categoryIdentifier = Self.category

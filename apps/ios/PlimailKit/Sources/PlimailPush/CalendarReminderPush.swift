@@ -79,11 +79,13 @@ public struct CalendarReminderNotification: Equatable, Sendable {
 
     /// Title: the summary, else "Rendez-vous". Body: the local start time and the place ("14:00 · Salle 4"), or
     /// "Toute la journée". `time` formats the start (the app's clock choice); the phone's own by default.
+    /// With `preview` `.hidden`, neither the summary nor the place, as from a server that was told of that choice.
     public init(
-        _ push: CalendarReminderPush, timeZone: TimeZone = .current, locale: Locale = .autoupdatingCurrent,
+        _ push: CalendarReminderPush, preview: NotificationPreview = .standard, timeZone: TimeZone = .current, locale: Locale = .autoupdatingCurrent,
         time: ((Date) -> String)? = nil
     ) {
-        title = push.summary?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty ?? Self.untitled
+        let summary = preview == .hidden ? nil : push.summary?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty
+        title = summary ?? Self.untitled
         var parts: [String] = []
         let start = push.startDate(timeZone: timeZone)
         if push.allDay {
@@ -91,7 +93,7 @@ public struct CalendarReminderNotification: Equatable, Sendable {
         } else if let start {
             parts.append(time?(start) ?? Self.clock(start, locale: locale, timeZone: timeZone))
         }
-        if let place = push.location?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty { parts.append(place) }
+        if preview != .hidden, let place = push.location?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty { parts.append(place) }
         subtitle = Self.kindWords
         body = parts.joined(separator: " · ")
         threadIdentifier = Self.thread

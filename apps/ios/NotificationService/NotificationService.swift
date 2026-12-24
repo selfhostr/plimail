@@ -17,14 +17,15 @@ final class NotificationService: UNNotificationServiceExtension {
         let content = (request.content.mutableCopy() as? UNMutableNotificationContent) ?? UNMutableNotificationContent()
         self.contentHandler = contentHandler
         self.content = content
+        // The user's choice holds for every kind.
+        let preview = NotificationPreview.load(from: NotificationPreview.mainDefaults)
         switch PushReceiver.decrypted(userInfo: request.content.userInfo, keys: PushKeyStore.main.load()) {
         case .calendarReminder(let reminder):
             // Before the generic fallback: a reminder is never "Nouveau message".
-            deliver(reminder: CalendarReminderNotification(reminder, time: { TimeFormat.stored().time($0) }))
+            deliver(reminder: CalendarReminderNotification(reminder, preview: preview, time: { TimeFormat.stored().time($0) }))
         case .chatMessage(let push):
-            deliver(chat: ChatMessageNotification(push))
+            deliver(chat: ChatMessageNotification(push, preview: preview))
         case .mail(let push):
-            let preview = NotificationPreview.load(from: NotificationPreview.mainDefaults)
             deliver(MailNotification(push, preview: preview))
         case nil:
             deliver(.generic)

@@ -36,6 +36,18 @@ import Testing
         #expect(try shown(payload(excerpt: "  ")).body == "Nouveau message")
     }
 
+    /// Réglages › Notifications › Aperçu des notifications: the same choice as for a mail.
+    @Test func theChoiceOfWhatShowsHolds() throws {
+        let push = try #require(ChatMessagePush.parse(payload(excerpt: "Le code du coffre est 4471")))
+        #expect(ChatMessageNotification(push, preview: .full).body == "Le code du coffre est 4471")
+        let sender = ChatMessageNotification(push, preview: .sender)
+        #expect(sender.title == "support" && sender.subtitle == "Discussion · Ann Example" && sender.body == "Nouveau message")
+        let hidden = ChatMessageNotification(push, preview: .hidden)
+        #expect(hidden.title == "Nouveau message" && hidden.subtitle == "Discussion" && hidden.body == "")
+        // It still opens its conversation.
+        #expect(hidden.conversationId == Self.conversation)
+    }
+
     @Test func aDirectMessageIsTitledByItsAuthorWithoutRepeatingIt() throws {
         let notification = try shown(payload(author: "Camille Roy", conversation: "Camille Roy"))
         #expect(notification.title == "Camille Roy")

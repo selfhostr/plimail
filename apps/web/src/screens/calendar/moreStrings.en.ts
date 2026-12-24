@@ -39,6 +39,7 @@ export const tc: Shape<typeof fc> = {
   print: 'Print',
   originalTime: (when: string, zone: string) => `Original time: ${when} (${zone})`,
   shortcuts: 'Shortcuts: t today, j next, k previous, d day, w week, m month, l list',
+  guestsUntold: 'Guests that came with an imported file will not be told.',
   invite: {
     region: 'Invitation',
     request: 'Event invitation',
@@ -145,6 +146,7 @@ export const tc: Shape<typeof fc> = {
     close: 'Close',
     sharedWithMe: 'Shared with me',
     by: (who: string) => `from ${who}`,
+    userName: (name: string) => `user “${name}”`,
     accept: 'Accept',
     decline: 'Decline',
     leave: (name: string) => `Stop following ${name}`,

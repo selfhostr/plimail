@@ -129,6 +129,8 @@ export const Occurrence = z.object({
   status: z.string().nullable(),
   organizer: Person.nullable(),
   attendees: z.array(Attendee),
+  /** Guests of this event came with an imported file: they are told of no change and no cancellation. */
+  guestsImported: z.boolean().optional(),
   reminderMinutes: z.number().int().nullable(),
   /** The event's own colour (iCalendar COLOR, RFC 7986) as `#rrggbb`; null: it wears its calendar's. */
   color: z.string().nullable(),
@@ -299,7 +301,9 @@ export const SharedWithMe = z.object({
   name: z.string(),
   color: z.string(),
   ownerName: z.string().nullable(),
+  /** An address the owner proved, else their user name (`ownerEmailVerified` false), which may look like one. */
   ownerEmail: z.string(),
+  ownerEmailVerified: z.boolean().optional(),
   permission: SharePermission,
   status: z.enum(['active', 'pending']),
 });

@@ -272,6 +272,7 @@ export type SharedCalendarRow = {
   color: string;
   owner_name: string | null;
   owner_email: string;
+  owner_email_verified: boolean;
   permission: string;
   status: string;
 };
@@ -294,6 +295,7 @@ export async function sharedWithUser(db: Database, userId: string): Promise<Shar
       'o.display_name as owner_name',
       // Only an address the owner proved is shown as theirs.
       sql<string>`COALESCE(${firstVerifiedAddressSql('o.id')}, o.username)`.as('owner_email'),
+      sql<boolean>`${firstVerifiedAddressSql('o.id')} IS NOT NULL`.as('owner_email_verified'),
       's.permission',
       's.status',
     ])
@@ -313,6 +315,7 @@ export const publicShared = (r: SharedCalendarRow) => ({
   color: r.color,
   ownerName: r.owner_name,
   ownerEmail: r.owner_email,
+  ownerEmailVerified: r.owner_email_verified,
   permission: r.permission === 'write' ? ('write' as const) : ('read' as const),
   status: r.status === 'active' ? ('active' as const) : ('pending' as const),
 });
@@ -367,9 +370,10 @@ function components(ical: string): string[][] {
   return out;
 }
 
-const PRIVATE_CLASS = /^CLASS(?:;[^:\r\n]*)?:(PRIVATE|CONFIDENTIAL)\s*$/im;
+/** A class other than PUBLIC: one nobody here knows is private too (RFC 5545 3.8.1.3), and so is one not readable. */
+const PRIVATE_CLASS = /^CLASS(?![A-Z0-9-])(?!(?:;[^:\r\n]*)?:[ \t]*PUBLIC[ \t]*$)/im;
 
-/** An event its owner marked private: shared and published calendars leave it out. */
+/** An event its owner did not leave public: shared and published calendars leave it out. */
 export const isPrivateEvent = (ical: string): boolean => PRIVATE_CLASS.test(unfold(ical));
 
 /** Resources merged between two yields to the event loop, so a large feed does not stall other requests. */
@@ -377,7 +381,7 @@ const MERGE_BATCH = 200;
 
 /**
  * One VCALENDAR with the events of many resources. Each VTIMEZONE appears once. A resource whose events
- * the owner marked `CLASS:PRIVATE` or `CONFIDENTIAL` is left out whole, its exceptions (`RECURRENCE-ID`
+ * the owner gave a `CLASS` other than `PUBLIC` is left out whole, its exceptions (`RECURRENCE-ID`
  * overrides) included even when they carry no class of their own: a link anyone can open must not publish
  * them. The owner's own export (`calendar.exportIcs`) keeps those and has no METHOD (`{ owner: true }`).
  * Every `MERGE_BATCH` resources it yields to the event loop.

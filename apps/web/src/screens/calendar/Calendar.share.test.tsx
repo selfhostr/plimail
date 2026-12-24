@@ -180,6 +180,17 @@ describe('sharing a calendar', () => {
 });
 
 describe('calendars shared with me', () => {
+  it('shows what the owner proved beside the name they chose, and a user name as such', async () => {
+    const calendars = [
+      { ...mine[0], ownerEmailVerified: true },
+      { ...mine[1], ownerName: 'Marie Dupont', ownerEmail: 'marie@corp.example', ownerEmailVerified: false },
+    ];
+    server.use(http.get(at(shRoutes.sharedWithMe.path), () => HttpResponse.json({ calendars })));
+    await renderApp('/calendar?week=2026-11-30');
+    expect(await screen.findByText('de Marc Dubois (marc@example.org)')).toBeTruthy();
+    expect(screen.getByText('de Marie Dupont (utilisateur « marie@corp.example »)')).toBeTruthy();
+  });
+
   const mine = [
     {
       id: 'w1',

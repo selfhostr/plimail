@@ -39,6 +39,7 @@ export const tc: Shape<typeof fc> = {
   print: 'Drucken',
   originalTime: (when: string, zone: string) => `Ursprüngliche Zeit: ${when} (${zone})`,
   shortcuts: 'Tastenkürzel: t heute, j nächster, k vorheriger, d Tag, w Woche, m Monat, l Liste',
+  guestsUntold: 'Gäste aus einer importierten Datei werden nicht benachrichtigt.',
   invite: {
     region: 'Einladung',
     request: 'Termineinladung',
@@ -147,6 +148,7 @@ export const tc: Shape<typeof fc> = {
     close: 'Schliessen',
     sharedWithMe: 'Mit mir geteilt',
     by: (who: string) => `von ${who}`,
+    userName: (name: string) => `Benutzer „${name}“`,
     accept: 'Annehmen',
     decline: 'Ablehnen',
     leave: (name: string) => `${name} nicht mehr folgen`,

@@ -2,7 +2,7 @@
 // rendering"). No scripts, no forms; `allow-same-origin` only lets this side measure the height, open links
 // in a new tab and forward the list's shortcut keys.
 import { buildPath, buildQuery, route } from '@plimail/client';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { INLINE_IMAGES } from '../../app/bodyRequest.ts';
 import { t } from '../../strings.ts';
 import { openMailto } from '../compose/mailto.ts';
@@ -187,6 +187,7 @@ export function BodyFrame({
   const cleanup = useRef<(() => void) | null>(null);
   const measureRef = useRef<(() => void) | null>(null);
   const early = useRef<ResizeObserver | null>(null);
+  const waiting = useRef<ReturnType<typeof setInterval> | null>(null);
   // The frame's listeners outlive a render: they call the latest callbacks.
   const callbacks = useRef({ onLinkHover, onLinkOpen });
   callbacks.current = { onLinkHover, onLinkOpen };
@@ -261,18 +262,22 @@ export function BodyFrame({
     if (doc.URL !== 'about:blank') setArmed(true);
   };
 
+  const stopWaiting = useCallback(() => {
+    if (waiting.current) clearInterval(waiting.current);
+    waiting.current = null;
+  }, []);
+
   const armRef = useRef(arm);
   armRef.current = arm;
 
   // The body's document replaces the frame's first one when the answer starts, well before `load`: it gets
   // its listeners from that moment.
   useEffect(() => {
-    let timer: ReturnType<typeof setInterval> | null = setInterval(() => {
+    waiting.current = setInterval(() => {
       const doc = ref.current?.contentDocument;
       if (doc) armRef.current(doc);
-      if (doc && doc.URL !== 'about:blank' && doc.readyState !== 'loading' && timer) {
-        clearInterval(timer);
-        timer = null;
+      if (doc && doc.URL !== 'about:blank' && doc.readyState !== 'loading') {
+        stopWaiting();
         // The body is laid out once it is parsed: it shows now, not when its last image has come (`load`).
         // A frame that has not loaded keeps its height at 0 for as long as a slow image holds `load` back.
         measureRef.current?.();
@@ -286,15 +291,17 @@ export function BodyFrame({
       }
     }, 16);
     return () => {
-      if (timer) clearInterval(timer);
+      stopWaiting();
       early.current?.disconnect();
       cleanup.current?.();
     };
-  }, []);
+  }, [stopWaiting]);
 
   const onLoad = () => {
     const doc = ref.current?.contentDocument;
     if (!doc?.documentElement) {
+      // A page that cannot be read never will be: nothing more to wait for.
+      stopWaiting();
       setUnreadable(true);
       return;
     }

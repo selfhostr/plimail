@@ -43,6 +43,16 @@ function loadedFrame() {
 }
 
 describe('body frame', () => {
+  it('stops looking for the page once it has failed', () => {
+    vi.useFakeTimers();
+    const { container } = render(<BodyFrame id="m1" theme="dark" />);
+    vi.spyOn(HTMLIFrameElement.prototype, 'contentDocument', 'get').mockReturnValue(null);
+    expect(vi.getTimerCount()).toBe(1);
+    fireEvent.load(container.querySelector('iframe') as HTMLIFrameElement);
+    expect(vi.getTimerCount()).toBe(0);
+    vi.useRealTimers();
+  });
+
   it('keeps images and fixed-width tables within the pane', () => {
     const { container } = render(<BodyFrame id="m1" theme="light" />);
     const frame = container.querySelector('iframe') as HTMLIFrameElement;

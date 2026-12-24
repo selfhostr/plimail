@@ -86,7 +86,7 @@ import {
   transcriberOf,
   transcriptionKeyTarget,
 } from '../ai/transcription.ts';
-import { whereOf } from '../ai/where.ts';
+import { type Where, whereOf } from '../ai/where.ts';
 import { logAuthEvent } from '../auth/events.ts';
 import { clientIp } from '../auth/http.ts';
 import { DEFAULT_WORKING_HOURS, sanitizeWorkingHours } from '../auth/preferences.ts';
@@ -144,21 +144,22 @@ function view(
   policy: Policy,
   state: UserAiState,
   hasKey: boolean,
-  voiceNotes: AiSettingsData['voiceNotes'],
+  /** Who gets the text on the instance's account, and the voice notes. */
+  to: { instance: Where | null; voiceNotes: AiSettingsData['voiceNotes'] },
 ): AiSettingsData {
   const s = state.settings;
   const i = policy.instance;
   return {
     enabled: s.enabled && available(policy),
     source: sourceOf(policy, s),
-    instance: i ? { provider: i.provider.id, model: i.model, ...whereOf(i.provider, i.baseUrl) } : null,
+    instance: i && to.instance ? { provider: i.provider.id, model: i.model, ...to.instance } : null,
     provider: s.provider,
     model: s.model,
     baseUrl: s.baseUrl,
     hasKey,
     translateTo: translateTo(state),
     providers: policy.offer.map(wire),
-    ...(voiceNotes ? { voiceNotes } : {}),
+    ...(to.voiceNotes ? { voiceNotes: to.voiceNotes } : {}),
   };
 }
 
@@ -222,7 +223,16 @@ export function registerAiRoutes(api: Api): void {
     const resolved = await transcriptionNow(deps);
     if (!resolved) return undefined;
     const eff = effectiveInstance(config(), await loadInstance(deps.db, deps.log));
-    return transcriberOf(resolved, instanceProvider(config(), eff));
+    return transcriberOf(resolved, instanceProvider(config(), eff), deps.mailAccounts.resolveHost);
+  }
+
+  async function goesTo(userId: string, state: UserAiState, policy: Policy) {
+    const i = policy.instance;
+    const [instance, voiceNotes] = await Promise.all([
+      i ? whereOf(i.provider, i.baseUrl, deps.mailAccounts.resolveHost) : null,
+      voiceNotesOf(userId, state),
+    ]);
+    return { instance, voiceNotes };
   }
 
   api.route(ai.getSettings, async (c) => {
@@ -230,8 +240,8 @@ export function registerAiRoutes(api: Api): void {
     const userId = c.get('userId');
     const state = await loadAiState(deps.db, userId);
     const policy = await policyOf(config(), state);
-    const voiceNotes = await voiceNotesOf(userId, state);
-    return c.json(view(policy, state, keyOf(userId, state.settings) !== null, voiceNotes), 200);
+    const to = await goesTo(userId, state, policy);
+    return c.json(view(policy, state, keyOf(userId, state.settings) !== null, to), 200);
   });
 
   api.route(
@@ -302,11 +312,8 @@ export function registerAiRoutes(api: Api): void {
         next.enabled = body.enabled;
       }
       await saveAiSettings(deps.db, userId, next);
-      const voiceNotes = await voiceNotesOf(userId, state);
-      return c.json(
-        view(policy, { ...state, settings: next }, keyOf(userId, next) !== null, voiceNotes),
-        200,
-      );
+      const to = await goesTo(userId, state, policy);
+      return c.json(view(policy, { ...state, settings: next }, keyOf(userId, next) !== null, to), 200);
     },
     { onInvalid: invalidRequest },
   );

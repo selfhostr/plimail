@@ -5,11 +5,12 @@
 // account when it speaks the OpenAI protocol; none of them when the admin turned it off. Nothing is required: without any, voice notes go without text.
 import type { Database, Logger } from '@plimail/core';
 import type { Generated } from 'kysely';
+import type { HostResolver } from '../accounts/hosts.ts';
 import type { AiConfig, AiProviderConfig } from './config.ts';
 import { effectiveInstance, type InstanceState, instanceKeyTarget, instanceProvider } from './instance.ts';
 import { type AiKeyTarget, openAiKey } from './key.ts';
 import type { TranscriptionFallback, TranscriptionTarget } from './transcribe.ts';
-import { publicHost, type Where, whereOf } from './where.ts';
+import { placeOfAddress, type Where, whereOf } from './where.ts';
 
 export const TRANSCRIPTION_SETTING = 'ai_transcription';
 export const TRANSCRIPTION_KEY_NAME = 'ai_transcription_key';
@@ -175,11 +176,19 @@ export function resolveTranscription(
   };
 }
 
-/** The service as the people whose notes go to it are told. One of the operator's own network has no name here. */
-export function transcriberOf(r: Resolved, account: AiProviderConfig | undefined): Where {
-  if (r.via === 'instance' && account) return whereOf(account, r.target.baseUrl);
-  const host = publicHost(r.target.baseUrl);
-  return { label: host ?? '', local: host === null };
+/**
+ * The service as the people whose notes go to it are told. One of the operator's own network has no name here, and one
+ * whose place is not known is told by what it speaks.
+ */
+export async function transcriberOf(
+  r: Resolved,
+  account: AiProviderConfig | undefined,
+  resolve: HostResolver,
+): Promise<Where> {
+  if (r.via === 'instance' && account) return whereOf(account, r.target.baseUrl, resolve);
+  const place = await placeOfAddress(r.target.baseUrl, resolve);
+  if (place === 'inside') return { label: '', local: true };
+  return { label: place === 'unknown' ? 'OpenAI-compatible' : place.host, local: false };
 }
 
 /** Where a transcription would be sent, whether or not its key is there; null when nothing could take it. */

@@ -396,6 +396,7 @@ describe("the instance's account and personal accounts", () => {
       [{}, { provider: 'openai-compatible', baseUrl: address }],
     ] as const) {
       const a = await admin(env);
+      a.deps.mailAccounts.resolveHost = async () => ['104.18.2.115'];
       await instance(a, { ...typed, model: 'm', apiKey: INSTANCE_KEY });
       const view = await jsonOf(await call(await peer(a), 'GET', '/api/ai/settings'));
       expect(view.instance).toMatchObject({ label: 'openrouter.ai', local: false });

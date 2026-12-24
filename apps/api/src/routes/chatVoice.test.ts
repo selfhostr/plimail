@@ -361,6 +361,7 @@ describe('voice notes: transcription', () => {
   it('is done by nobody once an administrator turned it off, and by the same service when it is back', async () => {
     const w = await world();
     const a = await w.org('TurnedOff');
+    w.deps.mailAccounts.resolveHost = async () => ['93.184.216.34'];
     whisper('un');
     const seen = async (who: string) => (await w.ok(who, 'GET', '/api/ai/settings')).voiceNotes;
     // The address of the environment is the operator's own: said, not named.

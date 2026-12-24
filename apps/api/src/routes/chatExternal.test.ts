@@ -625,9 +625,23 @@ describe('the matrix of an external person', () => {
     expect(profiles.map((p: Row) => p.userId).sort()).toEqual(
       [c.boss, c.guest, c.peer, c.stranger, c.x].sort(),
     );
-    // The decorations (and the addresses beside them) are those of the people they know, like the profiles.
+    // The decorations are those of the people they know, like the profiles; the mail addresses are not given to them.
     await w.ok(c.x, 'PUT', '/api/chat/profile/decoration', { decoration: 'foudre' });
+    for (const [id, name] of [
+      [c.boss, 'boss'],
+      [c.stranger, 'stranger'],
+      [c.x, 'x'],
+    ]) {
+      await q(
+        `INSERT INTO chat_member_addresses (org_id, user_id, address) VALUES ($1, $2, $3)
+         ON CONFLICT (org_id, user_id) DO UPDATE SET address = EXCLUDED.address`,
+        [w.org, id, `${name}@corp.example`],
+      );
+    }
     const seen = await w.ok(c.x, 'GET', '/api/chat/decorations/directory');
+    expect(seen.entries.filter((e: Row) => e.address).map((e: Row) => [e.userId, e.address])).toEqual([
+      [c.x, 'x@corp.example'],
+    ]);
     expect(seen.entries.map((e: Row) => e.userId).sort()).toEqual([c.boss, c.peer, c.stranger, c.x].sort());
     // A decoration worn by someone they do not know of is only « taken »: no name, no photo, and the same on a try.
     await w.ok(c.other, 'PUT', '/api/chat/profile/decoration', { decoration: 'mythique' });
@@ -641,6 +655,7 @@ describe('the matrix of an external person', () => {
     expect(all.entries.map((e: Row) => e.userId)).toEqual(
       expect.arrayContaining([c.boss, c.stranger, c.peer, c.x]),
     );
+    expect(all.entries.find((e: Row) => e.userId === c.stranger).address).toBe('stranger@corp.example');
   });
 
   it('mutes the conversations they are in for themselves alone, and leaves no choice elsewhere', async () => {

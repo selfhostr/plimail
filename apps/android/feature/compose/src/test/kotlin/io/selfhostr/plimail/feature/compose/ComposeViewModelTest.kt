@@ -536,6 +536,43 @@ class ComposeViewModelTest {
     }
 
     @Test
+    fun `an encrypted draft is said so, never deleted nor asked again`() {
+        baseRoutes()
+        on("POST /api/mail/draft", 200, """{"uid":9,"folder":"Drafts"}""")
+        on("DELETE /api/mail/draft/9", 409, """{"error":"This draft is encrypted","code":"draft_encrypted"}""")
+        vm.start(ComposeMode.New, null)
+        until("accounts") { !it.loading }
+        vm.onSubject("Brouillon")
+        advance(3_000)
+        until("saved") { it.draft != null }
+        vm.cancel()
+        vm.discard()
+        until("said") { it.error != null }
+        assertEquals(ComposeError.DraftEncrypted, vm.state.value.error)
+        // Not closed, and the copy is no longer named: a second discard asks nothing.
+        assertNull(vm.state.value.draft)
+        assertFalse(vm.state.value.closed)
+        assertEquals(1, sent("DELETE /api/mail/draft/9").size)
+    }
+
+    @Test
+    fun `a save refused as encrypted is said once and the draft is not named again`() {
+        baseRoutes()
+        on("POST /api/mail/draft", 200, """{"uid":9,"folder":"Drafts"}""")
+        vm.start(ComposeMode.New, null)
+        until("accounts") { !it.loading }
+        vm.onSubject("Un")
+        advance(3_000)
+        until("saved") { it.draft != null }
+        reset("POST /api/mail/draft")
+        on("POST /api/mail/draft", 409, """{"error":"This draft is encrypted","code":"draft_encrypted"}""")
+        vm.onSubject("Deux")
+        advance(3_000)
+        until("refused") { it.error == ComposeError.DraftEncrypted }
+        assertNull(vm.state.value.draft)
+    }
+
+    @Test
     fun `a message that cannot be loaded can be retried`() {
         baseRoutes()
         on("GET /api/mail/messages/11111111-1111-4111-8111-111111111111", 404, """{"error":"Message not found"}""")

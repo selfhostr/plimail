@@ -84,7 +84,8 @@
     <string name="compose_error_too_large">%1$s est trop lourd : 25 Mo de pièces jointes au plus par message.</string>
     <string name="compose_error_storage_full">Vos fichiers en attente dépassent 100 Mo : retirez-en avant d\'en ajouter.</string>
     <string name="compose_error_upload">Impossible d\'ajouter %1$s.</string>
-    <string name="compose_error_rate_limited">Trop de messages envoyés en peu de temps. Réessayez dans une minute.</string>
+    <string name="compose_error_rate_limited">Plusieurs gros messages partent en ce moment. Le vôtre est gardé ici : réessayez dans une minute.</string>
+    <string name="compose_error_draft_encrypted">Ce brouillon est chiffré. Ouvrez-le dans Plimail sur le web, avec votre clé.</string>
     <string name="compose_error_smtp_disabled">L\'envoi est désactivé sur ce serveur.</string>
     <string name="compose_error_send">L\'envoi a échoué.</string>
     <string name="compose_error_send_detail">L\'envoi a échoué. %1$s</string>

@@ -438,6 +438,17 @@ describe('JMAP sync, a server that never ends', () => {
     expect(engine.health(accountId).problem).toMatch(/listed only part/);
     expect(peak).toBeLessThanOrEqual(MB);
     expect(memory.heldBy()).toBe(0);
+
+    // it would end the same way a minute later: not before 15 minutes, and the problem stays shown meanwhile
+    const listings = queries;
+    clock += 60_000;
+    await cycle();
+    expect(queries).toBe(listings);
+    expect(engine.health(accountId).problem).toMatch(/listed only part/);
+    clock += FULL_CHECK_MS;
+    queries = 0;
+    await cycle();
+    expect(queries).toBeGreaterThan(0);
   });
 
   it('ends a listing on a page that brings nothing new', async () => {
@@ -467,6 +478,16 @@ describe('JMAP sync, a server that never ends', () => {
     await cycle();
     expect(n).toBe(250);
     max = 0;
+    expect(engine.health(accountId)).toMatchObject({ state: 'idle', problem: null });
+  });
+
+  it('takes an answer too large to read as too many changes: a full resync', async () => {
+    store.add(mail('a', 'One'));
+    await start();
+    store.add(mail('b', 'Two'));
+    server.methods.set('Email/changes', () => ({ newState: 'x', created: ['y'.repeat(9 * MB)] }));
+    await cycle();
+    expect((await rows()).map((r) => r.subject)).toEqual(['One', 'Two']);
     expect(engine.health(accountId)).toMatchObject({ state: 'idle', problem: null });
   });
 

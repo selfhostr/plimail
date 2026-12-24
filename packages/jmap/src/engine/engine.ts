@@ -9,7 +9,7 @@
 //    is only removed on the server's word for that Email (Email/get answers notFound, or names other
 //    mailboxes), and only in a mailbox whose listing was complete: a short or partial list removes nothing
 //    (INV-05). An incomplete listing keeps the old state, so the next cycle tries again, and is a problem in
-//    the health report.
+//    the health report. When it does not fit in the memory of the user, the next resync waits `fullCheckMs`.
 // 4. The server decides neither how long a cycle lasts nor what it holds: a page that brings nothing new ends a
 //    listing, a cycle has a wall clock, `stop()` ends it at once, and what it keeps in memory (ids listed,
 //    Emails not written yet) counts in the memory its user may hold of the process (`mailServerMemory`).
@@ -75,7 +75,7 @@ import {
   withoutCidMarker,
 } from '@plimail/mime';
 import { type JmapAuth, JmapClient, type JmapClientOptions } from '../client.ts';
-import { JmapAuthError, JmapMethodError, JmapProtocolError } from '../errors.ts';
+import { JmapAuthError, JmapMethodError, JmapProtocolError, JmapTransportError } from '../errors.ts';
 import { type JmapSession, MAIL, primaryAccountId } from '../session.ts';
 import type { JmapTransport } from '../transport.ts';
 import { bodyOfRaw, partsOfRaw } from './body.ts';
@@ -153,6 +153,8 @@ type Run = {
   everSynced: boolean;
   cooldownUntil: number | null;
   reindexing: boolean;
+  /** A resync listed more than the user's share holds: no other one before this time, it would end the same way. */
+  resyncAfter: number;
 };
 
 type Classify = ((row: MessageRow) => MessageRow['category']) | null;
@@ -207,6 +209,15 @@ type Ctx = {
   epoch: number;
   /** When the cycle has to end. */
   deadline: number;
+};
+
+type Listing = {
+  ids: Set<string>;
+  /** As many ids as the server counted, none twice. */
+  complete: boolean;
+  total: number;
+  /** Cut short because it does not fit in the user's share of the memory. */
+  tooLarge?: boolean;
 };
 
 /** The ids of an answer, checked: what the server sends here is kept and sent back. */
@@ -297,6 +308,7 @@ export class JmapMailEngine implements MailEngine {
       everSynced: false,
       cooldownUntil: null,
       reindexing: false,
+      resyncAfter: 0,
     });
     this.schedule(accountId, 0);
   }
@@ -322,6 +334,7 @@ export class JmapMailEngine implements MailEngine {
       everSynced: false,
       cooldownUntil: null,
       reindexing: false,
+      resyncAfter: 0,
     };
   }
 
@@ -443,7 +456,9 @@ export class JmapMailEngine implements MailEngine {
     const ctx: Ctx = { accountId, run, jmapAccountId, session, epoch: st.epoch, deadline };
     let changed = await this.syncMailboxes(ctx);
     let problem: string | null = null;
-    if (forceFull || st.emailState === null) {
+    if (!forceFull && this.now() < run.resyncAfter) {
+      problem = run.problem;
+    } else if (forceFull || st.emailState === null) {
       const r = await this.fullSync(ctx, true);
       changed = r.changed || changed;
       problem = r.problem;
@@ -543,6 +558,8 @@ export class JmapMailEngine implements MailEngine {
       } catch (err) {
         if (err instanceof JmapMethodError && err.type === 'cannotCalculateChanges')
           return resync('cannot calculate changes');
+        if (err instanceof JmapTransportError && err.reason === 'too_large')
+          return resync('answered too many changes');
         throw err;
       }
       if (page.hasMoreChanges && page.newState === state) throw new Error('Email/changes does not advance');
@@ -789,7 +806,7 @@ export class JmapMailEngine implements MailEngine {
           .state
       : null;
     const paths = await store.folderPaths(this.db, accountId);
-    const listed = new Map<string, { ids: Set<string>; complete: boolean; total: number }>();
+    const listed = new Map<string, Listing>();
     const held = this.memory.lease(ctx.run.ownerId);
     try {
       return await this.fullSyncOf(ctx, before, paths, listed, held);
@@ -802,7 +819,7 @@ export class JmapMailEngine implements MailEngine {
     ctx: Ctx,
     before: string | null,
     paths: Map<string, string>,
-    listed: Map<string, { ids: Set<string>; complete: boolean; total: number }>,
+    listed: Map<string, Listing>,
     held: BudgetLease,
   ): Promise<{ changed: boolean; problem: string | null; applied: number }> {
     const { accountId } = ctx;
@@ -831,6 +848,8 @@ export class JmapMailEngine implements MailEngine {
       else if (!l.ids.has(r.emailId)) suspects.add(r.emailId);
     }
     for (const part of chunks([...suspects], APPLY_BATCH)) await write(part);
+    if (before !== null)
+      ctx.run.resyncAfter = [...listed.values()].some((l) => l.tooLarge) ? this.now() + this.fullCheckMs : 0;
     const incomplete = [...listed].filter(([, l]) => !l.complete).map(([m]) => paths.get(m));
     total = add(
       total,
@@ -860,11 +879,7 @@ export class JmapMailEngine implements MailEngine {
    * Every Email id of a mailbox; `complete` when as many came as the server counted, none twice. The listing ends,
    * incomplete, on a page that brings nothing new and when the user's share of the memory is full.
    */
-  private async listMailbox(
-    ctx: Ctx,
-    mailboxId: string,
-    held: BudgetLease,
-  ): Promise<{ ids: Set<string>; complete: boolean; total: number }> {
+  private async listMailbox(ctx: Ctx, mailboxId: string, held: BudgetLease): Promise<Listing> {
     const ids = new Set<string>();
     let received = 0;
     let total = -1;
@@ -898,7 +913,7 @@ export class JmapMailEngine implements MailEngine {
       } catch (err) {
         if (!(err instanceof BudgetExceededError)) throw err;
         this.log.warn({ err, accountId: ctx.accountId, listed: ids.size }, 'JMAP listing cut short');
-        return { ids, complete: false, total };
+        return { ids, complete: false, total, tooLarge: err.scope === 'owner' };
       }
       received += fresh.length;
       if (ids.size === known || (total >= 0 && received >= total)) break;

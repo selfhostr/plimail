@@ -276,9 +276,16 @@ export function timeOptions(): { hourCycle?: 'h23' | 'h12' } {
   return timeFormat === 'auto' ? {} : { hourCycle: timeFormat === '24' ? 'h23' : 'h12' };
 }
 
+/** The formatters, made once: a new one costs up to half a millisecond, and a conversation prints hundreds of times. */
+const formatters = new Map<string, Intl.DateTimeFormat>();
+
 /** A date or time in the language in force, with the 12 h / 24 h clock the user chose. */
 export function formatDate(date: Date | number | string, options: Intl.DateTimeFormatOptions): string {
-  return new Intl.DateTimeFormat(locale(), { ...options, ...timeOptions() }).format(
-    typeof date === 'string' ? new Date(date) : date,
-  );
+  const key = `${locale()} ${timeFormat} ${JSON.stringify(options)}`;
+  let formatter = formatters.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale(), { ...options, ...timeOptions() });
+    formatters.set(key, formatter);
+  }
+  return formatter.format(typeof date === 'string' ? new Date(date) : date);
 }

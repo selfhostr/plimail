@@ -155,6 +155,16 @@ function initial() {
       },
     ] as SecurityEvent[],
     apiTokens: [] as ApiToken[],
+    /** `auth.getRecoveryEmail`: the active address, and the one waiting for its link. */
+    recoveryEmail: null as string | null,
+    pendingEmail: null as string | null,
+    /** The server cannot send mail (`smtp_disabled`), or answers that the confirmation mail failed (`500`). */
+    mailOff: false,
+    mailBroken: false,
+    /** `true`: five links an hour are used up. */
+    linksUsedUp: false,
+    /** The addresses a confirmation link was sent to, in order. */
+    links: [] as string[],
     /** What the mock server received, for the tests to look at. */
     calls: { passkeyOptions: 0, cancelled: 0 },
     lastPasskeyName: null as string | null,
@@ -183,6 +193,42 @@ export const securityHandlers: RequestHandler[] = [
       return fail(403, 'The current password is wrong', { code: 'wrong_password' });
     if (newPassword.length < 8) return fail(400, 'Password must be at least 8 characters');
     security.password = newPassword;
+    return { ok: true };
+  }),
+  mockRoute(route('auth.getRecoveryEmail'), () => ({
+    email: security.recoveryEmail,
+    pendingEmail: security.pendingEmail,
+  })),
+  // As apps/api/src/routes/auth.ts: removal and the active address again apply at once (and drop a pending
+  // change); any other address needs the password or a confirmation, then a link that the person opens.
+  mockRoute(route('auth.updateRecoveryEmail'), async ({ request }) => {
+    const { email: given, currentPassword } = await body<{ email: string | null; currentPassword?: string }>(
+      request,
+    );
+    const email = given?.trim().toLowerCase() || null;
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail(400, 'Invalid email address');
+    if (email !== security.recoveryEmail) {
+      if (!currentPassword) {
+        if (!security.confirmed)
+          return fail(403, 'Enter your current password to change the recovery email.', {
+            code: 'reauth_required',
+          });
+      } else if (!security.hasPassword) {
+        return fail(400, 'This account signs in without a password', { code: 'no_password' });
+      } else if (currentPassword !== security.password) {
+        return fail(403, 'The current password is wrong', { code: 'wrong_password' });
+      }
+    }
+    if (!email || email === security.recoveryEmail) {
+      security.recoveryEmail = email;
+      security.pendingEmail = null;
+      return { ok: true };
+    }
+    if (security.mailOff) return fail(503, 'Email sending is disabled', { code: 'smtp_disabled' });
+    if (security.linksUsedUp) return fail(429, 'Too many recovery email changes. Try again later.');
+    if (security.mailBroken) return fail(500, 'The confirmation email could not be sent.');
+    security.pendingEmail = email;
+    security.links.push(email);
     return { ok: true };
   }),
   mockRoute(route('totp.setup'), () => {

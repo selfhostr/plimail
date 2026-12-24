@@ -294,4 +294,54 @@ export const sec: Shape<typeof fr> = {
     copy: 'Token kopieren',
     done: 'Ich habe das Token kopiert',
   },
+  address: {
+    title: 'Wiederherstellungsadresse',
+    intro:
+      'Damit Sie Ihr Konto zurückbekommen, wenn Sie Ihr Passwort verlieren, und bei einer wichtigen Änderung gewarnt werden. Wählen Sie eine Adresse, die Sie auch ohne Plimail öffnen können.',
+    current: 'Aktuelle Adresse',
+    none: 'Keine Wiederherstellungsadresse.',
+    add: 'Adresse hinzufügen',
+    change: 'Adresse ändern',
+    remove: 'Adresse entfernen',
+    pendingLabel: 'Neue Adresse',
+    pending: (email: string) => `Ausstehend: Öffnen Sie den Link, der an ${email} gesendet wurde.`,
+    resend: 'Link erneut senden',
+    cancelPending: 'Änderung abbrechen',
+    sent: (email: string) =>
+      `Link an ${email} gesendet. Öffnen Sie ihn innerhalb von 24 Stunden, um diese Adresse zu aktivieren. Bis dahin ändert sich nichts.`,
+    cancelled: 'Änderung abgebrochen.',
+    removed: 'Wiederherstellungsadresse entfernt.',
+    addTitle: 'Wiederherstellungsadresse hinzufügen',
+    changeTitle: 'Wiederherstellungsadresse ändern',
+    resendTitle: 'Link erneut senden',
+    dialogIntro:
+      'Wir senden einen Bestätigungslink an diese Adresse. Solange Sie ihn nicht geöffnet haben, ändert sich nichts.',
+    email: 'E-Mail-Adresse',
+    password: 'Passwort',
+    submit: 'Link senden',
+    sameAsCurrent: 'Das ist bereits Ihre Wiederherstellungsadresse.',
+    ownMailbox:
+      'Diese Adresse ist ein mit diesem Plimail verbundenes Postfach. Wenn Sie den Zugang zu Plimail verlören, könnten Sie sie nicht öffnen. Eine Adresse anderswo ist sicherer.',
+    removeTitle: 'Wiederherstellungsadresse entfernen?',
+    removeBody:
+      'Ohne sie können Sie Ihr Konto bei einem verlorenen Passwort nicht per E-Mail zurückholen und werden bei wichtigen Änderungen nicht mehr gewarnt.',
+    removeConfirm: 'Entfernen',
+    loadError:
+      'Die Wiederherstellungsadresse konnte nicht geladen werden. Versuchen Sie es gleich noch einmal.',
+    errors: {
+      wrong_password: 'Das Passwort ist falsch.',
+      reauth_required: 'Geben Sie Ihr Passwort ein, um fortzufahren.',
+      no_password:
+        'Dieses Konto meldet sich ohne Passwort an. Bestätigen Sie mit einem Passkey, wer Sie sind, und versuchen Sie es erneut.',
+      rate_limited: 'Zu viele Passwortversuche. Versuchen Sie es später erneut.',
+      too_many_links: 'Sie haben viele Links angefordert. Versuchen Sie es in einer Stunde erneut.',
+      invalid: 'Diese Adresse scheint ungültig zu sein. Prüfen Sie sie.',
+      taken: 'Ein anderes Konto verwendet diese Adresse bereits.',
+      smtp_disabled:
+        'Dieser Server kann gerade keine E-Mails senden, der Link kann also nicht verschickt werden. Bitten Sie Ihre Administration, den Versand einzurichten.',
+      send_failed:
+        'Der Link konnte nicht gesendet werden. Prüfen Sie die Adresse und versuchen Sie es später erneut. Wenn es anhält, informieren Sie Ihre Administration.',
+      other: 'Die Adresse konnte nicht gespeichert werden. Versuchen Sie es gleich noch einmal.',
+    },
+  },
 };

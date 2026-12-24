@@ -44,6 +44,7 @@ export const sw = {
     password: 'password cambiare',
     totp: '2fa due fattori due passaggi codice totp',
     passkey: 'passkey impronta volto yubikey webauthn',
+    recoveryAddress: 'indirizzo di recupero e-mail di riserva password dimenticata',
     lock: 'pin blocco bloccare codice inattività schermo',
     tokens: 'api token chiave sviluppatore',
     pgp: 'pgp gpg cifratura cifrare chiave openpgp',

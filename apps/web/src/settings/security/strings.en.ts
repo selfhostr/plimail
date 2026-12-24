@@ -288,4 +288,52 @@ export const sec: Shape<typeof fr> = {
     copy: 'Copy the token',
     done: 'I have copied the token',
   },
+  address: {
+    title: 'Recovery address',
+    intro:
+      'To get your account back if you lose your password, and to warn you of an important change. Choose an address you can open without Plimail.',
+    current: 'Current address',
+    none: 'No recovery address.',
+    add: 'Add an address',
+    change: 'Change the address',
+    remove: 'Remove the address',
+    pendingLabel: 'New address',
+    pending: (email: string) => `Waiting: open the link sent to ${email}.`,
+    resend: 'Send the link again',
+    cancelPending: 'Cancel the change',
+    sent: (email: string) =>
+      `Link sent to ${email}. Open it within 24 hours to turn this address on. Until then, nothing changes.`,
+    cancelled: 'Change cancelled.',
+    removed: 'Recovery address removed.',
+    addTitle: 'Add a recovery address',
+    changeTitle: 'Change the recovery address',
+    resendTitle: 'Send the link again',
+    dialogIntro: 'We send a confirmation link to this address. Until you open it, nothing changes.',
+    email: 'Email address',
+    password: 'Password',
+    submit: 'Send the link',
+    sameAsCurrent: 'This is already your recovery address.',
+    ownMailbox:
+      'This address is a mailbox connected to this Plimail. If you lost access to Plimail, you could not open it. An address elsewhere is safer.',
+    removeTitle: 'Remove the recovery address?',
+    removeBody:
+      'Without it, you could not get your account back by email if you lose your password, and you would no longer be warned of an important change.',
+    removeConfirm: 'Remove',
+    loadError: 'Could not load the recovery address. Try again in a moment.',
+    errors: {
+      wrong_password: 'The password is wrong.',
+      reauth_required: 'Enter your password to continue.',
+      no_password:
+        'This account signs in without a password. Confirm who you are with a passkey, then try again.',
+      rate_limited: 'Too many password attempts. Try again later.',
+      too_many_links: 'You have asked for a lot of links. Try again in an hour.',
+      invalid: 'This address does not look valid. Check it.',
+      taken: 'Another account already uses this address.',
+      smtp_disabled:
+        'This server cannot send email right now, so the link cannot go out. Ask your administrator to set up sending.',
+      send_failed:
+        'The link could not be sent. Check the address and try again later. If it keeps happening, tell your administrator.',
+      other: 'Could not save the address. Try again in a moment.',
+    },
+  },
 };

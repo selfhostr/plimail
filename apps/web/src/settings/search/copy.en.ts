@@ -43,6 +43,7 @@ export const sw = {
     password: 'password change',
     totp: '2fa two factor two step code totp',
     passkey: 'passkey fingerprint face yubikey webauthn',
+    recoveryAddress: 'recovery address backup email forgot password reset',
     lock: 'pin lock code idle screen',
     tokens: 'api token key developer',
     pgp: 'pgp gpg encryption encrypt key openpgp',

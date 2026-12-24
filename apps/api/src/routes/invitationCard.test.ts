@@ -254,6 +254,54 @@ describe('calendar.getMessageInvitation', () => {
     expect(puts()[1]).toContain('20990305');
   });
 
+  it("answers nothing for a mail that is not the user's, as for one that does not exist", async () => {
+    kit = await createKit();
+    const account = await mailAccount(kit);
+    const bob = await addUser(kit.pg.db, 'bob');
+    const other = await kit.pg.db
+      .insertInto('email_accounts')
+      .values({ user_id: bob, name: 'Same box', email_address: ME })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    const mine = await mailed(kit, account, 'REQUEST', meeting);
+    // The same invitation in another user's copy of the same mailbox.
+    const theirs = await mailed(kit, other.id, 'REQUEST', meeting);
+    await kit.call('GET', '/api/calendar/invitations');
+    const text = new TextDecoder().decode(kit.deps.calendar.partBytes.values().next().value);
+    await kit.pg.db
+      .updateTable('mail_invites')
+      .set({ ical: text, uid: 'm1' })
+      .where('message_id', '=', theirs)
+      .execute();
+    const answers = [];
+    for (const messageId of [theirs, '00000000-0000-4000-8000-000000000000']) {
+      for (const [path, more] of [
+        ['reply', { status: 'ACCEPTED' }],
+        ['add', {}],
+      ] as const) {
+        const res = await kit.call('POST', `/api/calendar/invitations/${path}`, {
+          uid: 'm1',
+          messageId,
+          ...more,
+        });
+        answers.push([res.status, await json(res)]);
+      }
+    }
+    expect(new Set(answers.map((a) => JSON.stringify(a))).size).toBe(1);
+    expect(answers[0]).toMatchObject([404, { code: 'gone' }]);
+    expect(kit.deps.calendar.sent).toEqual([]);
+    // An own mail from the organizer, too old for the list, still names the meeting the calendar knows.
+    const cal = await kit.seedCalendar();
+    await kit.seedEvent(cal, 'm1.ics', ics(meeting));
+    await kit.pg.db
+      .updateTable('messages')
+      .set({ date: new Date('2020-01-01') })
+      .where('id', '=', mine)
+      .execute();
+    const old = { uid: 'm1', messageId: mine, status: 'ACCEPTED' };
+    expect((await kit.call('POST', '/api/calendar/invitations/reply', old)).status).toBe(200);
+  });
+
   it('flags a reply in which the sender answers for another attendee', async () => {
     kit = await createKit();
     const account = await mailAccount(kit);

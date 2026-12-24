@@ -45,6 +45,14 @@ const seals = async () =>
     recipients: string[];
     user_id: string;
   }[];
+/** Whether the user has proven the address of the account. */
+const proven = (yes: boolean) =>
+  t.pool.query(
+    `INSERT INTO email_account_verifications (account_id, user_id, address, account_email, verified_at)
+     VALUES ($1, $2, 'a@example.test', 'a@example.test', now())
+     ON CONFLICT (account_id) DO UPDATE SET verified_at = ${yes ? 'now()' : 'NULL'}`,
+    [accountId, userId],
+  );
 const messageIdOf = (mail: unknown) =>
   String((mail as { messageId?: string }).messageId ?? '').replace(/^<|>$/g, '');
 
@@ -105,6 +113,7 @@ beforeAll(async () => {
       signature_enabled: false,
     })
   ).id;
+  await proven(true);
 });
 afterAll(async () => {
   await t.close();
@@ -124,6 +133,21 @@ describe('the seal on the real send paths', () => {
     expect(seal?.message_id).toBe(messageIdOf(deps.smtp.sent[0]?.mail));
     expect(seal?.user_id).toBe(userId);
     expect(seal?.recipients).toEqual([addressHash(RCPT)]);
+  });
+
+  it('a mail whose From the user has not proven, account or alias, leaves without a seal', async () => {
+    const plain = { accountId, to: [RCPT], subject: 'now', body: 'b' };
+    await proven(false);
+    expect((await call('POST', '/api/mail/send', plain)).status).toBe(200);
+    await proven(true);
+    const alias = await t.pool.query(
+      `INSERT INTO account_aliases (account_id, name, email) VALUES ($1, 'Boss', 'boss@example.test') RETURNING id`,
+      [accountId],
+    );
+    const sent = await call('POST', '/api/mail/send', { ...plain, aliasId: alias.rows[0].id });
+    expect(sent.status).toBe(200);
+    expect(deps.smtp.sent).toHaveLength(2);
+    expect(await seals()).toEqual([]);
   });
 
   it('a send held for the undo window records its seal when it leaves, and a cancelled one never does', async () => {

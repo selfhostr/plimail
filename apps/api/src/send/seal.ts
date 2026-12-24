@@ -4,12 +4,15 @@
 import { addressHash, parseAddresses, sealDigest, sealMessageId } from '@plimail/mime';
 import type { BuiltMessage } from '@plimail/smtp';
 
+/** `from`: the address the seal would vouch for. */
+export type Seal = { messageId: string; digest: string; recipients: string[]; from: string };
+
 const emails = (value: unknown): string[] => {
   const text = typeof value === 'string' ? value : Array.isArray(value) ? value.map(String).join(', ') : '';
   return parseAddresses(text).map((a) => a.email);
 };
 
-export function sealOf(built: BuiltMessage): { messageId: string; digest: string; recipients: string[] } {
+export function sealOf(built: BuiltMessage): Seal {
   const { mail } = built;
   const f = mail.from;
   const from = typeof f === 'string' ? (emails(f)[0] ?? '') : Array.isArray(f) ? '' : (f?.address ?? '');
@@ -25,5 +28,6 @@ export function sealOf(built: BuiltMessage): { messageId: string; digest: string
     messageId: sealMessageId(built.messageId),
     digest,
     recipients: [...new Set(built.envelope.to.map(addressHash))],
+    from,
   };
 }

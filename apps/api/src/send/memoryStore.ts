@@ -1,7 +1,9 @@
 // SendStore in memory, for the route tests. It keeps the rules the Postgres store applies (ownership,
 // Drafts and Sent resolution, live rows only) so the routes can be tested without a database.
+
 import { randomUUID } from 'node:crypto';
 import type { SentRowMeta } from '@plimail/smtp';
+import type { Seal } from './seal.ts';
 import {
   type MessageRow,
   type ReplyDraftMatch,
@@ -162,9 +164,9 @@ export class MemorySendStore implements SendTables {
     if (m) this.messages.delete(m.id);
   }
 
-  readonly seals: { userId: string; messageId: string; digest: string; recipients: string[] }[] = [];
+  readonly seals: ({ userId: string } & Seal)[] = [];
 
-  async recordSeal(userId: string, seal: { messageId: string; digest: string; recipients: string[] }) {
+  async recordSeal(userId: string, seal: Seal) {
     this.seals.push({ userId, ...seal });
   }
 

@@ -51,6 +51,15 @@ class CallServiceTest {
     }
 
     @Test
+    fun `a tap opens the call by the app's own entry`() {
+        for (n in listOf(CallNotifications.call(context, state()), CallNotifications.share(context))) {
+            val tap = shadowOf(n.contentIntent).savedIntent
+            assertTrue(io.selfhostr.plimail.core.ui.OwnEntry.isOwn(tap))
+            assertTrue(tap.getBooleanExtra(EXTRA_OPEN_CALL, false))
+        }
+    }
+
+    @Test
     fun `the buttons start the service with their action`() {
         val n = CallNotifications.call(context, state())
         val mute = shadowOf(n.actions[0].actionIntent).savedIntent

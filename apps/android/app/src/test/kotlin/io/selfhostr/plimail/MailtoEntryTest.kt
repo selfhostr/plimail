@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
+import io.selfhostr.plimail.core.ui.OwnEntry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -62,7 +63,7 @@ class MailtoEntryTest {
         val started = shadowOf(context).nextStartedActivity
         assertNotNull(started)
         assertEquals(MailtoHandOff.ACTION, started.action)
-        assertEquals(MainActivity::class.java.name, started.component?.className)
+        assertTrue(OwnEntry.isOwn(started))
         assertNull(started.data)
         assertFalse(started.hasExtra("secret"))
         assertFalse(started.hasExtra(Intent.EXTRA_STREAM))

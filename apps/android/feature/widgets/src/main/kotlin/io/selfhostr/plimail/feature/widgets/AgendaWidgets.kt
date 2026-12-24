@@ -31,6 +31,7 @@ import io.selfhostr.plimail.api.endpoints.CalendarApi
 import io.selfhostr.plimail.core.auth.AuthState
 import io.selfhostr.plimail.core.auth.SessionRepository
 import io.selfhostr.plimail.core.auth.WidgetPrivacy
+import io.selfhostr.plimail.core.ui.OwnEntry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -47,6 +48,8 @@ import java.util.concurrent.TimeUnit
 
 /** The extra of the intent a widget opens the app with: the app shows the Agenda tab. */
 const val EXTRA_OPEN_AGENDA = "io.selfhostr.plimail.extra.OPEN_AGENDA"
+
+internal fun openAgendaIntent(context: Context): Intent = OwnEntry.intent(context).putExtra(EXTRA_OPEN_AGENDA, true)
 
 /** Which face a widget draws: its size picks the small or the medium one. */
 enum class AgendaFace { Today, Week }
@@ -78,12 +81,7 @@ abstract class AgendaWidget(private val face: AgendaFace) : GlanceAppWidget() {
         }
     }
 
-    private fun openAgenda(context: Context): Action {
-        val launch = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: Intent()
-        launch.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-        launch.putExtra(EXTRA_OPEN_AGENDA, true)
-        return actionStartActivity(launch)
-    }
+    private fun openAgenda(context: Context): Action = actionStartActivity(openAgendaIntent(context))
 }
 
 abstract class AgendaWidgetReceiver : GlanceAppWidgetReceiver() {

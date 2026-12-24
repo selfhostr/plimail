@@ -71,6 +71,25 @@ class PinVaultTest {
     }
 
     @Test
+    fun `the version goes and comes with its verifier`() {
+        vault.bind("d1", "v1")
+        assertNull(store.record.version)
+        vault.keep("d1", "1234", version = { "v1" })
+        val aside = vault.setAside("d1")
+        assertEquals(PinRecord("d1"), store.record)
+        vault.putBack("d1", aside, vault.generation)
+        assertEquals("v1", store.record.version)
+        vault.match("d1", "v1")
+        assertTrue(vault.hasVerifier("d1"))
+        vault.match("d1", "v2")
+        assertEquals(PinRecord("d1"), store.record)
+        // Not known to be this PIN's: no version makes it so.
+        vault.keep("d1", "1234")
+        vault.match("d1", "v2", sure = false)
+        assertFalse(vault.hasVerifier("d1"))
+    }
+
+    @Test
     fun `a disk that refuses the write allows no check`() {
         vault.keep("d1", "1234")
         val full = object : PinStore {

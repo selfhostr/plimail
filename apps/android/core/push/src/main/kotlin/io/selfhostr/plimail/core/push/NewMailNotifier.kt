@@ -12,6 +12,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import io.selfhostr.plimail.core.ui.NoticeKind
 import io.selfhostr.plimail.core.ui.Notices
+import io.selfhostr.plimail.core.ui.OwnEntry
 
 /**
  * New mail as Android notifications: one per pushed message, grouped by account under a summary, in the
@@ -91,8 +92,7 @@ class NewMailNotifier(private val context: Context) {
         Notices.style(context, NoticeKind.Mail, builder, detail)
 
     private fun openIntent(messageId: String): PendingIntent? {
-        val launch = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return null
-        launch.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        val launch = OwnEntry.intent(context)
         launch.putExtra(EXTRA_OPEN_MESSAGE_ID, messageId)
         return PendingIntent.getActivity(
             context,

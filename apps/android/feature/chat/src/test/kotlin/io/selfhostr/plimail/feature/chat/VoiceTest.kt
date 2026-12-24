@@ -137,10 +137,10 @@ class VoiceTest {
         val voice = a.voice!!
         assertEquals(12_000, voice.durationMs)
         assertEquals(listOf(10, 40, 80, 40, 10), voice.waveform)
-        assertEquals("done", voice.transcript.status)
-        assertEquals("fr", voice.transcript.language)
-        assertEquals(52, voice.transcript.words)
-        assertEquals("Il passe demain.", voice.transcript.summary)
+        assertEquals("done", voice.transcript!!.status)
+        assertEquals("fr", voice.transcript!!.language)
+        assertEquals(52, voice.transcript!!.words)
+        assertEquals("Il passe demain.", voice.transcript!!.summary)
         assertFalse(a.inline)
     }
 
@@ -164,12 +164,12 @@ class VoiceTest {
                "voice":{"durationMs":3000,"waveform":[1,2],"speakers":2,
                "transcript":{"status":"diarized","text":"a","language":null,"words":1,"summary":null,"translation":"b"}}}""",
         )
-        assertEquals("diarized", a.voice!!.transcript.status)
+        assertEquals("diarized", a.voice!!.transcript!!.status)
         assertEquals(TranscriptView.Hidden, a.voice!!.transcript.view())
         // A voice with nothing in it still reads: the player shows a flat waveform.
         val bare = json.decodeFromString<ChatAttachment>("""{"id":"v","filename":"n","url":"/u","voice":{}}""")
         assertEquals(emptyList<Int>(), bare.voice!!.waveform)
-        assertEquals("pending", bare.voice!!.transcript.status)
+        assertEquals("pending", bare.voice!!.transcript!!.status)
     }
 
     @Test

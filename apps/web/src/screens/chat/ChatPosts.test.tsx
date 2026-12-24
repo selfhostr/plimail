@@ -68,9 +68,10 @@ describe('posts channels', () => {
     await send(id, { parentId: old.message.id, text: 'une réponse' });
     await renderApp(`/chat?c=${id}`);
     const list = await screen.findByRole('list', { name: 'Posts' });
-    const rows = within(list)
-      .getAllByRole('button')
-      .filter((b) => !b.getAttribute('aria-label')?.startsWith('Plus'));
+    // The list is on the screen before its rows.
+    const rows = (await within(list).findAllByRole('button')).filter(
+      (b) => !b.getAttribute('aria-label')?.startsWith('Plus'),
+    );
     expect(rows.map((r) => r.getAttribute('aria-label')?.split(', ')[0])).toEqual(['Second', 'Premier']);
     expect(rows[1]?.getAttribute('aria-label')).toContain('1 réponse');
     expect(rows[0]?.getAttribute('aria-label')).not.toContain('réponse');

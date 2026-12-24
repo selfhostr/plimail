@@ -15,7 +15,7 @@
 // After a restart only the reminders that came due in the last REMINDER_CATCH_UP_MS are sent; older ones are dropped.
 
 import { createHash } from 'node:crypto';
-import { eventLoopYielder, REMINDER_REACH_MS, remindersBetween } from '@plimail/calendar';
+import { eventLoopYielder, REMINDER_REACH_MS, remindersBetween, StepQuota } from '@plimail/calendar';
 import type { WsServerEvent } from '@plimail/contract';
 import type { Database, Logger } from '@plimail/core';
 import { type PushDeviceTarget, truncateGraphemes } from '@plimail/push';
@@ -38,6 +38,8 @@ export const MAX_USER_DELIVERIES = 20;
 const DELIVERY_STOP_MS = 5_000;
 /** The widest default (1440 min) plus the day of an all-day event: how far ahead an event without VALARM is read. */
 const DEFAULT_REACH_MS = defaultReach(1440);
+/** Steps (@plimail/calendar) the events of one user may take in one look, under a second of work. */
+const USER_STEPS = 500_000;
 /** The feature a native app install declares to get reminders (`push.registerDevice` `features`). */
 export const REMINDER_FEATURE = 'calendar_reminder';
 /** A reminder delivered later than this is of no use: the push services drop it (seconds). */
@@ -343,8 +345,15 @@ export class ReminderPusher {
 
     const report: ReminderTick = { sent: 0, skipped: false };
     const pause = eventLoopYielder();
+    // One quota per user (the rows come user by user): the events of one do not hold up everybody's reminders.
+    let quota = new StepQuota(USER_STEPS);
+    let quotaOf: string | null = null;
     for (const row of rows) {
       if (this.stopping) break;
+      if (row.user_id !== quotaOf) {
+        quota = new StepQuota(USER_STEPS);
+        quotaOf = row.user_id;
+      }
       const settings = reminderSettingsOf(row.preferences);
       if (settings.defaultMinutes === 0 && !/BEGIN:VALARM/i.test(row.ical)) continue;
       await pause();
@@ -353,6 +362,7 @@ export class ReminderPusher {
           floatingTz: settings.zone,
           defaultMinutes: settings.defaultMinutes,
           myEmails: await addressesOf(row.user_id),
+          steps: quota.take(),
         };
         for (const d of await remindersBetween(row.ical, fromMs, nowMs, opts, pause)) {
           if (this.stopping) break;

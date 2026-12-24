@@ -69,7 +69,9 @@ function readLine(line: string): ContentLine | null {
       )
       .map((v) => v.trim())
       .filter(Boolean);
-    params.set(key, [...(params.get(key) ?? []), ...values]);
+    const known = params.get(key);
+    if (known) for (const v of values) known.push(v);
+    else params.set(key, values);
   }
   return { name, params, value: line.slice(colon + 1) };
 }

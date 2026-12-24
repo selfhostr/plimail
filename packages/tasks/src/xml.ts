@@ -166,7 +166,7 @@ export function propPatchFailures(xmlText: string): string[] {
       const names = isNode(ps.prop)
         ? Object.keys(ps.prop).filter((k) => !k.startsWith('@_') && k !== '#text')
         : [];
-      const code = /\b(\d{3})\b.*$/.exec(status)?.[0] ?? status;
+      const code = /\b\d{3}\b.*$/.exec(status.slice(0, 200))?.[0] ?? status.slice(0, 200);
       for (const name of names.length ? names : ['property']) failed.push(`${name} (${code})`);
     }
   }

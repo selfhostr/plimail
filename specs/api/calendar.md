@@ -443,6 +443,8 @@ ignored while expanding). Only visible, non-ignored calendars are read, subscrib
 `readOnly: true`, `eventId` the id of the stored event of the feed).
 
 Response 200 `{ "events": [Occurrence] }`. Order: by resource, not globally sorted: the front sorts.
+`"truncated": true` is added when the window holds more than one answer takes (50 000 occurrences, 64 million
+characters of text): some occurrences are left out, first those of series denser than 500 in the window.
 
 ```json
 {
@@ -480,7 +482,9 @@ Response 200 `{ "events": [Occurrence] }`. Order: by resource, not globally sort
   (see `calendar.getEventReminders`: an `EMAIL` alarm, one after the start or one `RELATED=END` is skipped),
   else null. Writing it (create, update) replaces those editable VALARMs with one and keeps the others.
 - `color`: the event's own colour, `#rrggbb`, or null when it wears its calendar's (see [Event colour](#event-colour)).
-- A resource that cannot be parsed or exceeds its budget is skipped (logged), never a 500.
+- A resource that cannot be parsed or exceeds its budget is skipped (logged), never a 500. A rule with an INTERVAL
+  over 9999 or more than 100 BYDAY values is not followed: the first occurrence is given, `recurrence` null and
+  `recurrenceCustom` true.
 
 Errors: 400 `Invalid date range`, `Date range too large`. Source: `routes/calendar.js` 294-331;
 `services/icalEvents.js` 334-441.

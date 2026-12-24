@@ -12,7 +12,7 @@
 // none of its own: an address the caller chooses (its webmail), or the RFC 2392 mid: URI.
 
 import { randomUUID } from 'node:crypto';
-import { vtimezoneBlock } from '@plimail/calendar';
+import { parseIcal, vtimezoneBlock } from '@plimail/calendar';
 import ICAL from 'ical.js';
 import { rruleProblem } from './rrule.ts';
 
@@ -82,7 +82,7 @@ export class TaskFormatError extends Error {
 export function parseRoot(ics: string): Component {
   let root: Component;
   try {
-    root = new ICAL.Component(ICAL.parse(ics));
+    root = parseIcal(ics);
   } catch (err) {
     throw new TaskFormatError('The task is not valid iCalendar', { cause: err });
   }

@@ -1,12 +1,12 @@
 // Importing a .ics file into a calendar and exporting a calendar as one (specs/api/calendar.md#calendarimportics
-// and #calendarexportics). The file is split by `@plimail/calendar` (`splitImport`); writes go to the CalDAV
+// and #calendarexportics). The file is split by `@plimail/calendar` (`splitImportAsync`); writes go to the CalDAV
 // server like calendar.createEvent, without any invitation mail.
 import {
   CaldavError,
   IcsImportError,
   type ImportCandidate,
   isCaldavReadOnlyError,
-  splitImport,
+  splitImportAsync,
   withoutServerScheduling,
 } from '@plimail/calendar';
 import { calendarRoutes } from '@plimail/contract';
@@ -73,9 +73,9 @@ export const registerCalendarIcsRoutes: RouteModule = (api: Api) => {
         const f = readOnly();
         return c.json(f.body, f.status);
       }
-      let entries: ReturnType<typeof splitImport>;
+      let entries: Awaited<ReturnType<typeof splitImportAsync>>;
       try {
-        entries = splitImport(body.ics);
+        entries = await splitImportAsync(body.ics);
       } catch (err) {
         if (err instanceof IcsImportError) {
           if (err.code === 'too_large') return c.json({ error: err.message }, 413);

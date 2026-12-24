@@ -341,6 +341,8 @@ export const ad: Shape<typeof fr> = {
     local: 'on this server',
     address: 'Address',
     allowPersonal: 'Let everyone use their own account',
+    dailyLimit: 'Questions per person and per day',
+    noLimit: 'No limit',
     loadError: 'Could not read the assistant configuration.',
   },
 

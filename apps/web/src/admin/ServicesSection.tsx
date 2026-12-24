@@ -34,6 +34,8 @@ const t = ad.ai;
 const x = adx.setting;
 const v = adx.transcription;
 
+const DAILY_LIMITS = [50, 100, 300, 1000, 3000] as const;
+
 const usd = (n: number) => formatNumber(n, { maximumSignificantDigits: 3 });
 
 /** What a model costs, in the unit its service bills: an hour of audio, or tokens read and written. */
@@ -187,6 +189,24 @@ function Assistant({ data }: { data: AiInstanceSettingsData }) {
           saved={data.ready && update.isSuccess && update.variables.model !== undefined}
           onSave={(m) => save({ model: m })}
         />
+      )}
+      {provider && (
+        <Setting label={t.dailyLimit}>
+          {(aria) => (
+            <Select<string>
+              {...aria}
+              value={String(data.dailyLimit ?? '')}
+              onChange={(n) => save({ dailyLimit: n ? Number(n) : null })}
+              options={[
+                // One set through the API is shown with the others.
+                ...[...new Set([...DAILY_LIMITS, data.dailyLimit ?? DAILY_LIMITS[0]])]
+                  .sort((a, b) => a - b)
+                  .map((n) => ({ value: String(n), label: formatNumber(n) })),
+                { value: '', label: t.noLimit },
+              ]}
+            />
+          )}
+        </Setting>
       )}
       <Setting label={t.allowPersonal}>
         {(aria) => (

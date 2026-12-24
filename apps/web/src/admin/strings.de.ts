@@ -352,6 +352,8 @@ export const ad: Shape<typeof fr> = {
     local: 'auf diesem Server',
     address: 'Adresse',
     allowPersonal: 'Allen erlauben, ihr eigenes Konto zu nutzen',
+    dailyLimit: 'Fragen pro Person und Tag',
+    noLimit: 'Unbegrenzt',
     loadError: 'Die Konfiguration des Assistenten konnte nicht gelesen werden.',
   },
 

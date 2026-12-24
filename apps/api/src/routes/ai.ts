@@ -24,6 +24,7 @@ import { UUID_RE } from '@plimail/smtp';
 import type { Context } from 'hono';
 import { streamSSE } from 'hono/streaming';
 import { validateHostLiteral } from '../accounts/hosts.ts';
+import { MAX_QUESTION_CHARS } from '../ai/budget.ts';
 import { AI_OFF, type AiConfig, type AiProviderConfig } from '../ai/config.ts';
 import {
   createConversation,
@@ -116,6 +117,8 @@ const wire = (p: AiProviderConfig): AiProvider => ({
 type Policy = {
   offer: AiProviderConfig[];
   instance: Target | null;
+  /** Questions a day on the instance's account; null: no limit. */
+  dailyLimit: number | null;
 };
 
 /** A few short sentences are asked for; a provider that writes more is cut there. */
@@ -196,10 +199,14 @@ export function registerAiRoutes(api: Api): void {
     instanceTarget(cfg, eff, inst, deps.config.encryptionKey, deps.log);
 
   async function policyOf(cfg: AiConfig, state: UserAiState): Promise<Policy> {
-    if (!state.allowed || !deps.ai) return { offer: [], instance: null };
+    if (!state.allowed || !deps.ai) return { offer: [], instance: null, dailyLimit: null };
     const inst = await loadInstance(deps.db, deps.log);
     const eff = effectiveInstance(cfg, inst);
-    return { offer: personalOffer(cfg, eff), instance: instanceTargetOf(cfg, eff, inst) };
+    return {
+      offer: personalOffer(cfg, eff),
+      instance: instanceTargetOf(cfg, eff, inst),
+      dailyLimit: eff.dailyLimit,
+    };
   }
 
   api.route(ai.getSettings, async (c) => {
@@ -297,6 +304,7 @@ export function registerAiRoutes(api: Api): void {
       model: eff.model,
       hasKey,
       allowPersonal: eff.allowPersonal,
+      dailyLimit: eff.dailyLimit,
       fromEnvironment: eff.fromEnvironment,
       ready: instanceTargetOf(cfg, eff, inst) !== null,
       providers: cfg.catalog.map(wire),
@@ -326,6 +334,7 @@ export function registerAiRoutes(api: Api): void {
         baseUrl: before.baseUrl,
         model: before.model,
         allowPersonal: before.allowPersonal,
+        dailyLimit: before.dailyLimit,
       };
       if (body.provider !== undefined) {
         if (body.provider !== null && !cfg.catalog.some((p) => p.id === body.provider)) {
@@ -350,6 +359,7 @@ export function registerAiRoutes(api: Api): void {
         }
       }
       if (body.allowPersonal !== undefined) next.allowPersonal = body.allowPersonal;
+      if (body.dailyLimit !== undefined) next.dailyLimit = body.dailyLimit;
       const target = instanceKeyTarget(provider, { ...next, fromEnvironment: false });
       // As for a user's key: a key is never sent to another provider or address than the one it was given for.
       let apiKey: string | null | undefined;
@@ -478,7 +488,7 @@ export function registerAiRoutes(api: Api): void {
   async function ready(c: Context<AppEnv>, userId: string): Promise<Ready | Response> {
     const services = deps.ai;
     const state = await loadAiState(deps.db, userId);
-    const policy: Policy = services ? await policyOf(services.config, state) : { offer: [], instance: null };
+    const policy = await policyOf(config(), state);
     if (!services || !available(policy) || !state.settings.enabled) {
       return c.json(
         { error: 'The assistant is turned off: nothing was sent', code: 'ai_disabled' as const },
@@ -521,10 +531,29 @@ export function registerAiRoutes(api: Api): void {
     done(): void;
     /** Gives back the hourly unit (nothing was sent). */
     refund(): void;
+    /** Characters this run sent to the provider and got back so far, as they count. */
+    spent(): number;
   };
 
-  /** The instance's own limits: the hourly quota, then the runs in flight. 429 when either is reached. */
-  function admit(c: Context<AppEnv>, services: AiServices, userId: string): Admitted | Response {
+  /**
+   * The instance's own limits: what the person used of its account today, the hourly quota, then the runs in flight.
+   * 429 when one is reached. What goes through `target` is counted from here on.
+   */
+  function admit(c: Context<AppEnv>, r: Ready, userId: string, target: Target): Admitted | Response {
+    const { services, policy } = r;
+    // An account of one's own is one's own to spend.
+    const shared = sourceOf(policy, r.state.settings) === 'instance';
+    const wait = shared ? services.budget.wait(userId, policy.dailyLimit) : 0;
+    if (wait > 0) {
+      return c.json(
+        {
+          error: 'The daily limit of the assistant is reached, try again later',
+          code: 'ai_quota' as const,
+          retryAfter: Math.ceil(wait / 1000),
+        },
+        429,
+      );
+    }
     const quota = services.limiter.consume(`ai:${userId}`, services.config.runsPerHour, HOUR_MS);
     if (quota.limited) {
       return c.json(
@@ -550,8 +579,17 @@ export function registerAiRoutes(api: Api): void {
     const abort = new AbortController();
     const untrack = services.runs.track(abort);
     const clientGone = c.req.raw.signal;
+    const day = shared ? services.budget.meter(userId) : null;
+    let spent = 0;
+    target.meter = {
+      add: (chars) => {
+        spent += chars;
+        day?.add(chars);
+      },
+    };
     return {
       abort,
+      spent: () => spent,
       signal: clientGone ? AbortSignal.any([abort.signal, clientGone]) : abort.signal,
       done: () => {
         untrack();
@@ -605,7 +643,7 @@ export function registerAiRoutes(api: Api): void {
     if (r instanceof Response) return r;
     const target = targetFor(c, userId, r);
     if (target instanceof Response) return target;
-    const run = admit(c, r.services, userId);
+    const run = admit(c, r, userId, target);
     if (run instanceof Response) return run;
     const logFailure = logFailureOf(target, 'voice_summary', Date.now());
     try {
@@ -675,7 +713,7 @@ export function registerAiRoutes(api: Api): void {
 
       const target = targetFor(c, userId, r);
       if (target instanceof Response) return target;
-      const run = admit(c, services, userId);
+      const run = admit(c, r, userId, target);
       if (run instanceof Response) return run;
       let handedToStream = false;
       const logFailure = logFailureOf(target, body.action, Date.now());
@@ -840,7 +878,8 @@ export function registerAiRoutes(api: Api): void {
         try {
           let res = first;
           let played = 1;
-          while (res.calls.length > 0 && played < o.rounds) {
+          let last = false;
+          while (res.calls.length > 0 && !last) {
             exchange.push(res.assistant);
             const results: string[] = [];
             for (const call of res.calls) {
@@ -854,7 +893,9 @@ export function registerAiRoutes(api: Api): void {
             }
             exchange.push(...toolResults(target, res.calls, results));
             played += 1;
-            res = await round(played >= o.rounds);
+            // Out of rounds, or of what one question may send: the model answers with what it has.
+            last = played >= o.rounds || run.spent() >= MAX_QUESTION_CHARS;
+            res = await round(last);
           }
           const text = res.text.trim();
           if (text) await stream.writeSSE({ event: 'delta', data: JSON.stringify({ text }) });
@@ -1048,7 +1089,7 @@ export function registerAiRoutes(api: Api): void {
       if (target instanceof Response) return target;
       const { services } = r;
 
-      const run = admit(c, services, userId);
+      const run = admit(c, r, userId, target);
       if (run instanceof Response) return run;
       if (search) {
         return toolChat(c, {

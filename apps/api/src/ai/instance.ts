@@ -25,7 +25,12 @@ export type StoredInstance = {
   model: string | null;
   /** Users may connect their own account in their settings and use it instead. */
   allowPersonal: boolean;
+  /** Questions a day for each person who uses this account (ai/budget.ts); null: no limit. */
+  dailyLimit: number | null;
 };
+
+/** Wide: a day of steady work stays well under it. It is there for the day that is not one. */
+export const DEFAULT_DAILY_LIMIT = 300;
 
 export type InstanceState = {
   /** The admin's settings; null when none were saved: the environment's defaults apply. */
@@ -40,7 +45,17 @@ export type EffectiveInstance = StoredInstance & { fromEnvironment: boolean };
 type InstanceKeysTable = { name: string; value: string; created_at: Generated<Date> };
 type Tables = { instance_keys: InstanceKeysTable };
 
-const OFF: StoredInstance = { provider: null, baseUrl: null, model: null, allowPersonal: false };
+const OFF: StoredInstance = {
+  provider: null,
+  baseUrl: null,
+  model: null,
+  allowPersonal: false,
+  dailyLimit: DEFAULT_DAILY_LIMIT,
+};
+
+/** Null only when it was saved as null: settings saved before there was a limit get the default one. */
+const limitOf = (v: unknown): number | null =>
+  v === null ? null : Number.isInteger(v) && (v as number) > 0 ? (v as number) : DEFAULT_DAILY_LIMIT;
 
 const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
 
@@ -62,6 +77,7 @@ export function parseStoredInstance(raw: string, log: Pick<Logger, 'error'>): St
     baseUrl: str(o.baseUrl),
     model: str(o.model),
     allowPersonal: o.allowPersonal === true,
+    dailyLimit: limitOf(o.dailyLimit),
   };
 }
 
@@ -117,6 +133,7 @@ export function effectiveInstance(config: AiConfig, state: InstanceState): Effec
     baseUrl: null,
     model: null,
     allowPersonal: true,
+    dailyLimit: DEFAULT_DAILY_LIMIT,
     fromEnvironment: true,
   };
 }

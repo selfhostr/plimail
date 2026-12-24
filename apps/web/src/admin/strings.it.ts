@@ -349,6 +349,8 @@ export const ad: Shape<typeof fr> = {
     local: 'su questo server',
     address: 'Indirizzo',
     allowPersonal: 'Consenti a ciascuno di usare il proprio account',
+    dailyLimit: 'Domande per persona al giorno',
+    noLimit: 'Senza limite',
     loadError: "Impossibile leggere la configurazione dell'assistente.",
   },
 

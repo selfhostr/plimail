@@ -98,6 +98,16 @@ describe('admin: the assistant', () => {
     expect(aiSettings().providers).toEqual([]);
   });
 
+  it('sets how much one person may ask in a day, or no limit', async () => {
+    onOpenRouter();
+    const { assistant, user } = await open();
+    const limit = assistant.getByRole('combobox', { name: 'Questions par personne et par jour' });
+    expect((limit as HTMLSelectElement).value).toBe('300');
+    await user.selectOptions(limit, '100');
+    await user.selectOptions(limit, 'Sans limite');
+    await waitFor(() => expect(puts).toEqual([{ dailyLimit: 100 }, { dailyLimit: null }]));
+  });
+
   it('tests the account: the model that answered, or why not, in words', async () => {
     onOpenRouter();
     const { assistant, user } = await open();

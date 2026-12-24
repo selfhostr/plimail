@@ -159,6 +159,8 @@ const RULE_DETAIL: Record<string, (detail: string | null) => string> = {
   forward_unavailable: () => 'Forwarding is not available on this server: the message stayed in the inbox.',
   forward_automated: () =>
     'An automatic message (newsletter, notification) is not forwarded: it stayed in the inbox.',
+  forward_maybe_sent: () =>
+    'The mail server did not confirm this forward: it may have gone out. It is not sent again, and the message stayed in the inbox.',
   forward_capped: () =>
     'This rule reached its limit of forwards for an hour: the messages not forwarded stayed in the inbox.',
 };

@@ -10,6 +10,7 @@ import {
   assertSmtpEnabled,
   headerSafe,
   MAX_ATTACHMENT_BYTES,
+  mayHaveBeenDelivered,
   newMessageId,
   type OutgoingAttachment,
 } from '@plimail/smtp';
@@ -245,6 +246,11 @@ export function createRuleForwarder(deps: RuleForwarderDeps): RuleForwarder {
     try {
       info = await send(mail);
     } catch (err) {
+      // The server had the whole message: it may be on its way. A second one is worse than none said to be sent.
+      if (mayHaveBeenDelivered(err)) {
+        deps.log?.warn({ ruleId, messageRowId }, 'rule forward: no answer from the server, perhaps sent');
+        return 'maybe_sent';
+      }
       limiter.release(ruleId);
       deps.log?.warn({ ruleId, messageRowId, code: (err as { code?: unknown }).code }, 'rule forward failed');
       throw err;

@@ -319,7 +319,9 @@ describe.skipIf(!url)(`MailEngine on ${server.name}`, () => {
       const arrived = await until(
         () =>
           events.find((e) => e.type === 'new_messages' && e.messages.some((m) => m.subject === `push ${id}`)),
-        10_000,
+        // Cyrus's test image says nothing over IDLE for a minute: the engine's own probe of INBOX finds the mail, in
+        // about 10 s.
+        30_000,
         'new_messages over IDLE',
       );
       expect(arrived).toMatchObject({ accountId, folder: 'INBOX', count: 1 });

@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { newMessageId, renderRaw } from '@plimail/smtp';
+import type { AddressInfo } from 'node:net';
+import { createServer } from 'node:net';
+import { newMessageId, renderRaw, sendWithRetry } from '@plimail/smtp';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemorySendStore } from './memoryStore.ts';
 import {
@@ -156,6 +158,49 @@ describe('createRuleForwarder', () => {
     await expect(t.forward(t.req)).resolves.toBe('capped');
     expect(t.sent).toHaveLength(2);
     await expect(t.forward({ ...t.req, ruleId: 'rule-2' })).resolves.toBe('sent');
+  });
+
+  it('says « perhaps sent » when the server has the message and answers too late, and throws when it refuses', async () => {
+    let last = '250 taken';
+    let taken = 0;
+    const server = createServer((s) => {
+      let body = false;
+      s.on('error', () => {});
+      s.write('220 slow\r\n');
+      s.on('data', (chunk) => {
+        for (const line of chunk.toString('latin1').split('\r\n')) {
+          if (body) {
+            if (line !== '.') continue;
+            body = false;
+            taken++;
+            setTimeout(() => s.destroyed || s.write(`${last}\r\n`), last.startsWith('250') ? 1_500 : 0);
+          } else if (line === 'DATA') {
+            body = true;
+            s.write('354 go\r\n');
+          } else if (line) s.write('250 ok\r\n');
+        }
+      });
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    try {
+      const { port } = server.address() as AddressInfo;
+      const t = setup(await rawMessage());
+      t.smtp.mockImplementation(
+        async () => (mail) =>
+          sendWithRetry(mail, {
+            addresses: ['127.0.0.1'],
+            host: '127.0.0.1',
+            options: { port, secure: false, ignoreTLS: true },
+            answerTimeoutMs: 300,
+          }) as never,
+      );
+      await expect(t.forward(t.req)).resolves.toBe('maybe_sent');
+      expect(taken).toBe(1);
+      last = '554 no';
+      await expect(t.forward(t.req)).rejects.toMatchObject({ responseCode: 554 });
+    } finally {
+      server.close();
+    }
   });
 
   it('throws on SMTP_DISABLED before loading the message or touching the transport', async () => {

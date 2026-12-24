@@ -194,6 +194,9 @@ Runs the rules now on mail already in INBOX ("Run rules now").
 
 Differences with the old backend, on purpose:
 
+- A forward whose server took the whole message and never answered may have gone out: it is never sent again (its ledger
+  row stays `pending`), the message stays in the inbox whatever the rule does next, and the user gets a `rule_failed`
+  notification that says so.
 - The engine re-reads each row and acts at most once per message (forward ledger, identity checks before a
   move), so running twice is safe.
 

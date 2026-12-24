@@ -90,13 +90,14 @@ describe('search on 100 000 messages', () => {
   const EITHER = ['idx_messages_search_trgm', 'idx_messages_search_order'];
   // from: and subject: match a tenth of a percent of the mail, but LIKE '%...%' is estimated from the
   // histogram of the index expression: when ANALYZE happens to put a matching value on one of its 100 bounds,
-  // the estimate is 1 % and the planner walks the newest rows instead (about 1 run in 8 for the sender). Both
+  // the estimate is 1 % and the planner walks the newest rows instead (about 1 run in 8 for the sender). A whole
+  // address in the text of the mail (0.1 % too, estimated at 2 %) goes the same way at times. Both
   // plans are fast; the time bound below is what holds them to it.
   const OWN_OR_ORDER = (own: string) => [own, 'idx_messages_search_order'];
   it.each([
     ['a rare word', 'zebracorn', ['idx_messages_search_trgm']],
     ['a word in nearly every message', 'budget', ['idx_messages_search_order']],
-    ['an address', 'sender77@d27.example.com', ['idx_messages_search_trgm']],
+    ['an address', 'sender77@d27.example.com', EITHER],
     ['a sender', 'from:sender421@', OWN_OR_ORDER('idx_messages_search_from')],
     ['a subject', 'subject:#4242', OWN_OR_ORDER('idx_messages_search_subject')],
     ['Japanese in 1 % of the mail', '東京都', EITHER],

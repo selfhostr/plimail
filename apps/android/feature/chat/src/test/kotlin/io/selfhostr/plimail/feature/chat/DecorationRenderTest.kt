@@ -2,21 +2,20 @@ package io.selfhostr.plimail.feature.chat
 
 import android.app.Application
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.drawable.Drawable
 import android.os.Looper
+import android.view.View
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.toPixelMap
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onRoot
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
-import com.github.takahirom.roborazzi.captureRoboImage
 import io.selfhostr.plimail.core.designsystem.AvatarDecoration
 import io.selfhostr.plimail.core.designsystem.DecorationBook
 import io.selfhostr.plimail.core.designsystem.DecorationFrame
@@ -36,6 +35,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.time.Duration
 
 /**
@@ -49,7 +49,7 @@ import java.time.Duration
 @Config(sdk = [35], application = Application::class, qualifiers = "w390dp-h844dp-xxhdpi")
 class DecorationRenderTest {
     @get:Rule
-    val compose = createComposeRule()
+    val compose = createAndroidComposeRule<ComponentActivity>()
 
     private fun half(color: Int, left: Boolean): Bitmap = Bitmap.createBitmap(40, 40, Bitmap.Config.ARGB_8888).apply {
         for (x in 0 until 40) for (y in 0 until 40) if ((x < 20) == left) setPixel(x, y, color)
@@ -96,16 +96,23 @@ class DecorationRenderTest {
 
     private enum class Seen { Still, Moving, Both, Nothing }
 
-    /** What the screen shows now: blue on the left is the still ring, red on the right is the moving image. */
-    private fun seen(): Seen {
-        val shot = compose.onRoot().captureToImage().toPixelMap()
-        fun at(fx: Float, fy: Float) = shot[(shot.width * fx).toInt(), (shot.height * fy).toInt()]
-        val leftBlue = at(0.30f, 0.5f).let { it.blue > 0.8f && it.red < 0.2f && it.alpha > 0.8f }
-        val rightRed = at(0.70f, 0.5f).let { it.red > 0.8f && it.blue < 0.2f && it.alpha > 0.8f }
+    /** The window drawn as it is now, by the view system (the compose rule's own capture waits for an idle that a playing animation never gives). */
+    private fun screen(): Bitmap {
+        val view = compose.activity.window.decorView
+        view.measure(View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.EXACTLY))
+        view.layout(0, 0, 400, 400)
+        return Bitmap.createBitmap(400, 400, Bitmap.Config.ARGB_8888).also { view.draw(Canvas(it)) }
+    }
+
+    /** What the screen shows now: blue anywhere is the still ring (its left half), red anywhere is the moving image (its right half). */
+    private fun seen(shot: Bitmap): Seen {
+        val pixels = IntArray(shot.width * shot.height).also { shot.getPixels(it, 0, shot.width, 0, 0, shot.width, shot.height) }
+        val blueSeen = pixels.count { Color.blue(it) > 200 && Color.red(it) < 50 && Color.green(it) < 50 && Color.alpha(it) > 200 } > 200
+        val redSeen = pixels.count { Color.red(it) > 200 && Color.blue(it) < 50 && Color.green(it) < 50 && Color.alpha(it) > 200 } > 200
         return when {
-            leftBlue && rightRed -> Seen.Both
-            leftBlue -> Seen.Still
-            rightRed -> Seen.Moving
+            blueSeen && redSeen -> Seen.Both
+            blueSeen -> Seen.Still
+            redSeen -> Seen.Moving
             else -> Seen.Nothing
         }
     }
@@ -121,16 +128,19 @@ class DecorationRenderTest {
             }
         }
         val seenInOrder = mutableListOf<Seen>()
-        val shots = mutableSetOf<Seen>()
+        val shots = mutableSetOf<Pair<Seen, Int>>()
         val start = System.currentTimeMillis()
         while (System.currentTimeMillis() - start < 9_000) {
-            compose.waitForIdle()
+            compose.mainClock.advanceTimeByFrame()
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(40))
             Thread.sleep(40)
-            val now = seen()
+            val shot = screen()
+            val now = seen(shot)
             if (seenInOrder.lastOrNull() != now) seenInOrder += now
             // One picture of each moment for a human to look at: before, in the middle, after.
-            if (shots.add(now) && now != Seen.Nothing) compose.onRoot().captureRoboImage("build/outputs/roborazzi/decoration_anim_${seenInOrder.size}_$now.png")
+            if (now != Seen.Nothing && seenInOrder.size <= 3 && shots.add(now to seenInOrder.size)) {
+                File("build/outputs/roborazzi").apply { mkdirs() }.resolve("decoration_anim_${seenInOrder.size}_$now.png").outputStream().use { shot.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            }
             if (seenInOrder.size >= 3 && now == Seen.Still && seenInOrder.contains(Seen.Moving)) break
         }
         assertEquals("what was on screen, in order: $seenInOrder", listOf(Seen.Still, Seen.Moving, Seen.Still), seenInOrder)

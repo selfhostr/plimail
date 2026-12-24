@@ -204,6 +204,7 @@ fun DecorationPlayOnce(
 private suspend fun playOnce(drawable: AnimatedImageDrawable, show: (Drawable?) -> Unit, still: (Boolean) -> Unit) {
     val owner = Any()
     drawable.repeatCount = 0
+    var callback: Animatable2.AnimationCallback? = null
     try {
         show(drawable)
         // Composed, then laid out and drawn once with its first frame over the still ring.
@@ -211,11 +212,11 @@ private suspend fun playOnce(drawable: AnimatedImageDrawable, show: (Drawable?) 
         withFrameNanos { }
         withTimeoutOrNull(PLAY_LIMIT_MS) {
             suspendCancellableCoroutine<Unit> { done ->
-                drawable.registerAnimationCallback(object : Animatable2.AnimationCallback() {
+                callback = object : Animatable2.AnimationCallback() {
                     override fun onAnimationEnd(d: Drawable?) {
                         if (done.isActive) done.resume(Unit)
                     }
-                })
+                }.also { drawable.registerAnimationCallback(it) }
                 onePlay.begin(owner) { if (done.isActive) done.resume(Unit) }
                 still(false)
                 drawable.start()
@@ -223,7 +224,8 @@ private suspend fun playOnce(drawable: AnimatedImageDrawable, show: (Drawable?) 
         }
     } finally {
         drawable.stop()
-        drawable.clearAnimationCallbacks()
+        // Not clearAnimationCallbacks(): it fails on a drawable that never had one (a play left before it began).
+        callback?.let { drawable.unregisterAnimationCallback(it) }
         onePlay.end(owner)
         // Both at once: the still ring is back in the frame the animation leaves.
         still(true)

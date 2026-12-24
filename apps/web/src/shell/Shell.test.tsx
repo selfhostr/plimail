@@ -376,9 +376,9 @@ describe('rail', () => {
     const profile = await screen.findByRole('button', { name: /^Noé ?Profil et réglages$/ });
     // The avatar alone is drawn: the name is only said (visually hidden), it is not written beside it.
     expect(profile.querySelector('[aria-hidden="true"]')?.textContent).toBe('N');
-    // The initial sits on the colour the server gave the user (auth.me `avatarColor`), white on it.
+    // The initial sits on the neutral ground: the colour of the user is for the Messagerie.
     await waitFor(() =>
-      expect(profile.querySelector('[aria-hidden="true"]')?.getAttribute('style')).toMatch(/var\(--a0/),
+      expect(profile.querySelector('[aria-hidden="true"]')?.getAttribute('style')).toBeNull(),
     );
     // Messagerie shows once `chat.me` says the user is in an organisation (the mock's is).
     await waitFor(() =>

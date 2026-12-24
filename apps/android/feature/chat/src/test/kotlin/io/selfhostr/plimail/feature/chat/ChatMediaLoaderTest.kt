@@ -123,4 +123,42 @@ class ChatMediaLoaderTest {
         assertArrayEquals(byteArrayOf(2), b.readBytes())
         assertEquals(listOf("facture.pdf"), a.parentFile!!.list()!!.toList())
     }
+
+    /** One lossless pixel (the smallest WebP there is), made for the tests: the product's files are never in the repo. */
+    private val pixel = java.util.Base64.getDecoder().decode("UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA==").let { it.copyOfRange(12, it.size) }
+
+    private fun le32(v: Int) = byteArrayOf(v.toByte(), (v shr 8).toByte(), (v shr 16).toByte(), (v shr 24).toByte())
+
+    private fun chunk(tag: String, body: ByteArray) = tag.toByteArray() + le32(body.size) + body + (if (body.size % 2 == 1) byteArrayOf(0) else byteArrayOf())
+
+    /** An animated WebP of [frames] one-pixel images on a canvas of [side] (the pixel at its corner). */
+    private fun animatedWebp(side: Int = 1, frames: Int = 2): ByteArray {
+        fun u24(v: Int) = byteArrayOf(v.toByte(), (v shr 8).toByte(), (v shr 16).toByte())
+        val vp8x = chunk("VP8X", byteArrayOf(0x12, 0, 0, 0) + u24(side - 1) + u24(side - 1))
+        val anim = chunk("ANIM", ByteArray(4) + byteArrayOf(0, 0))
+        val frame = chunk("ANMF", u24(0) + u24(0) + u24(0) + u24(0) + u24(40) + byteArrayOf(0) + pixel)
+        val body = "WEBP".toByteArray() + vp8x + anim + ByteArray(0).let { _ -> (1..frames).fold(ByteArray(0)) { acc, _ -> acc + frame } }
+        return "RIFF".toByteArray() + le32(body.size) + body
+    }
+
+    @Test
+    fun `an animated decoration is read once, plays one turn, and is cached by the client`() = runBlocking {
+        files["/api/chat/decorations/images/or-anim.webp"] = animatedWebp()
+        val drawable = media.decorationAnimation("/api/chat/decorations/images/or-anim.webp?v=1", 400)
+        assertTrue(drawable is android.graphics.drawable.AnimatedImageDrawable)
+        assertEquals(0, (drawable as android.graphics.drawable.AnimatedImageDrawable).repeatCount)
+        assertFalse(drawable.isRunning)
+    }
+
+    @Test
+    fun `an animated decoration that is too heavy, too wide, still or no picture is only missing`() = runBlocking {
+        files["/api/chat/decorations/images/a.webp"] = animatedWebp(side = 16_383)
+        files["/api/chat/decorations/images/b.webp"] = animatedWebp() + ByteArray(3 * 1024 * 1024)
+        files["/api/chat/decorations/images/c.webp"] = "<html>login</html>".toByteArray()
+        files["/api/chat/decorations/images/d.webp"] = png(40, 40)
+        listOf("a", "b", "c", "d", "none").forEach { assertNull(it, media.decorationAnimation("/api/chat/decorations/images/$it.webp?v=1", 400)) }
+        // A good one after the bad ones still plays.
+        files["/api/chat/decorations/images/e.webp"] = animatedWebp()
+        assertNotNull(media.decorationAnimation("/api/chat/decorations/images/e.webp?v=1", 160))
+    }
 }

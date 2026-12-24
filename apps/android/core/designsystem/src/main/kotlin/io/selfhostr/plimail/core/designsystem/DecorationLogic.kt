@@ -81,3 +81,89 @@ class DecorationBook(
 /** The decoration to draw for a member, or null (also when the avatar is too small for a frame). */
 fun decorationFor(book: DecorationBook, userId: String?, sizeDp: Float): String? =
     if (!showsDecoration(sizeDp)) null else book.ofUser(userId)
+
+// Animated decorations (specs/api/chat-decorations.md): `<id>-anim.webp` (400 px) and `<id>-anim-small.webp` (160 px).
+
+/** The most bytes of an animated decoration the app reads (the server's limit is 2 MB, with some room). */
+const val DECORATION_ANIM_MAX_BYTES = 3L * 1024 * 1024
+
+/** The largest side (px) and the most pixels of the canvas of an animated decoration: the server's are 400 px. */
+const val DECORATION_ANIM_MAX_SIDE = 1024
+const val DECORATION_ANIM_MAX_PIXELS = 1_000_000L
+
+fun decorationAnimFile(id: String, big: Boolean): String = "$id-anim${if (big) "" else "-small"}.webp"
+
+/** The server path of an animated image, versioned in its URL like the still ones. */
+fun decorationAnimPath(id: String, big: Boolean, version: String): String =
+    "/api/chat/decorations/images/${decorationAnimFile(id, big)}?v=${URLEncoder.encode(version, "UTF-8").replace("+", "%20")}"
+
+/**
+ * Whether a decoration may move now: never when the phone's animations are off (animator duration scale 0, "Remove
+ * animations") or in battery saver. Read at each play, not once.
+ */
+fun decorationMayMove(animatorScale: Float, powerSave: Boolean): Boolean = animatorScale > 0f && !powerSave
+
+/** Animated drawables exist from Android 9. */
+fun canPlayDecoration(sdk: Int): Boolean = sdk >= 28
+
+/**
+ * The canvas of a WebP read from its header only (the `VP8X` chunk: sizes minus one, 24 bits each), or null when the
+ * bytes are no extended WebP. An animated WebP is always extended, so null also refuses a still file posing as one.
+ */
+fun webpCanvas(data: ByteArray): Pair<Int, Int>? {
+    if (data.size < 30) return null
+    fun tag(at: Int, s: String) = s.indices.all { data[at + it] == s[it].code.toByte() }
+    if (!tag(0, "RIFF") || !tag(8, "WEBP") || !tag(12, "VP8X")) return null
+    fun u24(at: Int) = (data[at].toInt() and 0xFF) or ((data[at + 1].toInt() and 0xFF) shl 8) or ((data[at + 2].toInt() and 0xFF) shl 16)
+    return (u24(24) + 1) to (u24(27) + 1)
+}
+
+/** The animation flag of the `VP8X` chunk (bit 1 of its flags byte). */
+fun webpIsAnimated(data: ByteArray): Boolean = webpCanvas(data) != null && (data[20].toInt() and 0x02) != 0
+
+/** Whether an animated decoration may be decoded: an animated file of a small canvas, a small one in bytes. */
+fun decorationAnimAccepted(data: ByteArray): Boolean {
+    if (data.size > DECORATION_ANIM_MAX_BYTES) return false
+    val (w, h) = webpCanvas(data) ?: return false
+    return webpIsAnimated(data) && w <= DECORATION_ANIM_MAX_SIDE && h <= DECORATION_ANIM_MAX_SIDE && w.toLong() * h <= DECORATION_ANIM_MAX_PIXELS
+}
+
+/** Who plays now: one animation at a time in the app; the one before is told to end when another begins. */
+class OnePlay {
+    private var current: Any? = null
+    private var release: (() -> Unit)? = null
+
+    /** [owner] begins; the previous owner's [release] runs first. */
+    @Synchronized
+    fun begin(owner: Any, onRelease: () -> Unit) {
+        val before = release
+        current = owner
+        release = onRelease
+        before?.invoke()
+    }
+
+    /** [owner] is done (its release is not called); a no-op when another has taken over. */
+    @Synchronized
+    fun end(owner: Any) {
+        if (current === owner) {
+            current = null
+            release = null
+        }
+    }
+
+    val busy: Boolean @Synchronized get() = current != null
+}
+
+/** The canvases of the two animated files (px): the large one and the small one. */
+const val DECORATION_ANIM_BIG_PX = 400
+const val DECORATION_ANIM_SMALL_PX = 160
+
+/**
+ * Which animated file serves a ring drawn [px] wide (true: the 400 px one, false: the 160 px one), or null when the ring is
+ * larger than the largest file: nothing is drawn larger than its file, so the animation is left out and the still ring stays.
+ */
+fun decorationAnimBig(px: Int): Boolean? = when {
+    px <= 0 || px > DECORATION_ANIM_BIG_PX -> null
+    px > DECORATION_ANIM_SMALL_PX -> true
+    else -> false
+}

@@ -53,7 +53,7 @@ class PictureCacheTest {
     fun `a picture seen is not asked again at the next start`() {
         val paths = listOf(
             "api/sender-favicons/exemple.ch", "api/chat/photos/u1?v=3", "api/chat/conversations/c1/attachments/a1",
-            "api/chat/decorations/images/x.webp", "api/mail/messages/m1/attachments/2/thumbnail?size=128",
+            "api/chat/decorations/images/x.webp", "api/chat/decorations/images/or-anim.webp?v=1", "api/chat/decorations/images/or-anim-small.webp?v=1", "api/mail/messages/m1/attachments/2/thumbnail?size=128",
         )
         val first = PictureCache(folder).start()
         paths.forEach { assertArrayEquals(PNG, first.get(it)) }

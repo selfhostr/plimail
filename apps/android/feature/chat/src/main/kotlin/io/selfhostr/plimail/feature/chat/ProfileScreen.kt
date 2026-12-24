@@ -102,7 +102,7 @@ fun rememberProfileEntry(viewModel: MyProfileViewModel, onOpen: () -> Unit): Pro
 }
 
 @Composable
-internal fun MyAvatar(state: MyProfileState, size: Int, photo: Boolean = LocalChatPhoto.current) {
+internal fun MyAvatar(state: MyProfileState, size: Int, photo: Boolean = LocalChatPhoto.current, playDecoration: Boolean = false) {
     ChatAvatar(
         state.initial,
         size = size,
@@ -112,6 +112,7 @@ internal fun MyAvatar(state: MyProfileState, size: Int, photo: Boolean = LocalCh
         photoPath = state.mine.photo.takeIf { photo },
         status = if (state.chatOn) state.mine.effective else null,
         userId = state.mine.userId,
+        playDecoration = playDecoration,
     )
 }
 
@@ -311,7 +312,8 @@ private fun PhotoPicker(state: MyProfileState, actions: ProfileActions, chatPhot
     val canChange = state.chatOn && chatPhoto
     val canEdit = canChange && !mine.busy
     Box(Modifier.size(Size.touch), contentAlignment = Alignment.Center) {
-        MyAvatar(state, 48, photo = chatPhoto)
+        // Profil is the card of the person: their decoration moves once when it opens.
+        MyAvatar(state, 48, photo = chatPhoto, playDecoration = true)
         if (canChange) {
             // The tap is a round layer over the avatar, so the clip does not cut the dot of the status.
             Box(

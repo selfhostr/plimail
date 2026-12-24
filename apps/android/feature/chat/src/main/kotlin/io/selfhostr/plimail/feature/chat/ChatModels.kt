@@ -36,7 +36,12 @@ data class ChatFeatures(
 
 /** `features.decorations`: the decorations whose two images are on the server, and the version that goes in their URLs. */
 @Serializable
-data class DecorationsFeature(val version: String, val available: List<String> = emptyList())
+data class DecorationsFeature(
+    val version: String,
+    val available: List<String> = emptyList(),
+    /** Those of [available] that have animated images too; absent from an older server (and then null or empty): none. */
+    val animated: List<String>? = null,
+)
 
 internal const val DEFAULT_MAX_ATTACHMENT = 26_214_400L
 

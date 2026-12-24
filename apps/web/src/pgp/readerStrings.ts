@@ -33,7 +33,8 @@ export const readerStrings = defineStrings('pgp.readerStrings.readerStrings', {
       `La signature de ${who} correspond au contenu, et vous avez vérifié sa clé.`,
     badText: 'La signature ne correspond pas au contenu : le message a pu être modifié.',
     unknownText: 'La clé qui a signé ce message n’est pas dans votre trousseau. Importez-la pour vérifier.',
-    partialText: 'Une partie seulement du message est signée.',
+    partialText:
+      'Une partie seulement du message est signée : le reste a pu être ajouté par quelqu’un d’autre.',
     attachments: 'Pièces jointes du message déchiffré',
   },
 });

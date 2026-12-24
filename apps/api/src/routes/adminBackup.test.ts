@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { createLogger, decrypt, encrypt } from '@plimail/core';
 import { aad, open, seal } from '@plimail/smtp';
 import { sql } from 'kysely';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { hashPassword } from '../auth/password.ts';
 import { backgroundIdle } from '../background.ts';
 import { packArchive, sha256Hex, unpackArchive } from '../backup/archive.ts';
@@ -18,6 +18,7 @@ import { resumeScheduled, type ScheduledContext } from '../send/scheduled.ts';
 import { createTestDb, type TestDb } from '../testing/db.ts';
 import { createTestApp, createTestDeps, jsonOf, loginCookie, type TestDeps } from '../testing.ts';
 import { PgUserDirectory } from '../users.ts';
+import { OWN_SOCKET_CLOSE_MS } from './adminBackup.ts';
 
 const KEY_A = 'aa'.repeat(32);
 const KEY_B = 'bb'.repeat(32);
@@ -517,7 +518,8 @@ describe('admin backup round trip', () => {
 
   it('brings back no sign-in, no push subscription and no judged mail, and ends the ones of this server', async () => {
     const ids = await seed(a, KEY_A);
-    const br = await confirmed(instance(a, KEY_A), ids.admin, 'rox');
+    const here = instance(a, KEY_A);
+    const br = await confirmed(here, ids.admin, 'rox');
     const q = (text: string, values: unknown[] = []) => a.pool.query(text, values);
     const alice = await loginCookie(
       instance(a, KEY_A).deps,
@@ -551,9 +553,17 @@ describe('admin backup round trip', () => {
       expect(held.includes(word), word).toBe(false);
 
     const plan = await jsonOf(await restore(br, file, 'dryRun=1'));
+    const closed = vi.spyOn(here.deps.hub, 'closeUser');
     const run = await restore(br, file, `planHash=${plan.planHash}&confirm=wipe`);
     expect(run.status).toBe(200);
     await run.text();
+    // The sockets of the others at once; the admin's own once the browser has its new session, or it would ask who is
+    // signed in with the old one and leave for the sign-in page.
+    expect(closed.mock.calls.map((c) => c[0])).toContain(ids.alice);
+    expect(closed.mock.calls.map((c) => c[0])).not.toContain(ids.admin);
+    await vi.waitFor(() => expect(closed.mock.calls.map((c) => c[0])).toContain(ids.admin), {
+      timeout: OWN_SOCKET_CLOSE_MS + 3_000,
+    });
     for (const table of ['push_subscriptions', 'push_subscription_sign_ins', 'messages'])
       expect((await q(`SELECT 1 FROM ${table}`)).rows, table).toHaveLength(0);
     // Only the admin who restored is signed in.

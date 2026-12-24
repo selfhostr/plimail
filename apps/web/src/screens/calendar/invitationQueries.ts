@@ -28,6 +28,8 @@ export function useReplyInvitation() {
     mutationFn: (v: {
       uid: string;
       recurrenceId: string | null;
+      /** The mail the card is on: the answer is to what it shows. */
+      messageId: string;
       status: 'ACCEPTED' | 'TENTATIVE' | 'DECLINED';
       calendarId?: string;
       zone: string;
@@ -36,6 +38,7 @@ export function useReplyInvitation() {
         body: {
           uid: v.uid,
           recurrenceId: v.recurrenceId,
+          messageId: v.messageId,
           status: v.status,
           ...(v.calendarId ? { calendarId: v.calendarId } : {}),
           lang: currentLanguage(),
@@ -49,11 +52,12 @@ export function useReplyInvitation() {
 export function useAddInvitation() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (v: { uid: string; recurrenceId: string | null; calendarId?: string }) =>
+    mutationFn: (v: { uid: string; recurrenceId: string | null; messageId: string; calendarId?: string }) =>
       api.call(calRoutes.addInvitation, {
         body: {
           uid: v.uid,
           recurrenceId: v.recurrenceId,
+          messageId: v.messageId,
           ...(v.calendarId ? { calendarId: v.calendarId } : {}),
         },
       }),

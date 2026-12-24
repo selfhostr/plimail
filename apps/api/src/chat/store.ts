@@ -529,16 +529,28 @@ async function setTeamMembers(
   return ids;
 }
 
+/** The creator who changes the team was taken out of it. */
+export class NotInTeamError extends Error {}
+
 export async function updateTeam(
   db: Database,
   orgId: string,
   teamId: string,
   change: { name?: string; memberIds?: readonly string[]; posts?: boolean },
   externals = false,
+  /** Must be in the team when the change is made (its creator); null for an organisation admin. */
+  by: string | null = null,
 ): Promise<void> {
   try {
     await db.transaction().execute(async (trx) => {
       await holdOrg(trx, orgId);
+      // Asked again with the members held: a change that takes `by` out at this moment is waited for, and wins.
+      if (by !== null) {
+        const { rows } = await sql<{ user_id: string }>`SELECT user_id FROM chat_conversation_members
+          WHERE org_id = ${orgId}::uuid AND conversation_id = ${teamId}::uuid
+          ORDER BY user_id FOR UPDATE`.execute(trx);
+        if (!rows.some((r) => r.user_id === by)) throw new NotInTeamError();
+      }
       if (change.memberIds) await setTeamMembers(trx, orgId, teamId, change.memberIds, externals);
       if (change.name !== undefined) {
         await sql`UPDATE chat_conversations SET name = ${change.name}
@@ -1815,6 +1827,14 @@ async function disableBotsOf(trx: Database, orgId: string, userId: string): Prom
   return rows.map((b) => b.id);
 }
 
+/** What someone made in the org has no creator any more: a creator manages it, and stays in a room they made. */
+async function forgetMaker(trx: Database, orgId: string, userId: string): Promise<void> {
+  await sql`UPDATE chat_conversations SET created_by = NULL
+    WHERE org_id = ${orgId}::uuid AND kind = 'team' AND created_by = ${userId}::uuid`.execute(trx);
+  await sql`UPDATE chat_rooms SET created_by = NULL
+    WHERE org_id = ${orgId}::uuid AND created_by = ${userId}::uuid`.execute(trx);
+}
+
 /**
  * Someone new is only written as external; an external person is left as they are, in what an admin put them in. A
  * member goes: the mark first, so that their row of `chat_org_members` leaves without the rest (its trigger, 0092).
@@ -1839,11 +1859,7 @@ async function makeExternal(trx: Database, orgId: string, userId: string): Promi
     trx,
   );
   const bots = await disableBotsOf(trx, orgId, userId);
-  // What they made has no creator any more: its creator manages it, and stays in a room they made.
-  await sql`UPDATE chat_conversations SET created_by = NULL
-    WHERE org_id = ${orgId}::uuid AND kind = 'team' AND created_by = ${userId}::uuid`.execute(trx);
-  await sql`UPDATE chat_rooms SET created_by = NULL
-    WHERE org_id = ${orgId}::uuid AND created_by = ${userId}::uuid`.execute(trx);
+  await forgetMaker(trx, orgId, userId);
   await sql`DELETE FROM chat_room_members WHERE org_id = ${orgId}::uuid AND user_id = ${userId}::uuid`.execute(
     trx,
   );
@@ -1853,7 +1869,8 @@ async function makeExternal(trx: Database, orgId: string, userId: string): Promi
 
 /**
  * Removes the user from the org, with the webhooks they made there (their URLs stop posting at once); the bots they
- * made are disabled. Null when they are not of the org.
+ * made are disabled, and their teams and rooms stay without a creator: added again, they are a newcomer. Null when
+ * they are not of the org.
  */
 export async function adminRemoveMember(
   db: Database,
@@ -1873,6 +1890,8 @@ export async function adminRemoveMember(
     );
     // Their choices for the conversations went with the memberships.
     await sql`DELETE FROM chat_room_hidden WHERE user_id = ${userId}::uuid`.execute(trx);
-    return { disabledBots: await disableBotsOf(trx, orgId, userId) };
+    const disabledBots = await disableBotsOf(trx, orgId, userId);
+    await forgetMaker(trx, orgId, userId);
+    return { disabledBots };
   });
 }

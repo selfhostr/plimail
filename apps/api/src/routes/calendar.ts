@@ -1249,9 +1249,7 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
       const unlock = invitations.lock(userId, uid, recurrenceId);
       if (!unlock) return c.json({ error: 'This invitation is being answered', code: 'busy' }, 409);
       try {
-        const inv = (await invitations.load(userId)).find(
-          (i) => i.uid === uid && (i.recurrenceId || null) === recurrenceId,
-        );
+        const inv = await invitations.find(userId, body);
         if (!inv) return c.json({ error: 'This invitation is no longer open', code: 'gone' }, 404);
         const added = await invitations.addToCalendar(userId, inv, calendarId);
         if ('error' in added) return fail(c, await writeFailure(deps, added.error, added.accountId));
@@ -1286,9 +1284,7 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
       const unlock = invitations.lock(userId, uid, recurrenceId);
       if (!unlock) return c.json({ error: 'This invitation is being answered', code: 'busy' }, 409);
       try {
-        const inv = (await invitations.load(userId)).find(
-          (i) => i.uid === uid && (i.recurrenceId || null) === recurrenceId,
-        );
+        const inv = await invitations.find(userId, body);
         if (!inv) return c.json({ error: 'This invitation is no longer open', code: 'gone' }, 404);
         if (inv.status === status) return c.json({ ok: true as const, unchanged: true as const }, 200);
         if (inv.source === 'calendar') {

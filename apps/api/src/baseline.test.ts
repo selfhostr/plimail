@@ -132,6 +132,7 @@ describe('ensureBaseSchema', () => {
       return m ? [`${m[1]}.${m[2]}`] : [];
     });
     expect(added).toContain('messages.sender_verified');
+    expect(added).toContain('messages.sender_failed');
     const { rows } = await client.query<{ c: string }>(
       "SELECT table_name || '.' || column_name AS c FROM information_schema.columns WHERE table_schema = 'public'",
     );

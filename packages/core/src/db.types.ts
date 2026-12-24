@@ -389,6 +389,7 @@ export interface Messages {
   provider_msgid: string | null;
   reaction_emoji: string | null;
   sender_verified: boolean | null;
+  sender_failed: boolean | null;
   reaction_parts: Json | null;
   read_changed_at: Timestamp | null;
   reply_to: Generated<Json | null>;

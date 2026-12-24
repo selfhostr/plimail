@@ -33,7 +33,9 @@ Contract: `packages/contract/src/api/mail-read.ts` (`mailReadRoutes`).
   `null` for rows synced before it existed.
 - **Sender verified.** `sender_verified` says whether the server that received the mail vouches for its sender
   ([mail-sender-verified.md](mail-sender-verified.md)); in a conversation row it is the opener's, and
-  `reply_sender_verified` is the newest message's (`reply_from_email`). `mail.getBody` repeats it as `senderVerified`.
+  `reply_sender_verified` is the newest message's (`reply_from_email`). `mail.getBody` repeats it as `senderVerified`. `sender_failed`,
+  `reply_sender_failed` and `senderFailed` go with them: the server reported a failure
+  ([mail-sender-verified.md](mail-sender-verified.md#three-states)).
   Only `true` means yes: `false`, `null` and absent are all no, and nothing may be drawn that depends on it.
 - **Placeholder rows.** A row whose envelope has not been fetched yet (no `message_id`, subject null or
   `"(no subject)"`, empty snippet) is hidden from lists and counts computed over rows.

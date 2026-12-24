@@ -625,9 +625,23 @@ describe('the matrix of an external person', () => {
     expect(profiles.map((p: Row) => p.userId).sort()).toEqual(
       [c.boss, c.guest, c.peer, c.stranger, c.x].sort(),
     );
-    // The decorations (and the addresses beside them) are those of the people they know, like the profiles.
+    // The decorations are those of the people they know, like the profiles; the mail addresses are not given to them.
     await w.ok(c.x, 'PUT', '/api/chat/profile/decoration', { decoration: 'foudre' });
+    for (const [id, name] of [
+      [c.boss, 'boss'],
+      [c.stranger, 'stranger'],
+      [c.x, 'x'],
+    ]) {
+      await q(
+        `INSERT INTO chat_member_addresses (org_id, user_id, address) VALUES ($1, $2, $3)
+         ON CONFLICT (org_id, user_id) DO UPDATE SET address = EXCLUDED.address`,
+        [w.org, id, `${name}@corp.example`],
+      );
+    }
     const seen = await w.ok(c.x, 'GET', '/api/chat/decorations/directory');
+    expect(seen.entries.filter((e: Row) => e.address).map((e: Row) => [e.userId, e.address])).toEqual([
+      [c.x, 'x@corp.example'],
+    ]);
     expect(seen.entries.map((e: Row) => e.userId).sort()).toEqual([c.boss, c.peer, c.stranger, c.x].sort());
     // A decoration worn by someone they do not know of is only « taken »: no name, no photo, and the same on a try.
     await w.ok(c.other, 'PUT', '/api/chat/profile/decoration', { decoration: 'mythique' });
@@ -641,6 +655,7 @@ describe('the matrix of an external person', () => {
     expect(all.entries.map((e: Row) => e.userId)).toEqual(
       expect.arrayContaining([c.boss, c.stranger, c.peer, c.x]),
     );
+    expect(all.entries.find((e: Row) => e.userId === c.stranger).address).toBe('stranger@corp.example');
   });
 
   it('mutes the conversations they are in for themselves alone, and leaves no choice elsewhere', async () => {
@@ -1004,6 +1019,48 @@ describe('from member to external and back', () => {
     expect(
       (await w.call(c.stranger, 'PATCH', `/api/chat/rooms/${c.openRoom}`, { name: 'Again' })).status,
     ).toBe(403);
+  });
+
+  it('someone removed and added again manages nothing they had made, and is put back in none of it', async () => {
+    const w = await world();
+    const c = await crowded(w);
+    const maker = await user('maker');
+    await w.set(maker, 'member');
+    const { team } = await w.ok(maker, 'POST', '/api/chat/teams', { name: 'Made before', memberIds: [] });
+    const make = async (name: string, access: string) =>
+      (await w.ok(maker, 'POST', '/api/chat/rooms', { name, access, memberIds: [] })).room.id as string;
+    const locked = await make('Locked before', 'members');
+    const hidden = await make('Hidden before', 'hidden');
+    const open = await make('Open before', 'org');
+    const remove = () => w.ok(w.root, 'DELETE', `/api/admin/chat/orgs/${w.org}/members/${maker}`);
+    await remove();
+    const createdBy = async () => [
+      ...(await q('SELECT created_by FROM chat_conversations WHERE id = $1', [team.id])),
+      ...(await q('SELECT created_by FROM chat_rooms WHERE id = ANY($1::uuid[])', [[locked, hidden, open]])),
+    ];
+    expect(await createdBy()).toEqual(Array(4).fill({ created_by: null }));
+
+    // Rows left by a removal of an older version: the creator is still written there.
+    await q('UPDATE chat_conversations SET created_by = $1 WHERE id = $2', [maker, team.id]);
+    await q('UPDATE chat_rooms SET created_by = $1 WHERE id = ANY($2::uuid[])', [maker, [locked, hidden]]);
+    await w.set(maker, 'member');
+    const back = { memberIds: [c.boss, maker] };
+    expect((await w.call(maker, 'PATCH', `/api/chat/teams/${team.id}`, back)).status).toBe(403);
+    expect((await w.call(maker, 'DELETE', `/api/chat/teams/${team.id}`)).status).toBe(403);
+    expect((await w.call(maker, 'PATCH', `/api/chat/rooms/${locked}`, back)).status).toBe(403);
+    expect((await w.call(maker, 'PATCH', `/api/chat/rooms/${open}`, { name: 'Again' })).status).toBe(403);
+    expect((await w.call(maker, 'GET', conv(team.id, '/messages'))).status).toBe(404);
+
+    await remove();
+    await q('UPDATE chat_rooms SET created_by = $1 WHERE id = ANY($2::uuid[])', [maker, [locked, hidden]]);
+    await w.set(maker, 'external');
+    // An admin changes the list without naming them: they stay out.
+    const { room } = await w.ok(c.boss, 'PATCH', `/api/chat/rooms/${hidden}`, {
+      memberIds: [c.boss, c.peer],
+    });
+    expect(room.memberIds.sort()).toEqual([c.boss, c.peer].sort());
+    expect((await w.ok(maker, 'GET', '/api/chat/rooms')).rooms).toEqual([]);
+    expect((await w.call(maker, 'POST', `/api/chat/rooms/${hidden}/join`)).status).toBe(404);
   });
 
   it('disables the bots they made and cuts them, whether they become external or leave', async () => {

@@ -48,6 +48,13 @@ export const tc = defineStrings('screens.calendar.moreStrings.tc', {
     reply: 'Réponse à une invitation',
     previous: (when: string) => `Avant : ${when}`,
     from: (who: string) => `De la part de ${who}`,
+    unverified: 'Expéditeur non vérifié.',
+    unverifiedWhy: {
+      REQUEST:
+        "Rien ne confirme que ce message vient de l'organisateur. Si l'événement est déjà dans votre agenda, il n'y change que si vous répondez ici.",
+      CANCEL: "Rien ne confirme que ce message vient de l'organisateur. Votre agenda n'a pas été modifié.",
+      REPLY: 'Rien ne confirme que ce message vient de cette personne.',
+    },
     conflicts: (n: number) => (n === 1 ? '1 conflit avec votre agenda' : `${n} conflits avec votre agenda`),
     answered: {
       ACCEPTED: 'Vous avez accepté',

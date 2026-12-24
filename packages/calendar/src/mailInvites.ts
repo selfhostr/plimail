@@ -295,7 +295,7 @@ export class MailInvites {
         'm.date',
         'm.subject',
         'm.from_email',
-        'm.sender_email',
+        'm.sender_verified',
         'a.email_address as account_email',
         'a.name as account_name',
         'f.special_use',

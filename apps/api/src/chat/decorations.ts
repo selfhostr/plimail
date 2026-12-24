@@ -62,11 +62,13 @@ export async function takenIn(db: Database, orgId: string): Promise<ChatDecorati
 
 /**
  * The people of the viewer's organisation who wear a decoration the server has, with the address an admin gave them. An
- * external person gets only the people they know of (chat/people.ts `knownTo`), like the profiles.
+ * external person gets only the people they know of (chat/people.ts `knownTo`), like the profiles, and no address but
+ * their own.
  */
 export async function directoryOf(db: Database, viewer: Viewer): Promise<ChatDecorationEntry[]> {
   const { rows } = await sql<{ user_id: string; worn: string; address: string | null }>`
-    SELECT p.user_id, dc.worn, a.address
+    SELECT p.user_id, dc.worn,
+      CASE WHEN NOT ${viewer.external}::boolean OR p.user_id = ${viewer.userId}::uuid THEN a.address END AS address
     FROM chat_org_people p JOIN chat_decorations dc ON dc.user_id = p.user_id AND dc.worn IS NOT NULL
     LEFT JOIN chat_member_addresses a ON a.org_id = p.org_id AND a.user_id = p.user_id
     WHERE p.org_id = ${viewer.orgId}::uuid AND ${knownTo(viewer, 'p.user_id')}

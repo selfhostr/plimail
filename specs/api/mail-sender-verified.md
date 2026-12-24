@@ -10,9 +10,27 @@ it. This page says what the server records, from what, and what it does not clai
 conversation and the message (a conversation row: the opener's; `reply_sender_verified`: the newest message's), and as
 `senderVerified` by `mail.getBody`. `true`: the server that received the mail vouches for the From domain, or the mail
 is one this instance sent (below). `false`: it does not. `null`: not looked at yet, or nothing can be said. A client
-treats everything but `true` as no, and draws nothing else for it: no mark, no warning.
+treats everything but `true` as no, and draws nothing else for it: no mark, no warning. One use says it in words: an
+invitation in a mail that is `false` is shown as not verified ([calendar.md](calendar.md#sender-checks)).
 
 It is decided once per message, at the first sync that sees it (or by the backfill, below), and then never changes.
+
+## Three states
+
+`sender_verified` false says two different things: the server reported a failure, or it said nothing that counts (no
+header, `none` results, as Microsoft 365 writes between two people of one organisation). `messages.sender_failed` (nullable
+boolean, migration `0105_sender_failed`) keeps them apart: true when the server's own header reports a failure (`fail`,
+`softfail`, `hardfail`, `permerror` or `policy` for DMARC or a DKIM signature) and the mail is not verified. It is given beside
+the other as `sender_failed`, `reply_sender_failed` and `senderFailed` (`mail.getBody`), optional and nullable. Mail judged before the
+column has null and stays so: no backfill.
+
+One function reads the two, `senderState(verified, failed)` of `packages/contract/src/senderState.ts`:
+
+| State | When | What a client or the server does |
+|---|---|---|
+| `verified` | `sender_verified` true | may say so |
+| `failed` | not verified, `sender_failed` true | the only one that refuses something or shows a warning |
+| `unknown` | anything else, null included | no badge, no warning, no refusal that was not there before |
 
 ## From the header of the receiving server
 

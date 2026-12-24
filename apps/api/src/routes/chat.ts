@@ -54,6 +54,7 @@ import {
   MessageChangeError,
   markRead,
   messageOf,
+  NotInTeamError,
   type OrgSeat,
   openDirect,
   placeOf,
@@ -99,9 +100,13 @@ export const adminStays = (c: Ctx) =>
 export const CHAT_TEAM_MANAGER_REQUIRED = 'chat_team_manager_required';
 const managerRequired = (c: Ctx) =>
   c.json({ error: 'Team creator or organisation admin required', code: CHAT_TEAM_MANAGER_REQUIRED }, 403);
-/** A team is managed (renamed, its members changed, deleted) by its creator and the organisation admins. */
+/**
+ * A team is managed (renamed, its members changed, deleted) by the organisation admins, and by its creator while they
+ * are in it: taken out, they do not put themselves back.
+ */
 const mayManage = (seat: OrgSeat, team: ChatTeam) =>
-  !seat.external && (seat.role === 'admin' || team.createdBy === seat.userId);
+  !seat.external &&
+  (seat.role === 'admin' || (team.createdBy === seat.userId && team.memberIds.includes(seat.userId)));
 
 /** Sends one event to each user; a failure to send never fails the request. */
 export function tell(deps: AppDeps, userIds: Iterable<string>, event: WsServerEvent): void {
@@ -357,8 +362,10 @@ export function registerChatRoutes(api: Api): void {
         before.id,
         { name: body.name, memberIds: ids, posts: body.posts },
         seat.role === 'admin',
+        seat.role === 'admin' ? null : seat.userId,
       );
     } catch (err) {
+      if (err instanceof NotInTeamError) return managerRequired(c);
       if (err instanceof TeamExistsError) return teamExists(c);
       if (err instanceof ExternalRefusedError) return adminRequired(c);
       if (err instanceof AdminStaysError) return adminStays(c);

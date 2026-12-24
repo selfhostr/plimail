@@ -20474,6 +20474,9 @@
                     ],
                     "maxLength": 40
                   },
+                  "messageId": {
+                    "type": "string"
+                  },
                   "calendarId": {
                     "type": "string"
                   }
@@ -20627,6 +20630,9 @@
                       "DECLINED",
                       "TENTATIVE"
                     ]
+                  },
+                  "messageId": {
+                    "type": "string"
                   },
                   "calendarId": {
                     "type": "string"
@@ -20964,6 +20970,27 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again, when the server knows it.",
+                "schema": {
+                  "description": "Seconds to wait before trying again, when the server knows it.",
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -55479,6 +55506,12 @@
               "null"
             ]
           },
+          "senderFailed": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "senderEmail": {
             "type": [
               "string",
@@ -55642,6 +55675,12 @@
             }
           },
           "sender_verified": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "sender_failed": {
             "type": [
               "boolean",
               "null"
@@ -55833,6 +55872,12 @@
             }
           },
           "sender_verified": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "sender_failed": {
             "type": [
               "boolean",
               "null"
@@ -59502,6 +59547,12 @@
               "null"
             ]
           },
+          "sender_failed": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "labels": {
             "type": "array",
             "items": {
@@ -60860,6 +60911,12 @@
             }
           },
           "sender_verified": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "sender_failed": {
             "type": [
               "boolean",
               "null"
@@ -63170,6 +63227,12 @@
               "null"
             ]
           },
+          "sender_failed": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "labels": {
             "type": "array",
             "items": {
@@ -64017,6 +64080,12 @@
               "null"
             ]
           },
+          "sender_failed": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "labels": {
             "type": "array",
             "items": {
@@ -64039,6 +64108,12 @@
             ]
           },
           "reply_sender_verified": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "reply_sender_failed": {
             "type": [
               "boolean",
               "null"
@@ -64253,6 +64328,12 @@
             }
           },
           "sender_verified": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "sender_failed": {
             "type": [
               "boolean",
               "null"

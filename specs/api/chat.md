@@ -78,6 +78,9 @@ member of the organisation », it is not them, except as said here.
   may enable one again); their direct messages stay. Their open tabs empty what they keep of the chat (`reset` of the
   `conversations` event). Becoming a member again is
   joining: the bot channel, the rooms open to the organisation, and what an admin had put them in.
+- **Leaving.** Someone removed from the organisation ([chatAdmin.removeMember](#chatadminremovemember)) or made external
+  is no longer the creator of what they made (`createdBy` is null; the organisation admins manage it). Added again,
+  they manage none of it and are put back in none of it.
 
 ## Visibility and security
 

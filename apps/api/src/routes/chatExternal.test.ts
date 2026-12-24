@@ -1006,6 +1006,48 @@ describe('from member to external and back', () => {
     ).toBe(403);
   });
 
+  it('someone removed and added again manages nothing they had made, and is put back in none of it', async () => {
+    const w = await world();
+    const c = await crowded(w);
+    const maker = await user('maker');
+    await w.set(maker, 'member');
+    const { team } = await w.ok(maker, 'POST', '/api/chat/teams', { name: 'Made before', memberIds: [] });
+    const make = async (name: string, access: string) =>
+      (await w.ok(maker, 'POST', '/api/chat/rooms', { name, access, memberIds: [] })).room.id as string;
+    const locked = await make('Locked before', 'members');
+    const hidden = await make('Hidden before', 'hidden');
+    const open = await make('Open before', 'org');
+    const remove = () => w.ok(w.root, 'DELETE', `/api/admin/chat/orgs/${w.org}/members/${maker}`);
+    await remove();
+    const createdBy = async () => [
+      ...(await q('SELECT created_by FROM chat_conversations WHERE id = $1', [team.id])),
+      ...(await q('SELECT created_by FROM chat_rooms WHERE id = ANY($1::uuid[])', [[locked, hidden, open]])),
+    ];
+    expect(await createdBy()).toEqual(Array(4).fill({ created_by: null }));
+
+    // Rows left by a removal of an older version: the creator is still written there.
+    await q('UPDATE chat_conversations SET created_by = $1 WHERE id = $2', [maker, team.id]);
+    await q('UPDATE chat_rooms SET created_by = $1 WHERE id = ANY($2::uuid[])', [maker, [locked, hidden]]);
+    await w.set(maker, 'member');
+    const back = { memberIds: [c.boss, maker] };
+    expect((await w.call(maker, 'PATCH', `/api/chat/teams/${team.id}`, back)).status).toBe(403);
+    expect((await w.call(maker, 'DELETE', `/api/chat/teams/${team.id}`)).status).toBe(403);
+    expect((await w.call(maker, 'PATCH', `/api/chat/rooms/${locked}`, back)).status).toBe(403);
+    expect((await w.call(maker, 'PATCH', `/api/chat/rooms/${open}`, { name: 'Again' })).status).toBe(403);
+    expect((await w.call(maker, 'GET', conv(team.id, '/messages'))).status).toBe(404);
+
+    await remove();
+    await q('UPDATE chat_rooms SET created_by = $1 WHERE id = ANY($2::uuid[])', [maker, [locked, hidden]]);
+    await w.set(maker, 'external');
+    // An admin changes the list without naming them: they stay out.
+    const { room } = await w.ok(c.boss, 'PATCH', `/api/chat/rooms/${hidden}`, {
+      memberIds: [c.boss, c.peer],
+    });
+    expect(room.memberIds.sort()).toEqual([c.boss, c.peer].sort());
+    expect((await w.ok(maker, 'GET', '/api/chat/rooms')).rooms).toEqual([]);
+    expect((await w.call(maker, 'POST', `/api/chat/rooms/${hidden}/join`)).status).toBe(404);
+  });
+
   it('disables the bots they made and cuts them, whether they become external or leave', async () => {
     const w = await world();
     const c = await crowded(w);

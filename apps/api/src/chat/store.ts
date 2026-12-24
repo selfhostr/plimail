@@ -1815,6 +1815,14 @@ async function disableBotsOf(trx: Database, orgId: string, userId: string): Prom
   return rows.map((b) => b.id);
 }
 
+/** What someone made in the org has no creator any more: a creator manages it, and stays in a room they made. */
+async function forgetMaker(trx: Database, orgId: string, userId: string): Promise<void> {
+  await sql`UPDATE chat_conversations SET created_by = NULL
+    WHERE org_id = ${orgId}::uuid AND kind = 'team' AND created_by = ${userId}::uuid`.execute(trx);
+  await sql`UPDATE chat_rooms SET created_by = NULL
+    WHERE org_id = ${orgId}::uuid AND created_by = ${userId}::uuid`.execute(trx);
+}
+
 /**
  * Someone new is only written as external; an external person is left as they are, in what an admin put them in. A
  * member goes: the mark first, so that their row of `chat_org_members` leaves without the rest (its trigger, 0092).
@@ -1839,11 +1847,7 @@ async function makeExternal(trx: Database, orgId: string, userId: string): Promi
     trx,
   );
   const bots = await disableBotsOf(trx, orgId, userId);
-  // What they made has no creator any more: its creator manages it, and stays in a room they made.
-  await sql`UPDATE chat_conversations SET created_by = NULL
-    WHERE org_id = ${orgId}::uuid AND kind = 'team' AND created_by = ${userId}::uuid`.execute(trx);
-  await sql`UPDATE chat_rooms SET created_by = NULL
-    WHERE org_id = ${orgId}::uuid AND created_by = ${userId}::uuid`.execute(trx);
+  await forgetMaker(trx, orgId, userId);
   await sql`DELETE FROM chat_room_members WHERE org_id = ${orgId}::uuid AND user_id = ${userId}::uuid`.execute(
     trx,
   );
@@ -1853,7 +1857,8 @@ async function makeExternal(trx: Database, orgId: string, userId: string): Promi
 
 /**
  * Removes the user from the org, with the webhooks they made there (their URLs stop posting at once); the bots they
- * made are disabled. Null when they are not of the org.
+ * made are disabled, and their teams and rooms stay without a creator: added again, they are a newcomer. Null when
+ * they are not of the org.
  */
 export async function adminRemoveMember(
   db: Database,
@@ -1873,6 +1878,8 @@ export async function adminRemoveMember(
     );
     // Their choices for the conversations went with the memberships.
     await sql`DELETE FROM chat_room_hidden WHERE user_id = ${userId}::uuid`.execute(trx);
-    return { disabledBots: await disableBotsOf(trx, orgId, userId) };
+    const disabledBots = await disableBotsOf(trx, orgId, userId);
+    await forgetMaker(trx, orgId, userId);
+    return { disabledBots };
   });
 }

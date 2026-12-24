@@ -2,12 +2,14 @@ package io.selfhostr.plimail.feature.mailread
 
 import androidx.compose.ui.graphics.ImageBitmap
 import io.selfhostr.plimail.api.models.AttachmentInfo
+import io.selfhostr.plimail.api.models.AccountWithAliases
 import io.selfhostr.plimail.api.models.MailAddress
 import io.selfhostr.plimail.api.models.MailUnsubscribeResult
 import io.selfhostr.plimail.api.models.MessageBody
 import io.selfhostr.plimail.api.models.MessageDetail
 import io.selfhostr.plimail.api.models.ThreadMessage
 import io.selfhostr.plimail.core.designsystem.LabelOption
+import io.selfhostr.plimail.feature.maillist.data.MailRow
 import java.io.File
 import java.time.Instant
 
@@ -123,6 +125,9 @@ data class ReadUiState(
     val thread: List<ReaderMessage> = emptyList(),
     /** The mail of the conversation shown (iOS `current`), picked in the conversation strip; null for the opened one. */
     val selected: String? = null,
+    /** The other mails of the conversation are on their way; [threadCount]: how many it has in all, as the list said (0: unknown). */
+    val threadLoading: Boolean = false,
+    val threadCount: Int = 0,
     val bodies: Map<String, BodyState> = emptyMap(),
     val downloads: Map<AttachmentKey, DownloadState> = emptyMap(),
     val thumbnails: Map<AttachmentKey, ImageBitmap> = emptyMap(),
@@ -167,6 +172,14 @@ internal fun MessageDetail.toReader() = ReaderMessage(
     replyTo = replyTo.addresses(), date = date.instant(), snippet = snippet, isRead = isRead, isStarred = isStarred,
     labelIds = labels.orEmpty(), canUnsubscribe = !listUnsubscribe.isNullOrBlank(), unsubscribed = unsubscribedAt != null,
     accountName = accountName, senderVerified = senderVerified,
+)
+
+/** The message as its row in the list knows it, until `mail.getMessage` answers. */
+internal fun MailRow.toReader(account: AccountWithAliases?) = ReaderMessage(
+    id = id, accountId = accountId, accountEmail = account?.emailAddress.orEmpty(), folder = folder, subject = subject,
+    fromName = fromName, fromEmail = fromEmail, to = to.addresses(), cc = cc.addresses(), replyTo = emptyList(),
+    date = date.instant(), snippet = snippet, isRead = isRead, isStarred = isStarred, labelIds = labels,
+    accountName = account?.name.orEmpty(), senderVerified = senderVerified,
 )
 
 internal fun ThreadMessage.toReader() = ReaderMessage(

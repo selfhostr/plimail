@@ -97,7 +97,7 @@ class ReadViewModelTest {
     }
 
     private suspend fun ReadViewModel.ready(): ReadUiState {
-        until { !state.value.loading && state.value.bodies[MESSAGE] is BodyState.Ready }
+        until { !state.value.loading && state.value.message != null && !state.value.threadLoading && state.value.bodies[MESSAGE] is BodyState.Ready }
         return state.value
     }
 
@@ -736,7 +736,9 @@ class ReadViewModelTest {
         listOf("GET /api/mail/messages/$MESSAGE", "GET /api/mail/messages/$MESSAGE/body", "GET /api/mail/thread").forEach { routes[it] = mute }
         val vm = vm(threadId = "t1")
         val started = System.nanoTime()
-        val s = vm.ready()
+        until { vm.state.value.bodies[MESSAGE] is BodyState.Ready }
+        val s = vm.state.value
+        assertFalse(s.loading)
         assertTrue(System.nanoTime() - started < 3_000_000_000)
         assertNull(s.error)
         assertEquals("Réunion de jeudi", s.message!!.subject)
@@ -851,6 +853,75 @@ class ReadViewModelTest {
         routes["GET /api/mail/messages/$MESSAGE"] = json(404, """{"error":"Message not found"}""")
         vm(list = list)
         until { list.rows().isEmpty() }
+    }
+
+    /** An answer that takes [ms] to come. */
+    private fun MockResponse.after(ms: Long) = setHeadersDelay(ms, java.util.concurrent.TimeUnit.MILLISECONDS)
+
+    @Test
+    fun `the message, its body and its conversation are asked together, each once`() = runTest {
+        basics()
+        val paths = listOf("GET /api/mail/messages/$MESSAGE", "GET /api/mail/messages/$MESSAGE/body", "GET /api/mail/thread")
+        routes["GET /api/mail/messages/$MESSAGE"] = json(200, messageJson()).after(600)
+        routes["GET /api/mail/messages/$MESSAGE/body"] = json(200, bodyJson()).after(600)
+        routes["GET /api/mail/thread"] = json(200, """{"messages":[${threadItemJson(EARLIER, date = "2026-12-01T09:00:00.000Z")},${threadItemJson(MESSAGE, read = false)}]}""").after(600)
+        val started = System.nanoTime()
+        val vm = vm(threadId = "t1")
+        until { paths.all { routes.calls(it).size == 1 } }
+        // Before the first of them answered.
+        assertTrue(System.nanoTime() - started < 600_000_000)
+        assertTrue(vm.state.value.loading)
+        val s = vm.ready()
+        assertEquals(listOf(MESSAGE, EARLIER), s.thread.map { it.id })
+        assertTrue(s.message!!.isRead)
+        // Not one more than when they waited for each other: the three, the labels and the read mark.
+        until { routes.requests.size >= 5 }
+        assertEquals(5, routes.requests.size)
+        // The body that came with the message is kept with it.
+        until { cache.keptBody() != null }
+    }
+
+    private fun MemoryMailCache.keptBody() = kotlinx.coroutines.runBlocking { message(MESSAGE)?.body }
+
+    @Test
+    fun `a body that comes before its message is kept all the same`() = runTest {
+        basics()
+        routes["GET /api/mail/messages/$MESSAGE"] = json(200, messageJson()).after(400)
+        val vm = vm()
+        until { vm.state.value.bodies[MESSAGE] is BodyState.Ready }
+        assertNull(vm.state.value.message)
+        vm.ready()
+        until { cache.keptBody() != null }
+    }
+
+    @Test
+    fun `the first frame has what the list knows, and the message is still marked read on the server`() = runTest {
+        basics()
+        val list = listWith(messageJson())
+        routes["GET /api/accounts"] = json(200, "[${accountJson(ACCOUNT, "Travail", "moi@exemple.ch")}]")
+        list.refreshAccounts()
+        routes["GET /api/mail/messages/$MESSAGE"] = json(200, messageJson()).after(400)
+        // As the list does when the mail is opened.
+        list.markReadLocally(MESSAGE)
+        val vm = vm(list = list)
+        val first = vm.state.value
+        assertFalse(first.loading)
+        assertTrue(routes.calls("PATCH /api/mail/messages/$MESSAGE/read").isEmpty())
+        val s = vm.ready()
+        // The same header, line for line: nothing under it moves.
+        assertEquals(s.message!!.copy(isRead = true), first.message!!.copy(isRead = true))
+        until { routes.calls("PATCH /api/mail/messages/$MESSAGE/read").isNotEmpty() }
+    }
+
+    @Test
+    fun `a conversation keeps the room of its mails until they come`() = runTest {
+        basics()
+        val list = listWith(messageJson())
+        routes["GET /api/mail/thread"] = json(200, """{"messages":[${threadItemJson(MESSAGE)}]}""").after(300)
+        val vm = vm(threadId = "t1", list = list)
+        assertTrue(vm.state.value.threadLoading)
+        assertEquals(1, vm.state.value.threadCount)
+        assertFalse(vm.ready().threadLoading)
     }
 
     private companion object {

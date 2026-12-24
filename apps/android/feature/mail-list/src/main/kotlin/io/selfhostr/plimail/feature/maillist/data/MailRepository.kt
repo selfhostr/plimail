@@ -427,6 +427,9 @@ class MailRepository @Inject constructor(
     /** The reader marks a message read on the server when it opens it: the list shows it read meanwhile. */
     fun markReadLocally(id: String) = editRows(listOf(id)) { it.withRead(true) }
 
+    /** The row of a mail in the lists read so far: what the reader shows while it reads the message. */
+    fun row(id: String): MailRow? = _pages.value.values.firstNotNullOfOrNull { page -> page.rows.firstOrNull { it.id == id } }
+
     /**
      * What the reader changed on the server: only the first page of a list is read again on the way back, so a row further
      * down learns it here.

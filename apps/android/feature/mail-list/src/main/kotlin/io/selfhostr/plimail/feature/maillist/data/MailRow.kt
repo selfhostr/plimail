@@ -35,6 +35,8 @@ data class MailRow(
     val labels: List<String> = emptyList(),
     /** Who it was sent to; null in a list kept on the phone, which does not keep them. */
     val to: List<MailAddress>? = null,
+    /** Its copies, as [to]: the reader shows them before it reads the message. */
+    val cc: List<MailAddress>? = null,
     /**
      * `sender_verified` of the message (a conversation's: the opener's, whose sender the row shows): the server that
      * received it vouches for its sender; null is an older server or unknown. Decoded and kept for later: no decoration
@@ -111,13 +113,13 @@ private fun ThreadListItem.toRow() = MailRow(
     id = id, folder = folder, accountId = accountId, accountColor = accountColor, subject = subject,
     fromName = fromName, fromEmail = fromEmail, date = date, snippet = snippet, isRead = isRead,
     isStarred = isStarred, hasAttachments = hasAttachments, threadId = threadId, messageCount = messageCount,
-    unreadCount = unreadCount, othersStarred = othersStarred, labels = labels.orEmpty(), to = toAddresses, senderVerified = senderVerified,
+    unreadCount = unreadCount, othersStarred = othersStarred, labels = labels.orEmpty(), to = toAddresses, cc = ccAddresses, senderVerified = senderVerified,
 )
 
 private fun MessageListItem.toRow() = MailRow(
     id = id, folder = folder, accountId = accountId, accountColor = accountColor, subject = subject,
     fromName = fromName, fromEmail = fromEmail, date = date, snippet = snippet, isRead = isRead,
-    isStarred = isStarred, hasAttachments = hasAttachments, labels = labels.orEmpty(), to = toAddresses, senderVerified = senderVerified,
+    isStarred = isStarred, hasAttachments = hasAttachments, labels = labels.orEmpty(), to = toAddresses, cc = ccAddresses, senderVerified = senderVerified,
 )
 
 internal fun MailRow.toCached() = CachedRow(

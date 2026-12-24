@@ -566,6 +566,26 @@ class InboxViewModelTest {
     }
 
     @Test
+    fun `back on the list, an account added in the settings joins the filters, a removed one leaves with its mailbox`() = runBlocking<Unit> {
+        val a = account(ACCOUNT_A, "Noé", "noe@exemple.ch", "#7da9ff")
+        // After the answer of every test (one account): the second account added, then removed.
+        routes.on("GET /api/accounts", 200, "[$a,${account(ACCOUNT_B, "Hello", "hello@exemple.ch", "#2fd17c")}]")
+        routes.on("GET /api/accounts", 200, "[$a]")
+        routes.on("GET /api/mail/messages", 200, list(today, yesterday))
+        val vm = vm()
+        vm.resumed() // the first showing
+        vm.state.await { it.rows.size == 2 && it.accounts.size == 1 }
+        vm.resumed()
+        vm.state.await { it.accounts.size == 2 }
+        vm.showAccount(ACCOUNT_B)
+        vm.state.await { it.selectedAccount == ACCOUNT_B }
+        vm.resumed()
+        val s = vm.state.await { it.accounts.size == 1 && it.selectedAccount == null }
+        assertEquals(InboxTitle.Unified, s.title)
+        assertEquals(Mailbox.Unified, repo.current.value)
+    }
+
+    @Test
     fun `a label's list cannot be marked read whole`() = runBlocking<Unit> {
         routes.on("GET /api/mail/messages", 200, list(today))
         repo.select(Mailbox.Label(LABEL_BILLS, "Factures"))

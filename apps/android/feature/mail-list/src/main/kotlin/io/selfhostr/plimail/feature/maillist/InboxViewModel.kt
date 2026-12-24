@@ -322,6 +322,15 @@ class InboxViewModel @Inject constructor(
         }
         val mailbox = repo.current.value
         viewModelScope.launch { load { repo.loadFirst(mailbox) } }
+        // An account may have been added or removed in Réglages, or on the web: the filters follow. The mailbox of an
+        // account that is gone gives way to every inbox.
+        viewModelScope.launch {
+            quietly {
+                repo.refreshAccounts()
+                val shown = (repo.current.value as? Mailbox.Folder)?.accountId
+                if (shown != null && repo.accounts.value?.none { it.id == shown } == true) repo.select(Mailbox.Unified)
+            }
+        }
     }
 
     private var shownOnce = false

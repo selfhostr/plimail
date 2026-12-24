@@ -107,6 +107,9 @@ export const AiSettingsPatch = z.object({
 });
 export type AiSettingsPatch = z.input<typeof AiSettingsPatch>;
 
+/** The highest daily limit an admin may set; past it there is no point in one. */
+export const AI_DAILY_LIMIT_MAX = 100_000;
+
 /** The instance's account and the policy on personal accounts, as an admin reads them. Never the key. */
 export const AiInstanceSettings = z.object({
   /** An id of `providers`, or null: no account of the instance. */
@@ -119,6 +122,11 @@ export const AiInstanceSettings = z.object({
   hasKey: z.boolean(),
   /** Users may connect their own account and use it instead of the instance's. */
   allowPersonal: z.boolean(),
+  /**
+   * Questions a day for each person on the instance's account; null: no limit. A question with a long mail or files
+   * counts as several.
+   */
+  dailyLimit: z.number().int().positive().nullable().optional(),
   /** Nothing was saved from the administration yet: these are the environment's defaults (`AI_*`). */
   fromEnvironment: z.boolean(),
   /** Provider, address, model and (when needed) key are all there: users can run on this account. */
@@ -138,6 +146,7 @@ export const AiInstancePatch = z.object({
   /** Write only. `null` (or an empty string) deletes the stored key. */
   apiKey: z.string().max(4000).nullable().optional(),
   allowPersonal: z.boolean().optional(),
+  dailyLimit: z.number().int().min(1).max(AI_DAILY_LIMIT_MAX).nullable().optional(),
 });
 export type AiInstancePatch = z.input<typeof AiInstancePatch>;
 
@@ -374,9 +383,16 @@ export const AiChatContext = z.object({
   /**
    * "Chercher dans mes mails": the model may search the user's own mail (a tool the server runs with the
    * user's search) and gets headers and short snippets of what it finds, never a body. Without a `draft` and
-   * without a `message` only.
+   * without a `message` only. `false`: the user turned it off, and the model gets no tool at all.
+   * Without it, the Assistant has its tools when something is open or a `timeZone` is given; a request with neither
+   * is one of a phone whose switch is off.
    */
   search: z.boolean().optional(),
+  /**
+   * The user agreed, for this question, that mails other than the one open be searched and read. Without it, a model
+   * that has the text of a mail in front of it is refused (`event: ask`): that text is a stranger's.
+   */
+  otherMails: z.boolean().optional(),
 });
 export type AiChatContext = z.infer<typeof AiChatContext>;
 
@@ -505,6 +521,18 @@ export const SseFound = z.object({
 /** `data` of an `event: read`: what the model reads (`read_mail`, the calendar tools), as it does. */
 export const SseRead = AiRead;
 
+/**
+ * `data` of an `event: ask`, once before `done`: what the model wanted to look up in the user's other mails and was
+ * refused, for the user to allow (`context.otherMails`, with the same question) or not.
+ */
+export const SseAsk = z.object({
+  /** In the search language, as in `event: search`. */
+  searches: z.array(z.string()).max(AI_SEARCH_MAX_SEARCHES),
+  /** The list of the unread mails, or of those that wait for an answer. */
+  inbox: z.enum(['unread', 'waiting']).optional(),
+});
+export type SseAsk = z.infer<typeof SseAsk>;
+
 /** `data` of an `event: proposal`: an event the model proposes. Nothing is written until the user creates it. */
 export const SseProposal = z.object({
   event: ProposedEvent,
@@ -523,7 +551,7 @@ export const SseChatError = SseError.extend({ retryAfter: z.number().int().nulla
  * draft (the Assistant of Courrier), `event: search` for each search the model runs, and one `event: found` with
  * the messages (and events) its answer cites, when it cites any. Both send `event: read` (`SseRead`) for each
  * mail the model reads and each look into the calendar, and the second one `event: proposal` (`SseProposal`) at
- * most, before `done`. This schema is the raw text.
+ * most, before `done`, and one `event: ask` (`SseAsk`) at most. This schema is the raw text.
  */
 export const AiChatStream = z.string();
 

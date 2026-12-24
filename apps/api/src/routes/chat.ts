@@ -23,6 +23,7 @@ import { UnknownAttachmentError } from '../chat/files.ts';
 import { effectiveGiphyKey } from '../chat/gifKey.ts';
 import { linkPreviews } from '../chat/linkPreviews.ts';
 import { presenceTracker } from '../chat/presence.ts';
+import { reactionsForEach } from '../chat/reactions.ts';
 import { listRoomRecords } from '../chat/rooms.ts';
 import { setConversationSettings } from '../chat/settings.ts';
 import {
@@ -54,6 +55,7 @@ import {
   MessageChangeError,
   markRead,
   messageOf,
+  NO_VIEWER,
   type OrgSeat,
   openDirect,
   placeOf,
@@ -182,17 +184,27 @@ export async function tellChanged(
   kind: 'edit' | 'delete',
 ): Promise<void> {
   const quote = (await quoteOf(deps.db, orgId, conversationId, messageId)) ?? undefined;
-  for (const userId of await conversationMemberIds(deps.db, orgId, conversationId)) {
-    const message = await messageOf(deps.db, orgId, conversationId, messageId, userId);
-    if (!message) return;
-    tell(
-      deps,
-      [userId],
-      kind === 'edit'
-        ? { type: 'chat', kind, conversationId, message, quote }
-        : { type: 'chat', kind, conversationId, messageId, seq: message.seq, message, quote },
-    );
-  }
+  const read = await messageOf(deps.db, orgId, conversationId, messageId, NO_VIEWER);
+  if (!read) return;
+  const memberIds = await conversationMemberIds(deps.db, orgId, conversationId);
+  await tellEach(deps, orgId, read, memberIds, (message) =>
+    kind === 'edit'
+      ? { type: 'chat', kind, conversationId, message, quote }
+      : { type: 'chat', kind, conversationId, messageId, seq: message.seq, message, quote },
+  );
+}
+
+/** Sends each user the event of the message as they see it: read once, only its reactions differ from one to another. */
+export async function tellEach(
+  deps: AppDeps,
+  orgId: string,
+  message: ChatMessage,
+  userIds: readonly string[],
+  eventOf: (message: ChatMessage) => WsServerEvent,
+): Promise<void> {
+  if (message.reactions.length === 0) return tell(deps, userIds, eventOf(message));
+  for (const [userId, reactions] of await reactionsForEach(deps.db, orgId, message.id, userIds))
+    tell(deps, [userId], eventOf({ ...message, reactions }));
 }
 
 export function registerChatRoutes(api: Api): void {

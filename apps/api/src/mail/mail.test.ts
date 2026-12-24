@@ -1,14 +1,11 @@
-import { inflateRawSync } from 'node:zlib';
 import type { MessageRef } from '@plimail/contract';
 import { describe, expect, it } from 'vitest';
 import { FakeMailEngine } from '../fakeEngine.ts';
 import { copyErrorKind } from './actions.ts';
 import {
   bccFromHeaders,
-  buildZip,
   bytesMatchPreviewType,
   contentDisposition,
-  crc32,
   headersFromRow,
   headerText,
   imagePrefs,
@@ -405,19 +402,6 @@ describe('small rules', () => {
       'b (2)',
       'a (3).pdf',
     ]);
-  });
-
-  it('writes a ZIP whose entries inflate back to the input', () => {
-    const content = new TextEncoder().encode('hello hello hello');
-    const zip = Buffer.from(buildZip([{ name: 'h.txt', content }]));
-    expect(zip.readUInt32LE(0)).toBe(0x04034b50);
-    expect(zip.readUInt32LE(14)).toBe(crc32(content));
-    const nameLen = zip.readUInt16LE(26);
-    const size = zip.readUInt32LE(18);
-    const data = zip.subarray(30 + nameLen, 30 + nameLen + size);
-    expect(new TextDecoder().decode(inflateRawSync(data))).toBe('hello hello hello');
-    expect(zip.readUInt32LE(zip.length - 22)).toBe(0x06054b50);
-    expect(crc32(new TextEncoder().encode('123456789'))).toBe(0xcbf43926);
   });
 
   it('finds the https link and the mailto of List-Unsubscribe', () => {

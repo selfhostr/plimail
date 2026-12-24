@@ -1,5 +1,6 @@
 // "Analysé par Plimail" on tiny files built in code (scanFixtures.ts): one test per reason, each failing
 // without its detector, the clean files that must stay quiet, and the verdict rules.
+import { deflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { scanAttachment, verdictOf } from './attachmentScan.ts';
 import {
@@ -182,6 +183,16 @@ describe('the bytes', () => {
     expect(reasons('a.pdf', pdf('1 0 obj << /JSON 1 /AAB 2 /OpenActions 3 >> endobj'))).toEqual([]);
   });
 
+  it('pdfScript: the object stream that holds it comes after others, one of them not Flate', () => {
+    const other = '7 0 obj << /Type /ObjStm /N 1 >>\nstream\nplain\nendstream\nendobj\n';
+    const b = concat(
+      pdfWithObjectStream('1 0 << /Type /Catalog >>'),
+      other,
+      pdfWithObjectStream('1 0 << /OpenAction 2 0 R >>'),
+    );
+    expect(reasons('a.pdf', b)).toEqual(['pdfScript']);
+  });
+
   it('pdfScript: an action packed in a Flate object stream', () => {
     const b = pdfWithObjectStream('1 0 << /Type /Catalog /OpenAction 2 0 R >>');
     expect(reasons('a.pdf', b)).toEqual(['pdfScript']);
@@ -256,5 +267,59 @@ describe('untrusted input', () => {
         for (let k = 0; k < 4; k++) b[random() % b.byteLength] = random() & 0xff;
         expect(() => scanAttachment('x.zip', b)).not.toThrow();
       }
+  });
+
+  describe('files made to take forever', () => {
+    /** Far above the time of one pass, far below the minutes of the repeated searches. */
+    const LIMIT_MS = 5_000;
+    const timed = (name: string, b: Uint8Array) => {
+      const started = performance.now();
+      const result = scanAttachment(name, b);
+      expect(performance.now() - started).toBeLessThan(LIMIT_MS);
+      return result;
+    };
+    const MB = 1024 * 1024;
+
+    it('object streams announced a million times without a stream, or without an object', () => {
+      const name = '/Type/ObjStm ';
+      timed('a.pdf', pdf(name.repeat((3 * MB) / name.length)));
+      const far = `${name}${' '.repeat(5000)}`;
+      timed('a.pdf', pdf(`${far.repeat((20 * MB) / far.length)}stream`));
+      const near = `${name}stream `;
+      timed('a.pdf', pdf(near.repeat((2 * MB) / near.length)));
+    });
+
+    it('object streams that all unfold past the cap', () => {
+      const bomb = deflateSync(Buffer.alloc(9 * MB));
+      const one = concat('5 0 obj << /Type /ObjStm /Filter /FlateDecode >>\nstream\n', bomb, '\nendstream\n');
+      const all = concat('%PDF-1.7\n', ...Array.from({ length: 400 }, () => one));
+      expect(timed('a.pdf', all).reasons).toEqual([]);
+    });
+
+    it('one stream announced hundreds of times, again and again', () => {
+      const bomb = deflateSync(Buffer.alloc(9 * MB));
+      const one = concat(
+        `5 0 obj << /FlateDecode ${'/Type/ObjStm'.repeat(300)}stream\n`,
+        bomb,
+        '\nendstream\n',
+      );
+      const all = concat('%PDF-1.7\n', ...Array.from({ length: 5 }, () => one));
+      expect(timed('a.pdf', all).reasons).toEqual([]);
+    });
+
+    it('entry names of 64 KB of spaces', () => {
+      const name = `${' '.repeat(65_000)}a`;
+      timed('a.zip', zip(Array.from({ length: 10 }, () => ({ name }))));
+      timed(`${' '.repeat(200_000)}a`, new Uint8Array(4));
+    });
+
+    it('still finds what a long name ends with', () => {
+      const pad = 'x'.repeat(3000);
+      expect(timed('a.zip', zip([{ name: `${pad}.exe` }])).reasons).toEqual(['archiveExecutable']);
+      expect(timed('a.zip', zip([{ name: `${pad}.exe${' .'.repeat(2000)}` }])).reasons).toEqual([
+        'archiveExecutable',
+      ]);
+      expect(timed('a.docx', zip([{ name: `${pad}/vbaProject.bin` }])).reasons).toEqual(['macros']);
+    });
   });
 });

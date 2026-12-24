@@ -27,9 +27,6 @@ export const LIMITS = {
   createsPerMinute: 30,
 } as const;
 
-/** What counts against the pending limit: everything not sent or deleted. */
-export const PENDING_STATUSES = ['scheduled', 'editing', 'sending', 'paused', 'failed', 'uncertain'] as const;
-
 /** The database or a transaction. */
 type Db = Kysely<DB>;
 

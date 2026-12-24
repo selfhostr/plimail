@@ -256,11 +256,6 @@ export async function insertShare(
   });
 }
 
-/** The addresses the user proved, normalized: only those make a share theirs. */
-export async function ownMailAddresses(db: Database, userId: string): Promise<string[]> {
-  return verifiedAddressesOf(db, userId);
-}
-
 /** True when the user proved this address (sharing with it would be sharing with themselves). */
 export const isOwnAddress = (db: Database, userId: string, email: string): Promise<boolean> =>
   isVerifiedAddressOf(db, userId, email);

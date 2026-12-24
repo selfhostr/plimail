@@ -43,6 +43,8 @@ const LOOKUP_TIMEOUT_MS = 20_000;
 const APPEND_TIMEOUT_MS = 20_000;
 const QUIESCE_MS = 150_000;
 const MAX_RECOVERING = 5;
+/** How long stop() waits for the notifications still going out, once the sends are done. */
+const PUSH_STOP_MS = 5_000;
 
 type Row = Selectable<DB['scheduled_messages']>;
 type Claimed = Row & { late: boolean; lateReason: string | null; overdue: boolean };
@@ -107,6 +109,8 @@ export class ScheduledSender {
   /** claim token -> the send or recovery in flight */
   private readonly inFlight = new Map<string, Promise<unknown>>();
   private readonly recovering = new Map<string, Promise<unknown>>();
+  /** user -> their notifications going out, one after the other. */
+  private readonly pushes = new Map<string, Promise<void>>();
   /** claim token -> when it was claimed, for the heartbeat */
   private readonly leases = new Map<string, { id: string; at: number }>();
 
@@ -140,6 +144,14 @@ export class ScheduledSender {
       (async () => {
         await this.ticking;
         await this.idle();
+        let late: NodeJS.Timeout | undefined;
+        await Promise.race([
+          Promise.all(this.pushes.values()),
+          new Promise<void>((r) => {
+            late = setTimeout(r, PUSH_STOP_MS);
+          }),
+        ]);
+        clearTimeout(late);
       })(),
       new Promise<void>((r) => {
         t = setTimeout(r, timeoutMs);
@@ -555,7 +567,7 @@ export class ScheduledSender {
     const ok = await this.settle(row, set);
     if (ok) {
       this.d.changed(row.user_id, row.id, set.status);
-      await this.notify(row, set.status as 'failed' | 'paused' | 'uncertain', {
+      this.notify(row, set.status as 'failed' | 'paused' | 'uncertain', {
         failureCode: decision.code,
         pauseReason: decision.outcome === 'paused' ? decision.pauseReason : null,
         offline: detail.offline === true,
@@ -750,7 +762,7 @@ export class ScheduledSender {
     for (const row of res.rows) {
       this.d.changed(row.user_id, row.id, row.status);
       if (row.pause_reason === 'edit_abandoned')
-        await this.notify(row, 'paused', { pauseReason: 'edit_abandoned' });
+        this.notify(row, 'paused', { pauseReason: 'edit_abandoned' });
     }
     return res.rows.some((r) => r.status === 'scheduled');
   }
@@ -764,27 +776,38 @@ export class ScheduledSender {
     );
   }
 
-  private async notify(
+  /**
+   * Never awaited by a tick or a send: the user chooses the push service, and a slow one must not hold the messages
+   * of the whole instance. One at a time per user, so it delays only that user's own notifications.
+   */
+  private notify(
     row: Row,
     status: 'failed' | 'paused' | 'uncertain',
     p: { failureCode?: string | null; pauseReason?: string | null; offline?: boolean },
-  ): Promise<void> {
-    const summary = open<ScheduledSummary>(row.summary_enc, this.d.key, aad.summary(row));
-    try {
-      await this.d.push(
-        row.user_id,
-        pushFor({
-          id: row.id,
-          status,
-          ...p,
-          subject: typeof summary?.subject === 'string' ? summary.subject : null,
-          sendAt: new Date(row.send_at),
-          timeZone: row.time_zone,
-        }),
-      );
-    } catch (err) {
-      this.log.warn({ err }, 'scheduled send push failed');
-    }
+  ): void {
+    const run = async () => {
+      try {
+        const summary = open<ScheduledSummary>(row.summary_enc, this.d.key, aad.summary(row));
+        await this.d.push(
+          row.user_id,
+          pushFor({
+            id: row.id,
+            status,
+            ...p,
+            subject: typeof summary?.subject === 'string' ? summary.subject : null,
+            sendAt: new Date(row.send_at),
+            timeZone: row.time_zone,
+          }),
+        );
+      } catch (err) {
+        this.log.warn({ err }, 'scheduled send push failed');
+      }
+    };
+    const before = this.pushes.get(row.user_id);
+    const last: Promise<void> = (before ? before.then(run) : run()).finally(() => {
+      if (this.pushes.get(row.user_id) === last) this.pushes.delete(row.user_id);
+    });
+    this.pushes.set(row.user_id, last);
   }
 
   get inFlightCount(): number {

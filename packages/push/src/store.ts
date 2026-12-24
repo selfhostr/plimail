@@ -82,12 +82,21 @@ export class PushStore {
   }
 
   async list(userId: string): Promise<Subscription[]> {
-    return this.db
+    return (await this.lists([userId])).get(userId) ?? [];
+  }
+
+  /** `list` of many users in one query; a user without a subscription is absent. */
+  async lists(userIds: readonly string[]): Promise<Map<string, Subscription[]>> {
+    const out = new Map<string, Subscription[]>();
+    if (userIds.length === 0) return out;
+    const rows = await this.db
       .selectFrom('push_subscriptions')
-      .select(['id', 'endpoint', 'p256dh', 'auth'])
-      .where('user_id', '=', userId)
+      .select(['user_id', 'id', 'endpoint', 'p256dh', 'auth'])
+      .where('user_id', 'in', [...userIds])
       .orderBy('id')
       .execute();
+    for (const { user_id, ...sub } of rows) out.set(user_id, [...(out.get(user_id) ?? []), sub]);
+    return out;
   }
 
   /** Read fresh on every push: a mute applies without a reconnect (#762). Null when the account is gone. */
@@ -110,12 +119,18 @@ export class PushStore {
 
   /** The user's notification rules from `users.preferences`, read fresh on every push like the mute. */
   async notifyRules(userId: string): Promise<NotifyRules> {
-    const row = await this.db
+    return (await this.notifyRulesOfUsers([userId])).get(userId) ?? notifyRulesOf(undefined);
+  }
+
+  /** `notifyRules` of many users in one query; an unknown user is absent. */
+  async notifyRulesOfUsers(userIds: readonly string[]): Promise<Map<string, NotifyRules>> {
+    if (userIds.length === 0) return new Map();
+    const rows = await this.db
       .selectFrom('users')
-      .select('preferences')
-      .where('id', '=', userId)
-      .executeTakeFirst();
-    return notifyRulesOf(row?.preferences);
+      .select(['id', 'preferences'])
+      .where('id', 'in', [...userIds])
+      .execute();
+    return new Map(rows.map((r) => [r.id, notifyRulesOf(r.preferences)]));
   }
 
   /**
@@ -161,16 +176,23 @@ export class PushStore {
 
   /** Unread INBOX mail over the user's enabled accounts: the home screen badge. */
   async unreadCount(userId: string): Promise<number> {
-    const row = await this.db
+    return (await this.unreadCounts([userId])).get(userId) ?? 0;
+  }
+
+  /** `unreadCount` of many users in one query; absent: 0. */
+  async unreadCounts(userIds: readonly string[]): Promise<Map<string, number>> {
+    if (userIds.length === 0) return new Map();
+    const rows = await this.db
       .selectFrom('messages as m')
       .innerJoin('email_accounts as a', 'a.id', 'm.account_id')
-      .select((eb) => eb.fn.countAll<string>().as('total'))
-      .where('a.user_id', '=', userId)
+      .select((eb) => ['a.user_id', eb.fn.countAll<string>().as('total')])
+      .where('a.user_id', 'in', [...userIds])
       .where('a.enabled', '=', true)
       .where('m.folder', '=', 'INBOX')
       .where('m.is_read', '=', false)
       .where('m.is_deleted', '=', false)
-      .executeTakeFirstOrThrow();
-    return Number(row.total);
+      .groupBy('a.user_id')
+      .execute();
+    return new Map(rows.map((r) => [r.user_id, Number(r.total)]));
   }
 }

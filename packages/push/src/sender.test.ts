@@ -1,5 +1,6 @@
 import { generateKeyPairSync } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import type { ServerResponse } from 'node:http';
 import { createServer, globalAgent, type Server } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -24,6 +25,40 @@ let status = 201;
 let server: Server;
 let endpoint: string;
 let previousCa: unknown;
+
+/** Answers without end, as fast as it is read; `flooded` counts what went out. */
+let flooded = 0;
+let floodClosed: Promise<void> = Promise.resolve();
+function flood(res: ServerResponse) {
+  const block = Buffer.alloc(64 * 1024, 0x61);
+  let open = true;
+  floodClosed = new Promise((r) =>
+    res.on('close', () => {
+      open = false;
+      r();
+    }),
+  );
+  res.on('error', () => {});
+  res.writeHead(status, { 'Retry-After': '7' });
+  const more = () => {
+    // Bounded, so that a sender that reads everything ends this test instead of the machine.
+    while (open && flooded < 64 * 1024 * 1024) {
+      flooded += block.length;
+      if (!res.write(block)) return void res.once('drain', more);
+    }
+    if (open) res.end();
+  };
+  more();
+}
+
+/** Answers one byte at a time, often enough for the socket never to be silent. */
+function drip(res: ServerResponse) {
+  res.writeHead(status, { 'Retry-After': '7' });
+  const timer = setInterval(() => res.write('a'), 20);
+  res.on('close', () => clearInterval(timer));
+  res.on('error', () => {});
+}
+
 /** The local push service sits on 127.0.0.1 and a random port: the tests that talk to it opt out of the guard. */
 const local = { allowLocal: true };
 
@@ -33,6 +68,8 @@ beforeAll(async () => {
     req.on('data', (c: Buffer) => chunks.push(c));
     req.on('end', () => {
       if (req.url?.endsWith('/stall')) return; // a push service that never answers
+      if (req.url?.endsWith('/flood')) return flood(res);
+      if (req.url?.endsWith('/drip')) return drip(res);
       received.push({ headers: req.headers, body: Buffer.concat(chunks) });
       res.writeHead(status).end();
     });
@@ -98,6 +135,42 @@ describe('webPushSender', () => {
     await expect(
       webPushSender(vapid, null, { ...local, timeoutMs: 200 })({ ...target, endpoint: stall }, '{}'),
     ).rejects.toThrow();
+  });
+
+  it('reads a few KB of an answer that never ends, keeps its status and headers, and closes the connection', async () => {
+    status = 503;
+    flooded = 0;
+    const send = webPushSender(vapid, null, local);
+    const err = await send({ ...target, endpoint: endpoint.replace(/\/abc$/, '/flood') }, '{}').then(
+      () => null,
+      (e: { statusCode: number; headers: Record<string, string>; body: string }) => e,
+    );
+    expect(err).toMatchObject({ statusCode: 503, headers: { 'retry-after': '7' } });
+    expect(err?.body.length).toBeLessThanOrEqual(4096);
+    await floodClosed;
+    expect(flooded).toBeLessThan(16 * 1024 * 1024);
+  });
+
+  it('takes an accepted push as sent without reading the body behind it', async () => {
+    status = 201;
+    flooded = 0;
+    const send = webPushSender(vapid, null, local);
+    await send({ ...target, endpoint: endpoint.replace(/\/abc$/, '/flood') }, '{}');
+    await floodClosed;
+    expect(flooded).toBeLessThan(16 * 1024 * 1024);
+    await send({ ...target, endpoint: endpoint.replace(/\/abc$/, '/drip') }, '{}');
+  });
+
+  it('ends at the total time with the status it got when the answer comes drop by drop', async () => {
+    status = 410;
+    const started = Date.now();
+    await expect(
+      webPushSender(vapid, null, { ...local, totalTimeoutMs: 300 })(
+        { ...target, endpoint: endpoint.replace(/\/abc$/, '/drip') },
+        '{}',
+      ),
+    ).rejects.toMatchObject({ statusCode: 410 });
+    expect(Date.now() - started).toBeLessThan(3000);
   });
 });
 

@@ -204,7 +204,7 @@ export function rememberLanguage(code: Language): void {
 }
 
 /**
- * The language of the first screen, before any preference is known: the one chosen earlier in this browser,
+ * The language and the clock of the first screen, before any preference is known: the one chosen earlier in this browser,
  * else the browser's own, else French. Called once at startup, never on import, so a test run stays in French.
  */
 export async function initLanguage(): Promise<Language> {
@@ -215,6 +215,7 @@ export async function initLanguage(): Promise<Language> {
         ? navigator.languages
         : [navigator.language];
   const code = storedLanguage() ?? detectLanguage(preferred);
+  timeFormat = storedClock();
   await setLanguage(code);
   return code;
 }
@@ -236,6 +237,17 @@ export function formatNumber(n: number, options?: Intl.NumberFormatOptions): str
 
 export type TimeFormat = 'auto' | '24' | '12';
 let timeFormat: TimeFormat = 'auto';
+/** The clock last in force here: a page that starts with another one draws the whole app twice (`LanguageRoot`). */
+const CLOCK_KEY = 'plimail.clock';
+
+function storedClock(): TimeFormat {
+  try {
+    const v = localStorage.getItem(CLOCK_KEY);
+    return v === '24' || v === '12' ? v : 'auto';
+  } catch {
+    return 'auto';
+  }
+}
 const timeListeners = new Set<() => void>();
 
 export function currentTimeFormat(): TimeFormat {
@@ -245,6 +257,12 @@ export function currentTimeFormat(): TimeFormat {
 export function setTimeFormat(next: TimeFormat): void {
   if (next === timeFormat) return;
   timeFormat = next;
+  try {
+    if (next === 'auto') localStorage.removeItem(CLOCK_KEY);
+    else localStorage.setItem(CLOCK_KEY, next);
+  } catch {
+    // Private mode: it comes with the preferences, as the first time.
+  }
   for (const l of timeListeners) l();
 }
 

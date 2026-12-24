@@ -43,6 +43,8 @@ const LOOKUP_TIMEOUT_MS = 20_000;
 const APPEND_TIMEOUT_MS = 20_000;
 const QUIESCE_MS = 150_000;
 const MAX_RECOVERING = 5;
+/** Sends at once, one for each user (claimOne): a slow server holds the place of its own user only. */
+const MAX_IN_FLIGHT = 6;
 
 type Row = Selectable<DB['scheduled_messages']>;
 type Claimed = Row & { late: boolean; lateReason: string | null; overdue: boolean };
@@ -113,7 +115,7 @@ export class ScheduledSender {
   constructor(deps: SenderDeps) {
     this.d = deps;
     this.log = deps.log ?? silentLog;
-    this.maxInFlight = deps.maxInFlight ?? 2;
+    this.maxInFlight = deps.maxInFlight ?? MAX_IN_FLIGHT;
     this.sleep = deps.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
     this.sendingOff = deps.sendingOff ?? (() => smtpDisabled());
   }
@@ -297,7 +299,7 @@ export class ScheduledSender {
   }
 
   /**
-   * Claims the earliest due message of an account with no send in flight. SKIP LOCKED keeps two senders
+   * Claims the earliest due message of a user with no send in flight. SKIP LOCKED keeps two senders
    * off one row; the unique partial index on (account_id) WHERE status = 'sending' makes the loser of a
    * same-account race get a conflict.
    */
@@ -308,7 +310,7 @@ export class ScheduledSender {
         WITH due AS (
           SELECT s.id FROM scheduled_messages s
            WHERE s.status = 'scheduled' AND s.due_at <= now()
-             AND NOT EXISTS (SELECT 1 FROM scheduled_messages x WHERE x.account_id = s.account_id AND x.status = 'sending')
+             AND NOT EXISTS (SELECT 1 FROM scheduled_messages x WHERE x.user_id = s.user_id AND x.status = 'sending')
              AND NOT EXISTS (SELECT 1 FROM scheduled_messages e
                               WHERE e.account_id = s.account_id AND e.status = 'scheduled'
                                 AND (e.due_at, e.id) < (s.due_at, s.id))

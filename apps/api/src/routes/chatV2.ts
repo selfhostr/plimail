@@ -5,7 +5,13 @@ import { CHAT_SEARCH_PAGE_MAX, CHAT_VOICE_MAX_BYTES, chatRoutes } from '@plimail
 import type { Context } from 'hono';
 import { tooMany } from '../auth/http.ts';
 import { deletePendingFile, openFile, storeFile, UPLOADS_PER_MINUTE, VoiceTypeError } from '../chat/files.ts';
-import { downloadSlots, fileBody, readUpload, UploadStalledError, uploadSlots } from '../chat/fileTransfer.ts';
+import {
+  downloadSlots,
+  fileBody,
+  readUpload,
+  UploadStalledError,
+  uploadSlots,
+} from '../chat/fileTransfer.ts';
 import { effectiveGiphyKey } from '../chat/gifKey.ts';
 import {
   fetchGif,

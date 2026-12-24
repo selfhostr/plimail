@@ -79,7 +79,8 @@ export class Slots {
 
   private free(w: Pick<Waiting, 'userId' | 'weight' | 'patient'>): boolean {
     const { perUser, total, userWeight, totalWeight, overflow } = this.rules;
-    if (this.total >= total || this.weight + w.weight > (totalWeight ?? Number.POSITIVE_INFINITY)) return false;
+    if (this.total >= total || this.weight + w.weight > (totalWeight ?? Number.POSITIVE_INFINITY))
+      return false;
     const mine = this.active.get(w.userId);
     if ((mine?.weight ?? 0) + w.weight > (userWeight ?? Number.POSITIVE_INFINITY)) return false;
     return (mine?.places ?? 0) < perUser || (w.patient && this.total < (overflow?.below ?? 0));

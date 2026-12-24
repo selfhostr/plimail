@@ -29,6 +29,7 @@ import io.selfhostr.plimail.core.network.bodyOrThrow
 import io.selfhostr.plimail.core.network.meansNoServer
 import io.selfhostr.plimail.core.ui.ToastText
 import io.selfhostr.plimail.core.ui.UndoCenter
+import io.selfhostr.plimail.core.ui.forToast
 import io.selfhostr.plimail.feature.maillist.data.FaviconCache
 import io.selfhostr.plimail.feature.maillist.data.FaviconSource
 import io.selfhostr.plimail.feature.maillist.data.MailRepository
@@ -311,7 +312,7 @@ class ReadViewModel @Inject constructor(
         val starred = !message.isStarred
         updateMessage(messageId) { it.copy(isStarred = starred) }
         viewModelScope.launch {
-            if (runCatchingApi { mail.mailSetStar(messageId, MailSetStarRequest(starred = starred)).bodyOrThrow() } == null) {
+            if (undo.awaiting { runCatchingApi { mail.mailSetStar(messageId, MailSetStarRequest(starred = starred)).bodyOrThrow() } } == null) {
                 updateMessage(messageId) { it.copy(isStarred = !starred) }
                 notice(ReadNotice.ActionFailed)
             } else {
@@ -520,6 +521,8 @@ class ReadViewModel @Inject constructor(
         if (_state.value.busy || refusedOffline()) return
         _state.update { it.copy(busy = true) }
         val gen = cache.generation
+        // Taken now: the refusal may come when this screen is gone, and says which mail it is about.
+        val subject = _state.value.message?.subject.forToast()
         undo.hold(text, listOf(messageId)) {
             val problem = try {
                 send()
@@ -534,7 +537,8 @@ class ReadViewModel @Inject constructor(
                 // Before its row stops being hidden.
                 if (cache.generation == gen) list?.goneInReader(listOf(messageId))
             }
-            problem?.let { undo.inform(ToastText(it)) }
+            // Told at once on screen, else at the next opening.
+            problem?.let { undo.tellLater(ToastText(it, subject = subject)) }
         }
         _events.trySend(ReadEvent.Close)
     }

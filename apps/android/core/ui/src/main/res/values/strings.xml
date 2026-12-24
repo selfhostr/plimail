@@ -2,6 +2,10 @@
 <resources xmlns:tools="http://schemas.android.com/tools" tools:locale="fr">
     <string name="toast_undo">Annuler</string>
     <string name="toast_close">Fermer</string>
+    <!-- A toast about one mail told later: its subject, then what happened. -->
+    <string name="toast_about">« %1$s » : %2$s</string>
+    <string name="toast_slow">Le serveur n\'a pas encore répondu.</string>
+    <string name="toast_missed_many">Pendant votre absence, %1$d actions n\'ont pas abouti.</string>
     <string name="offline_banner">Hors ligne</string>
     <!-- The kind of a notification, shown next to the app's name; the same words as the web. -->
     <string name="notice_kind_mail">Mail</string>

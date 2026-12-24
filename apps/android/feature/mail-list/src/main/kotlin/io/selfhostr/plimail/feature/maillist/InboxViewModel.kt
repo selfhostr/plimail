@@ -600,7 +600,7 @@ class InboxViewModel @Inject constructor(
         val row = state.value.rows.find { it.id == id } ?: return
         val starred = !row.starred
         if (refusedOffline(if (starred) MailAction.Star else MailAction.Unstar, 1)) return
-        viewModelScope.launch { repo.setStarred(listOf(id), starred) }
+        viewModelScope.launch { undoCenter.awaiting { repo.setStarred(listOf(id), starred) } }
     }
 
     fun archive(id: String) = archive(listOf(id))
@@ -691,7 +691,7 @@ class InboxViewModel @Inject constructor(
         val starred = !state.value.rows.filter { it.id in ids }.all { it.starred }
         if (refusedOffline(if (starred) MailAction.Star else MailAction.Unstar, ids.size)) return
         val before = state.value.rows.filter { it.id in ids }.associate { it.id to it.starred }
-        viewModelScope.launch { repo.setStarred(ids, starred) }
+        viewModelScope.launch { undoCenter.awaiting { repo.setStarred(ids, starred) } }
         val text = if (starred) ToastText(R.string.mail_done_starred_one, R.string.mail_done_starred_many, ids.size)
         else ToastText(R.string.mail_done_unstarred_one, R.string.mail_done_unstarred_many, ids.size)
         undoCenter.offer(text) {

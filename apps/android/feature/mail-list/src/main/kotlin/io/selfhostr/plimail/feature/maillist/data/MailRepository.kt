@@ -32,6 +32,10 @@ import io.selfhostr.plimail.core.network.PictureCache
 import io.selfhostr.plimail.core.network.PlimailHttp
 import io.selfhostr.plimail.core.network.bodyOrThrow
 import io.selfhostr.plimail.core.network.meansNoServer
+import io.selfhostr.plimail.core.ui.ToastText
+import io.selfhostr.plimail.core.ui.UndoCenter
+import io.selfhostr.plimail.core.ui.forToast
+import io.selfhostr.plimail.feature.maillist.messageRes
 import io.selfhostr.plimail.feature.maillist.offline.OfflineMail
 import io.selfhostr.plimail.feature.maillist.offline.epochMs
 import kotlinx.coroutines.CancellationException
@@ -84,8 +88,11 @@ enum class MailAction { Read, Unread, Star, Unstar, Archive, Delete, Junk, NotSp
  */
 enum class FailReason { Network, Offline, NoArchiveFolder, NoTrash, NoJunkFolder, Changed, NotFound, Other }
 
-/** Something the user must be told about, after the screen already moved on (an action failed). */
-data class MailFailure(val action: MailAction, val reason: FailReason, val count: Int)
+/**
+ * Something the user must be told about, after the screen already moved on (an action failed). [subject]: of the mail,
+ * when it was one, for the telling after the person left the screen or the app.
+ */
+data class MailFailure(val action: MailAction, val reason: FailReason, val count: Int, val subject: String? = null)
 
 /**
  * The mail lists, accounts and folders, kept in memory for the life of the app and on the phone ([cache]) for
@@ -106,6 +113,8 @@ class MailRepository @Inject constructor(
     private val offline: OfflineMail? = null,
     /** The pictures kept on the phone, erased with the mail. */
     private val pictures: PictureCache? = null,
+    /** Where a refusal goes that nobody on screen would see: told at the next opening. */
+    private val undo: UndoCenter? = null,
 ) {
     /** The phone has a network: without one, the screens refuse the actions rather than queue them. */
     val online: StateFlow<Boolean> = network.online
@@ -524,7 +533,7 @@ class MailRepository @Inject constructor(
             throw e
         } catch (e: Exception) {
             restore(before)
-            fail(if (starred) MailAction.Star else MailAction.Unstar, e, ids.size)
+            fail(if (starred) MailAction.Star else MailAction.Unstar, e, ids.size, subjectOf(before, ids))
         }
     }
 
@@ -553,8 +562,9 @@ class MailRepository @Inject constructor(
     suspend fun archive(ids: List<String>) {
         movedHereAt = System.nanoTime()
         _hidden.update { it + ids }
+        val rows = snapshot(ids)
+        val subject = subjectOf(rows, ids)
         try {
-            val rows = snapshot(ids)
             val conversations = conversationRows(ids, rows)
             val plain = ids - conversations.toSet()
             val done = HashSet<String>()
@@ -578,13 +588,13 @@ class MailRepository @Inject constructor(
             dropRows(done)
             val failed = ids.size - done.size
             if (failed > 0) {
-                if (error != null) fail(MailAction.Archive, error, failed)
-                else _failures.emit(MailFailure(MailAction.Archive, if (noFolder) FailReason.NoArchiveFolder else FailReason.Other, failed))
+                if (error != null) fail(MailAction.Archive, error, failed, subject)
+                else report(MailFailure(MailAction.Archive, if (noFolder) FailReason.NoArchiveFolder else FailReason.Other, failed, subject))
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            fail(MailAction.Archive, e, ids.size)
+            fail(MailAction.Archive, e, ids.size, subject)
         } finally {
             _hidden.update { it - ids.toSet() }
         }
@@ -597,8 +607,9 @@ class MailRepository @Inject constructor(
     suspend fun trash(ids: List<String>) {
         movedHereAt = System.nanoTime()
         _hidden.update { it + ids }
+        val rows = snapshot(ids)
+        val subject = subjectOf(rows, ids)
         try {
-            val rows = snapshot(ids)
             val conversations = conversationRows(ids, rows)
             val plain = ids - conversations.toSet()
             val done = HashSet<String>()
@@ -628,13 +639,13 @@ class MailRepository @Inject constructor(
             dropRows(done)
             val failed = ids.size - done.size
             if (failed > 0) {
-                if (error != null) fail(MailAction.Delete, error, failed)
-                else _failures.emit(MailFailure(MailAction.Delete, reason ?: FailReason.Other, failed))
+                if (error != null) fail(MailAction.Delete, error, failed, subject)
+                else report(MailFailure(MailAction.Delete, reason ?: FailReason.Other, failed, subject))
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            fail(MailAction.Delete, e, ids.size)
+            fail(MailAction.Delete, e, ids.size, subject)
         } finally {
             _hidden.update { it - ids.toSet() }
         }
@@ -720,8 +731,9 @@ class MailRepository @Inject constructor(
     suspend fun move(ids: List<String>, accountId: String, path: String) {
         movedHereAt = System.nanoTime()
         _hidden.update { it + ids }
+        val rows = snapshot(ids)
+        val subject = subjectOf(rows, ids)
         try {
-            val rows = snapshot(ids)
             val same = ids.filter { (rows[it]?.accountId ?: accountId) == accountId }
             val other = ids - same.toSet()
             val done = HashSet<String>()
@@ -748,7 +760,7 @@ class MailRepository @Inject constructor(
             dropRows(done)
             val failed = ids.count { it !in done }
             if (failed > 0) {
-                if (error != null) fail(MailAction.Move, error, failed) else _failures.emit(MailFailure(MailAction.Move, FailReason.Other, failed))
+                if (error != null) fail(MailAction.Move, error, failed, subject) else report(MailFailure(MailAction.Move, FailReason.Other, failed, subject))
             }
         } finally {
             _hidden.update { it - ids.toSet() }
@@ -768,6 +780,7 @@ class MailRepository @Inject constructor(
     private suspend fun moveToSpamState(ids: List<String>, action: MailAction, send: suspend (String) -> Unit) {
         movedHereAt = System.nanoTime()
         _hidden.update { it + ids }
+        val subject = subjectOf(snapshot(ids), ids)
         try {
             val moved = ArrayList<String>()
             var noFolder = 0
@@ -791,8 +804,8 @@ class MailRepository @Inject constructor(
             dropRows(moved)
             val failed = ids.size - moved.size
             when {
-                other != null -> fail(action, other, failed)
-                failed > 0 -> _failures.emit(MailFailure(action, FailReason.NoJunkFolder, failed))
+                other != null -> fail(action, other, failed, subject)
+                failed > 0 -> report(MailFailure(action, FailReason.NoJunkFolder, failed, subject))
             }
         } finally {
             _hidden.update { it - ids.toSet() }
@@ -812,7 +825,7 @@ class MailRepository @Inject constructor(
             val failed = res.failed.map { it.id }
             if (failed.isNotEmpty()) {
                 restore(before.filterKeys { it in failed })
-                _failures.emit(MailFailure(MailAction.Label, FailReason.Other, failed.size))
+                report(MailFailure(MailAction.Label, FailReason.Other, failed.size))
             }
             (current.value as? Mailbox.Label)?.let { runCatching { loadFirst(it) } }
         } catch (e: CancellationException) {
@@ -823,14 +836,28 @@ class MailRepository @Inject constructor(
         }
     }
 
-    private suspend fun fail(action: MailAction, e: Exception, count: Int) {
+    /**
+     * A refusal: the list on screen says it. When the person is not looking at the app, or no list listens, it is told at
+     * their next opening instead, with the subject of the mail, once.
+     */
+    private suspend fun report(failure: MailFailure) {
+        val listening = _failures.subscriptionCount.value > 0
+        val away = undo?.visible?.invoke() == false
+        if (undo != null && (away || !listening)) undo.tellLater(ToastText(failure.messageRes(), subject = failure.subject.forToast()))
+        else _failures.emit(failure)
+    }
+
+    /** The subject of the mail, when the action was on one only: what a refusal told later says to name it. */
+    private fun subjectOf(rows: Map<String, MailRow>, ids: List<String>): String? = ids.singleOrNull()?.let { rows[it]?.subject }
+
+    private suspend fun fail(action: MailAction, e: Exception, count: Int, subject: String? = null) {
         val reason = when {
             e is IOException -> FailReason.Network
             e is ApiException && e.status == 404 -> FailReason.NotFound
             e is ApiException && e.status == 422 && action == MailAction.Delete -> FailReason.NoTrash
             else -> FailReason.Other
         }
-        _failures.emit(MailFailure(action, reason, count))
+        report(MailFailure(action, reason, count, subject))
     }
 
     private fun snapshot(ids: List<String>): Map<String, MailRow> {

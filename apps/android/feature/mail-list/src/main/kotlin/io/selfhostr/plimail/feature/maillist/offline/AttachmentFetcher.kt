@@ -28,9 +28,6 @@ internal sealed interface Fetched {
 
     /** Larger than asked for: [bytes] at least. */
     data class TooLarge(val bytes: Long) : Fetched
-
-    /** What came is not what the mail says it is (a page instead of a PDF): not kept. */
-    data object NotTheFile : Fetched
 }
 
 /**
@@ -89,6 +86,8 @@ class AttachmentFetcher @Inject constructor(@Background private val client: OkHt
             partial.delete()
             throw IOException("the part kept does not match, the next pass starts over")
         }
+        // Its header tells our server's file from a page put in its place, never the look of the content: an attachment may
+        // well be a page, whatever type its sender gave it.
         if (!response.isServerFile) {
             if (response.isSuccessful) throw IOException("not a file of our server")
             val payload = runCatching { PlimailHttp.json.decodeFromString(ErrorPayload.serializer(), response.peekBody(ERROR_BYTES).string()) }.getOrNull()
@@ -101,7 +100,6 @@ class AttachmentFetcher @Inject constructor(@Background private val client: OkHt
         val input = body.byteStream()
         val buffer = ByteArray(BUFFER)
         var n = input.read(buffer)
-        if (start == 0L && n > 0 && !plausible(job.type, job.filename, buffer.copyOf(minOf(n, SNIFF)))) return Fetched.NotTheFile
         var read = start
         open(start > 0).use { output ->
             if (start == 0L) response.header("ETag")?.let { partial.etag.writeText(it) } ?: partial.etag.delete()
@@ -119,21 +117,7 @@ class AttachmentFetcher @Inject constructor(@Background private val client: OkHt
 
     private companion object {
         const val BUFFER = 64 * 1024
-        const val SNIFF = 512
         const val ERROR_BYTES = 4096L
         val contentRange = Regex("""bytes (\d+)-\d+/(\d+|\*)""")
     }
-}
-
-/**
- * False when a file said to be a PDF, a pass or an image starts like a web page: a page put in front of the server, which
- * must never be kept as the document. Any other type may well be a page (a bank's « .xls » often is).
- */
-internal fun plausible(type: String, filename: String, start: ByteArray): Boolean {
-    val ext = filename.substringAfterLast('.', "").lowercase()
-    val binary = ext in setOf("pdf", "pkpass", "png", "jpg", "jpeg", "gif", "webp") ||
-        type.trim().lowercase().let { it.startsWith("application/pdf") || it.startsWith("application/vnd.apple.pkpass") || (it.startsWith("image/") && "svg" !in it) }
-    if (!binary) return true
-    val text = start.decodeToString().trimStart('﻿', ' ', '\n', '\r', '\t').lowercase()
-    return listOf("<!doctype html", "<html", "<head", "<body", "<script", "<meta", "<!--").none { text.startsWith(it) }
 }

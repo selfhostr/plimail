@@ -251,6 +251,29 @@ class OfflineMailTest {
     }
 
     @Test
+    fun `a real page sent as an attachment of no particular type is kept, the same page from a Wi-Fi is not`() = runBlocking {
+        val page = "<!DOCTYPE html><html><body>Rapport</body></html>".toByteArray()
+        mails = listOf(Mail(ticket.id, ticket.date, attachments = mapOf("2" to page)))
+        val body = json(body(mails[0]).replace("billet2.pdf", "rapport.html").replace("application/pdf", "application/octet-stream"))
+        // The Wi-Fi's: the same bytes and type, without what our server always says of an attachment.
+        var wifi = true
+        special = { r ->
+            when {
+                "/body" in r.path!! -> body
+                wifi && "/attachments/" in r.path!! -> MockResponse().setHeader("Content-Type", "application/octet-stream").setBody(Buffer().write(page))
+                else -> null
+            }
+        }
+        val engine = engine()
+        engine.pass()
+        assertEquals(1, asked("/attachments/").size)
+        assertNull(store.attachment(ticket.id, "2"))
+        wifi = false
+        engine.pass()
+        assertArrayEquals(page, store.attachment(ticket.id, "2")!!.readBytes())
+    }
+
+    @Test
     fun `nothing is written after a sign-out during a download`() = runBlocking {
         mails = listOf(ticket)
         special = { r ->
@@ -375,6 +398,19 @@ class OfflineMailTest {
         later(61)
         engine.pass()
         assertTrue(store.messages().all { it.bodyBytes != null })
+    }
+
+    @Test
+    fun `a list that comes after a sign-out is shown to nobody`() = runBlocking {
+        mails = listOf(ticket)
+        val repo = MailRepository(mock.api(), mock.api(), mock.api(), store, TestNetwork(), mock.grouping(on = false))
+        special = { r -> ordinary(r).setHeadersDelay(300, TimeUnit.MILLISECONDS) }
+        val load = launch(Dispatchers.IO) { repo.loadFirst(Mailbox.inbox(ACCOUNT_A)) }
+        withTimeout(5_000) { while (requests.isEmpty()) delay(5) }
+        repo.clear()
+        load.join()
+        assertTrue(repo.pages.value.isEmpty())
+        assertNull(store.list("folder:$ACCOUNT_A:INBOX"))
     }
 
     @Test

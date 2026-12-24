@@ -5,8 +5,6 @@ import io.selfhostr.plimail.core.database.KeptMessage
 import io.selfhostr.plimail.core.network.ApiException
 import io.selfhostr.plimail.core.network.ErrorPayload
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertFalse
-import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.io.IOException
@@ -99,16 +97,5 @@ class OfflineRulesTest {
         assertEquals(listOf(now + hour, now + 2 * hour, now + 4 * hour), (1..3).map { retryAt(now, it, refused = true) })
         assertEquals(now + OfflineRules.DAY_MS, retryAt(now, 50, refused = true))
         assertEquals(listOf(0L, 0L, now + hour / 4), (1..3).map { retryAt(now, it, refused = false) })
-    }
-
-    @Test
-    fun `a page in the place of a document is not the document`() {
-        val page = "\n<!DOCTYPE HTML><html>".toByteArray()
-        assertFalse(plausible("application/pdf", "billet", page))
-        assertFalse(plausible("application/octet-stream", "billet.pkpass", page))
-        assertFalse(plausible("image/png", "a", "<html>".toByteArray()))
-        assertTrue(plausible("application/pdf", "billet.pdf", "%PDF-1.7".toByteArray()))
-        assertTrue(plausible("text/html", "rapport.html", page))
-        assertTrue(plausible("application/vnd.ms-excel", "releve.xls", page))
     }
 }

@@ -391,7 +391,6 @@ class OfflineMail @Inject constructor(
                     return got.bytes.takeIf { kept }
                 }
                 is Fetched.TooLarge -> write { store.setSize(job.messageId, job.part, got.bytes) }
-                is Fetched.NotTheFile -> write { store.failed(job.messageId, job.part, job.attempts + 1, retryAt(now, job.attempts + 1, refused = true)) }
                 null -> Unit
             }
             return null

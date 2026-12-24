@@ -119,6 +119,10 @@ class MailRepository @Inject constructor(
     /** One page load at a time per list, so a scroll and a pull never append the same page twice. */
     private val loading = Mutex()
 
+    /** Moves on at each sign-out: an answer to the one who left is not shown to the next one. */
+    @Volatile
+    private var session = 0
+
     fun select(mailbox: Mailbox) {
         _current.value = mailbox
     }
@@ -129,6 +133,7 @@ class MailRepository @Inject constructor(
      * the process is finished at the next start, before anything is read ([MailCache.clear]).
      */
     suspend fun clear() {
+        session++
         _current.value = Mailbox.Unified
         _pages.value = emptyMap()
         _hidden.value = emptySet()
@@ -158,7 +163,9 @@ class MailRepository @Inject constructor(
     suspend fun refreshAccounts() {
         if (_accounts.value == null) read { restoreAccounts() }
         val gen = cache.generation
+        val asked = session
         val list = accountsApi.accountsList().bodyOrThrow().filter { it.enabled != false }
+        if (asked != session) return
         _accounts.value = list
         keep(gen) {
             cache.putValue(ACCOUNTS, null, PlimailHttp.json.encodeToString(ListSerializer(AccountWithAliases.serializer()), list))
@@ -178,7 +185,9 @@ class MailRepository @Inject constructor(
 
     suspend fun refreshFolders(accountId: String) {
         val gen = cache.generation
+        val asked = session
         val list = mail.mailListFolders(accountId).bodyOrThrow()
+        if (asked != session) return
         _folders.update { it + (accountId to list) }
         keep(gen) { cache.putValue(foldersKey(accountId), accountId, PlimailHttp.json.encodeToString(ListSerializer(MailFolder.serializer()), list)) }
     }
@@ -250,6 +259,7 @@ class MailRepository @Inject constructor(
         read { showKept(mailbox, all = false) }
         loading.withLock {
             val gen = cache.generation
+            val asked = session
             val readAt = System.currentTimeMillis()
             val page = try {
                 fetch(mailbox, cursor = null)
@@ -259,6 +269,7 @@ class MailRepository @Inject constructor(
                 if (e.meansNoServer()) read { showKept(mailbox, all = true) }
                 throw e
             }
+            if (asked != session) return
             _pages.update { it + (mailbox to page) }
             keep(gen) {
                 cache.replaceList(mailbox.key, mailbox.accountId, page.rows.map { it.toCached() }, page.total)

@@ -118,6 +118,16 @@ class AttachmentDownloaderTest {
     }
 
     @Test
+    fun `a real page sent as an attachment opens, whatever its type`() = runTest {
+        mock.server.enqueue(
+            MockResponse().setHeader("Content-Disposition", "attachment; filename=\"rapport.html\"")
+                .setHeader("Content-Type", "application/octet-stream").setBody("<!DOCTYPE html><html>Rapport</html>"),
+        )
+        val done = downloader.download(MESSAGE, "2", "rapport.html").toList().last() as DownloadProgress.Done
+        assertEquals("<!DOCTYPE html><html>Rapport</html>", done.file.readText())
+    }
+
+    @Test
     fun `a page in the place of the file, and an erase meanwhile, leave nothing`() = runTest {
         mock.server.enqueue(MockResponse().setHeader("Content-Type", "text/html").setBody("<html>"))
         assertThrows<java.io.IOException> { downloader.download(MESSAGE, "1.2", "plan.pdf").toList() }

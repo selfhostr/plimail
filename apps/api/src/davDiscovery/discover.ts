@@ -254,6 +254,7 @@ export async function discoverDav(input: DavDiscoveryInput, deps: DavDiscoveryDe
       },
       body,
       followRedirects: false,
+      anyPort: true,
       headersTimeoutMs: Math.max(1, Math.min(deps.headersTimeoutMs ?? PROBE_HEADERS_TIMEOUT_MS, left)),
       timeoutMs: Math.max(1, Math.min(deps.probeTimeoutMs ?? PROBE_TIMEOUT_MS, left)),
       signal,

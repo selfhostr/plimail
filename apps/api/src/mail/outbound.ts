@@ -91,6 +91,11 @@ export type GuardedRequest = {
   plainHttp?: boolean;
   /** Asked on every hop, redirects included, before the name is even resolved: false refuses the address. */
   allow?: (url: URL) => boolean;
+  /**
+   * Any port, not only 80 and 443: for an address the user or the administrator typed. An address a mail's
+   * sender chose (images, favicons, unsubscribe links) must not make this server knock on others' services.
+   */
+  anyPort?: boolean;
   /** Redirects followed at most (default MAX_REDIRECTS). */
   maxRedirects?: number;
 };
@@ -170,6 +175,9 @@ export async function guardedFetch(
     const plainOk = (opts.lenient === true || opts.plainHttp === true) && url.protocol === 'http:';
     if (url.protocol !== 'https:' && !plainOk) throw new OutboundError('protocol', 'only https is fetched');
     if (url.username || url.password) throw new OutboundError('protocol', 'credentials in URL');
+    // the scheme's own port reads as ''
+    if (!opts.anyPort && url.port !== '' && url.port !== '80' && url.port !== '443')
+      throw new OutboundError('blocked', 'port not allowed');
     if (opts.allow && !opts.allow(url)) throw new OutboundError('blocked', 'address not allowed');
     const address = await untilAborted(checkedAddress(url, outbound.resolve), deadline);
     if (deadline.aborted) throw new OutboundError('timeout', 'timed out');

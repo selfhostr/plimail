@@ -30,7 +30,8 @@ Old paths below are in the old backend (`backend/src/...`); "front" paths are in
 - **Policy (system settings, the same as for IMAP accounts).** A host that resolves to a private, loopback or
   reserved address is refused unless `allow_private_hosts` (`400 sieve_host_refused`, no connection); the client
   connects to the address that was checked. The password leaves only over TLS: a server without STARTTLS is
-  used in plain text only with `allow_insecure_tls` (otherwise `reason: "no_starttls"`), and the account's
+  used in plain text only with `allow_insecure_tls` and either the account's `imap_skip_tls_verify` or a server
+  on the instance's own network (otherwise `reason: "no_starttls"`), and the account's
   `imap_skip_tls_verify` skips the certificate check only with `allow_insecure_tls` too. SASL PLAIN only.
 - **One session at a time per account**, so two saves cannot interleave their read and write of the script: in
   the process, and across API replicas through a Postgres advisory lock held for the whole session (the

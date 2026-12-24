@@ -247,7 +247,7 @@ describe('SettingsMailer fallback accounts (forgot-password)', () => {
 
 describe('SettingsMailer: a server that does not offer STARTTLS', () => {
   /** What such a server on loopback hears when the system email signs in there. */
-  async function heard(settings: Record<string, string> = {}) {
+  async function heard(settings: Record<string, string> = {}, address = '93.184.216.34') {
     const lines: string[] = [];
     const server = createServer((socket) => {
       socket.on('error', () => {});
@@ -276,7 +276,7 @@ describe('SettingsMailer: a server that does not offer STARTTLS', () => {
       .onConflict((oc) => oc.column('key').doUpdateSet((eb) => ({ value: eb.ref('excluded.value') })))
       .execute();
     const mailer = new SettingsMailer(t.db, KEY, log, {
-      resolve: async () => ['93.184.216.34'],
+      resolve: async () => [address],
       createTransport: (o) => createSmtpTransport({ ...o, host: '127.0.0.1' }),
     });
     const error = await mailer.verify().then(
@@ -294,7 +294,10 @@ describe('SettingsMailer: a server that does not offer STARTTLS', () => {
     expect(signedIn).toBe(false);
   });
 
-  it('is used as it is once the administrator allowed insecure TLS', async () => {
-    expect(await heard({ allow_insecure_tls: 'true' })).toEqual({ error: null, signedIn: true });
+  it('is used as it is on the local network once the administrator allowed insecure TLS, never elsewhere', async () => {
+    const lax = { allow_insecure_tls: 'true', allow_private_hosts: 'true' };
+    expect(await heard(lax, '192.168.1.5')).toEqual({ error: null, signedIn: true });
+    expect((await heard({ ...lax, allow_insecure_tls: 'false' }, '192.168.1.5')).signedIn).toBe(false);
+    expect((await heard(lax)).signedIn).toBe(false);
   });
 });

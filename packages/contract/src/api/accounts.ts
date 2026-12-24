@@ -414,6 +414,7 @@ export const accountsRoutes = defineRoutes([
       401: ErrorBody,
       404: ErrorBody,
       409: SignatureMovedError,
+      429: ErrorBody,
     },
     spec: `${SPEC}#accountsupdate`,
   },

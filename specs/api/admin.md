@@ -311,8 +311,8 @@ Source: `backend/src/routes/admin.js:623-665`
   `503 { error, code: "smtp_disabled" }` before any other check; no connection is opened.
 
 TLS, here and for every system mail: implicit on port 465, else STARTTLS, required; certificates verified. A server
-that does not offer STARTTLS gets neither the password nor a mail, unless `allow_insecure_tls` is on (then STARTTLS
-when offered). `200 { "ok": true }`.
+that does not offer STARTTLS gets neither the password nor a mail, unless `allow_insecure_tls` is on and the server is on
+the instance's own network (then STARTTLS when offered). `200 { "ok": true }`.
 
 Source: `backend/src/routes/admin.js:667-698`
 

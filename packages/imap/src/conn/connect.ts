@@ -1,10 +1,16 @@
 // The one way to open an IMAP connection (SPEC.md rules 3-11).
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
-import { isBlockedAddress, type Logger, netMeter } from '@plimail/core';
+import { isBlockedAddress, isMetadataAddress, type Logger, netMeter, plainTextAllowed } from '@plimail/core';
 import type { ImapFlow, ImapFlowOptions } from 'imapflow';
 import type { Timings } from './constants.ts';
-import { extractImapError, imapErrorForLog, isConnectionRefusal, TimeoutError } from './errors.ts';
+import {
+  extractImapError,
+  imapErrorForLog,
+  isConnectionRefusal,
+  startTlsMissing,
+  TimeoutError,
+} from './errors.ts';
 import { limitMemory } from './memory.ts';
 import { isOAuthAccount, oauthLogin, type TokenProvider } from './oauth.ts';
 import { withTimeout } from './pool.ts';
@@ -149,6 +155,9 @@ export class Connector {
     if (!policy.allowPrivateHosts && addresses.some((a) => isBlockedAddress(a.address))) {
       throw new Error(`IMAP host ${host} resolves to a private address`);
     }
+    if (addresses.some((a) => isMetadataAddress(a.address))) {
+      throw new Error(`IMAP host ${host} is not a mail server address`);
+    }
     return addresses;
   }
 
@@ -171,8 +180,10 @@ export class Connector {
       host: address,
       port: creds.port,
       secure: creds.secure,
-      // Without the insecure-TLS policy a non-TLS port must upgrade; imapflow's default is opportunistic.
-      ...(!creds.secure && !policy.allowInsecureTls ? { doSTARTTLS: true } : {}),
+      // A non-TLS port must upgrade (imapflow's default is opportunistic); a provider's token never goes in clear.
+      ...(!creds.secure && (oauth || !plainTextAllowed(policy, creds, [address]))
+        ? { doSTARTTLS: true }
+        : {}),
       ...(servername ? { servername } : {}),
       auth: oauth
         ? { user: creds.user, accessToken: creds.accessToken as string }
@@ -182,7 +193,7 @@ export class Connector {
       socketTimeout: this.t.socketTimeoutMs,
       tls: {
         ...(servername ? { servername } : {}),
-        rejectUnauthorized: !(policy.allowInsecureTls && creds.skipTlsVerify),
+        rejectUnauthorized: oauth || !(policy.allowInsecureTls && creds.skipTlsVerify),
       },
       ...(profile.disableIMAP4rev2 ? { disableIMAP4rev2: true } : {}),
       ...(kind === 'persistent' ? idleOptions(profile, this.t) : { disableAutoIdle: true }),
@@ -211,7 +222,7 @@ export class Connector {
     } catch (err) {
       // also aborts a connect still in flight; never LOGOUT, it queues behind a wedged transport
       forceClose(client);
-      throw err;
+      throw startTlsMissing(err, creds.host);
     } finally {
       clearTimeout(timer);
       release();

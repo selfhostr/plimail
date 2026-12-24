@@ -13,8 +13,8 @@ export type ImapCredentials = {
   host: string;
   port: number;
   /**
-   * Implicit TLS. `false` is STARTTLS, required unless the policy allows insecure TLS (then
-   * opportunistic: plain text when the server does not offer it).
+   * Implicit TLS. `false` is STARTTLS, required unless core's `plainTextAllowed` lets this account go on in
+   * plain text when the server does not offer it.
    */
   secure: boolean;
   user: string;
@@ -40,7 +40,7 @@ export type ConnKind = 'persistent' | 'pool' | 'fresh';
 export type ClientFactory = (options: ImapFlowOptions) => ImapFlow;
 
 export type HostPolicy = {
-  /** Allow plain-text IMAP and, together with the account flag, skipping certificate checks. */
+  /** Together with the account flag: skip certificate checks, and allow plain-text IMAP (`plainTextAllowed`). */
   allowInsecureTls?: boolean;
   /** Allow hosts that resolve to loopback, private or link-local addresses (the lab needs it). */
   allowPrivateHosts?: boolean;

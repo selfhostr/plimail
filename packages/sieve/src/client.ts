@@ -1,13 +1,13 @@
 // A ManageSieve client (RFC 5804). Written here rather than taken from npm: the published clients
 // are young, single-maintainer, or treat STARTTLS as optional.
 //
-// The password leaves only over TLS, unless the administrator allows plain text (the same
-// `HostPolicy` as IMAP). Every read has a deadline; a session that fails or times out is destroyed,
+// The password leaves only over TLS, unless core's `plainTextAllowed` lets this account do without (the same
+// rule as IMAP). Every read has a deadline; a session that fails or times out is destroyed,
 // never logged out, since a hung transport cannot be talked out of. Commands run one at a time.
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { isIP, Socket } from 'node:net';
 import { type TLSSocket, connect as tlsConnect } from 'node:tls';
-import { isBlockedAddress } from '@plimail/core';
+import { isBlockedAddress, isMetadataAddress, plainTextAllowed } from '@plimail/core';
 import type { HostPolicy } from '@plimail/imap';
 import { SieveError } from './errors.ts';
 import {
@@ -37,7 +37,7 @@ export type ManageSieveOptions = {
   pass: string;
   /** Authorization identity for SASL PLAIN (admin acting for a user); usually left out. */
   authzid?: string;
-  /** Same rules as IMAP: plain text and skipped certificate checks need `allowInsecureTls`. */
+  /** Same rules as IMAP: skipped certificate checks and plain text (core's `plainTextAllowed`). */
   policy?: HostPolicy;
   /** Skip certificate checks; honoured only when the policy also allows insecure TLS. */
   skipTlsVerify?: boolean;
@@ -390,6 +390,9 @@ async function resolve(host: string, policy: HostPolicy, lookup: Lookup): Promis
   if (!policy.allowPrivateHosts && addresses.some((a) => isBlockedAddress(a.address))) {
     throw new SieveError('host_refused', `ManageSieve host ${host} resolves to a private address`);
   }
+  if (addresses.some((a) => isMetadataAddress(a.address))) {
+    throw new SieveError('host_refused', `${host} is not a mail server address`);
+  }
   return addresses;
 }
 
@@ -511,11 +514,13 @@ export async function openManageSieve(opts: ManageSieveOptions): Promise<ManageS
   };
   const addresses = await resolve(opts.host, policy, opts.lookup ?? defaultLookup);
 
+  let plainOk = false;
   let socket: Socket | null = null;
   let lastErr: unknown = null;
   for (const a of addresses) {
     try {
       socket = await dial(a.address, port, implicit, tlsP, timeoutMs);
+      plainOk = plainTextAllowed(policy, opts, [a.address]);
       break;
     } catch (err) {
       lastErr = err;
@@ -547,14 +552,14 @@ export async function openManageSieve(opts: ManageSieveOptions): Promise<ManageS
           throw new SieveError('closed', greeting.text || 'ManageSieve refused after TLS');
         caps = parseCapabilities(greeting.lines);
         secure = true;
-      } else if (!policy.allowInsecureTls) {
+      } else if (!plainOk) {
         throw new SieveError(
           'no_starttls',
           `${opts.host} offers ManageSieve without STARTTLS; plain text is disabled`,
         );
       }
     }
-    if (!secure && !policy.allowInsecureTls) {
+    if (!secure && !plainOk) {
       throw new SieveError('no_starttls', 'Plain-text ManageSieve is disabled by the administrator');
     }
     if (!caps.sasl.includes('PLAIN')) {

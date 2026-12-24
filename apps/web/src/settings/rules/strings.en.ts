@@ -186,6 +186,10 @@ export const rt: Shape<typeof rtFr> = {
   scriptOk: 'The server accepts this script.',
   scriptWarn: (w: string) => `The server accepts this script, with a warning: ${w}`,
   scriptNoScript: 'There is no Plimail script on this server yet.',
+  alsoActiveInfo: (name: string) =>
+    `Your server also runs the script “${name}”, which Plimail did not write. It can file, forward or delete mail: the filters below do not show it.`,
+  otherScriptShow: 'View this script',
+  otherScriptLabel: (name: string) => `Script “${name}”`,
   otherActiveInfo: (name: string) =>
     `The script “${name}” is active on this server. When you save, Plimail will add an “include” line to it to run its filters. The rest of the script doesn't change.`,
 

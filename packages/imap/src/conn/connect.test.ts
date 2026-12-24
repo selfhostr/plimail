@@ -198,7 +198,7 @@ describe('Connector.open', () => {
       lookup: publicLookup,
       policy: { allowInsecureTls: true },
     });
-    await lax.open({ ...creds, port: 143, secure: false }, 'pool', profiles.generic);
+    await lax.open({ ...creds, port: 143, secure: false, skipTlsVerify: true }, 'pool', profiles.generic);
     expect(f.created[0]?.options.doSTARTTLS).toBeUndefined();
   });
 
@@ -261,6 +261,18 @@ describe('Connector.open', () => {
       profiles.generic,
     );
     expect(f.created[0]?.options.tls?.rejectUnauthorized).toBe(false);
+  });
+
+  it('never connects to a cloud metadata address, private hosts allowed or not', async () => {
+    const f = fakeFactory();
+    const c = new Connector({
+      factory: f.factory,
+      timings: defaultTimings,
+      policy: { allowPrivateHosts: true },
+      lookup: async () => [{ address: '169.254.169.254', family: 4 }],
+    });
+    await expect(c.open(creds, 'pool', profiles.generic)).rejects.toThrow(/not a mail server address/);
+    expect(f.created).toHaveLength(0);
   });
 
   it('retries once over IPv4 when IPv6 times out', async () => {
@@ -343,7 +355,45 @@ describe('Connector.open against a server whose STARTTLS was stripped', () => {
     }
   });
 
-  it('logs in over the same cleartext server only when the admin allows insecure TLS', async () => {
+  // The same server under a public address: the client is only told where to dial.
+  const openPublic = (port: number, more: Partial<ImapCredentials>) =>
+    new Connector({
+      factory: (o) => new ImapFlow({ ...o, host: '127.0.0.1' }),
+      timings: defaultTimings,
+      policy: { allowPrivateHosts: true, allowInsecureTls: true },
+      lookup: async () => [{ address: '93.184.216.34', family: 4 }],
+    }).open(
+      { host: 'imap.provider.test', port, secure: false, user: 'u', pass: 'secret-password', ...more },
+      'pool',
+      profiles.generic,
+      { timeoutMs: 5000 },
+    );
+
+  it("does not send a public provider's password in clear because the admin allows insecure TLS", async () => {
+    const { server, port, commands } = await strippedServer();
+    try {
+      await expect(openPublic(port, {})).rejects.toThrow(/offers no encryption \(STARTTLS\)/);
+      expect(sentCredentials(commands)).toBe(false);
+      // the account's own choice, on top of the admin's
+      (await openPublic(port, { skipTlsVerify: true })).close();
+      expect(sentCredentials(commands)).toBe(true);
+    } finally {
+      server.close();
+    }
+  });
+
+  it('never sends the token of a provider sign-in in clear', async () => {
+    const { server, port, commands } = await strippedServer();
+    try {
+      const oauth = { oauthProvider: 'google' as const, accessToken: 'secret-password', skipTlsVerify: true };
+      await expect(openPublic(port, oauth)).rejects.toThrow(/STARTTLS/);
+      expect(sentCredentials(commands)).toBe(false);
+    } finally {
+      server.close();
+    }
+  });
+
+  it('logs in over a cleartext server of the local network only when the admin allows insecure TLS', async () => {
     const { server, port, commands } = await strippedServer();
     try {
       const client = await open(port, true);

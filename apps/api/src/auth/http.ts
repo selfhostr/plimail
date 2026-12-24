@@ -5,7 +5,7 @@ import type { Database } from '@plimail/core';
 import type { Context } from 'hono';
 import { clientAddress } from '../clientAddress.ts';
 import type { AppEnv } from '../env.ts';
-import { requestIsSecure } from '../middleware.ts';
+import { cookieIsSecure } from '../middleware.ts';
 import { readCookie } from '../session.ts';
 import { logAuthEvent } from './events.ts';
 import {
@@ -114,7 +114,7 @@ export const DEVICE_COOKIE = 'mf_td';
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
 
 function deviceCookie(c: Ctx, value: string, maxAgeSeconds: number | null): string {
-  const secure = requestIsSecure(c, c.get('deps').config.trustProxy);
+  const secure = cookieIsSecure(c, c.get('deps').config);
   const parts = [`${DEVICE_COOKIE}=${value}`, 'Path=/'];
   if (maxAgeSeconds === null) parts.push('Expires=Thu, 01 Jan 1970 00:00:00 GMT');
   else {

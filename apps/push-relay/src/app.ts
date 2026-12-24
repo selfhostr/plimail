@@ -2,13 +2,15 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { type Context, Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { type Backoff, DEFAULT_BACKOFF, sendWithBackoff } from './backoff.ts';
+import { clientNetwork } from './clientAddress.ts';
 import { INSTANCE_TOKEN_HEADER, type InstanceAuth } from './instances.ts';
 import { type Delivery, MAX_CIPHERTEXT, type Provider, type Urgency } from './providers/types.ts';
-import { RateLimiter } from './rateLimit.ts';
+import { FairLimiter, limitUrgency, RateLimiter } from './rateLimit.ts';
 import {
   DEFAULT_MAX_REGISTRATIONS,
   DEFAULT_REGISTRATION_TTL_MS,
   type Platform,
+  type Registration,
   type RegistrationStore,
 } from './store.ts';
 import { checkVapid, isP256PublicKey } from './vapid.ts';
@@ -16,7 +18,12 @@ import { checkVapid, isP256PublicKey } from './vapid.ts';
 export type Limits = {
   /** POST /register and DELETE per client address, per minute. */
   registerPerMinute: number;
-  /** Pushes per instance, per minute: one busy instance cannot crowd out the others. */
+  /** Devices the relay did not know, per IPv6 /48 (above, a /64 counts as one address), per minute. */
+  registerPerNetworkPerMinute: number;
+  /**
+   * Pushes per instance, per minute, which no device can take alone (FairLimiter); a tenth more for urgent ones. One
+   * busy instance cannot crowd out the others.
+   */
   pushPerInstancePerMinute: number;
   /** Pushes per endpoint, per minute. */
   pushPerTokenPerMinute: number;
@@ -26,6 +33,7 @@ export type Limits = {
 
 export const DEFAULT_LIMITS: Limits = {
   registerPerMinute: 10,
+  registerPerNetworkPerMinute: 120,
   pushPerInstancePerMinute: 600,
   pushPerTokenPerMinute: 60,
   pushPerDevicePerMinute: 120,
@@ -43,7 +51,7 @@ export type RelayDeps = {
   limits?: Limits;
   /** Registrations unused this long are deleted. Default DEFAULT_REGISTRATION_TTL_MS (270 days). */
   registrationTtlMs?: number;
-  /** Registrations held in all; past it `POST /register` answers 503. Default DEFAULT_MAX_REGISTRATIONS. */
+  /** Registrations held in all; past it the store makes room, else `POST /register` answers 503. Default DEFAULT_MAX_REGISTRATIONS. */
   maxRegistrations?: number;
   backoff?: Backoff;
   now?: () => number;
@@ -73,6 +81,17 @@ const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
 /** Expired registrations are swept at most this often, on the next registration. */
 const SWEEP_EVERY_MS = 3_600_000;
+const SWEEP_PAUSE_MS = 50;
+const CATCH_UP_PAUSE_MS = 5;
+
+/** Lines about refused requests, per client address and minute: anyone can cause them. */
+const REFUSAL_LINES_PER_MINUTE = 20;
+
+/** Tells an instance its limit, in pushes a minute. */
+const LIMIT_HEADER = 'X-Push-Limit';
+
+/** Parts of the maximum at which the log says the relay is filling up. */
+const FILLING_AT = [0.5, 0.8];
 
 export function createRelay(deps: RelayDeps): Hono {
   const now = deps.now ?? Date.now;
@@ -87,7 +106,11 @@ export function createRelay(deps: RelayDeps): Hono {
     random: deps.random ?? Math.random,
   };
   const registerLimit = new RateLimiter(limits.registerPerMinute, 60_000, now);
-  const instanceLimit = new RateLimiter(limits.pushPerInstancePerMinute, 60_000, now);
+  const networkLimit = new RateLimiter(limits.registerPerNetworkPerMinute, 60_000, now);
+  const refusalLines = new RateLimiter(REFUSAL_LINES_PER_MINUTE, 60_000, now);
+  const noteLines = new RateLimiter(1, 60_000, now);
+  const fullLines = new RateLimiter(1, 60_000, now);
+  const instanceLimit = new FairLimiter(limits.pushPerInstancePerMinute, 60_000, now);
   const tokenLimit = new RateLimiter(limits.pushPerTokenPerMinute, 60_000, now);
   const deviceLimit = new RateLimiter(limits.pushPerDevicePerMinute, 60_000, now);
 
@@ -97,8 +120,39 @@ export function createRelay(deps: RelayDeps): Hono {
   function sweep(t: number) {
     if (t - sweptAt < SWEEP_EVERY_MS) return;
     sweptAt = t;
-    const n = deps.store.deleteExpired(t, ttlMs);
-    if (n > 0) log('info', 'expired registrations deleted', { count: n });
+    let deleted = 0;
+    // A few at a time: the pushes go between two steps.
+    const step = () => {
+      try {
+        if (deps.store.catchUp(t)) return void setTimeout(step, CATCH_UP_PAUSE_MS).unref();
+        const n = deps.store.expire(t, ttlMs);
+        deleted += n;
+        if (n > 0) return void setTimeout(step, SWEEP_PAUSE_MS).unref();
+      } catch (err) {
+        log('error', 'expired registrations not deleted', { reason: (err as Error).message });
+      }
+      if (deleted > 0) log('info', 'expired registrations deleted', { count: deleted });
+      note('relay state not saved', () => deps.store.noteAlive(t));
+    };
+    step();
+  }
+
+  /** The relay's own bookkeeping never costs a push (a full disk, say): a failure is one line a minute. */
+  function note(what: string, write: () => void) {
+    try {
+      write();
+    } catch (err) {
+      if (noteLines.take(what)) log('error', what, { reason: (err as Error).message });
+    }
+  }
+
+  let filling = 0;
+  /** One line each time the relay passes a level of FILLING_AT, again if it had gone back under. */
+  function watchSize() {
+    const count = deps.store.count();
+    const level = FILLING_AT.filter((part) => count >= maxRegistrations * part).length;
+    if (level > filling) log('warn', 'relay filling up', { count, max: maxRegistrations });
+    filling = level;
   }
 
   const app = new Hono();
@@ -115,10 +169,12 @@ export function createRelay(deps: RelayDeps): Hono {
   );
 
   // Open to the apps, which hold no instance token: a registration alone cannot push, only an instance can.
-  // What bounds it: the per-address rate limit, at most MAX_REGISTRATIONS_PER_DEVICE per device token, a TTL
-  // on registrations nobody uses, and a cap on the total.
+  // What bounds it: the rate limits per address and per network, at most MAX_REGISTRATIONS_PER_DEVICE per device
+  // token, a TTL on registrations nobody uses (short when no instance can reach them), and a cap on the total, where
+  // the registrations that never got a push give way.
   app.post('/register', async (c) => {
-    if (!registerLimit.take(clientAddress(c))) return c.json({ error: 'rate limited' }, 429);
+    const client = clientAddress(c);
+    if (!registerLimit.take(client)) return c.json({ error: 'rate limited' }, 429);
     const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
     const platform = body?.platform;
     if (platform !== 'apns' && platform !== 'fcm')
@@ -136,9 +192,26 @@ export function createRelay(deps: RelayDeps): Hono {
     if (sandbox && platform !== 'apns') return c.json({ error: 'sandbox applies to apns only' }, 400);
     const t = now();
     sweep(t);
-    const reg = deps.store.register({ platform, deviceToken, serverKey, sandbox }, t, maxRegistrations);
+    const input: Omit<Registration, 'token'> = { platform, deviceToken, serverKey, sandbox };
+    // A phone already registered is never held back by its neighbours.
+    const network = clientNetwork(client);
+    if (network && !deps.store.has(input) && !networkLimit.take(network)) {
+      if (refusalLines.take(network)) log('warn', 'registrations rate limited', { network });
+      return c.json({ error: 'rate limited' }, 429);
+    }
+    let reg = deps.store.register(input, t, maxRegistrations);
     if (!reg) {
-      log('error', 'registration refused, relay full', { max: maxRegistrations });
+      const freed = deps.store.makeRoom(maxRegistrations);
+      if (freed > 0) {
+        if (fullLines.take('freed'))
+          log('error', 'relay full, deleting registrations that never got a push', { max: maxRegistrations });
+        reg = deps.store.register(input, t, maxRegistrations);
+      }
+    }
+    watchSize();
+    if (!reg) {
+      if (fullLines.take('refused'))
+        log('error', 'registration refused, relay full', { max: maxRegistrations });
       return c.json({ error: 'relay full, try again later' }, 503);
     }
     return c.json({ endpoint: `${audience}/push/${reg.token}`, token: reg.token }, 201);
@@ -171,7 +244,8 @@ export function createRelay(deps: RelayDeps): Hono {
     // whether the endpoint exists. 401 does not make packages/push drop the subscription.
     const instance = deps.instances.check(c.req.header(INSTANCE_TOKEN_HEADER));
     if (!instance) {
-      log('warn', 'instance token refused', { client: clientAddress(c) });
+      const client = clientAddress(c);
+      if (refusalLines.take(client)) log('warn', 'instance token refused', { client });
       return c.json({ error: 'instance token required' }, 401);
     }
 
@@ -191,13 +265,18 @@ export function createRelay(deps: RelayDeps): Hono {
       const status = vapid.reason.startsWith('key differs') ? 403 : 401;
       return c.json({ error: vapid.reason }, status);
     }
-    if (
-      !tokenLimit.take(token) ||
-      !deviceLimit.take(`${reg.platform}:${reg.deviceToken}`) ||
-      !instanceLimit.take(instance)
-    ) {
+    sweep(now());
+    note('instance key not noted', () => deps.store.sawInstanceKey(reg.serverKey, now()));
+    const device = `${reg.platform}:${reg.deviceToken}`;
+    const waitMs =
+      tokenLimit.take(token) && deviceLimit.take(device)
+        ? instanceLimit.take(instance, device, limitUrgency(c.req.header('urgency')))
+        : 60_000;
+    // An instance sets its own pace on it (packages/push/src/relayBudget.ts).
+    c.header(LIMIT_HEADER, String(instanceLimit.limit));
+    if (waitMs > 0) {
       log('warn', 'push rate limited', ids);
-      c.header('Retry-After', '60');
+      c.header('Retry-After', String(Math.ceil(waitMs / 1000)));
       return c.json({ error: 'rate limited' }, 429);
     }
 
@@ -225,11 +304,11 @@ export function createRelay(deps: RelayDeps): Hono {
     const delivery: Delivery = { ciphertext, ttl, urgency, ...(topic ? { topic } : {}) };
     const result = await sendWithBackoff(provider, reg, delivery, backoff);
     if (result.ok) {
-      deps.store.touch(token, now());
+      note('delivery not noted', () => deps.store.delivered(token, now()));
       return c.body(null, 201);
     }
     if (result.gone) {
-      deps.store.delete(token);
+      note('registration not deleted', () => deps.store.delete(token));
       log('info', 'device gone, registration deleted', { ...ids, reason: result.reason });
       return c.json({ error: 'subscription expired' }, 410);
     }

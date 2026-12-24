@@ -52,6 +52,26 @@ export function fcmMessage(reg: Registration, d: Delivery) {
   };
 }
 
+/**
+ * A 400 about the token itself: FCM never issued it, so it will never work. Any other 400 is about the message, which
+ * is the relay's doing: it must not cost a device its registration.
+ */
+function refusesToken(text: string): boolean {
+  let error: { message?: unknown; details?: unknown } | undefined;
+  try {
+    error = (JSON.parse(text) as { error?: typeof error } | null)?.error;
+  } catch {
+    return false;
+  }
+  const details = Array.isArray(error?.details)
+    ? (error.details as Array<Record<string, unknown> | null>)
+    : [];
+  const fields = details.flatMap((d) => (Array.isArray(d?.fieldViolations) ? d.fieldViolations : []));
+  if (fields.length > 0)
+    return fields.every((f) => (f as { field?: unknown } | null)?.field === 'message.token');
+  return error?.message === 'The registration token is not a valid FCM registration token';
+}
+
 const b64json = (v: unknown) => Buffer.from(JSON.stringify(v)).toString('base64url');
 
 export class FcmProvider implements Provider {
@@ -110,7 +130,7 @@ export class FcmProvider implements Provider {
     if (res.status === 401) this.access = null;
     // UNREGISTERED comes as 404 (and sometimes 400 with that errorCode): the app was uninstalled or the token rotated.
     const code = /"errorCode"\s*:\s*"([A-Z_]{1,40})"/.exec(text)?.[1];
-    const gone = res.status === 404 || code === 'UNREGISTERED';
+    const gone = res.status === 404 || code === 'UNREGISTERED' || (res.status === 400 && refusesToken(text));
     const retryAfterMs = parseRetryAfter(res.headers.get('retry-after'), this.now());
     return {
       ok: false,

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { attachPushToEngine } from './attach.ts';
-import { createNewMailNotifier, pushableOf, retryAfterMs } from './notify.ts';
+import { createNewMailNotifier, pushableOf } from './notify.ts';
+import { retryAfterMs } from './retryAfter.ts';
 import { notifyRulesOf } from './rules.ts';
 import { PushEndpointRefused, type PushTarget } from './sender.ts';
 import { loadVapid } from './vapid.ts';

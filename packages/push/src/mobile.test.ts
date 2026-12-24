@@ -142,15 +142,31 @@ describe('sendWithRetry', () => {
     expect(calls).toBe(2);
   });
 
-  it('never retries a relay 429 or 502, a refusal, or an error that is not a network one', async () => {
-    for (const err of [
-      http(429),
-      http(502),
-      http(500),
-      http(410),
-      new Error('bad key'),
-      new TypeError('bug'),
-    ]) {
+  it('waits for a 429 once, as long as the relay says and 30 s at most, then tries again', async () => {
+    const slept: number[] = [];
+    let calls = 0;
+    const options = { delays: [], sleep: async (ms: number) => void slept.push(ms), random: () => 0 };
+    const limited = (after?: string) =>
+      Object.assign(http(429), after ? { headers: { 'retry-after': after } } : {});
+    const answers = [limited('7'), null, limited('60'), limited('60'), limited()];
+    const send = async () => {
+      calls++;
+      const err = answers.shift();
+      if (err) throw err;
+    };
+    await sendWithRetry(send, device('d1'), '{}', options, { urgency: 'high' });
+    await expect(sendWithRetry(send, device('d1'), '{}', options)).rejects.toMatchObject({ statusCode: 429 });
+    expect(slept).toEqual([7_000, 30_000]);
+    expect(calls).toBe(4);
+    // A silent push is not worth the wait.
+    await expect(sendWithRetry(send, device('d1'), '{}', options, { urgency: 'low' })).rejects.toMatchObject({
+      statusCode: 429,
+    });
+    expect(slept).toHaveLength(2);
+  });
+
+  it('never retries a relay 502, a refusal, or an error that is not a network one', async () => {
+    for (const err of [http(502), http(500), http(410), new Error('bad key'), new TypeError('bug')]) {
       let calls = 0;
       const send = async () => {
         calls++;

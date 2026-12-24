@@ -1,6 +1,6 @@
 // The bundle cookie (`plimail.sessions`) of a browser that once held several users. Nothing creates it any
 // more, but one may still arrive: `auth.lock`, a failed unlock and `auth.logout` clean up the sessions it lists.
-import { requestIsSecure } from '../middleware.ts';
+import { cookieIsSecure } from '../middleware.ts';
 import { bundleIdsFromCookieHeader, serializeBundleCookie } from '../session.ts';
 import type { Ctx } from './helpers.ts';
 
@@ -46,7 +46,7 @@ function writeBundle(c: Ctx, ids: readonly string[], activeId: string | null): v
   const keep = ids.length === 1 && ids[0] === activeId ? [] : ids;
   const hadCookie = bundleIdsFromCookieHeader(c.req.header('cookie'), config.sessionSecret).length > 0;
   if (!keep.length && !hadCookie) return;
-  const secure = requestIsSecure(c, config.trustProxy);
+  const secure = cookieIsSecure(c, config) === true;
   c.header('Set-Cookie', serializeBundleCookie(keep, config.sessionSecret, secure, Date.now()), {
     append: true,
   });

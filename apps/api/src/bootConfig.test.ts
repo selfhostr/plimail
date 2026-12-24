@@ -151,6 +151,13 @@ describe('readBootConfig', () => {
     expect(same.join()).not.toContain(ENCRYPTION_KEY);
   });
 
+  it('warns that an https site behind a proxy that is not counted loses its https headers', () => {
+    const warnings = (hops?: string) =>
+      readBootConfig({ ...valid, APP_URL: 'https://mail.example.com', TRUST_PROXY_HOPS: hops }).warnings;
+    expect(warnings('0')).toEqual([expect.stringMatching(/^TRUST_PROXY_HOPS=0 with an https APP_URL/)]);
+    expect(warnings()).toEqual([]);
+  });
+
   it('only warns about weak secrets outside production', () => {
     const boot = readBootConfig({ ...valid, NODE_ENV: 'development', ENCRYPTION_KEY: '0'.repeat(64) });
     expect(boot.warnings).toEqual([

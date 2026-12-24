@@ -67,6 +67,26 @@ describe('FcmProvider', () => {
     expect(r).toMatchObject({ ok: false, gone: true });
   });
 
+  it('reports a token FCM never issued as gone, but not a refusal of the message', async () => {
+    const send = () => provider().send(reg, { ciphertext: fakeCiphertext(200), ttl: 60, urgency: 'normal' });
+    const refuse = (message: string, field?: string) => {
+      const details: unknown[] = [{ errorCode: 'INVALID_ARGUMENT' }];
+      if (field) details.push({ fieldViolations: [{ field, description: 'Invalid' }] });
+      const body = JSON.stringify({ error: { code: 400, message, status: 'INVALID_ARGUMENT', details } });
+      fake.state.reply = { status: 400, body };
+    };
+    refuse('The registration token is not a valid FCM registration token');
+    expect(await send()).toMatchObject({ ok: false, gone: true });
+    refuse('Request contains an invalid argument.', 'message.token');
+    expect(await send()).toMatchObject({ ok: false, gone: true });
+    refuse('Request contains an invalid argument.', 'message.android.ttl');
+    expect(await send()).toMatchObject({ ok: false, gone: false });
+    refuse('Request contains an invalid argument.');
+    expect(await send()).toMatchObject({ ok: false, gone: false });
+    fake.state.reply = { status: 400, body: '<html>' };
+    expect(await send()).toMatchObject({ ok: false, gone: false });
+  });
+
   it('reports a server error as retryable, not gone', async () => {
     fake.state.reply = { status: 503, body: '{"error":{"status":"UNAVAILABLE"}}' };
     const r = await provider().send(reg, { ciphertext: fakeCiphertext(200), ttl: 60, urgency: 'normal' });

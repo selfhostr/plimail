@@ -313,6 +313,28 @@ describe('TokenProvider', () => {
     expect(onTerminal).toHaveBeenCalledTimes(1);
   });
 
+  it('asks again once the administrator repaired the Microsoft app, here or at Microsoft', async () => {
+    const id = await account({ oauth_provider: 'microsoft', oauth_token_expiry: new Date(clock - 1) });
+    const expired = {
+      status: 401,
+      body: { error: 'invalid_client', error_description: 'AADSTS7000222: The client secret has expired' },
+    };
+    const e = endpoint([expired, expired, { body: { access_token: 'repaired', expires_in: 3600 } }]);
+    const own: OAuthClients = { ...clients, microsoft: { ...clients.microsoft } };
+    const p = provider(e.fetch, { clients: own });
+    const ask = () => p.getAccessToken(id, { forceRefresh: true });
+    for (let i = 0; i < 3; i++)
+      await expect(ask()).rejects.toMatchObject({ accountErrorCode: 'oauth_app_config' });
+    expect(e.calls).toHaveLength(1);
+    clock += 15 * 60_000;
+    for (let i = 0; i < 3; i++)
+      await expect(ask()).rejects.toMatchObject({ accountErrorCode: 'oauth_app_config' });
+    expect(e.calls).toHaveLength(2);
+    own.microsoft = { ...own.microsoft, clientSecret: 'new-secret' };
+    expect(await ask()).toBe('repaired');
+    expect(e.calls[2]?.form.client_secret).toBe('new-secret');
+  });
+
   it('a new refresh token (signed in again elsewhere) lifts the remembered failure', async () => {
     const id = await account({ oauth_token_expiry: new Date(clock - 1000) });
     const e = endpoint([

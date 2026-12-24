@@ -107,6 +107,11 @@ export function readBootConfig(env: Record<string, string | undefined>): BootCon
     issues.push(...secrets.issues);
     warnings.push(...secrets.warnings);
   }
+  if (api?.appUrl?.startsWith('https:') && api.trustProxyHops === 0) {
+    warnings.push(
+      'TRUST_PROXY_HOPS=0 with an https APP_URL: X-Forwarded-Proto is not read, so Strict-Transport-Security is never sent and every visitor counts as the proxy; set it to the number of proxies in front of Plimail (usually 1)',
+    );
+  }
   const oauth = oauthClientsFromEnv(env);
   const shadowGuards = shadowGuardLines(env);
   if (issues.length > 0 || !config || !api || !system || !ai) throw new BootConfigError(issues, warnings);

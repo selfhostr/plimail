@@ -230,7 +230,40 @@ function Fallback() {
   );
 }
 
-export function HealthSection({ onForbidden }: { onForbidden: () => void }) {
+/** What the last day's requests say of https, when an operator has something to do about it. */
+function HttpsNotice() {
+  const https = useHealth().data?.https;
+  if (!https?.proxySilent && !https?.plainHttp) return null;
+  return (
+    <Group title={adx.https.title} wide>
+      {https.plainHttp && (
+        <Row label={adx.https.plainHttp} hint={adx.https.plainHttpHint}>
+          <Status tone="warn" text>
+            {adx.https.toFix}
+          </Status>
+        </Row>
+      )}
+      {https.proxySilent && (
+        <Row label={adx.https.proxySilent} hint={adx.https.proxySilentHint}>
+          <Status tone="warn" text>
+            {adx.https.toFix}
+          </Status>
+        </Row>
+      )}
+    </Group>
+  );
+}
+
+export function HealthSection(props: { onForbidden: () => void }) {
+  return (
+    <>
+      <HttpsNotice />
+      <ServerState {...props} />
+    </>
+  );
+}
+
+function ServerState({ onForbidden }: { onForbidden: () => void }) {
   const h = ad.health;
   const status = useAdminStatus();
   useEffect(() => {

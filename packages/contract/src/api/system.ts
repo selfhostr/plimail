@@ -76,6 +76,13 @@ export const DavAccountHealthReport = z.object({
 });
 
 /**
+ * What the requests of signed-in people showed in the last 24 hours, on a server whose APP_URL is https.
+ * `proxySilent`: their browser is on HTTPS and the reverse proxy does not say so (`X-Forwarded-Proto`).
+ * `plainHttp`: someone uses it over plain HTTP. Neither makes the server degraded.
+ */
+export const HttpsReport = z.object({ proxySilent: z.boolean(), plainHttp: z.boolean() });
+
+/**
  * `status` is `ok` or `degraded`; the front reads only the HTTP status, monitors read `status`. `accounts`
  * is present only for an unlocked admin session or a request carrying the `HEALTH_TOKEN` bearer token.
  */
@@ -84,8 +91,11 @@ export const HealthBody = z.object({
   accounts: z.array(AccountHealthReport).optional(),
   /** With `accounts`, and under the same rule: the remote CardDAV and CalDAV accounts. */
   davAccounts: z.array(DavAccountHealthReport).optional(),
+  /** With `accounts`, and under the same rule; absent before this was reported. */
+  https: HttpsReport.optional(),
 });
 
+/** `sha` is empty for a request without a session or the `HEALTH_TOKEN`. */
 export const VersionBody = z.object({ version: z.string(), sha: z.string() });
 
 export const UpdateStatusBody = z.object({

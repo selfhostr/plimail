@@ -8,6 +8,8 @@ import {
   MAX_PAYLOAD_JSON_BYTES,
   truncateGraphemes,
 } from './payload.ts';
+import { instanceRelayBudget, type RelayBudget } from './relayBudget.ts';
+import { retryAfterMs } from './retryAfter.ts';
 import type { PushSender, PushSendOptions } from './sender.ts';
 import { sealXWing, XWING_FRAME_OVERHEAD } from './xwing.ts';
 
@@ -180,7 +182,31 @@ export type RetryOptions = {
    */
   delays?: number[];
   sleep?: (ms: number) => Promise<void>;
+  /** 0 to 1, spreads what waited for the same minute. Default Math.random. */
+  random?: () => number;
 };
+
+/** Longest a real message waits for a limit to pass: later than that it is no longer a notification. */
+export const LIMIT_WAIT_MS = 30_000;
+/** Pushes that may wait at once in this process; one more is dropped as before. */
+const MAX_WAITING = 1_000;
+let waiting = 0;
+
+/**
+ * Waits once for a limit (429, or the instance's own minute) to pass, a few seconds at most, so that a real message
+ * is late rather than lost. False when it cannot: a silent push, or too many waiting already.
+ */
+async function waitForLimit(ms: number, urgency: PushSendOptions['urgency'], options: RetryOptions) {
+  if (urgency === 'low' || urgency === 'very-low' || waiting >= MAX_WAITING) return false;
+  const spread = (options.random ?? Math.random)() * 2_000;
+  waiting++;
+  try {
+    await (options.sleep ?? defaultSleep)(Math.min(LIMIT_WAIT_MS, Math.max(1_000, ms)) + spread);
+  } finally {
+    waiting--;
+  }
+  return true;
+}
 
 const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -189,7 +215,7 @@ const NETWORK_CODES = new Set(['ECONNRESET', 'ETIMEDOUT', 'ENOTFOUND', 'EAI_AGAI
 
 /**
  * Worth another try: the connection to the relay failed, or the relay is unavailable (503) or timed out
- * (504). Never 429 (a relay limit, retrying spends it for everyone), never 502 (the relay already retried
+ * (504). Not 429 (a limit: `sendWithRetry` waits for it apart), never 502 (the relay already retried
  * the provider), never any other refusal, and never an error that is not a network one (a bad key, a bug).
  */
 export function isTransient(err: unknown): boolean {
@@ -198,7 +224,10 @@ export function isTransient(err: unknown): boolean {
   return (typeof e?.code === 'string' && NETWORK_CODES.has(e.code)) || e?.message === 'Socket timeout';
 }
 
-/** `send` with a bounded number of retries on transient failures; the last error is rethrown. */
+/**
+ * `send` with a bounded number of retries on transient failures, and one more after a 429 (`waitForLimit`); the last
+ * error is rethrown.
+ */
 export async function sendWithRetry(
   send: PushSender,
   target: PushDeviceTarget,
@@ -208,11 +237,19 @@ export async function sendWithRetry(
 ): Promise<void> {
   const delays = options.delays ?? [2_000];
   const sleep = options.sleep ?? defaultSleep;
+  let waited = false;
   for (let attempt = 0; ; attempt++) {
     try {
       await (sendOptions ? send(target, body, sendOptions) : send(target, body));
       return;
     } catch (err) {
+      if ((err as { statusCode?: number })?.statusCode === 429 && !waited) {
+        waited = true;
+        const after = retryAfterMs(err, Date.now()) ?? LIMIT_WAIT_MS;
+        if (!(await waitForLimit(after, sendOptions?.urgency, options))) throw err;
+        attempt--;
+        continue;
+      }
       const delay = delays[attempt];
       if (delay === undefined || !isTransient(err)) throw err;
       await sleep(delay);
@@ -225,13 +262,31 @@ export type MobileFanoutDeps = {
   send: PushSender;
   log: Pick<Logger, 'warn' | 'error'>;
   retry?: RetryOptions;
+  /** The instance's budget at the relay. Default: the one every fan-out of this process shares. */
+  budget?: RelayBudget;
 };
+
+/** When each user's dropped sends were last logged: one line a minute. */
+const droppedLogged = new Map<string, number>();
+const DROPPED_CAP = 10_000;
+
+function logDropped(log: Pick<Logger, 'warn'>, userId: string, dropped: number) {
+  const t = Date.now();
+  const last = droppedLogged.get(userId);
+  if (last !== undefined && t >= last && t - last < 60_000) return;
+  droppedLogged.delete(userId);
+  droppedLogged.set(userId, t);
+  if (droppedLogged.size > DROPPED_CAP) droppedLogged.delete(droppedLogged.keys().next().value as string);
+  log.warn({ userId, dropped }, "push: native app sends dropped, the relay's limit is reached");
+}
 
 /**
  * Sends `bodyOf(device)`, a JSON payload within `payloadBudget(device)`, to every install of the user,
  * through `deviceBody`. 404/410 (the relay, or APNs/FCM through it, says
  * the device is gone) drops the install; other failures are logged with the install id only (the
- * endpoint is a capability). Resolves to the number of installs the push reached. Never throws.
+ * endpoint is a capability). When the instance's minute at the relay is spent, a real message waits a few seconds
+ * and tries once more; a silent one, or one of a user far ahead of the others, is dropped (relayBudget.ts).
+ * Resolves to the number of installs the push reached. Never throws.
  */
 export async function fanOutToDevices(
   deps: MobileFanoutDeps,
@@ -250,12 +305,25 @@ export async function fanOutToDevices(
         (!options.platform || d.platform === options.platform) &&
         (!options.feature || (d.features ?? []).includes(options.feature)),
     );
-    if (targets.length === 0) return 0;
+    const budget = deps.budget ?? instanceRelayBudget;
+    let dropped = 0;
+    /** Whether the push may go out now, or after a short wait when only the minute is spent. */
+    const admitted = async (): Promise<boolean> => {
+      const refusal = budget.take(userId, options.send?.urgency);
+      if (!refusal) return true;
+      if (refusal.reason !== 'full') return false;
+      if (!(await waitForLimit(refusal.waitMs, options.send?.urgency, deps.retry ?? {}))) return false;
+      return budget.take(userId, options.send?.urgency) === null;
+    };
     const gone: string[] = [];
     const delivered: string[] = [];
     await Promise.allSettled(
       targets.map(async (d) => {
         try {
+          if (!(await admitted())) {
+            dropped++;
+            return;
+          }
           await sendWithRetry(send, d, deviceBody(d, bodyOf(d), log, userId), deps.retry, options.send);
           delivered.push(d.id);
         } catch (err) {
@@ -265,6 +333,7 @@ export async function fanOutToDevices(
         }
       }),
     );
+    if (dropped > 0) logDropped(log, userId, dropped);
     if (gone.length > 0) {
       await devices
         .removeIds(gone)

@@ -8,6 +8,13 @@ describe('system contract', () => {
       expect(r.auth, r.id).toBe(r.id === 'diagnostics.report' ? 'session' : 'none');
   });
 
+  it('accepts the health answer with or without what the requests show of https', () => {
+    const https = { proxySilent: true, plainHttp: false };
+    expect(HealthBody.safeParse({ status: 'ok', accounts: [], https }).success).toBe(true);
+    expect(HealthBody.safeParse({ status: 'ok', accounts: [] }).success).toBe(true);
+    expect(HealthBody.safeParse({ status: 'ok', https: { proxySilent: true } }).success).toBe(false);
+  });
+
   it('accepts the health and version answers', () => {
     expect(HealthBody.safeParse({ status: 'ok' }).success).toBe(true);
     expect(VersionBody.safeParse({ version: '0.1.0', sha: 'dev' }).success).toBe(true);

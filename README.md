@@ -46,6 +46,13 @@ services:
     restart: unless-stopped
     # On stop, plimail first delivers the sends still held for undo: Docker's 10 s default can cut it off.
     stop_grace_period: 30s
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # Without this, Docker keeps every log line for ever.
+    logging: &logging
+      driver: json-file
+      options: { max-size: 10m, max-file: "5" }
     env_file: .env
     depends_on:
       postgres:
@@ -56,6 +63,7 @@ services:
   postgres:
     image: postgres:16
     restart: unless-stopped
+    logging: *logging
     environment:
       POSTGRES_USER: plimail
       POSTGRES_PASSWORD: ${DB_PASSWORD}
@@ -69,10 +77,10 @@ services:
       retries: 10
 ```
 
-The full example, with a read-only container and its own health check, is
+The full example, with separate networks and the optional voice rooms, is
 [docker-compose.example.yml](docker-compose.example.yml).
 
-And a `.env` file next to your docker-compose.yml:
+And a `.env` file next to your docker-compose.yml. It holds your secrets: `chmod 600 .env`.
 
 ```bash
 SESSION_SECRET=   # openssl rand -hex 32
@@ -92,6 +100,40 @@ docker compose up -d
 4. Open plimail
 
 Put a reverse proxy with TLS in front of `127.0.0.1:3000`, then open the address you set in `APP_URL`.
+The proxy must tell Plimail that the browser uses https and pass WebSocket connections. Caddy does both by itself:
+
+```
+mail.example.com {
+	reverse_proxy 127.0.0.1:3000
+}
+```
+
+nginx needs these lines:
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name mail.example.com;
+    # ssl_certificate and ssl_certificate_key: from your usual tool
+    client_max_body_size 50m;
+
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_read_timeout 1h;
+    }
+}
+```
+
+If the proxy does not say it, Administration, Server status tells you.
+
+Use one address, the https one. If you also open the same name over plain http on your network, the browser does not
+keep that sign-in once you have signed in over https: redirect http to https.
 
 ## Backups
 

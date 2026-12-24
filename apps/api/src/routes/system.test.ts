@@ -196,15 +196,65 @@ describe('system routes', () => {
     expect((await jsonOf(await app.request('/api/health'))).status).toBe('degraded');
   });
 
-  it('answers version and update without a session', async () => {
-    const { app } = build();
-    expect(await jsonOf(await app.request('/api/version'))).toEqual({ version: '0.1.0', sha: 'test' });
-    expect(await jsonOf(await app.request('/api/update'))).toEqual({
+  it('answers version and update to anyone, the build and a missing update only to someone who has an account or the token', async () => {
+    const { app, deps } = build(TOKEN);
+    deps.users.add('u1');
+    const behind = {
       current: '0.1.0',
-      latest: null,
-      updateAvailable: false,
-      disabled: true,
-    });
+      latest: '0.2.0',
+      url: 'https://example.org/r',
+      updateAvailable: true,
+      disabled: false,
+    };
+    deps.system.updateStatus = async () => behind;
+    const read = async (path: string, headers: Record<string, string> = {}) =>
+      jsonOf(await app.request(path, { headers }));
+    for (const headers of [{}, { authorization: 'Bearer wrong' }] as Record<string, string>[]) {
+      expect(await read('/api/version', headers)).toEqual({ version: '0.1.0', sha: '' });
+      expect(await read('/api/update', headers)).toEqual({
+        current: '0.1.0',
+        latest: null,
+        updateAvailable: false,
+        disabled: true,
+      });
+    }
+    const cookie = await loginCookie(deps, { userId: 'u1' });
+    for (const headers of [{ cookie }, { authorization: `Bearer ${TOKEN}` }] as Record<string, string>[]) {
+      expect(await read('/api/version', headers)).toEqual({ version: '0.1.0', sha: 'test' });
+      expect(await read('/api/update', headers)).toEqual(behind);
+    }
+  });
+
+  it('logs a degraded check when what is wrong changes and once a minute, however many ask', async () => {
+    let t = 1_000_000;
+    const deps = createTestDeps();
+    const lines: string[] = [];
+    deps.log.warn = ((_o: unknown, msg: string) => void lines.push(msg)) as never;
+    const { app } = createTestApp(deps, { routes: [(api) => registerSystemRoutes(api, () => t)] });
+    await twoAccounts(deps);
+    const ask = async (times: number) => {
+      for (let i = 0; i < times; i++) await app.request('/api/health');
+      return lines.filter((l) => l === 'health check: degraded').length;
+    };
+    expect(await ask(50)).toBe(1);
+    deps.engine.fail('acc-1', 'ETIMEDOUT');
+    expect(await ask(50)).toBe(2);
+    t += 60_000;
+    expect(await ask(50)).toBe(3);
+  });
+
+  it('reads the accounts once for the checks that arrive together', async () => {
+    const { app, deps } = build();
+    let reads = 0;
+    deps.accounts.listEnabledIds = async () => {
+      reads++;
+      await new Promise((r) => setTimeout(r, 20));
+      return [];
+    };
+    await Promise.all(Array.from({ length: 30 }, () => app.request('/api/health')));
+    expect(reads).toBe(1);
+    await app.request('/api/health');
+    expect(reads).toBe(2);
   });
 
   it('keeps health and version, not update, reachable by a locked session', async () => {

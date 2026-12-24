@@ -64111,6 +64111,9 @@
             "items": {
               "$ref": "#/components/schemas/DavAccountHealthReport"
             }
+          },
+          "https": {
+            "$ref": "#/components/schemas/HttpsReport"
           }
         },
         "required": [
@@ -64184,6 +64187,21 @@
       },
       "HtmlDocument": {
         "type": "string"
+      },
+      "HttpsReport": {
+        "type": "object",
+        "properties": {
+          "proxySilent": {
+            "type": "boolean"
+          },
+          "plainHttp": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "proxySilent",
+          "plainHttp"
+        ]
       },
       "ImapTestResult": {
         "type": "object",

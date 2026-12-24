@@ -350,8 +350,11 @@ export class Session {
 export type SessionOptions = {
   store: SessionStore;
   secret: string;
-  /** Whether the request reached the proxy over HTTPS; decides the `Secure` attribute. */
-  isSecure: (c: Context) => boolean;
+  /**
+   * Whether the browser is on HTTPS; decides the `Secure` attribute. Null when nothing tells: a new session gets its
+   * cookie without it, a session the browser holds already keeps the cookie it has.
+   */
+  isSecure: (c: Context) => boolean | null;
   now?: () => number;
   /** Restores of a backup (they end every session): a request that met one sends no cookie for a session now gone. */
   replacing?: SessionsReplacing;
@@ -447,6 +450,8 @@ export function sessionMiddleware(
     if (!session.shouldPersist) return;
     const t = now();
     const expiresAt = new Date(t + SESSION_IDLE_MS);
+    const secure = opts.isSecure(c);
+    const held = session.id !== null;
     if (session.id === null) {
       session.id = newSessionId();
       await opts.store.create(session.id, session.data, expiresAt);
@@ -460,6 +465,7 @@ export function sessionMiddleware(
       // It would take the place of the new session the restore has just given this browser.
       if (metRestore?.() && !(await opts.store.get(session.id))) return;
     }
-    c.res.headers.append('Set-Cookie', serializeSessionCookie(session.id, opts.secret, opts.isSecure(c), t));
+    if (secure === null && held) return;
+    c.res.headers.append('Set-Cookie', serializeSessionCookie(session.id, opts.secret, secure === true, t));
   }
 }

@@ -14,6 +14,7 @@ import type { ChatPusher } from './chat/push.ts';
 import type { Rooms } from './chat/rooms.ts';
 import type { DavDiscoveryServices } from './davDiscovery/services.ts';
 import type { DavAccountState } from './health.ts';
+import type { HttpsWatch } from './httpsWatch.ts';
 import type { Outbound } from './mail/outbound.ts';
 import type { OAuthSignIn } from './oauth/service.ts';
 import type { OAuthSettings } from './oauth/settings.ts';
@@ -97,6 +98,8 @@ export type AppDeps = {
   sessions: SessionStore;
   /** Set by createApp: the restore of a backup tells the requests under way that their session may be gone. */
   sessionsReplacing?: SessionsReplacing;
+  /** Set by createApp: what the requests show of the proxy and of plain HTTP, for the administration. */
+  httpsWatch?: HttpsWatch;
   users: UserDirectory;
   bus: EventBus;
   hub: WsHub;

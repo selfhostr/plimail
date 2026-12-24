@@ -5,6 +5,16 @@ export const adx = defineStrings('admin.extra.adx', {
   notConnected: 'Non connecté',
   developers: 'Développeurs',
 
+  https: {
+    title: 'Connexion https',
+    plainHttp: 'Des personnes utilisent Plimail en http',
+    plainHttpHint:
+      'Leur mot de passe peut être lu sur le réseau. Ouvrez l’adresse en https et redirigez le http vers elle.',
+    proxySilent: 'Le proxy ne signale pas le https',
+    proxySilentHint: 'Ajoutez l’en-tête X-Forwarded-Proto à votre proxy.',
+    toFix: 'À corriger',
+  },
+
   /** « Organisations »: the list, and an organisation's own page. */
   orgs: {
     orgs: 'Organisations',

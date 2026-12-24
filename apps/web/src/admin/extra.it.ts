@@ -5,6 +5,16 @@ export const adx: Shape<typeof fr> = {
   notConnected: 'Non connesso',
   developers: 'Sviluppatori',
 
+  https: {
+    title: 'Connessione https',
+    plainHttp: 'Plimail viene usato in http',
+    plainHttpHint:
+      'Le password possono essere lette sulla rete. Aprite l’indirizzo https e reindirizzate http verso di esso.',
+    proxySilent: 'Il proxy non segnala https',
+    proxySilentHint: 'Aggiungete l’header X-Forwarded-Proto al vostro proxy.',
+    toFix: 'Da correggere',
+  },
+
   orgs: {
     orgs: 'Organizzazioni',
     newOrg: 'Nuova organizzazione',

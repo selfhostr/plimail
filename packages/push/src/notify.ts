@@ -8,6 +8,7 @@ import {
   readableSnippet,
 } from './mobile.ts';
 import { type AlertMessage, newMailPayload } from './payload.ts';
+import { retryAfterMs } from './retryAfter.ts';
 import { applyNotifyRules, inQuietHours, NO_RULES, type NotifyRules, type ThreadIds } from './rules.ts';
 import { PushEndpointRefused, type PushSender } from './sender.ts';
 import type { PushStore } from './store.ts';
@@ -151,19 +152,6 @@ export function isKeptRefusal(err: unknown): boolean {
 /** 429 or 5xx: the push service is busy or failing, the subscription may well be fine. */
 const isRetryable = (status: number | undefined) =>
   status !== undefined && (status === 429 || (status >= 500 && status <= 599));
-
-/** `Retry-After` of a web-push error (delta-seconds or an HTTP date), in ms; null when absent or unreadable. */
-export function retryAfterMs(err: unknown, nowMs: number): number | null {
-  const headers = (err as { headers?: Record<string, unknown> })?.headers;
-  if (!headers || typeof headers !== 'object') return null;
-  const raw = Object.entries(headers).find(([k]) => k.toLowerCase() === 'retry-after')?.[1];
-  const value = Array.isArray(raw) ? raw[0] : raw;
-  if (typeof value !== 'string' && typeof value !== 'number') return null;
-  const text = String(value).trim();
-  if (/^\d+$/.test(text)) return Number(text) * 1000;
-  const at = Date.parse(text);
-  return Number.isNaN(at) ? null : Math.max(0, at - nowMs);
-}
 
 /**
  * A browser push with a bounded number of retries on 429 and 5xx, each after the larger of its delay and

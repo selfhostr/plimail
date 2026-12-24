@@ -275,8 +275,8 @@ export function BodyFrame({
         timer = null;
         // The body is laid out once it is parsed: it shows now, not when its last image has come (`load`).
         // A frame that has not loaded keeps its height at 0 for as long as a slow image holds `load` back.
-        markLinks(doc);
         measureRef.current?.();
+        markLinks(doc);
         const view = doc.defaultView;
         if (view && 'ResizeObserver' in view) {
           early.current = new view.ResizeObserver(() => measureRef.current?.());
@@ -302,9 +302,9 @@ export function BodyFrame({
     armedDoc.current = null;
     arm(doc);
     early.current?.disconnect();
-    markLinks(doc);
     setArmed(true);
     measureRef.current?.();
+    markLinks(doc);
     onReady?.();
     const view = doc.defaultView;
     if (view && 'ResizeObserver' in view) {

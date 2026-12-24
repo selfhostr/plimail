@@ -17,6 +17,7 @@ export const SignOutWaiting = lazyRouteComponent(
   () => import('../screens/auth/SignOutWaiting.tsx'),
   'SignOutWaiting',
 );
+export const RestoreScreen = lazyRouteComponent(() => import('../admin/RestoreScreen.tsx'), 'RestoreScreen');
 export const LockScreen = lazyRouteComponent(() => import('../screens/auth/LockScreen.tsx'), 'LockScreen');
 export const CalendarScreen = lazyRouteComponent(
   () => import('../screens/calendar/Calendar.tsx'),
@@ -149,6 +150,7 @@ const all: Lazy[] = [
   { preload: () => reminderNotify().then(() => undefined) },
   LockScreen,
   SignOutWaiting,
+  RestoreScreen,
   ComposeWindow,
   SourceDialog,
   ReminderToasts,

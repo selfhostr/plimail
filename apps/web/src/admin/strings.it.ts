@@ -154,7 +154,10 @@ export const ad: Shape<typeof fr> = {
     user: 'Nome utente',
     pass: 'Password',
     passStored: 'Salvata',
-    passAgain: 'Inserisca di nuovo la password: il server, la porta o l’utente è cambiato.',
+    plainAllow: 'Accetta i server di posta senza cifratura',
+    plainHint:
+      'Per un server della tua rete che non sa cifrare. Per un server su Internet, anche ogni account deve accettarlo: password e posta viaggiano allora in chiaro.',
+    passAgain: 'Inserisci di nuovo la password: il server, la porta o l’utente è cambiato.',
     fromName: 'Nome del mittente',
     fromEmail: 'Indirizzo del mittente',
     fromEmailHint: 'Per impostazione predefinita, il nome utente.',
@@ -241,7 +244,18 @@ export const ad: Shape<typeof fr> = {
     progress: (kind: string, rows: number) => `${kind}: ${rows}`,
     done: (rows: number) => `Ripristino completato: ${rows} element${rows > 1 ? 'i' : 'o'}.`,
     doneNothing: "Niente da ripristinare: il backup corrisponde già allo stato dell'istanza.",
-    doneSignedOut: 'Sei stato disconnesso.',
+    doneSignedOut:
+      'Sei stato disconnesso: il backup non contiene un amministratore con il nome del tuo account. Accedi di nuovo con un account del backup.',
+    runningTitle: 'Ripristino in corso',
+    keepOpen: 'Tieni aperta questa pagina fino alla fine.',
+    elsewhere:
+      'In un’altra scheda è in corso il ripristino di un backup. Questa pagina si ricaricherà da sola alla fine.',
+    lostTitle: 'Nessuna risposta',
+    lost: 'La connessione al server si è interrotta: il ripristino potrebbe essere stato fatto. Continua per vedere lo stato del server.',
+    doneTitle: 'Ripristino completato',
+    doneNothingTitle: 'Niente da ripristinare',
+    doneSignedIn: 'Resti connesso. Gli altri utenti devono accedere di nuovo.',
+    continue: 'Continua',
     reload: "Ricarica l'applicazione",
     signIn: 'Accedi di nuovo',
 
@@ -265,7 +279,7 @@ export const ad: Shape<typeof fr> = {
     },
     warnings: {
       no_secrets:
-        "Senza i segreti: gli account di posta chiederanno la password, la 2FA sarà disattivata e l'accesso SSO interrotto.",
+        "Senza i segreti: gli account di posta chiederanno la password, la 2FA sarà disattivata e l'accesso SSO interrotto. Subito dopo il ripristino avrai cinque minuti per impostare la tua password, poi quelle degli altri, in Utenti.",
       undecryptable_secrets:
         'Alcuni valori non si decifrano con la chiave di questa istanza: sono stati lasciati da parte.',
       passkeys_excluded: 'Le passkey non vengono mai salvate nel backup: ognuno dovrà registrarne di nuove.',
@@ -287,13 +301,13 @@ export const ad: Shape<typeof fr> = {
       scheduled_paused:
         'Gli invii programmati tornano in pausa: alcuni potrebbero essere già partiti. Ognuno sceglie quali inviare ancora.',
       chat_deleted:
-        'I backup non contengono la chat: quella di questa istanza, con tutti i messaggi, sarà eliminata.',
+        'Tutte le conversazioni della Chat saranno eliminate definitivamente: i backup non le contengono.',
       other_version: 'Questo backup proviene da un’altra versione di Plimail.',
     },
     errors: {
       reauth_required: 'Conferma prima la tua identità.',
       means_too_new:
-        'È stato cambiato meno di un’ora fa: non può ancora confermare la sua identità. Usi una passkey più vecchia o riprovi più tardi.',
+        'È stato cambiato meno di un’ora fa: non può ancora confermare la tua identità. Usa una passkey più vecchia o riprova più tardi.',
       job_running: 'Un backup o un ripristino è già in corso. Riprova quando è terminato.',
       weak_passphrase: 'La frase segreta è troppo corta: almeno 12 caratteri.',
       backup_failed: 'Il backup non è riuscito. Non è stato modificato nulla.',

@@ -1367,7 +1367,8 @@ Source: `backend/src/routes/auth.js:1010-1058`
 ## auth.getRecoveryEmail
 
 `GET /api/auth/profile/recovery-email`. Auth: session.
-`200 { "email": string | null, "pendingEmail": string | null }`.
+`200 { "email": string | null, "pendingEmail": string | null, "canSend": boolean }`. `canSend` is false while the server
+has no system email (or sends nothing): nothing would go to the address, so the app does not ask for one.
 
 `email` is the **active** address, the one reset links and sign-in codes go to. `pendingEmail` (new, the
 frontend ignores it) is an address saved through [auth.updateRecoveryEmail](#authupdaterecoveryemail)

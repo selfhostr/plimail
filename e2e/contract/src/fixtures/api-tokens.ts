@@ -1,4 +1,4 @@
-import { asInvited, INVITED_PASSWORD, invitedUser, NO_ID } from './helpers.ts';
+import { asInvited, confirmedAdmin, INVITED_PASSWORD, invitedUser, NO_ID } from './helpers.ts';
 import { type Ctx, defineFixtures } from './types.ts';
 
 /**
@@ -9,7 +9,7 @@ const NEW = 'scopes of the new backend (mail:read...): the old backend has its o
 
 /** Turns the switch of the instance on or off (off on a fresh backend). */
 const setTokens = async (ctx: Ctx, enabled: boolean) => {
-  const res = await ctx.http.patch('/api/admin/settings', { api_tokens_enabled: enabled });
+  const res = await (await confirmedAdmin(ctx)).patch('/api/admin/settings', { api_tokens_enabled: enabled });
   if (res.status !== 200) throw new Error(`admin.updateSettings answered ${res.status}`);
 };
 

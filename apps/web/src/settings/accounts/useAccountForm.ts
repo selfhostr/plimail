@@ -11,7 +11,7 @@ import { api } from '../../app/api.ts';
 import { plainError } from '../../app/plain/plain.ts';
 import { pushedStale } from '../../app/push.ts';
 import { helpProviderOf } from '../../onboarding/providerHelp.ts';
-import { codeOf, statusOf } from './errors.ts';
+import { codeOf, encryptionText, statusOf } from './errors.ts';
 import { type JmapAddress, jmapAddressNeeded } from './jmapAddress.ts';
 import { navigation, type OAuthProvider, oauthStartHref } from './oauthParams.ts';
 import type { Provider } from './ProviderChoice.tsx';
@@ -308,7 +308,10 @@ export function useAccountForm(
         status === 429
           ? { state: 'tooMany' }
           : status === 400 && err instanceof ApiError
-            ? { state: 'invalid', message: scope.why?.(err) ?? plainError(err, a.form.saveError) }
+            ? {
+                state: 'invalid',
+                message: scope.why?.(err) ?? encryptionText(err.message) ?? plainError(err, a.form.saveError),
+              }
             : { state: 'unreachable' };
     }
     setTest(result);
@@ -374,7 +377,7 @@ export function useAccountForm(
       onSaved(acc);
     },
     onError: (err) => {
-      const why = scope.why?.(err);
+      const why = scope.why?.(err) ?? (err instanceof ApiError ? encryptionText(err.message) : null);
       if (passwordMissing(err)) return;
       const needs = jmap && err instanceof ApiError ? jmapAddressNeeded(err.message) : null;
       setSavedNeeds(needs);

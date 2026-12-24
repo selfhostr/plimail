@@ -31,6 +31,8 @@ export const a: Shape<typeof fr> = {
     pinForgotten: 'Accedi di nuovo, poi scegli un nuovo codice PIN.',
     reset:
       'Password modificata. Accedi con quella nuova. Passkey, browser attendibili, app e token API sono stati disconnessi: aggiungi di nuovo le passkey in Impostazioni > Sicurezza.',
+    restored:
+      'È stato ripristinato un backup che non contiene un amministratore con il nome del tuo account. Accedi di nuovo con un account del backup.',
     signedOut: 'Sei uscito.',
     sso: 'Il single sign-on non è disponibile su questo server.',
   },

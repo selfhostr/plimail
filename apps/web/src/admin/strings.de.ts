@@ -156,6 +156,9 @@ export const ad: Shape<typeof fr> = {
     user: 'Benutzername',
     pass: 'Passwort',
     passStored: 'Gespeichert',
+    plainAllow: 'Mailserver ohne Verschlüsselung akzeptieren',
+    plainHint:
+      'Für einen Server in Ihrem eigenen Netz, der nicht verschlüsseln kann. Bei einem Server im Internet muss auch jedes Konto zustimmen: Passwort und E-Mails werden dann im Klartext übertragen.',
     passAgain: 'Geben Sie das Passwort erneut ein: Server, Port oder Benutzer haben sich geändert.',
     fromName: 'Name des Absenders',
     fromEmail: 'Adresse des Absenders',
@@ -244,7 +247,18 @@ export const ad: Shape<typeof fr> = {
     progress: (kind: string, rows: number) => `${kind}: ${rows}`,
     done: (rows: number) => `Wiederherstellung abgeschlossen: ${rows} ${rows > 1 ? 'Einträge' : 'Eintrag'}.`,
     doneNothing: 'Nichts wiederherzustellen: Das Backup entspricht bereits dem Stand der Instanz.',
-    doneSignedOut: 'Sie wurden abgemeldet.',
+    doneSignedOut:
+      'Sie wurden abgemeldet: Das Backup enthält keinen Administrator mit dem Namen Ihres Kontos. Bitte mit einem Konto aus dem Backup erneut anmelden.',
+    runningTitle: 'Wiederherstellung läuft',
+    keepOpen: 'Diese Seite bis zum Ende geöffnet lassen.',
+    elsewhere:
+      'In einem anderen Tab wird ein Backup wiederhergestellt. Diese Seite lädt am Ende von selbst neu.',
+    lostTitle: 'Keine Antwort',
+    lost: 'Die Verbindung zum Server wurde unterbrochen: Die Wiederherstellung ist möglicherweise erfolgt. Fortfahren, um den Stand des Servers zu sehen.',
+    doneTitle: 'Wiederherstellung abgeschlossen',
+    doneNothingTitle: 'Nichts wiederherzustellen',
+    doneSignedIn: 'Sie bleiben angemeldet. Die anderen Benutzer müssen sich erneut anmelden.',
+    continue: 'Fortfahren',
     reload: 'Anwendung neu laden',
     signIn: 'Erneut anmelden',
 
@@ -268,7 +282,7 @@ export const ad: Shape<typeof fr> = {
     },
     warnings: {
       no_secrets:
-        'Ohne Geheimnisse: Die E-Mail-Konten verlangen ihr Passwort, die 2FA wird deaktiviert und die SSO-Anmeldung getrennt.',
+        'Ohne Geheimnisse: Die E-Mail-Konten verlangen ihr Passwort, die 2FA wird deaktiviert und die SSO-Anmeldung getrennt. Direkt nach der Wiederherstellung haben Sie fünf Minuten, um unter Benutzer Ihr Passwort und dann die der anderen festzulegen.',
       undecryptable_secrets:
         'Einige Werte lassen sich mit dem Schlüssel dieser Instanz nicht entschlüsseln: Sie wurden ausgelassen.',
       passkeys_excluded: 'Passkeys werden nie gesichert: Alle müssen neue registrieren.',
@@ -289,8 +303,7 @@ export const ad: Shape<typeof fr> = {
         'Diese Datei stammt aus einer älteren Version: Kontakte, Kalender und die Benutzerliste sind darin ohne Passphrase lesbar. Erstellen Sie nach der Wiederherstellung eine neue Sicherung und löschen Sie diese Datei.',
       scheduled_paused:
         'Geplante E-Mails kommen pausiert zurück: Einige wurden vielleicht schon gesendet. Jede Person entscheidet, welche noch gesendet werden.',
-      chat_deleted:
-        'Backups enthalten den Chat nicht: Der Chat dieser Instanz wird mit allen Nachrichten gelöscht.',
+      chat_deleted: 'Alle Chat-Unterhaltungen werden endgültig gelöscht: Backups enthalten sie nicht.',
       other_version: 'Dieses Backup stammt aus einer anderen Version von Plimail.',
     },
     errors: {

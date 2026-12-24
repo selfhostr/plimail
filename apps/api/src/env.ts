@@ -21,7 +21,7 @@ import type { PasswordVerifier, PgpDirectory } from './pgpDirectory.ts';
 import type { RulesRunner } from './rules/runner.ts';
 import type { SemanticService } from './semantic/service.ts';
 import type { SendServices } from './send/sending.ts';
-import type { Session, SessionStore } from './session.ts';
+import type { Session, SessionStore, SessionsReplacing } from './session.ts';
 import type { SieveConnectOptions } from './sieve/accountSieve.ts';
 import type { SignatureStore } from './signatureStore.ts';
 import type { SystemInfo } from './systemInfo.ts';
@@ -95,6 +95,8 @@ export type AppDeps = {
   /** Rate limits, one-time guards, system email and the user's mail connections (routes/auth.ts and co). */
   auth: AuthServices;
   sessions: SessionStore;
+  /** Set by createApp: the restore of a backup tells the requests under way that their session may be gone. */
+  sessionsReplacing?: SessionsReplacing;
   users: UserDirectory;
   bus: EventBus;
   hub: WsHub;

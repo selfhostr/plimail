@@ -853,6 +853,14 @@ describe('security: recovery address', () => {
     expect(Object.keys(localStorage).some((key) => key.startsWith('plimail.recoveryReminder.'))).toBe(true);
   });
 
+  it('does not remind anyone on a server without a system email: nothing would go there', async () => {
+    security.mailOff = true;
+    await renderApp('/mail');
+    await screen.findByRole('main');
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(screen.queryByRole('region', { name: 'Adresse de secours' })).toBeNull();
+  });
+
   it('does not remind someone who has an address or waits for a link', async () => {
     security.pendingEmail = 'nouvelle@exemple.org';
     await renderApp('/mail');

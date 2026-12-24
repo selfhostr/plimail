@@ -1,13 +1,18 @@
 // The backup page, on the mock server (msw): no real instance is read, written or restored.
-import { screen, waitFor, within } from '@testing-library/react';
+import { route, SessionExpiredError } from '@plimail/client';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { leave, resetRestoring } from '../app/restoring.ts';
 import { adminHandlers, adminMock, resetAdminMocks } from '../mocks/admin.ts';
 import { server } from '../mocks/server.ts';
+import { offlineStore } from '../offline/store.ts';
+import { reportCallError } from '../screens/auth/session.ts';
 import { renderApp } from '../test/renderApp.tsx';
 
 beforeEach(() => {
+  resetRestoring();
   resetAdminMocks();
   server.use(...adminHandlers);
 });
@@ -145,6 +150,8 @@ describe('admin: backup, restore', () => {
     });
     expect(adminMock.restoreCalls[0]?.bytes).toBe(4);
     expect(screen.getByText('Vous restez connecté.')).toBeTruthy();
+    // Alone above the lists, and not one more line among the warnings.
+    expect(screen.getByText(/conversations de la Messagerie seront supprimées/).closest('ul')).toBeNull();
     // Who gets a right back, by name; the data in words, its inner parts left out.
     expect(screen.getByText('Seront administrateurs, et ne le sont pas aujourd’hui : bob.')).toBeTruthy();
     expect(screen.getAllByText('Comptes mail')).toHaveLength(2);
@@ -168,6 +175,7 @@ describe('admin: backup, restore', () => {
     await user.click(screen.getByRole('button', { name: 'Restaurer…' }));
     const d = await screen.findByRole('alertdialog', { name: "Remplacer toute l'instance ?" });
     expect(within(d).getByText(/dont 6 autres utilisateurs/)).toBeTruthy();
+    expect(within(d).getByText(/conversations de la Messagerie seront supprimées/)).toBeTruthy();
     const go = within(d).getByRole('button', { name: 'Remplacer et restaurer' });
     expect(go.hasAttribute('disabled') || go.getAttribute('aria-disabled') === 'true').toBe(true);
     await user.type(within(d).getByLabelText('Tapez « RESTAURER » pour confirmer'), 'restaurer');
@@ -176,14 +184,15 @@ describe('admin: backup, restore', () => {
     await user.clear(within(d).getByLabelText('Tapez « RESTAURER » pour confirmer'));
     await user.type(within(d).getByLabelText('Tapez « RESTAURER » pour confirmer'), 'RESTAURER');
     await user.click(within(d).getByRole('button', { name: 'Remplacer et restaurer' }));
-    expect(await screen.findByText('Restauration terminée : 20 enregistrements.')).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Restauration terminée' })).toBeTruthy();
+    expect(screen.getByText('Restauration terminée : 20 enregistrements.')).toBeTruthy();
     await waitFor(() => expect(adminMock.restoreCalls).toHaveLength(2));
     expect(adminMock.restoreCalls[1]?.query).toEqual({
       mode: 'replace',
       planHash: 'a'.repeat(64),
       confirm: 'wipe',
     });
-    expect(screen.getByRole('button', { name: "Recharger l'application" })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Continuer' })).toBeTruthy();
   });
 
   it('cancelling the confirmation writes nothing', async () => {
@@ -194,5 +203,125 @@ describe('admin: backup, restore', () => {
     await user.click(screen.getByRole('button', { name: 'Restaurer…' }));
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Annuler' }));
     expect(adminMock.restoreCalls).toHaveLength(1);
+  });
+});
+
+describe('admin: a restore holds the tabs of the browser', () => {
+  let left: string[] = [];
+  /** Another tab: what it hears, and what it says. */
+  let other: BroadcastChannel;
+  let heard: string[] = [];
+  beforeEach(() => {
+    left = [];
+    heard = [];
+    vi.spyOn(leave, 'to').mockImplementation((url) => void left.push(url));
+    other = new BroadcastChannel('plimail-restore');
+    other.onmessage = (ev) => heard.push(ev.data);
+    adminMock.confirmedUntil = inFiveMinutes();
+  });
+  afterEach(() => {
+    other.close();
+    vi.restoreAllMocks();
+  });
+
+  /** Up to the restore, which answers when `answer` is called. */
+  async function restoring() {
+    let answer: (res: Response) => void = () => {};
+    const user = await open();
+    await user.upload(screen.getByLabelText('Fichier de sauvegarde'), archive());
+    await user.type(screen.getByLabelText('Phrase secrète de la sauvegarde'), 'a long passphrase');
+    await user.click(screen.getByRole('button', { name: 'Analyser' }));
+    await screen.findByText('Ce que la restauration fera');
+    const reply = new Promise<Response>((resolve) => {
+      answer = resolve;
+    });
+    server.use(http.post('*/api/admin/backup/restore', () => reply));
+    await user.click(screen.getByRole('button', { name: 'Restaurer…' }));
+    const d = await screen.findByRole('alertdialog');
+    await user.type(within(d).getByLabelText('Tapez « RESTAURER » pour confirmer'), 'RESTAURER');
+    await user.click(within(d).getByRole('button', { name: 'Remplacer et restaurer' }));
+    await screen.findByRole('heading', { level: 1, name: 'Restauration en cours' });
+    return { user, answer };
+  }
+  const restored = (signedOut: boolean) =>
+    new HttpResponse(
+      `${JSON.stringify({ ok: true, mode: 'replace', backupId: '0b6f0f6e-6d9b-4c3f-9a53-5b1f2f6a0c11', rows: 20, counts: {}, alreadyRestored: false, signedOut })}\n`,
+      { headers: { 'Content-Type': 'application/x-ndjson' } },
+    ) as unknown as Response;
+  const refusedCall = () =>
+    reportCallError(route('mail.unreadCounts'), new SessionExpiredError('mail.unreadCounts', 401, {}));
+
+  it('keeps the result until « Continuer », whatever the calls of the old session answer', async () => {
+    await offlineStore().put('queries', 'k', { old: 'mail' });
+    const { user, answer } = await restoring();
+    expect(screen.queryByRole('navigation')).toBeNull();
+    await waitFor(() => expect(heard).toContain('running'));
+    let asked = 0;
+    server.use(
+      http.all('*/api/*', () => {
+        asked++;
+        return HttpResponse.json({ error: 'Not authenticated' }, { status: 401 });
+      }),
+    );
+    act(refusedCall);
+    answer(restored(false));
+    await screen.findByRole('heading', { level: 1, name: 'Restauration terminée' });
+    act(refusedCall);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(screen.getByText('Restauration terminée : 20 enregistrements.')).toBeTruthy();
+    expect(asked).toBe(0);
+    expect(left).toEqual([]);
+    await waitFor(() => expect(heard).toContain('restored'));
+    expect(await offlineStore().getAll('queries')).toEqual([]);
+    await user.click(screen.getByRole('button', { name: 'Continuer' }));
+    expect(left).toEqual(['/']);
+  });
+
+  it('says to sign in again, and why, to an administrator the backup does not have', async () => {
+    const { user, answer } = await restoring();
+    answer(restored(true));
+    expect(await screen.findByText(/la sauvegarde ne contient pas d'administrateur/)).toBeTruthy();
+    await waitFor(() => expect(heard).toContain('signedOut'));
+    await user.click(screen.getByRole('button', { name: 'Se reconnecter' }));
+    expect(left).toEqual(['/login?notice=restored']);
+  });
+
+  it('comes back to the page as it was, with the reason, when the server refused', async () => {
+    const { answer } = await restoring();
+    answer(
+      HttpResponse.json({ error: 'changed', code: 'plan_changed' }, { status: 409 }) as unknown as Response,
+    );
+    expect(await screen.findByText(/a changé depuis l'analyse/)).toBeTruthy();
+    expect((screen.getByLabelText('Phrase secrète de la sauvegarde') as HTMLInputElement).value).toBe(
+      'a long passphrase',
+    );
+    expect(screen.getByRole('button', { name: 'Analyser' }).hasAttribute('disabled')).toBe(false);
+    await waitFor(() => expect(heard).toContain('refused'));
+    expect(left).toEqual([]);
+  });
+
+  it('claims nothing when no answer of the server came back', async () => {
+    const { user, answer } = await restoring();
+    answer(new HttpResponse('<html>502</html>', { status: 502 }) as unknown as Response);
+    await screen.findByRole('heading', { level: 1, name: 'Réponse perdue' });
+    await user.click(screen.getByRole('button', { name: 'Continuer' }));
+    expect(left).toEqual(['/']);
+  });
+
+  it('another tab shows nothing of before during the restore, then loads everything again', async () => {
+    await renderApp('/mail');
+    act(() => other.postMessage('running'));
+    await screen.findByText(/dans un autre onglet/);
+    expect(screen.queryByRole('navigation')).toBeNull();
+    // Refused: the app comes back.
+    other.postMessage('refused');
+    await waitFor(() => expect(screen.queryByText(/dans un autre onglet/)).toBeNull());
+    expect(left).toEqual([]);
+    other.postMessage('running');
+    await screen.findByText(/dans un autre onglet/);
+    other.postMessage('restored');
+    await waitFor(() => expect(left).toEqual(['/']));
+    other.postMessage('signedOut');
+    await waitFor(() => expect(left).toEqual(['/', '/login?notice=restored']));
   });
 });

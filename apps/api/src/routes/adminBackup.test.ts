@@ -18,7 +18,6 @@ import { resumeScheduled, type ScheduledContext } from '../send/scheduled.ts';
 import { createTestDb, type TestDb } from '../testing/db.ts';
 import { createTestApp, createTestDeps, jsonOf, loginCookie, type TestDeps } from '../testing.ts';
 import { PgUserDirectory } from '../users.ts';
-import { OWN_SOCKET_CLOSE_MS } from './adminBackup.ts';
 
 const KEY_A = 'aa'.repeat(32);
 const KEY_B = 'bb'.repeat(32);
@@ -557,13 +556,7 @@ describe('admin backup round trip', () => {
     const run = await restore(br, file, `planHash=${plan.planHash}&confirm=wipe`);
     expect(run.status).toBe(200);
     await run.text();
-    // The sockets of the others at once; the admin's own once the browser has its new session, or it would ask who is
-    // signed in with the old one and leave for the sign-in page.
-    expect(closed.mock.calls.map((c) => c[0])).toContain(ids.alice);
-    expect(closed.mock.calls.map((c) => c[0])).not.toContain(ids.admin);
-    await vi.waitFor(() => expect(closed.mock.calls.map((c) => c[0])).toContain(ids.admin), {
-      timeout: OWN_SOCKET_CLOSE_MS + 3_000,
-    });
+    expect(closed.mock.calls.map((c) => c[0])).toEqual(expect.arrayContaining([ids.alice, ids.admin]));
     for (const table of ['push_subscriptions', 'push_subscription_sign_ins', 'messages'])
       expect((await q(`SELECT 1 FROM ${table}`)).rows, table).toHaveLength(0);
     // Only the admin who restored is signed in.
@@ -620,8 +613,25 @@ describe('admin backup round trip', () => {
     const plan = await jsonOf(await restore(br, file, 'dryRun=1'));
     expect(plan.includesSecrets).toBe(false);
     expect(plan.staysSignedIn).toBe(true);
+    // A slow restore: the confirmation it began with is nearly over when it ends.
+    const late = Date.now() + 4 * 60_000;
+    B.deps.auth.now = () => late;
     const run = await restore(br, file, `planHash=${plan.planHash}`);
     expect(run.status).toBe(200);
+    // Nobody has a password any more, so nothing could confirm the administrator: five minutes begin anew, to set
+    // theirs, then the others'.
+    await run.text();
+    const { confirmedUntil } = await jsonOf(await br.call('GET', '/api/admin/backup/reauth'));
+    expect(Date.parse(confirmedUntil)).toBe(late + 5 * 60_000);
+    const people = (await b.pool.query('SELECT id, username FROM users')).rows as {
+      id: string;
+      username: string;
+    }[];
+    for (const { id } of people.sort((x) => (x.username === 'rox' ? -1 : 1)))
+      expect(
+        (await br.json('POST', `/api/admin/users/${id}/password`, { password: 'a-new-password-1' })).status,
+      ).toBe(200);
+    await b.pool.query('UPDATE users SET password_hash = NULL');
     const acc = (await b.pool.query('SELECT auth_pass, sync_error_code FROM email_accounts')).rows[0];
     expect(acc).toEqual({ auth_pass: null, sync_error_code: 'auth_failed' });
     const alice = (

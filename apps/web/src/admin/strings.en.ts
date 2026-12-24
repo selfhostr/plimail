@@ -152,6 +152,9 @@ export const ad: Shape<typeof fr> = {
     user: 'Username',
     pass: 'Password',
     passStored: 'Saved',
+    plainAllow: 'Accept mail servers without encryption',
+    plainHint:
+      'For a server on your own network that cannot encrypt. For a server on the internet, each account must accept it too: its password and mail then travel in clear.',
     passAgain: 'Enter the password again: the server, the port or the user changed.',
     fromName: 'Sender name',
     fromEmail: 'Sender address',
@@ -238,7 +241,17 @@ export const ad: Shape<typeof fr> = {
     progress: (kind: string, rows: number) => `${kind}: ${rows}`,
     done: (rows: number) => `Restore complete: ${rows} record${rows > 1 ? 's' : ''}.`,
     doneNothing: 'Nothing to restore: the backup is already the instance’s current state.',
-    doneSignedOut: 'You have been signed out.',
+    doneSignedOut:
+      "You were signed out: the backup has no administrator with your account's name. Sign in again with an account from the backup.",
+    runningTitle: 'Restoring a backup',
+    keepOpen: 'Keep this page open until it has finished.',
+    elsewhere: 'A backup is being restored in another tab. This page will reload by itself at the end.',
+    lostTitle: 'No answer',
+    lost: 'The connection to the server was cut: the restore may have been made. Continue to see the state of the server.',
+    doneTitle: 'Restore complete',
+    doneNothingTitle: 'Nothing to restore',
+    doneSignedIn: 'You stay signed in. The other users must sign in again.',
+    continue: 'Continue',
     reload: 'Reload the app',
     signIn: 'Sign in again',
 
@@ -262,7 +275,7 @@ export const ad: Shape<typeof fr> = {
     },
     warnings: {
       no_secrets:
-        'Without secrets: mail accounts will ask for their password, 2FA will be turned off and SSO sign-in cut.',
+        'Without secrets: mail accounts will ask for their password, 2FA will be turned off and SSO sign-in cut. Right after the restore, you will have five minutes to set your password, then those of the others, in Users.',
       undecryptable_secrets: 'Some values cannot be decrypted with this instance’s key: they were left out.',
       passkeys_excluded: 'Passkeys are never backed up: everyone will have to register new ones.',
       signed_out: 'You will be signed out after the restore.',
@@ -282,8 +295,7 @@ export const ad: Shape<typeof fr> = {
         'This file comes from an older version: contacts, calendars and the list of users can be read in it without the passphrase. Make a new backup after the restore and delete this file.',
       scheduled_paused:
         'Scheduled sends come back paused: some may already have been sent. Each person chooses which ones still go out.',
-      chat_deleted:
-        'Backups do not hold the chat: the one of this instance, with all its messages, will be deleted.',
+      chat_deleted: 'All Chat conversations will be deleted for good: backups do not contain them.',
       other_version: 'This backup comes from another version of Plimail.',
     },
     errors: {

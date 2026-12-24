@@ -1,4 +1,5 @@
 // The system email page. The server is the mock (msw): no SMTP server is ever contacted, so nothing is sent.
+
 import { screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -134,6 +135,15 @@ describe('admin: system email', () => {
     expect(
       (await screen.findByText(/Le dernier envoi a échoué : ce serveur n’offre pas/)).textContent,
     ).toContain('Accepter les serveurs de mail sans chiffrement');
+  });
+
+  it('accepts mail servers without encryption, or not', async () => {
+    const user = await open();
+    await user.click(
+      await screen.findByRole('switch', { name: 'Accepter les serveurs de mail sans chiffrement' }),
+    );
+    await waitFor(() => expect(adminMock.settings.allow_insecure_tls).toBe('true'));
+    expect(screen.getByText(/chaque compte doit aussi l’accepter/)).toBeTruthy();
   });
 
   it('deletes the configuration only after a confirmation', async () => {

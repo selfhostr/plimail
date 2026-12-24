@@ -156,6 +156,9 @@ export const ad = defineStrings('admin.strings.ad', {
     user: "Nom d'utilisateur",
     pass: 'Mot de passe',
     passStored: 'Enregistré',
+    plainAllow: 'Accepter les serveurs de mail sans chiffrement',
+    plainHint:
+      'Pour un serveur de votre propre réseau qui ne sait pas chiffrer. Pour un serveur sur Internet, chaque compte doit aussi l’accepter : son mot de passe et son courrier circulent alors en clair.',
     passAgain: 'Saisissez de nouveau le mot de passe : le serveur, le port ou l’utilisateur a changé.',
     fromName: "Nom de l'expéditeur",
     fromEmail: "Adresse de l'expéditeur",
@@ -242,7 +245,18 @@ export const ad = defineStrings('admin.strings.ad', {
     progress: (kind: string, rows: number) => `${kind} : ${rows}`,
     done: (rows: number) => `Restauration terminée : ${rows} enregistrement${rows > 1 ? 's' : ''}.`,
     doneNothing: 'Rien à restaurer : la sauvegarde est déjà celle de l’instance.',
-    doneSignedOut: 'Vous avez été déconnecté.',
+    doneSignedOut:
+      "Vous avez été déconnecté : la sauvegarde ne contient pas d'administrateur du nom de votre compte. Reconnectez-vous avec un compte de la sauvegarde.",
+    runningTitle: 'Restauration en cours',
+    keepOpen: 'Gardez cette page ouverte jusqu’à la fin.',
+    elsewhere:
+      'Une sauvegarde est en cours de restauration dans un autre onglet. Cette page se rechargera d’elle-même à la fin.',
+    lostTitle: 'Réponse perdue',
+    lost: 'La connexion au serveur s’est coupée : la restauration a peut-être été faite. Continuez pour voir l’état du serveur.',
+    doneTitle: 'Restauration terminée',
+    doneNothingTitle: 'Rien à restaurer',
+    doneSignedIn: 'Vous restez connecté. Les autres utilisateurs doivent se reconnecter.',
+    continue: 'Continuer',
     reload: "Recharger l'application",
     signIn: 'Se reconnecter',
 
@@ -266,7 +280,7 @@ export const ad = defineStrings('admin.strings.ad', {
     } as Record<string, string>,
     warnings: {
       no_secrets:
-        'Sans secrets : les comptes mail demanderont leur mot de passe, la 2FA sera désactivée et la connexion SSO coupée.',
+        'Sans secrets : les comptes mail demanderont leur mot de passe, la 2FA sera désactivée et la connexion SSO coupée. Juste après la restauration, vous aurez cinq minutes pour définir votre mot de passe, puis ceux des autres, dans Utilisateurs.',
       undecryptable_secrets:
         'Des valeurs ne se déchiffrent pas avec la clé de cette instance : elles ont été laissées de côté.',
       passkeys_excluded:
@@ -289,7 +303,7 @@ export const ad = defineStrings('admin.strings.ad', {
       scheduled_paused:
         'Les envois programmés reviennent en pause : certains sont peut-être déjà partis. Chacun choisit ceux qui partent encore.',
       chat_deleted:
-        'Les sauvegardes ne contiennent pas le chat : celui de cette instance, avec tous ses messages, sera supprimé.',
+        'Toutes les conversations de la Messagerie seront supprimées définitivement : les sauvegardes ne les contiennent pas.',
       other_version: "Cette sauvegarde vient d'une autre version de Plimail.",
     } as Record<string, string>,
     errors: {

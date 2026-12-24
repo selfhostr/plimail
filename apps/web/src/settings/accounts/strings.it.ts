@@ -151,6 +151,10 @@ export const a: Shape<typeof fr> = {
     oauth_app_config:
       'L’applicazione di accesso del server è configurata male. Avvisa il suo amministratore.',
     auth_failed: 'Credenziali rifiutate. Controlla nome utente e password.',
+    no_encryption:
+      'Questo server non sa cifrare: la password non è stata inviata. Prova la sua porta SSL (993 per ricevere, 465 per inviare). Se non ne ha, un amministratore di Plimail deve prima accettare i server senza cifratura (Amministrazione, Email automatiche); poi seleziona «Non verificare il certificato del server».',
+    insecure_off:
+      'Un amministratore di Plimail deve prima accettare i server senza cifratura o senza certificato valido (Amministrazione, Email automatiche).',
     connection: 'Impossibile raggiungere il server. Controlla host, porta e cifratura.',
   },
   form: {

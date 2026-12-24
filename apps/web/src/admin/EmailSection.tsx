@@ -1,4 +1,5 @@
 import { type FormEvent, useEffect, useState } from 'react';
+import { Toggle } from '../settings/Controls.tsx';
 import {
   ConfirmDialog,
   ErrorText,
@@ -17,6 +18,8 @@ import { useIdentity } from './person/identity.tsx';
 import {
   errorText,
   isForbidden,
+  useAdminSettings,
+  useAllowPlainServers,
   useDeleteSystemEmail,
   useSaveSystemEmail,
   useSystemEmail,
@@ -47,7 +50,7 @@ function SmtpForm({
   const { guard, dialog } = useIdentity();
   const save = useSaveSystemEmail(guard);
   const test = useTestSystemEmail();
-  const remove = useDeleteSystemEmail();
+  const remove = useDeleteSystemEmail(guard);
   const [host, setHost] = useState(config?.host ?? '');
   const [port, setPort] = useState(String(config?.port ?? DEFAULT_PORT));
   const [user, setUser] = useState(config?.user ?? '');
@@ -200,6 +203,29 @@ function SmtpForm({
   );
 }
 
+/** For every mail server Plimail connects to, not only this one. */
+function PlainServers() {
+  const settings = useAdminSettings();
+  const { guard, dialog } = useIdentity();
+  const save = useAllowPlainServers(guard);
+  if (!settings.data) return settings.isPending ? <Loading /> : null;
+  return (
+    <>
+      <Setting label={e.plainAllow} hint={e.plainHint}>
+        {(aria) => (
+          <Toggle
+            {...aria}
+            checked={save.isPending ? save.variables : settings.data.settings.allow_insecure_tls === 'true'}
+            onChange={(on) => save.mutate(on)}
+          />
+        )}
+      </Setting>
+      {save.isError && <ErrorText>{errorText(save.error)}</ErrorText>}
+      {dialog}
+    </>
+  );
+}
+
 export function EmailSection({ onForbidden }: { onForbidden: () => void }) {
   const mail = useSystemEmail();
   useEffect(() => {
@@ -222,6 +248,9 @@ export function EmailSection({ onForbidden }: { onForbidden: () => void }) {
             failure={mail.data.lastFailure ?? null}
           />
         )}
+      </Group>
+      <Group title={e.plainAllow} bare wide>
+        <PlainServers />
       </Group>
     </Grid>
   );

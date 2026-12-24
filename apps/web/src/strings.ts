@@ -1353,6 +1353,10 @@ export const t = defineStrings('shell', {
       title: 'Port fermé',
       hint: 'Le serveur est là mais refuse ce port. Les ports usuels : 993 avec SSL, 143 avec STARTTLS. Sur Proton Bridge, c’est 1143 avec STARTTLS et Bridge doit tourner.',
     },
+    no_encryption: {
+      title: 'Serveur sans chiffrement',
+      hint: 'Ce serveur ne sait pas chiffrer : le mot de passe n’a pas été envoyé. Essayez son port SSL (993 pour recevoir, 465 pour envoyer). S’il n’en a pas, un administrateur de Plimail doit d’abord accepter les serveurs sans chiffrement (Administration, Mails automatiques) ; cochez ensuite « Ne pas vérifier le certificat du serveur ».',
+    },
     tls_mismatch: {
       title: 'Port et chiffrement incompatibles',
       hint: 'Le serveur n’a pas compris la connexion sécurisée. Le port 993 va avec SSL, le port 143 avec STARTTLS : change l’un des deux dans les réglages du serveur.',

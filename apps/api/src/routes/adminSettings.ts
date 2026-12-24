@@ -54,6 +54,20 @@ function inviteMail(link: string, days: number) {
   };
 }
 
+/** The settings that decide who gets in and how the servers are reached: a session alone does not change them. */
+const CONFIRMED_SETTINGS = [
+  'registration_open',
+  'api_tokens_enabled',
+  'internal_auth_disabled',
+  'auth_max_attempts',
+  'auth_window_minutes',
+  'allow_private_hosts',
+  'allow_insecure_tls',
+  'allow_nonstandard_ports',
+  'mfa_enforcement',
+  'mfa_device_trust',
+];
+
 /** The `emailError` the admin page shows when the invite mail fails. */
 export function inviteEmailError(message: string): string {
   return /ECONNREFUSED|ENOTFOUND|ETIMEDOUT|authentication|535|reject/i.test(message)
@@ -108,6 +122,11 @@ export function registerAdminSettingsRoutes(api: Api): void {
     loose(R['admin.updateSettings']),
     async (c, { body }) => {
       const b = body;
+      // Before the first key is saved: they are saved one by one.
+      if (CONFIRMED_SETTINGS.some((key) => b[key] !== undefined && b[key] !== null)) {
+        const unconfirmed = unconfirmedAdmin(c);
+        if (unconfirmed) return unconfirmed;
+      }
       const flag = async (key: string) => {
         if (typeof b[key] === 'boolean') await upsert(key, b[key] ? 'true' : 'false');
       };
@@ -345,8 +364,9 @@ export function registerAdminSettingsRoutes(api: Api): void {
       const pass = typeof body.pass === 'string' ? body.pass : '';
       const keep = !pass || pass === PASSWORD_PLACEHOLDER;
       const port = Number.parseInt(str(body.port), 10) || 587;
-      const tls = str(body.tls) || 'STARTTLS';
       const previous = (await storedSystemEmail()).cfg;
+      // The form has no such field: what an older version stored stays, and is no change of server.
+      const tls = str(body.tls) || previous?.tls || 'STARTTLS';
       const stored = keep ? previous : null;
       // The stored password only ever goes where it was typed for: another server, user or encryption asks for it.
       if (
@@ -410,6 +430,8 @@ export function registerAdminSettingsRoutes(api: Api): void {
   api.route(
     R['admin.deleteSystemEmail'],
     async (c) => {
+      const unconfirmed = unconfirmedAdmin(c);
+      if (unconfirmed) return unconfirmed;
       await deps.db.deleteFrom('system_settings').where('key', '=', 'system_email_config').execute();
       deps.auth.mailer.clearFailure?.();
       await audit(c, 'admin_system_email_delete');

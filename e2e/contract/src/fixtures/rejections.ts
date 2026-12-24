@@ -187,7 +187,6 @@ const more: Record<string, readonly Rejection[]> = {
   'mail.syncNow': [{ name: 'malformed account', status: 400, body: { accountId: 'not-an-id' } }],
   'mail.syncFolders': [{ name: 'malformed account', status: 400, body: { accountId: 'not-an-id' } }],
   'auth.login': [{ name: 'no credentials', status: 400, body: { username: '', password: '' } }],
-  'admin.updateSettings': [{ name: 'out of range', status: 400, body: { auth_max_attempts: -5 } }],
   'passkeys.registrationOptions': [{ name: 'no password', status: 400, body: { password: '' } }],
   'totp.disable': [
     {

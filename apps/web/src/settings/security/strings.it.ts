@@ -83,7 +83,7 @@ export const sec: Shape<typeof fr> = {
     confirm: 'Usa una passkey',
     confirmFailed: 'Questa passkey non è stata accettata.',
     tooNew:
-      'È stato cambiato meno di un’ora fa: non può ancora confermare la sua identità. Usi una passkey più vecchia o riprovi più tardi.',
+      'È stato cambiato meno di un’ora fa: non può ancora confermare la tua identità. Usa una passkey più vecchia o riprova più tardi.',
     add: 'Aggiungi',
     listLabel: 'Passkey',
     menu: (name: string) => name,
@@ -280,7 +280,7 @@ export const sec: Shape<typeof fr> = {
       limit: 'Hai raggiunto il numero massimo di token. Revocane uno.',
       tokens_off: 'I token sono stati disattivati su questo server.',
       means_too_new:
-        'È stato cambiato meno di un’ora fa: non può ancora confermare la sua identità. Usi una passkey più vecchia o riprovi più tardi.',
+        'È stato cambiato meno di un’ora fa: non può ancora confermare la tua identità. Usa una passkey più vecchia o riprova più tardi.',
       sign_in_changed: 'Le impostazioni di accesso sono cambiate nel frattempo. Riprova.',
       rate_limited: 'Troppi tentativi. Riprova più tardi.',
       other: 'Impossibile creare il token. Riprova tra un attimo.',

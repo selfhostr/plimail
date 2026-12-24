@@ -122,6 +122,50 @@ describe('security notices', () => {
     expect(mails(ann.name)).toEqual(['A security change on your Plimail account']);
   });
 
+  it('tells two-factor turned on during a sign-in, on the web and in an app', async () => {
+    await q(`INSERT INTO system_settings (key, value) VALUES ('mfa_enforcement', 'required')
+             ON CONFLICT (key) DO UPDATE SET value = 'required'`);
+    // No recovery address, so the sign-in asks for an authenticator and not for an emailed code.
+    const [web, phone] = [await user(), await user()];
+    await q('UPDATE users SET recovery_email = NULL');
+    let cookie = '';
+    const post = async (path: string, body: object, method = 'POST') => {
+      const res = await app.request(path, {
+        method,
+        headers: { 'X-Requested-With': 'Plimail', 'Content-Type': 'application/json', Cookie: cookie },
+        ...(method === 'GET' ? {} : { body: JSON.stringify(body) }),
+      });
+      const set = res.headers.getSetCookie().find((c) => c.startsWith('connect.sid='));
+      if (set) cookie = set.split(';')[0] as string;
+      // biome-ignore lint/suspicious/noExplicitAny: read loosely
+      return (await res.json()) as any;
+    };
+    await post('/api/auth/login', { username: web.name, password: PASSWORD });
+    const setup = await post('/api/auth/2fa/enrollment/setup', {}, 'GET');
+    const done = await post('/api/auth/2fa/enrollment/enable', {
+      code: await generate({ secret: setup.secret }),
+    });
+    expect(done.recoveryCodes).toHaveLength(10);
+    cookie = '';
+    const first = await post('/api/auth/device-login', {
+      username: phone.name,
+      password: PASSWORD,
+      deviceName: 'Pixel',
+      platform: 'android',
+    });
+    const { enrollmentToken } = first;
+    const { secret } = await post('/api/auth/device-login/enrollment/setup', { enrollmentToken });
+    const enrolled = await post('/api/auth/device-login/enrollment/enable', {
+      enrollmentToken,
+      code: await generate({ secret }),
+    });
+    expect(enrolled.recoveryCodes, JSON.stringify(enrolled)).toHaveLength(10);
+    await backgroundIdle();
+    expect(await told(web.id)).toEqual(['totp_enabled']);
+    expect(await told(phone.id)).toEqual(['totp_enabled']);
+    await q("UPDATE system_settings SET value = 'off' WHERE key = 'mfa_enforcement'");
+  });
+
   it('tells two-factor turned on and off, and forgets the trusted browsers both times', async () => {
     const ann = await user();
     await trust(ann.id);
@@ -226,6 +270,7 @@ describe('what still acts for the user', () => {
         expect(r.status).toBe(200);
       } else {
         const root = await user({ admin: true });
+        await root.call('POST', '/api/admin/backup/confirm', { password: PASSWORD });
         expect((await root.call('POST', `/api/admin/users/${ann.id}/sessions/revoke`)).status).toBe(200);
       }
       expect(await told(ann.id)).toContain('still_acting');

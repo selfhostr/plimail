@@ -5,6 +5,7 @@ import {
   MemorySessionStore,
   SESSION_IDLE_MS,
   type Session,
+  SessionsReplacing,
   sessionIdFromCookieHeader,
   sessionMiddleware,
   signSessionId,
@@ -100,6 +101,42 @@ describe('session middleware', () => {
     expect(res.headers.get('set-cookie')).toBeNull();
     expect(store.sessions.size).toBe(0);
     expect(await (await app.request('/read', { headers: { cookie } })).json()).toEqual({});
+  });
+
+  it('gives back no cookie of a session that a restore ended while the request ran', async () => {
+    const replacing = new SessionsReplacing();
+    const store = new MemorySessionStore();
+    const app = new Hono<{ Variables: { session: Session } }>();
+    let ran = () => {};
+    let running = new Promise<void>(() => {});
+    app.use('*', sessionMiddleware({ store, secret: SECRET, isSecure: () => false, replacing }));
+    app.get('/slow', async (c) => {
+      ran();
+      await running;
+      return c.text('ok');
+    });
+    const headers = { cookie: `connect.sid=${encodeURIComponent(signSessionId('old', SECRET))}` };
+    for (const [restored, sent] of [
+      [true, false],
+      [false, true],
+    ] as const) {
+      await store.create('old', { userId: 'u1' }, new Date(Date.now() + SESSION_IDLE_MS));
+      let go = () => {};
+      running = new Promise((resolve) => {
+        go = resolve;
+      });
+      const started = new Promise<void>((resolve) => {
+        ran = resolve;
+      });
+      const answer = app.request('/slow', { headers });
+      await started;
+      // The restore, or one that failed and left the session as it was.
+      await replacing.during(async () => {
+        if (restored) await store.destroy('old');
+      });
+      go();
+      expect((await answer).headers.has('set-cookie')).toBe(sent);
+    }
   });
 
   it('ignores a cookie whose signature is wrong', async () => {

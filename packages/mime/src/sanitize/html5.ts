@@ -41,36 +41,29 @@ function hasMoreMarkupThan(html: string, limit: number): boolean {
   return false;
 }
 
-const RAW_TEXT = /<(script|style|title|textarea|noscript)(?=[\s/>])/iy;
+const HIDDEN = /<(?:!--|(script|style|title|textarea|noscript)(?=[\s/>]))/gi;
 
 // Drops comments and the elements whose content a browser never shows as text, in one forward
 // pass: each search resumes where the last stopped, and an unclosed one drops the rest.
 function withoutHidden(html: string): string {
   const parts: string[] = [];
   let from = 0;
-  for (let i = html.indexOf('<'); i !== -1; ) {
-    let end = -2;
-    if (html.startsWith('<!--', i)) {
-      end = html.indexOf('-->', i + 4);
+  HIDDEN.lastIndex = 0;
+  for (let open = HIDDEN.exec(html); open; open = HIDDEN.exec(html)) {
+    let end: number;
+    if (open[1] === undefined) {
+      end = html.indexOf('-->', open.index + 4);
       end = end === -1 ? html.length : end + 3;
     } else {
-      RAW_TEXT.lastIndex = i;
-      const open = RAW_TEXT.exec(html);
-      if (open) {
-        const close = new RegExp(`</${open[1]}(?=[\\s/>])`, 'gi');
-        close.lastIndex = i + open[0].length;
-        const found = close.exec(html);
-        const gt = found ? html.indexOf('>', found.index) : -1;
-        end = gt === -1 ? html.length : gt + 1;
-      }
+      const close = new RegExp(`</${open[1]}(?=[\\s/>])`, 'gi');
+      close.lastIndex = open.index + open[0].length;
+      const found = close.exec(html);
+      const gt = found ? html.indexOf('>', found.index) : -1;
+      end = gt === -1 ? html.length : gt + 1;
     }
-    if (end === -2) {
-      i = html.indexOf('<', i + 1);
-      continue;
-    }
-    parts.push(html.slice(from, i), ' ');
+    parts.push(html.slice(from, open.index), ' ');
     from = end;
-    i = html.indexOf('<', end);
+    HIDDEN.lastIndex = end;
   }
   parts.push(html.slice(from));
   return parts.join('');
@@ -88,8 +81,9 @@ export function toBrowserTree(html: string, warn: (message: string) => void): st
   if (!html) return html;
   if (hasMoreMarkupThan(html, MAX_MARKUP)) {
     warn('sanitizeEmail: too much markup, keeping the text only');
-    // A space for each stray "<": millions of entities would cost as much as the tags did.
-    return textOnly(html, ' ');
+    // A space for each stray "<", and one for each run: millions of entities, or of spaces, would cost as much as the
+    // tags did in what reads the text next.
+    return textOnly(html, ' ').replace(/ {2,}/g, ' ');
   }
   const tagHeavy = moreStartTagsThan(html, MAX_UNPARSED_TAGS);
   if (html.length > MAX_LENGTH && !tagHeavy) return html;

@@ -98,10 +98,10 @@ import Testing
 
     private func reading(
         eligible: Bool = true, micOpen: Bool = false, sent: UInt64 = 0, cameraOn: Bool = false, cameraSent: UInt64 = 0,
-        remote: Int = 0, received: UInt64 = 0, serverMuted: Bool = false, serverCameraOff: Bool = false
+        remote: Int = 0, received: UInt64 = 0, serverMuted: Bool = false
     ) -> R {
         R(eligible: eligible, micOpen: micOpen, micSent: sent, cameraOn: cameraOn, cameraSent: cameraSent, remoteTracks: remote,
-            remoteReceived: received, serverMuted: serverMuted, serverCameraOff: serverCameraOff)
+            remoteReceived: received, serverMuted: serverMuted)
     }
 
     /// Reads once a second from `from` to `to` (a new connection made at `from`); the seconds and verdicts that are a repair or a give-up.
@@ -116,6 +116,25 @@ import Testing
     }
 
     private func seconds(_ list: [(Int, V)]) -> [Int] { list.map { $0.0 } }
+
+    /// Like `run`, with the call reading the server's list when the detector asks: `listOff(t)` is what it finds. Returns the
+    /// repairs and the seconds at which the list was read.
+    private func runCamera(
+        _ d: inout StuckCallDetector, from: Int = 0, to: Int, listOff: (Int) -> Bool, _ make: (Int) -> R
+    ) -> (repairs: [(Int, V)], reads: [Int]) {
+        d.connected(at: from * 1000)
+        var out: [(Int, V)] = []
+        var reads: [Int] = []
+        for t in from...to {
+            let v = d.check(make(t), now: t * 1000)
+            if v == .repair || v == .giveUp { out.append((t, v)) }
+            if d.wantsCameraList {
+                reads.append(t)
+                d.cameraListRead(off: listOff(t), startedAt: t * 1000)
+            }
+        }
+        return (out, reads)
+    }
 
     @Test func anOpenMicrophoneThatSendsIsHealthy() {
         var d = StuckCallDetector()
@@ -169,26 +188,56 @@ import Testing
     }
 
     @Test func cameraOnly() {
-        // Microphone closed, camera on, and the answer was lost: the server shows no camera.
+        // Microphone closed, camera on, and the answer was lost: the server shows no camera. The list is asked for at 10 s and
+        // again 3 s later, then the repair.
         var d = StuckCallDetector()
-        #expect(seconds(run(&d, to: 15) { _ in reading(cameraOn: true, cameraSent: 50, serverCameraOff: true) }) == [10])
-        // The same silence with the server showing the camera (a video nobody watches, dynacast): nothing, for minutes.
+        let found = runCamera(&d, to: 20, listOff: { _ in true }) { _ in reading(cameraOn: true, cameraSent: 50) }
+        #expect(found.reads == [10, 13])
+        #expect(seconds(found.repairs) == [14])
+        // The same silence with the server showing the camera (a video nobody watches, dynacast): nothing, and the list is
+        // not polled more than once a pair per 30 s.
         var quiet = StuckCallDetector()
-        #expect(run(&quiet, to: 600) { _ in reading(cameraOn: true, cameraSent: 50, serverCameraOff: false) }.isEmpty)
-        // A camera that sends is healthy.
+        let healthy = runCamera(&quiet, to: 600, listOff: { _ in false }) { _ in reading(cameraOn: true, cameraSent: 50) }
+        #expect(healthy.repairs.isEmpty)
+        #expect(healthy.reads.count <= 20 && healthy.reads.first == 10, "\(healthy.reads.count) reads")
+        for (a, b) in zip(healthy.reads, healthy.reads.dropFirst()) { #expect(b - a >= 30) }
+        // A camera that sends is healthy, and is never asked about.
         var sending = StuckCallDetector()
-        #expect(run(&sending, to: 600) { t in reading(cameraOn: true, cameraSent: UInt64(t) * 5, serverCameraOff: true) }.isEmpty)
+        let live = runCamera(&sending, to: 600, listOff: { _ in true }) { t in reading(cameraOn: true, cameraSent: UInt64(t) * 5) }
+        #expect(live.repairs.isEmpty && live.reads.isEmpty)
     }
 
     @Test func cameraOnAndUnwatchedAloneInTheRoom() {
         var d = StuckCallDetector()
-        #expect(run(&d, to: 600) { _ in reading(cameraOn: true, cameraSent: 0, remote: 0) }.isEmpty)
-        // One reading of the server's list saying off is not two in a row.
+        let alone = runCamera(&d, to: 600, listOff: { _ in false }) { _ in reading(cameraOn: true, cameraSent: 0, remote: 0) }
+        #expect(alone.repairs.isEmpty)
+        // One read saying off, then the list shows the camera again: not two in a row.
         var once = StuckCallDetector()
-        #expect(run(&once, to: 600) { t in reading(cameraOn: true, cameraSent: 0, serverCameraOff: t == 20) }.isEmpty)
-        // A list that said off before the camera was turned on counts from the turn on, not before.
-        var late = StuckCallDetector()
-        #expect(run(&late, to: 40) { t in reading(cameraOn: t >= 20, cameraSent: 0, serverCameraOff: t == 20) }.isEmpty)
+        #expect(runCamera(&once, to: 600, listOff: { t in t == 10 }) { _ in reading(cameraOn: true, cameraSent: 0) }.repairs.isEmpty)
+    }
+
+    @Test func theCameraListIsReadAfterTheCameraWasTurnedOnAndTwoReadsAreThreeSecondsApart() {
+        var d = StuckCallDetector()
+        d.connected(at: 0)
+        // The camera is turned on at 20 s: a read that began at 5 s says nothing about it.
+        for t in 0...19 { _ = d.check(reading(micOpen: true, sent: UInt64(t)), now: t * 1000) }
+        d.cameraListRead(off: true, startedAt: 19_000)
+        for t in 20...29 { _ = d.check(reading(micOpen: true, sent: UInt64(t), cameraOn: true, cameraSent: 0), now: t * 1000) }
+        d.cameraListRead(off: true, startedAt: 10_000)
+        d.cameraListRead(off: true, startedAt: 10_030)
+        #expect(d.check(reading(micOpen: true, sent: 30, cameraOn: true, cameraSent: 0), now: 30_000) == .clear)
+        // Two reads 30 ms apart count as one: no repair for a camera alone either.
+        var c = StuckCallDetector()
+        c.connected(at: 0)
+        var repairs = 0
+        for t in 0...40 {
+            if c.check(reading(cameraOn: true, cameraSent: 0), now: t * 1000) == .repair { repairs += 1 }
+            if t == 12 {
+                c.cameraListRead(off: true, startedAt: 12_000)
+                c.cameraListRead(off: true, startedAt: 12_030)
+            }
+        }
+        #expect(repairs == 0)
     }
 
     @Test func allClosedForMinutes() {
@@ -258,6 +307,32 @@ import Testing
         #expect(e.check(reading(micOpen: false, sent: 7, remote: 1, received: 50), now: 41_000) == .clear)
     }
 
+    @Test func closingWhatWeFailedToSendStartsTheCountOverSoOpeningAgainIsJudged() {
+        var d = StuckCallDetector()
+        d.connected(at: 0)
+        var t = 0
+        var gaveUp = false
+        while t < 60 {
+            t += 1
+            let v = d.check(reading(micOpen: true, sent: 100), now: t * 1000)
+            if v == .repair { d.connected(at: t * 1000) }
+            if v == .giveUp { gaveUp = true }
+        }
+        #expect(gaveUp)
+        // The user closes the microphone: the notice goes, and the count with it.
+        t += 1
+        #expect(d.check(reading(micOpen: false, sent: 100), now: t * 1000) == .clear)
+        #expect(d.attempt == 0)
+        // Opening it again, still stuck: judged anew, repaired again.
+        var verdicts: [V] = []
+        for _ in 0..<15 {
+            t += 1
+            let v = d.check(reading(micOpen: true, sent: 100), now: t * 1000)
+            if v == .repair || v == .giveUp { verdicts.append(v) }
+        }
+        #expect(verdicts == [.repair])
+    }
+
     @Test func notEligibleMeansNotJudgedAndTheWindowStartsOver() {
         var d = StuckCallDetector()
         d.connected(at: 0)
@@ -291,6 +366,7 @@ import Testing
         var online = true
         var serverMuted = false
         var serverCamera = true
+        var listReads = 0
         var joins = 0
         var date = Date(timeIntervalSince1970: 1_000_000)
         var presence: [Bool] = []
@@ -314,8 +390,12 @@ import Testing
                 return grant
             },
             askMicrophone: { allowMicrophone },
+            readRooms: {
+                box.listReads += 1
+                return [ChatRoom(id: "r1", name: "Cafe", participants: [ChatRoomParticipant(identity: "me", name: "Moi", camera: box.serverCamera)])]
+            },
             announceDeafened: { _, deafened in box.presence.append(deafened) },
-            isOnline: { box.online }, serverSaysMuted: { box.serverMuted }, serverSaysCamera: { box.serverCamera })
+            isOnline: { box.online }, serverSaysMuted: { box.serverMuted })
         controller.healthPeriod = nil
         controller.now = { box.date }
         controller.pause = { _ in }
@@ -435,9 +515,10 @@ import Testing
         // Alone and unwatched, the server still lists the camera: nothing sends, nothing is wrong.
         for _ in 0..<120 { await tick(controller, box, health: health(sent: 0, camera: 40), media: media) }
         #expect(connects(media) == 1)
-        // The server's list shows none, twice in a row and more: the answer was lost.
+        #expect(box.listReads <= 5, "the list is not polled by a healthy call: \(box.listReads) reads")
+        // The server's list shows none, read twice a few seconds apart: the answer was lost.
         box.serverCamera = false
-        for _ in 0..<5 { await tick(controller, box, health: health(sent: 0, camera: 40), media: media) }
+        for _ in 0..<20 { await tick(controller, box, health: health(sent: 0, camera: 40), media: media) }
         #expect(connects(media) == 2)
         #expect(controller.state.cameraEnabled, "the camera comes back with the new connection")
     }
@@ -509,6 +590,19 @@ import Testing
         #expect(controller.state.notice == .stuck)
         await tick(controller, box, health: health(sent: 103, remote: 1, received: 2_000), media: media)
         #expect(controller.state.notice == nil)
+    }
+
+    @Test func openingTheMicrophoneAgainAfterTheNoticeIsJudgedAnew() async {
+        let (controller, media, box) = await started()
+        for _ in 0..<60 { await tick(controller, box, health: health(sent: 100), media: media) }
+        #expect(controller.state.notice == .stuck && connects(media) == 3)
+        await controller.toggleMicrophone()
+        await tick(controller, box, health: health(sent: 100), media: media)
+        #expect(controller.state.notice == nil)
+        await controller.toggleMicrophone()
+        #expect(controller.state.micEnabled)
+        for _ in 0..<14 { await tick(controller, box, health: health(sent: 100), media: media) }
+        #expect(connects(media) == 4, "repaired again, not mute for good")
     }
 
     @Test func theNoticeLeavesWhenTheUserClosesTheMicrophoneAndOnLeaving() async {

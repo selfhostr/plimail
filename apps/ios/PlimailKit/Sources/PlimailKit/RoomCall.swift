@@ -367,7 +367,7 @@ public final class RoomCallController {
     private let announceDeafened: (@Sendable (String, Bool) async throws -> Void)?
     private let isOnline: @MainActor () -> Bool
     private let serverSaysMuted: @MainActor () -> Bool
-    private let serverSaysCamera: @MainActor () -> Bool
+    private var cameraListInFlight = false
     private var stuck = StuckCallDetector()
     private var video = VideoWatchdog()
     private var healthTask: Task<Void, Never>?
@@ -425,7 +425,6 @@ public final class RoomCallController {
     ///   - announceDeafened: `chat.roomPresence` for a room id and whether the sound is off.
     ///   - isOnline: the phone has a network (a call is never judged stuck without one).
     ///   - serverSaysMuted: the room list says the user is muted (confirms a stuck microphone sooner).
-    ///   - serverSaysCamera: the room list shows a camera for the user (its absence confirms a stuck camera sooner).
     public init(
         volumes: [String: Double] = [:], noiseReduction: Bool = true, makeMedia: @escaping @MainActor () -> any CallMedia,
         join: @escaping @Sendable (String) async throws -> ChatRoomJoin,
@@ -434,10 +433,8 @@ public final class RoomCallController {
         askCamera: @escaping @MainActor () async -> Bool = { true },
         announceDeafened: (@Sendable (String, Bool) async throws -> Void)? = nil,
         isOnline: @escaping @MainActor () -> Bool = { true },
-        serverSaysMuted: @escaping @MainActor () -> Bool = { false },
-        serverSaysCamera: @escaping @MainActor () -> Bool = { true }
+        serverSaysMuted: @escaping @MainActor () -> Bool = { false }
     ) {
-        self.serverSaysCamera = serverSaysCamera
         self.isOnline = isOnline
         self.serverSaysMuted = serverSaysMuted
         self.announceDeafened = announceDeafened
@@ -829,8 +826,7 @@ public final class RoomCallController {
             StuckCallDetector.Reading(
                 eligible: reading != nil, micOpen: micOpen, micSent: reading?.micSent ?? 0, cameraOn: cameraOn,
                 cameraSent: reading?.cameraSent ?? 0, remoteTracks: reading?.remoteMics ?? 0,
-                remoteReceived: reading?.remoteReceived ?? 0, serverMuted: serverSaysMuted(),
-                serverCameraOff: cameraOn && !serverSaysCamera()),
+                remoteReceived: reading?.remoteReceived ?? 0, serverMuted: serverSaysMuted()),
             now: ms)
         switch verdict {
         case .none: break
@@ -844,6 +840,7 @@ public final class RoomCallController {
         case .giveUp:
             state.notice = .stuck
         }
+        if stuck.wantsCameraList { readCameraList(attempt: mine, startedAt: ms) }
         guard let reading else { return }
         for sample in reading.videos {
             if case .resubscribe = video.check(sample, now: ms) {
@@ -851,6 +848,22 @@ public final class RoomCallController {
             }
         }
         video.retain(Set(reading.videos.map(\.key)))
+    }
+
+    /// Asks for the room list itself (`readRooms`) to see whether the server shows the user's camera: no event brings it when
+    /// the answer was lost. One read at a time; the detector says when, and how the answer counts.
+    private func readCameraList(attempt mine: Int, startedAt: Int) {
+        guard let readRooms, !cameraListInFlight else { return }
+        cameraListInFlight = true
+        Task { [weak self] in
+            let rooms = try? await readRooms()
+            guard let self else { return }
+            self.cameraListInFlight = false
+            guard mine == self.attempt, self.state.isActive, let roomId = self.state.roomId, let who = self.state.me?.identity,
+                let person = rooms?.first(where: { $0.id == roomId })?.participants.first(where: { $0.identity == who })
+            else { return }
+            self.stuck.cameraListRead(off: !person.camera, startedAt: startedAt)
+        }
     }
 
     // MARK: Telling the others about the sound

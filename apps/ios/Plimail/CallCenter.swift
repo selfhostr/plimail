@@ -68,11 +68,6 @@ final class CallCenter {
             serverSaysMuted: { [weak self] in
                 guard let self, let me = self.state.me?.identity else { return false }
                 return self.room?.participants.first { $0.identity == me }?.muted == true
-            },
-            serverSaysCamera: { [weak self] in
-                guard let self, let me = self.state.me?.identity else { return true }
-                // Not in the list yet: no claim either way.
-                return self.room?.participants.first { $0.identity == me }.map(\.camera) ?? true
             })
         controller.onChange = { [weak self] in self?.sync() }
         // iOS takes the camera away in the background: the call stops it then (the others see the avatar, the audio goes on)

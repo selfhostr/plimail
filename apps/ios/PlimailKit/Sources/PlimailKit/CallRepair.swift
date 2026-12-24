@@ -136,13 +136,16 @@ public struct VideoWatchdog: Sendable {
 ///  1. Our own sending is the main sign. Microphone open (published, not muted): its packets not growing for `stuckMs` is a
 ///     repair; the server saying muted too shortens the wait to `confirmedMs`, but not in the first `settleMs` of a connection
 ///     (its list is late). The camera alone proves nothing: with dynacast the server stops a video nobody watches, and a healthy
-///     call then sends none. It is suspect only when it is on here, sends nothing for `stuckMs`, AND the server's list said it
-///     was off in at least `cameraOffReads` readings in a row since it was turned on.
+///     call then sends none. It is suspect only when it is on here, sends nothing for `stuckMs`, AND the server's list, asked
+///     for by the call itself (`wantsCameraList`, `cameraListRead`), said it was off in `cameraOffReads` reads at least
+///     `cameraReadGapMs` apart, all started after the camera was turned on. At most one such pair of reads every
+///     `cameraPairMs` while the camera stays silent, so that a healthy call does not poll the server.
 ///  2. Others' silence proves nothing once anything was received on this connection, from anyone. Only with nothing of ours
 ///     open, at least one other microphone or camera open, and NOTHING ever received since the connection was made: one single
 ///     silent rejoin for the whole call, never a second, never a notice.
 ///  3. A notice about a stuck call leaves when our own packets grow again, when nothing of ours is open any more (the user
 ///     closed what we failed to send), and on leaving. Receiving something never removes it: in this fault the others are heard.
+///     Closing also starts the count of repairs and the « gave up » state from zero, so that opening again is judged anew.
 ///  4. A new connection starts from zero (`connected(at:)`): counters, windows and what was received are forgotten.
 /// After `maxRepairs` repairs of our own sending in a row the verdict is `giveUp`, once. Growing packets start the count over.
 public struct StuckCallDetector: Sendable {
@@ -160,12 +163,10 @@ public struct StuckCallDetector: Sendable {
         public var remoteReceived: UInt64
         /// The server's list says this person is muted.
         public var serverMuted: Bool
-        /// The camera is on here and the server's list shows none.
-        public var serverCameraOff: Bool
 
         public init(
             eligible: Bool, micOpen: Bool, micSent: UInt64, cameraOn: Bool = false, cameraSent: UInt64 = 0, remoteTracks: Int,
-            remoteReceived: UInt64, serverMuted: Bool, serverCameraOff: Bool = false
+            remoteReceived: UInt64, serverMuted: Bool
         ) {
             self.eligible = eligible
             self.micOpen = micOpen
@@ -175,7 +176,6 @@ public struct StuckCallDetector: Sendable {
             self.remoteTracks = remoteTracks
             self.remoteReceived = remoteReceived
             self.serverMuted = serverMuted
-            self.serverCameraOff = serverCameraOff
         }
     }
 
@@ -192,11 +192,16 @@ public struct StuckCallDetector: Sendable {
     public static let settleMs = 15_000
     public static let maxRepairs = 2
     public static let cameraOffReads = 2
+    public static let cameraReadGapMs = 3_000
+    public static let cameraPairMs = 30_000
 
     private var baseline = false
     private var micStart: Int?
     private var cameraStart: Int?
     private var cameraOffRun = 0
+    private var cameraOnAt: Int?
+    private var lastCameraRead = 0
+    private var nextCameraPair = 0
     private var silentStart: Int?
     private var lastMic: UInt64 = 0
     private var lastCamera: UInt64 = 0
@@ -209,6 +214,10 @@ public struct StuckCallDetector: Sendable {
     /// The number of the repair of our own sending just asked for (1 or 2).
     public var attempt: Int { repairs }
 
+    /// The camera is on, has sent nothing for `stuckMs`, and the server's list should be read now (the call reads it and reports
+    /// with `cameraListRead`). Set by `check`.
+    public private(set) var wantsCameraList = false
+
     public init() {}
 
     private mutating func clearWindows() {
@@ -216,7 +225,9 @@ public struct StuckCallDetector: Sendable {
         micStart = nil
         cameraStart = nil
         cameraOffRun = 0
+        cameraOnAt = nil
         silentStart = nil
+        wantsCameraList = false
     }
 
     /// A connection was made (the join, or a repair): counters, windows and what was received start from zero.
@@ -238,14 +249,22 @@ public struct StuckCallDetector: Sendable {
         lastMic = r.micSent
         lastCamera = r.cameraSent
         if r.remoteReceived > 0 { receivedEver = true }
-        // The server's list on the camera, read in a row since it was turned on.
-        if r.cameraOn, r.serverCameraOff { cameraOffRun += 1 } else { cameraOffRun = 0 }
+        wantsCameraList = false
         if !r.micOpen { micStart = nil }
-        if !r.cameraOn { cameraStart = nil }
+        if !r.cameraOn {
+            cameraStart = nil
+            cameraOnAt = nil
+            cameraOffRun = 0
+        } else if cameraOnAt == nil {
+            // Turned on (or the first reading): the list is read from now on, not before.
+            cameraOnAt = now
+            cameraOffRun = 0
+        }
         if first {
             if r.micOpen { micStart = now }
             if r.cameraOn { cameraStart = now }
             silentStart = !r.micOpen && !r.cameraOn ? now : nil
+            if !r.micOpen, !r.cameraOn { forgetCount() }
             return .none
         }
         if r.micOpen, micGrew { micStart = now }
@@ -256,7 +275,9 @@ public struct StuckCallDetector: Sendable {
             return .clear
         }
         if !r.micOpen, !r.cameraOn {
-            // Nothing of ours is open: our sending proves nothing, and others' silence only once, from the very start.
+            // Nothing of ours is open (the user closed what we failed to send): the count of repairs starts over, so that opening
+            // again is judged anew. Our sending proves nothing, and others' silence only once, from the very start.
+            forgetCount()
             guard !silentRepairDone, !receivedEver, r.remoteTracks > 0 else {
                 silentStart = nil
                 return .clear
@@ -270,15 +291,16 @@ public struct StuckCallDetector: Sendable {
         }
         silentStart = nil
         if r.micOpen, micStart == nil { micStart = now }
-        if r.cameraOn, cameraStart == nil {
-            cameraStart = now
-            cameraOffRun = r.serverCameraOff ? 1 : 0
-        }
+        if r.cameraOn, cameraStart == nil { cameraStart = now }
         let settled = now - connectedAt >= Self.settleMs
         let micNeed = r.serverMuted && settled ? Self.confirmedMs : Self.stuckMs
         let micStuck = r.micOpen && micStart.map { now - $0 >= micNeed } == true
-        let cameraStuck = r.cameraOn && cameraOffRun >= Self.cameraOffReads
-            && cameraStart.map { now - $0 >= Self.stuckMs } == true
+        let cameraSilent = r.cameraOn && cameraStart.map { now - $0 >= Self.stuckMs } == true
+        let cameraStuck = cameraSilent && cameraOffRun >= Self.cameraOffReads
+        if cameraSilent, cameraOffRun < Self.cameraOffReads {
+            // The first read of a pair once every `cameraPairMs`; the second at least `cameraReadGapMs` after the first.
+            wantsCameraList = cameraOffRun == 0 ? now >= nextCameraPair : now - lastCameraRead >= Self.cameraReadGapMs
+        }
         guard micStuck || cameraStuck else { return .none }
         clearWindows()
         if repairs >= Self.maxRepairs {
@@ -288,6 +310,30 @@ public struct StuckCallDetector: Sendable {
         }
         repairs += 1
         return .repair
+    }
+
+    private mutating func forgetCount() {
+        repairs = 0
+        gaveUp = false
+    }
+
+    /// The call read the server's list (`startedAt`: when the read began) and found the camera off here (`off`) or not. Reads
+    /// that began before the camera was turned on, or less than `cameraReadGapMs` after the one that counted, do not count.
+    public mutating func cameraListRead(off: Bool, startedAt: Int) {
+        guard let on = cameraOnAt, startedAt >= on else { return }
+        // A first read of a pair, whatever it finds: the next pair is not before `cameraPairMs`.
+        if cameraOffRun == 0 { nextCameraPair = startedAt + Self.cameraPairMs }
+        guard off else {
+            cameraOffRun = 0
+            return
+        }
+        if cameraOffRun == 0 {
+            cameraOffRun = 1
+            lastCameraRead = startedAt
+        } else if startedAt - lastCameraRead >= Self.cameraReadGapMs {
+            cameraOffRun += 1
+            lastCameraRead = startedAt
+        }
     }
 
     /// The user rejoined by hand: all starts over.

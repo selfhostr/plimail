@@ -169,7 +169,7 @@ class VoiceTest {
         // A voice with nothing in it still reads: the player shows a flat waveform.
         val bare = json.decodeFromString<ChatAttachment>("""{"id":"v","filename":"n","url":"/u","voice":{}}""")
         assertEquals(emptyList<Int>(), bare.voice!!.waveform)
-        assertEquals("pending", bare.voice!!.transcript!!.status)
+        assertNull(bare.voice!!.transcript)
     }
 
     @Test

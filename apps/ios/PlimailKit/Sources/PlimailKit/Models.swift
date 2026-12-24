@@ -192,14 +192,6 @@ public struct MessageSummary: Sendable, Hashable, Codable, Identifiable {
         return recipients.count > 2 ? "\(shown) +\(recipients.count - 2)" : shown
     }
 
-    /// The address whose decoration the sender's avatar wears, or nil for none (`ChatDecorations.mailAddress`): only
-    /// when the server vouches for the sender, and never in Junk, for a row that names its recipients (the user's own
-    /// mail, a Sent or Drafts box) nor for the user's own reply shown as context.
-    public func decorationAddress(inJunk: Bool, namesRecipients: Bool) -> String? {
-        ChatDecorations.mailAddress(
-            fromEmail, junk: inJunk || namesRecipients || isContext, authenticated: senderVerified)
-    }
-
     /// The first letter of the sender, for the avatar.
     public var senderInitial: String { sender.first.map { String($0).uppercased() } ?? "?" }
 }

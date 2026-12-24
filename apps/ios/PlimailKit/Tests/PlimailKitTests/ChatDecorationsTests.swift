@@ -21,19 +21,16 @@ import Testing
         #expect(ChatDecorations.isKnown("mythique") && !ChatDecorations.isKnown("nope") && !ChatDecorations.isKnown(""))
     }
 
-    @Test func aMemberAndAnAddressFindTheirDecoration() {
+    @Test func aMemberFindsTheirDecoration() {
         #expect(directory.id(userId: "u1") == "or" && directory.id(userId: "u2") == "ocean")
-        #expect(directory.id(userId: nil, address: " alice@example.com") == "or")
-        #expect(directory.id(userId: nil, address: "ALICE@EXAMPLE.COM") == "or")
         #expect(directory.id(userId: "u4") == "cyber")
     }
 
     @Test func unknownIdsMissingFieldsAndStrangersShowNothing() {
-        #expect(directory.id(userId: "u3") == nil && directory.id(userId: nil, address: "bob@example.com") == nil)
-        #expect(directory.id(userId: "nobody") == nil && directory.id(userId: nil, address: nil) == nil)
-        #expect(directory.id(userId: nil, address: "  ") == nil)
-        // A member id wins over an address: an unknown member is not looked up by address.
-        #expect(directory.id(userId: "nobody", address: "alice@example.com") == nil)
+        #expect(directory.id(userId: "u3") == nil && directory.id(userId: nil) == nil)
+        #expect(directory.id(userId: "nobody") == nil)
+        #expect(directory.id(userId: nil) == nil)
+        #expect(directory.id(userId: "nobody") == nil)
     }
 
     @Test func anUnreadableAnswerIsTheEmptyDirectory() {
@@ -80,19 +77,6 @@ import Testing
         #expect(ChatDecorations.dotInset(avatarSize: 8) == 0)
     }
 
-    @Test func onlyAnAuthenticatedMailOutsideJunkShowsADecoration() {
-        #expect(ChatDecorations.mailAddress("a@b.c", junk: false, authenticated: true) == "a@b.c")
-        // Junk folder.
-        #expect(ChatDecorations.mailAddress("a@b.c", junk: true, authenticated: true) == nil)
-        // Failed authentication.
-        #expect(ChatDecorations.mailAddress("a@b.c", junk: false, authenticated: false) == nil)
-        // Missing authentication information: nothing, never a guess.
-        #expect(ChatDecorations.mailAddress("a@b.c", junk: false, authenticated: nil) == nil)
-        #expect(ChatDecorations.mailAddress("a@b.c", junk: true, authenticated: nil) == nil)
-        #expect(ChatDecorations.mailAddress(nil, junk: false, authenticated: true) == nil)
-        #expect(ChatDecorations.mailAddress(" ", junk: false, authenticated: true) == nil)
-    }
-
     @Test func theFeatureFlagIsAnObjectNotNull() throws {
         func features(_ json: String) throws -> ChatFeatures { try ChatCoding.decoder().decode(ChatFeatures.self, from: Data(json.utf8)) }
         #expect(try features(#"{"decorations":{"version":"v","available":["or"]}}"#).decorations)
@@ -133,16 +117,15 @@ import Testing
 
     @Test func anAcceptedChoiceIsAppliedAtOnce() {
         var dir = directory(
-            [.init(userId: "me", address: "Me@x.ch", decoration: "or"), .init(userId: "u2", address: "u2@x.ch", decoration: "argent")],
+            [.init(userId: "me", decoration: "or"), .init(userId: "u2", decoration: "argent")],
             taken: ["or", "argent", "cyber"])
         dir.wear("cuivre", userId: "me")
         #expect(dir.byUser == ["me": "cuivre", "u2": "argent"])
-        #expect(dir.byAddress == ["me@x.ch": "cuivre", "u2@x.ch": "argent"])
         #expect(dir.taken == ["cuivre", "argent", "cyber"])  // « or » is free again
         dir.wear("cuivre", userId: "me")
         #expect(dir.taken == ["cuivre", "argent", "cyber"])
         dir.wear(nil, userId: "me")
-        #expect(dir.byUser == ["u2": "argent"] && dir.byAddress == ["u2@x.ch": "argent"])
+        #expect(dir.byUser == ["u2": "argent"])
         #expect(dir.taken == ["argent", "cyber"])
     }
 

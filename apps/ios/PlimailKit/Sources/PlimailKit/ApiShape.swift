@@ -28,6 +28,11 @@ struct ApiShapeMiddleware: ClientMiddleware {
     /// Throws `URLError.badServerResponse` for an answer that is not of our API. Also used where the transport is called raw.
     static func verify(_ response: HTTPResponse, operationID: String) throws {
         try verify(code: response.status.code, type: response.headerFields[.contentType], operationID: operationID)
+        // Our server always names a downloaded attachment (`Content-Disposition`); a captive Wi-Fi's page never does, whatever
+        // type it declares. The file itself is kept as it is: a real `report.html` still opens.
+        if operationID == "mail_getAttachment", response.status.code == 200, response.headerFields[.contentDisposition] == nil {
+            throw URLError(.badServerResponse)
+        }
     }
 
     static func verify(code: Int, type: String?, operationID: String = "") throws {
@@ -55,12 +60,5 @@ extension PlimailClient {
         if error is DecodingError { return true }
         // The generated client wraps what it could not read (an unexpected content type, a body of another shape).
         return error is ClientError
-    }
-
-    /// Whether `data` is a web page: what a captive portal sends in place of a file.
-    static func looksLikeHtml(_ data: Data) -> Bool {
-        let head = String(decoding: data.prefix(512), as: UTF8.self).lowercased()
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        return head.hasPrefix("<!doctype html") || head.hasPrefix("<html")
     }
 }

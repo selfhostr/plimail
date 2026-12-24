@@ -34,8 +34,6 @@ struct ReaderMailRow: View {
     let place: String?
     let ownSent: Bool
     let ownAddresses: Set<String>
-    /// Whose decoration the avatar wears (nil: none, as in Junk, where a sender may be spoofed).
-    var decorationAddress: String?
     let open: () -> Void
     @Environment(\.timeFormat) private var timeFormat
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -47,7 +45,6 @@ struct ReaderMailRow: View {
         Button(action: open) {
             HStack(alignment: .top, spacing: 10) {
                 InitialAvatar(initial: name.first.map { String($0).uppercased() } ?? "?", size: 32)
-                    .decorated(address: decorationAddress, size: 32)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(name)

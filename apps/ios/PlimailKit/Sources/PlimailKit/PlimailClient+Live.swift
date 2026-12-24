@@ -45,7 +45,7 @@ extension PlimailClient {
         case .deviceToken(let token, _): request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
         // Idle time allowed on the socket: the pings (25 s) and their answers keep it alive.
-        let configuration = Self.urlSession().configuration
+        let configuration = Self.urlSessionConfiguration()
         configuration.timeoutIntervalForRequest = 70
         let session = URLSession(configuration: configuration, delegate: NoForeignRedirects(), delegateQueue: nil)
         let socket = session.webSocketTask(with: request)

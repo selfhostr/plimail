@@ -520,6 +520,8 @@ public final class FixtureTransport: ClientTransport, @unchecked Sendable {
         case (.get, "image"), (.get, _) where action.hasPrefix("attachments/"):
             var fields = HTTPFields()
             fields[.contentType] = "application/octet-stream"
+            // The server always names a downloaded attachment; a captive Wi-Fi's page never does.
+            if action.hasPrefix("attachments/") { fields[.contentDisposition] = "attachment; filename=\"file.bin\"" }
             return (HTTPResponse(status: .ok, headerFields: fields), HTTPBody(Self.pixel))
         default:
             return try reply(404, ["error": "Not found"])

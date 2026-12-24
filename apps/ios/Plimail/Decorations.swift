@@ -52,9 +52,9 @@ final class DecorationStore {
         directory.wear(id, userId: userId)
     }
 
-    /// The image to draw for a member or an address, at an avatar of `size`; nil for none (so the photo stays as it is).
-    func image(userId: String?, address: String?, size: CGFloat) -> (id: String, path: String)? {
-        guard let id = directory.id(userId: userId, address: address) else { return nil }
+    /// The image to draw for a member, at an avatar of `size`; nil for none (so the photo stays as it is).
+    func image(userId: String?, size: CGFloat) -> (id: String, path: String)? {
+        guard let id = directory.id(userId: userId) else { return nil }
         return image(id: id, size: size)
     }
 
@@ -76,8 +76,7 @@ final class DecorationStore {
 /// instance through the chat's own loader and cache. An animated image plays only without Reduce Motion.
 private struct DecorationModifier: ViewModifier {
     let userId: String?
-    let address: String?
-    /// A decoration to draw whoever wears it (the picker); nil: the one the member or the address wears.
+    /// A decoration to draw whoever wears it (the picker); nil: the one the member wears.
     var forced: String?
     /// Worn by somebody else (the picker): the image is grey and pale, the photo inside stays readable.
     var dimmed = false
@@ -97,7 +96,7 @@ private struct DecorationModifier: ViewModifier {
     private var found: (id: String, path: String)? {
         let store = DecorationStore.shared
         if let forced { return store.image(id: forced, size: size) }
-        return store.image(userId: userId, address: address, size: size)
+        return store.image(userId: userId, size: size)
     }
 
     func body(content: Content) -> some View {
@@ -150,16 +149,16 @@ private struct DecorationModifier: ViewModifier {
 }
 
 extension View {
-    /// Draws the decoration of a member (`userId`) or of the person behind a mail address around this avatar of `size`
+    /// Draws the decoration of a member (`userId`) around this avatar of `size`
     /// points. `active` tells whether one is drawn, so that a status dot can move onto the photo's corner.
-    func decorated(userId: String? = nil, address: String? = nil, size: CGFloat, active: Binding<Bool> = .constant(false))
+    func decorated(userId: String?, size: CGFloat, active: Binding<Bool> = .constant(false))
         -> some View
     {
-        modifier(DecorationModifier(userId: userId, address: address, size: size, active: active))
+        modifier(DecorationModifier(userId: userId, size: size, active: active))
     }
 
     /// Draws the decoration `id` around this avatar of `size` points, whoever wears it (the choice of the picker).
     func decorated(id: String, size: CGFloat, dimmed: Bool = false) -> some View {
-        modifier(DecorationModifier(userId: nil, address: nil, forced: id, dimmed: dimmed, size: size, active: .constant(false)))
+        modifier(DecorationModifier(userId: nil, forced: id, dimmed: dimmed, size: size, active: .constant(false)))
     }
 }

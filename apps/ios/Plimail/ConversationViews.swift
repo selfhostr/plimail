@@ -137,8 +137,6 @@ struct ConversationMemberRow: View {
     var chosen = false
     var client: PlimailClient?
     var labels: [MailLabel] = []
-    /// Whose decoration the avatar wears (nil: none).
-    var decorationAddress: String?
     var onAvatarTap: (() -> Void)?
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.timeFormat) private var timeFormat
@@ -150,8 +148,7 @@ struct ConversationMemberRow: View {
         HStack(alignment: .top, spacing: 10) {
             SenderAvatar(
                 initial: name.first.map { String($0).uppercased() } ?? message.senderInitial, background: Color.selected,
-                domain: message.isContext ? nil : message.faviconDomain, client: client, chosen: chosen,
-                address: decorationAddress
+                domain: message.isContext ? nil : message.faviconDomain, client: client, chosen: chosen
             )
             .scaleEffect(0.8)
             .frame(width: 32, height: 32)

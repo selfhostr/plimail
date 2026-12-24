@@ -260,7 +260,7 @@ export const authQrRoutes = defineRoutes([
     path: '/api/auth/qr/logins/:id/approve',
     auth: 'session',
     params: IdParams,
-    body: z.object({ pin: z.string().optional() }),
+    body: z.object({ pin: z.string().optional(), password: z.string().optional() }),
     responses: {
       200: OkBody,
       401: ErrorBody,

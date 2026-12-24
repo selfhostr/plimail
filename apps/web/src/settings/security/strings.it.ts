@@ -158,6 +158,17 @@ export const sec: Shape<typeof fr> = {
     gone: 'Questo dispositivo non è più connesso.',
     error: 'Impossibile disconnettere. Riprova tra un attimo.',
   },
+  stillActing: {
+    title: 'Cosa agisce ancora per te',
+    hint: 'Una nuova password non lo ferma. Controlla che sia tutto tuo, e i filtri del server in Posta.',
+    open: 'Apri',
+    kinds: {
+      forward: 'Inoltro',
+      public_link: 'Link pubblico del calendario',
+      reply_to: 'Indirizzo di risposta',
+      assistant: 'Server dell’assistente',
+    },
+  },
   events: {
     title: 'Attività dell’account',
     listLabel: 'Attività dell’account',
@@ -173,6 +184,9 @@ export const sec: Shape<typeof fr> = {
       login_fail: 'Accesso rifiutato',
       totp_success: 'Codice a 6 cifre accettato',
       totp_fail: 'Codice a 6 cifre rifiutato',
+      rule_forward_added: 'Inoltro aggiunto a una regola',
+      sieve_redirect_saved: 'Filtro del server con inoltro salvato',
+      calendar_link_created: 'Link pubblico del calendario creato',
       password_changed: 'Password modificata',
       password_change_fail: 'Modifica della password rifiutata',
       totp_enabled: 'Autenticazione a due fattori attivata',

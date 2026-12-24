@@ -169,7 +169,11 @@ export function NotificationBell() {
             <ul className={s.notices}>
               {notices.map((n) => (
                 <li key={n.id} className={[s.notice, !n.read && s.unread].filter(Boolean).join(' ')}>
-                  {n.kind === 'new_sign_in' ? <IconSignIn /> : <SyncDot level={levelDot[n.level]} />}
+                  {n.kind === 'new_sign_in' || n.kind === 'security' ? (
+                    <IconSignIn />
+                  ) : (
+                    <SyncDot level={levelDot[n.level]} />
+                  )}
                   <div className={s.noticeBody}>
                     <span className={s.noticeTitle}>
                       {n.title}

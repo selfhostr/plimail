@@ -12,6 +12,8 @@ import {
 import { isUnsafePattern } from '@plimail/imap';
 import type { Context } from 'hono';
 import type { z } from 'zod';
+import { logAuthEvent } from '../auth/events.ts';
+import { clientIp } from '../auth/http.ts';
 import type { AppEnv } from '../env.ts';
 import type { Api, InputPart } from '../route.ts';
 import type { RunnerRule } from '../rules/runner.ts';
@@ -111,6 +113,25 @@ export function registerRulesRoutes(api: Api): void {
     };
   }
 
+  const forwardsOf = (actions: unknown): string[] =>
+    Array.isArray(actions)
+      ? actions.flatMap((a) => (a?.type === 'forward' && typeof a.value === 'string' ? [a.value] : []))
+      : [];
+
+  /** A new address that gets copies of the mail goes in the security log: it outlives a new password. */
+  function logForwards(c: Context<AppEnv>, actions: unknown, before: readonly string[] = []) {
+    for (const address of forwardsOf(actions)) {
+      if (before.includes(address)) continue;
+      void logAuthEvent(db, log, 'rule_forward_added', {
+        userId: c.get('userId'),
+        username: c.get('session').data.username,
+        ip: clientIp(c),
+        success: true,
+        detail: address,
+      });
+    }
+  }
+
   api.route(list, async (c) => {
     try {
       return c.json(await store.listRules(c.get('userId')), 200);
@@ -125,7 +146,9 @@ export function registerRulesRoutes(api: Api): void {
       try {
         const checked = await fieldsOf(c, body, null);
         if ('refusal' in checked) return checked.refusal;
-        return c.json(await store.insertRule(c.get('userId'), checked.fields), 201);
+        const row = await store.insertRule(c.get('userId'), checked.fields);
+        logForwards(c, row.actions);
+        return c.json(row, 201);
       } catch (err) {
         return failed(c, err, 'create', 'Failed to create rule');
       }
@@ -139,8 +162,10 @@ export function registerRulesRoutes(api: Api): void {
       try {
         const checked = await fieldsOf(c, body, params.id);
         if ('refusal' in checked) return checked.refusal;
+        const before = (await store.listRules(c.get('userId'))).find((r) => r.id === params.id.toLowerCase());
         const row = await store.updateRule(c.get('userId'), params.id, checked.fields);
         if (!row) return c.json({ error: 'Rule not found' }, 404);
+        logForwards(c, row.actions, forwardsOf(before?.actions));
         return c.json(row, 200);
       } catch (err) {
         return failed(c, err, 'update', 'Failed to update rule');

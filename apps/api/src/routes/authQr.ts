@@ -681,9 +681,20 @@ export function registerAuthQrRoutes(api: Api): void {
     }
     const row = await deps.db
       .selectFrom('users')
-      .select('lock_pin_hash')
+      .select(['lock_pin_hash', 'username', 'password_hash'])
       .where('id', '=', userId)
       .executeTakeFirst();
+    if (row && !row.lock_pin_hash && c.get('session').deviceId === null) {
+      // As pairing a phone: a browser session alone, which may be a stolen cookie, does not open another one. An app
+      // is behind the lock of its phone.
+      const refused = await requireReauth(
+        c,
+        { username: row.username, hash: row.password_hash },
+        body.password,
+        { field: 'password', what: 'approve a sign-in' },
+      );
+      if (refused) return refused;
+    }
     if (row?.lock_pin_hash) {
       const pin = typeof body.pin === 'string' ? body.pin : '';
       if (!pin) return c.json({ error: 'Enter your lock PIN to approve', code: 'pin_required' }, 403);

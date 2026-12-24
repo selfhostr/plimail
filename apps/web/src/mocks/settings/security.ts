@@ -103,6 +103,11 @@ function initial() {
         current: false,
       },
     ],
+    stillActing: [] as {
+      kind: 'forward' | 'public_link' | 'reply_to' | 'assistant';
+      name: string;
+      target: string | null;
+    }[],
     sessions: [
       {
         id: 's-current',
@@ -278,6 +283,7 @@ export const securityHandlers: RequestHandler[] = [
     return { ok: true };
   }),
   mockRoute(route('auth.sessions'), () => ({ sessions: security.sessions })),
+  mockRoute(route('auth.stillActing'), () => ({ items: security.stillActing })),
   mockRoute(route('auth.events'), ({ request }) => {
     const url = new URL(request.url);
     const limit = Math.min(Number(url.searchParams.get('limit') ?? 50), 100);

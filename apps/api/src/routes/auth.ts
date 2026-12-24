@@ -18,6 +18,7 @@ import {
   clientIp,
   completeSignIn,
   forgetDevice,
+  forgetTrustedDevices,
   reauthAttempt,
   rememberDevice,
   sessionKey,
@@ -67,6 +68,7 @@ import {
   storePendingRecoveryEmail,
   takeRecoveryChange,
 } from '../auth/recoveryEmail.ts';
+import { reviewNotice, securityNotice } from '../auth/securityNotice.ts';
 import {
   bumpSessionEpoch,
   markReauthenticated,
@@ -662,6 +664,7 @@ export function registerAuthRoutes(api: Api): void {
         .execute();
       // The code just typed cannot sign in again.
       await setTotpLastStep(trx, pending.userId, step);
+      await forgetTrustedDevices(trx, pending.userId);
       await logTotpEnabled(trx, { id: pending.userId, username: row.username, ip: clientIp(c) });
       // Codes of an earlier secret would no longer match anyway; the new set replaces them and the
       // answer shows it this once.
@@ -1233,6 +1236,7 @@ export function registerAuthRoutes(api: Api): void {
       ip,
       success: true,
     });
+    securityNotice(c, userId, 'password_changed');
     return c.json({ ok: true as const });
   });
 
@@ -1308,6 +1312,7 @@ export function registerAuthRoutes(api: Api): void {
         ip,
         success: true,
       });
+      reviewNotice(c, reset.id);
       for (let i = 0; i < reset.unlinked; i++) {
         void logAuthEvent(deps.db, deps.log, 'identity_unlinked', {
           userId: reset.id,

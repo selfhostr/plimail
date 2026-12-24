@@ -24,6 +24,8 @@ import {
 import type { Context } from 'hono';
 import type { z } from 'zod';
 import type { AccountRow } from '../accounts/store.ts';
+import { logAuthEvent } from '../auth/events.ts';
+import { clientIp } from '../auth/http.ts';
 import { recordSieveVacation } from '../autoreply/store.ts';
 import type { AppEnv } from '../env.ts';
 import { mappingsOf, roleFolder } from '../mail/store.ts';
@@ -78,6 +80,16 @@ function screenRules(read: ScriptRead, trashFolder: string | null): FilterRule[]
 export function registerSieveRoutes(api: Api): void {
   const { deps } = api;
   const sieve = appSieve(deps);
+
+  /** A filter of the mail server that sends mail on goes in the security log: it outlives a new password. */
+  const logRedirect = (c: Context<AppEnv>, detail: string) =>
+    void logAuthEvent(deps.db, deps.log, 'sieve_redirect_saved', {
+      userId: c.get('userId'),
+      username: c.get('session').data.username,
+      ip: clientIp(c),
+      success: true,
+      detail,
+    });
 
   /** The user's IMAP account, within the rate limit; otherwise the answer to send. */
   async function account(c: Context<AppEnv>, accountId: string): Promise<AccountRow | Response> {
@@ -365,6 +377,8 @@ export function registerSieveRoutes(api: Api): void {
             replaceActive: body.replaceActive === true,
           }),
         );
+        const to = rules.value.flatMap((r) => (r.action === 'redirect' && r.address ? [r.address] : []));
+        if (answer.status === 200 && to.length > 0) logRedirect(c, to.join(', '));
         return c.json(answer.body as never, answer.status);
       } catch (err) {
         return failure(c, err, row.id);
@@ -443,6 +457,7 @@ export function registerSieveRoutes(api: Api): void {
             replaceActive: body.replaceActive === true,
           }),
         );
+        if (answer.status === 200 && /\bredirect\b/i.test(body.content)) logRedirect(c, params.name);
         return c.json(answer.body as never, answer.status);
       } catch (err) {
         return failure(c, err, row.id);

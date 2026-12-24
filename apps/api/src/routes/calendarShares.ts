@@ -5,6 +5,7 @@ import { calendarRoutes } from '@plimail/contract';
 import type { Context } from 'hono';
 import { sql } from 'kysely';
 import { PROOF_VALID_MS } from '../accounts/addressVerification.ts';
+import { logAuthEvent } from '../auth/events.ts';
 import { clientIp } from '../auth/http.ts';
 import { rateLimitAddress } from '../auth/limits.ts';
 import {
@@ -159,6 +160,14 @@ export const registerCalendarShareRoutes: RouteModule = (api: Api) => {
         .values({ calendar_id: cal.id, ...fresh() })
         .onConflict((oc) => oc.column('calendar_id').doNothing())
         .execute();
+    }
+    if (!known) {
+      void logAuthEvent(db, deps.log, 'calendar_link_created', {
+        userId: c.get('userId'),
+        username: c.get('session').data.username,
+        ip: clientIp(c),
+        success: true,
+      });
     }
     const link = await linkOf(cal.id);
     return c.json(linkView(c, link) as NonNullable<ReturnType<typeof linkView>>, 200);

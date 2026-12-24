@@ -294,6 +294,7 @@ describe('apiTokens.create', () => {
     const result = await createApiToken(t.db, {
       userId: ann,
       confirmed: { password_hash: 'an older hash', totp_enabled: false, totp_secret: null },
+      epoch: 0,
       confirmedWith: 'password',
       name: 'x',
       scopes: ['mail:read'],
@@ -302,6 +303,27 @@ describe('apiTokens.create', () => {
     });
     expect(result).toEqual({ refused: 'sign_in_changed' });
     expect((await t.pool.query('SELECT count(*)::int AS n FROM api_tokens')).rows[0].n).toBe(0);
+  });
+
+  it('refuses to store a token once the sessions of the user were ended meanwhile', async () => {
+    await tokensOn();
+    const ann = await user('ann');
+    const { password_hash } = (await t.pool.query('SELECT password_hash FROM users WHERE id = $1', [ann]))
+      .rows[0];
+    const store = (epoch: number) =>
+      createApiToken(t.db, {
+        userId: ann,
+        confirmed: { password_hash, totp_enabled: false, totp_secret: null },
+        epoch,
+        confirmedWith: 'password',
+        name: 'x',
+        scopes: ['mail:read'],
+        expiresAt: new Date(Date.now() + 86_400_000),
+        now: Date.now(),
+      });
+    await t.pool.query('INSERT INTO user_session_epochs (user_id, epoch) VALUES ($1, 1)', [ann]);
+    expect(await store(0)).toEqual({ refused: 'sign_in_changed' });
+    expect(await store(1)).toHaveProperty('created');
   });
 });
 

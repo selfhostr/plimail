@@ -151,6 +151,7 @@ const examples: Record<string, [number, unknown]> = {
     },
   ],
   'auth.revokeDevice': [404, { error: 'Device not found' }],
+  'auth.stillActing': [200, { items: [{ kind: 'forward', name: 'Copy', target: 'me@example.org' }] }],
   'auth.events': [
     200,
     {

@@ -169,7 +169,7 @@ export const WsSecureMessageReply = event('secure_message_reply', { id: z.string
 /** A server notification was added for the user (specs/api/notifications.md): read `notifications.list` again. */
 export const WsNotification = event('notification', {
   id: z.string(),
-  kind: z.enum(['rule_failed', 'ai_quota', 'new_sign_in']),
+  kind: z.enum(['rule_failed', 'ai_quota', 'new_sign_in', 'security']),
 });
 /** A QR pairing of the user changed (specs/api/auth.md#qr-sign-in): the browser showing the QR updates. */
 export const WsQrPairing = event('qr_pairing', {

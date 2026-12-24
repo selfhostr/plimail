@@ -216,6 +216,8 @@ export async function createApiToken(
   input: {
     userId: string;
     confirmed: SignInState;
+    /** The session epoch of the request: moved meanwhile, its sign-in was ended and its token with it. */
+    epoch: number;
     confirmedWith: ConfirmedWith;
     name: string;
     scopes: Scope[];
@@ -237,6 +239,13 @@ export async function createApiToken(
       current.totp_enabled === input.confirmed.totp_enabled &&
       current.totp_secret === input.confirmed.totp_secret;
     if (!same) return { refused: 'sign_in_changed' };
+    // A statement of its own, after the wait for the lock: it sees a revocation committed meanwhile.
+    const { epoch } = await trx
+      .selectFrom('users')
+      .select(sessionEpochSql.as('epoch'))
+      .where('id', '=', input.userId)
+      .executeTakeFirstOrThrow();
+    if (Number(epoch) !== input.epoch) return { refused: 'sign_in_changed' };
     if ((await countApiTokens(trx, input.userId)) >= API_TOKEN_MAX) return { refused: 'limit' };
     const policy = await readTokenPolicy(trx);
     if (

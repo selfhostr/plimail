@@ -171,6 +171,13 @@ export const ts = defineStrings('syncstatus.strings.ts', {
     scheduledUncertainHint: "Le serveur n'a pas confirmé l'envoi : vérifiez avant de renvoyer.",
     ruleFailed: (rule: string) => `Règle en échec : ${rule}`,
     newSignIn: 'Nouvelle connexion par code QR',
+    security: {
+      password_changed: 'Mot de passe changé',
+      passkey_added: 'Clé d’accès ajoutée',
+      totp_enabled: 'Double authentification activée',
+      totp_disabled: 'Double authentification désactivée',
+      still_acting: 'Votre accès a changé : vérifiez ce qui agit encore pour vous',
+    } as Record<string, string>,
     aiQuota: "Quota de l'assistant IA atteint",
     update: (version: string) => `Plimail ${version} est disponible`,
     updateHint: (current: string) => `Version installée : ${current}.`,

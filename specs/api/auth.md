@@ -431,7 +431,8 @@ browser so the next password sign-in skips the second factor.
   the duration therefore shortens trust of existing devices; `never` disables them all.
 - Logout deletes the row matching the cookie and clears `mf_td`. A password change (new: the old
   backend kept them), a password reset or an admin password set deletes all of the user's rows;
-  `auth.revokeOtherSessions` deletes all but the one of the request's cookie.
+  `auth.revokeOtherSessions` deletes all but the one of the request's cookie. Turning two-factor on (in the settings
+  or at sign-in) or off deletes them all: the trust was given for the second factor before.
 - `login` and both second-factor answers report `deviceTrustAvailable: true` when the setting is not
   `never`; the login page shows the "remember this device" checkbox only then.
 - Passkey sign-in never needs trust (it is two factors already).
@@ -784,6 +785,27 @@ out). Order: the current session first, then by `lastSeenAt`, newest first.
 Deviation from the proposal: none in the shape; `id` is documented as a hash, not the session id.
 
 Source: new; session storage as in [Storage in Postgres](#storage-in-postgres).
+
+## auth.stillActing
+
+`GET /api/auth/still-acting`. Auth: session. New route.
+
+`200 { "items": [{ kind, name, target }] }`: what goes on acting for the user whatever they change to sign in, since it
+may have been added by someone who was in the account. `forward`: an enabled inbox rule that forwards (its name, the
+address); `public_link`: a calendar with a public link (its name, `null`); `reply_to`: an alias whose answers go
+elsewhere (its address, the Reply-To); `assistant`: the user's own assistant server (the provider, its address).
+Nothing here is removed by a password change: these may well be the user's own. The web lists them in Settings,
+Security. The Sieve filters of the mail servers are not in it (reading them means a connection to each server).
+
+Source: new.
+
+## Security notices
+
+When the user changes the password, adds a passkey, or turns two-factor on or off, a `security` notification is added
+and a mail goes to the recovery address (someone in the session could clear the first). After a password change, a
+reset, an administrator setting the password or ending the sessions, and when `auth.stillActing` has something, a second
+one (`still_acting`) points to it. The security log gets `rule_forward_added` (a rule that forwards to a new address),
+`sieve_redirect_saved` (a script or filter with a redirect was saved) and `calendar_link_created`.
 
 ## auth.revokeOtherSessions
 
@@ -2388,7 +2410,11 @@ Source: new.
 
 ## auth.qrLoginApprove
 
-`POST /api/auth/qr/logins/:id/approve`. Auth: session. Body `{ "pin"?: string }`. Flow B, step 3.
+`POST /api/auth/qr/logins/:id/approve`. Auth: session. Body `{ "pin"?: string, "password"?: string }`. Flow B, step 3.
+
+From a browser session of a user without a lock PIN, it takes the password or a sign-in of the last 10 minutes, as
+[auth.qrPairCreate](#authqrpaircreate) does (`403 reauth_required`, `wrong_password`): a stolen cookie alone does not
+open another session. A device token needs nothing more: the app is behind the lock of its phone.
 
 Only the session that scanned the request (`404 "Sign-in request not found"` otherwise, INV-24). Order:
 locked browser session `423` (gate); not `scanned` (already decided): `409 { "error": "Already decided",

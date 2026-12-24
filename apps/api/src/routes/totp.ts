@@ -1,7 +1,7 @@
 // Two-factor settings of a signed-in user (specs/api/auth.md#totpsetup to #totprecoverycodes).
 import { authRoutes } from '@plimail/contract';
 import { logAuthEvent } from '../auth/events.ts';
-import { clientIp, tooMany } from '../auth/http.ts';
+import { clientIp, forgetTrustedDevices, tooMany } from '../auth/http.ts';
 import { TOTP_SETTINGS_LIMIT, TOTP_SETUP_LIMIT } from '../auth/limits.ts';
 import { logTotpEnabled } from '../auth/newMeans.ts';
 import { verifyPassword } from '../auth/password.ts';
@@ -13,6 +13,7 @@ import {
   replaceRecoveryCodes,
   useRecoveryCode,
 } from '../auth/recoveryCodes.ts';
+import { securityNotice } from '../auth/securityNotice.ts';
 import {
   decryptTotpSecret,
   encryptTotpSecret,
@@ -133,12 +134,14 @@ export function registerTotpRoutes(api: Api): void {
       // The code just typed cannot sign in again.
       await setTotpLastStep(trx, userId, step);
       await logTotpEnabled(trx, { id: userId, username: user.username, ip: clientIp(c) });
+      await forgetTrustedDevices(trx, userId);
       // Codes of an earlier secret would no longer match anyway; they are replaced by the new set, which
       // the answer shows this once.
       return replaceRecoveryCodes(trx, hmacKey, userId, secret);
     });
     clearPending(c);
     if (!recoveryCodes) return c.json(TOTP_ON, 409);
+    securityNotice(c, userId, 'totp_enabled');
     return c.json({ ok: true as const, recoveryCodes });
   });
 
@@ -198,6 +201,7 @@ export function registerTotpRoutes(api: Api): void {
         .where('confirmed_with', '=', 'totp')
         .execute();
       await deleteRecoveryCodes(trx, userId);
+      await forgetTrustedDevices(trx, userId);
     });
     if (user.totp_enabled) {
       void logAuthEvent(deps.db, deps.log, 'totp_disabled', {
@@ -206,6 +210,7 @@ export function registerTotpRoutes(api: Api): void {
         ip: clientIp(c),
         success: true,
       });
+      securityNotice(c, userId, 'totp_disabled');
     }
     return c.json({ ok: true as const });
   });

@@ -37,7 +37,7 @@ export const SyncStatusBody = z.object({ accounts: z.array(AccountSyncStatus) })
 
 // The notification feed, exactly as #310 (`packages/contract/src/api/notifications.ts`) defines it. Delete
 // this copy and take `notificationsRoutes` from `@plimail/contract` once #310 is on main.
-export const NotificationKind = z.enum(['rule_failed', 'ai_quota', 'new_sign_in']);
+export const NotificationKind = z.enum(['rule_failed', 'ai_quota', 'new_sign_in', 'security']);
 
 export const ServerNotification = z.object({
   id: z.string(),

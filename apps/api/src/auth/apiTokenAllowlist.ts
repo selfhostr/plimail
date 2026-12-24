@@ -19,9 +19,16 @@ export type AllowlistEntry = {
 
 /**
  * `mailSend.send` from a token sends what the request holds and nothing else of the user's: no draft to delete
- * afterwards (an expunge), no other message or upload to attach (that would read mail without `mail:read`).
+ * afterwards (an expunge), no other message or upload to attach (that would read mail without `mail:read`), no message
+ * to mark as answered (a flag: `mail:organize`).
  */
-const SEND_FIELDS_REFUSED = ['draft', 'forwardedMessages', 'forwardedAttachments', 'uploadedAttachments'];
+const SEND_FIELDS_REFUSED = [
+  'draft',
+  'forwardedMessages',
+  'forwardedAttachments',
+  'uploadedAttachments',
+  'handled',
+];
 
 function plainSend({ body }: { body: unknown }): string | null {
   const b = (body ?? {}) as Record<string, unknown>;

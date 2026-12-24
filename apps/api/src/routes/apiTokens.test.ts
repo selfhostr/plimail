@@ -510,6 +510,13 @@ describe('a request with an API token', () => {
       body: { accountId: 'x', to: ['a@example.org'], draft: { uid: 4, folder: 'Drafts', accountId: 'x' } },
     });
     expect(draft).toMatchObject({ status: 403, body: { code: 'token_field_refused' } });
+    const handled = { messageId: '00000000-0000-4000-8000-000000000000', kind: 'reply' };
+    expect(
+      await call('POST', '/api/mail/send', {
+        token,
+        body: { accountId: 'x', to: ['a@example.org'], handled },
+      }),
+    ).toMatchObject({ status: 403, body: { code: 'token_field_refused' } });
     expect(deps.smtp.sent).toEqual([]);
   });
 

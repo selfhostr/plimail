@@ -18,11 +18,18 @@ sealed interface MailNews {
         val inInbox: Boolean get() = folder.equals("INBOX", ignoreCase = true)
     }
 
+    /** Mail of [accountId] (null: any) left, moved or changed, here or on another device; which is not told. */
+    data class Changed(val accountId: String?) : MailNews
+
+    /** These messages were read, starred or labelled, here or on another device: what they are now, null for what did not change. */
+    data class Flagged(val changes: List<Flags>) : MailNews
+    data class Flags(val id: String, val read: Boolean?, val starred: Boolean?, val labels: List<String>?)
+
     /** The socket is there (again): what came while it was not is not told. */
     data object Connected : MailNews
 }
 
-/** The mail events of the server's socket (specs/ws.md#new_messages), which is open while someone collects. */
+/** The mail events of the server's socket (specs/ws.md), which is open while someone collects. */
 interface LiveMail {
     fun news(): Flow<MailNews>
 }

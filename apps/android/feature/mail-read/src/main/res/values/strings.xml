@@ -51,6 +51,7 @@
     <string name="read_link_open">Ouvrir</string>
     <string name="read_cancel">Annuler</string>
     <string name="read_retry">Réessayer</string>
+    <string name="read_gone">Ce mail n\'est plus dans ce dossier</string>
     <string name="read_error_not_found">Ce message n\'existe plus. Il a peut-être été déplacé ou supprimé.</string>
     <string name="read_error_network">Impossible de joindre le serveur. Vérifiez votre connexion.</string>
     <string name="read_error_busy">Le serveur de messagerie ne répond pas pour l\'instant. Réessayez dans un moment.</string>

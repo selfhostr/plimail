@@ -58,6 +58,10 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -166,6 +170,8 @@ fun InboxRoute(
         override fun undo() = viewModel.undo()
         override fun dismissNotice() = viewModel.dismissNotice()
         override fun topSeen() = viewModel.topSeen()
+        override fun shown(first: String, last: String) = viewModel.shown(first, last)
+        override fun touched(down: Boolean) = viewModel.touched(down)
         override fun compose() = onCompose()
         override fun search() = onSearch()
     }
@@ -413,8 +419,19 @@ private fun MessageList(state: InboxUiState, actions: InboxActions) {
         snapshotFlow { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0 }
             .collect { if (it) actions.topSeen() }
     }
+    val current by rememberUpdatedState(actions)
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.layoutInfo.visibleItemsInfo.filter { it.contentType == "row" }.let { it.firstOrNull()?.key to it.lastOrNull()?.key } }
+            .collect { (first, last) -> if (first is String && last is String) current.shown(first, last) }
+    }
+    DisposableEffect(Unit) { onDispose { current.touched(false) } }
     val scope = rememberCoroutineScope()
-    Box(Modifier.fillMaxSize()) {
+    Box(
+        // Only looked at: the rows and the scroll get every touch.
+        Modifier.fillMaxSize().pointerInput(Unit) {
+            awaitPointerEventScope { while (true) current.touched(awaitPointerEvent(PointerEventPass.Initial).changes.any { it.pressed }) }
+        },
+    ) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize().reportsScroll(listState),

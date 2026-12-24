@@ -157,4 +157,20 @@ class SearchViewModelTest {
         vm.onQuery("")
         assertFalse(vm.state.await { !it.typed }.fromPhone)
     }
+
+    @Test
+    fun `a result found to be gone, or starred, follows without another search`() = runBlocking<Unit> {
+        val one = "11111111-0000-4000-8000-000000000001"
+        val two = "22222222-0000-4000-8000-000000000002"
+        routes.on("GET /api/search", 200, """{"messages":[${hit(one)},${hit(two)}],"query":"facture"}""")
+        val vm = vm()
+        vm.onQuery("facture")
+        main.dispatcher.scheduler.advanceTimeBy(400)
+        vm.state.await { it.results.size == 2 }
+        repo.changedInReader(two, starred = true)
+        repo.goneInReader(listOf(one))
+        val s = vm.state.await { it.results.size == 1 && it.results[0].starred }
+        assertEquals(two, s.results[0].id)
+        assertEquals(1, routes.count("GET /api/search"))
+    }
 }

@@ -26,6 +26,7 @@ import io.selfhostr.plimail.core.auth.ConversationGrouping
 import io.selfhostr.plimail.core.database.MailCache
 import io.selfhostr.plimail.core.designsystem.withLabels
 import io.selfhostr.plimail.core.network.ApiException
+import io.selfhostr.plimail.core.network.MailNews
 import io.selfhostr.plimail.core.network.NetworkMonitor
 import io.selfhostr.plimail.core.network.PictureCache
 import io.selfhostr.plimail.core.network.PlimailHttp
@@ -48,16 +49,32 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
  * The pages of one list read so far, in server order. [phone]: the ids of the rows at the end that only the phone gave,
  * below what the server was asked: they go when the server gives that part.
+ *
+ * [starts]: where each page after the first began, to read it again alone. [unchecked]: the rows further down that were not
+ * read again since the first page was; one of them may have left the folder. [owed]: how many rows fewer than before the
+ * server counts, that no page read since explains: while it is not 0, some row further down is not there any more.
  */
-data class MailPage(val rows: List<MailRow>, val nextCursor: String?, val total: Int, val phone: Set<String> = emptySet()) {
+data class MailPage(
+    val rows: List<MailRow>,
+    val nextCursor: String?,
+    val total: Int,
+    val phone: Set<String> = emptySet(),
+    val starts: List<PageStart> = emptyList(),
+    val unchecked: Set<String> = emptySet(),
+    val owed: Int = 0,
+) {
     val endReached: Boolean get() = nextCursor == null
 }
+
+/** The page the server gives for [cursor]: what comes after the row [afterId], of [afterDate], which may have left since. */
+data class PageStart(val cursor: String, val afterId: String, val afterDate: String?)
 
 enum class MailAction { Read, Unread, Star, Unstar, Archive, Delete, Junk, NotSpam, Label, Move, MarkAllRead }
 
@@ -127,6 +144,19 @@ class MailRepository @Inject constructor(
 
     /** One page load at a time per list, so a scroll and a pull never append the same page twice. */
     private val loading = Mutex()
+
+    /** Moves on at each change made here: a page asked before it is older than the list. */
+    private val edits = AtomicInteger()
+
+    /** When mail was last moved from here (`System.nanoTime`): the server tells it back. */
+    @Volatile
+    var movedHereAt = System.nanoTime() - 3_600_000_000_000L
+        private set
+
+    private val _rowChanges = MutableSharedFlow<(List<MailRow>) -> List<MailRow>>(extraBufferCapacity = 64)
+
+    /** What was done to the rows of the lists, for the rows kept elsewhere (the answers of a search). */
+    val rowChanges: SharedFlow<(List<MailRow>) -> List<MailRow>> = _rowChanges.asSharedFlow()
 
     /** Moves on at each sign-out: an answer to the one who left is not shown to the next one. */
     @Volatile
@@ -368,9 +398,66 @@ class MailRepository @Inject constructor(
             val now = pages[mailbox] ?: return@update pages
             val served = now.rows.filter { it.id !in now.phone }
             val known = served.mapTo(HashSet()) { it.id }
-            pages + (mailbox to MailPage(served + next.rows.filter { it.id !in known }, next.nextCursor, next.total))
+            val start = served.lastOrNull()?.let { PageStart(cursor, it.id, it.date) }
+            pages + (mailbox to now.copy(
+                rows = served + next.rows.filter { it.id !in known }, nextCursor = next.nextCursor, total = next.total, phone = emptySet(),
+                starts = now.starts + listOfNotNull(start),
+                // Only what was not read yet moved the count.
+                owed = if (now.unchecked.isEmpty()) 0 else now.owed + now.total - next.total,
+            ))
         }
     }
+
+    /** Whether [checkNear] has something to read for a screen that shows the rows from [first] to [last]. */
+    fun toCheck(mailbox: Mailbox, first: String, last: String): Boolean = _pages.value[mailbox]?.toCheck(first, last) != null
+
+    /**
+     * Reads again one page further down than the first, for a screen that shows the rows from [first] to [last]: the one in
+     * view, else, when the server's count says that a row is missing somewhere, the nearest not read yet. What left the
+     * folder goes, what changed changes, every other row stays where it is. [settled] is waited for before the rows change.
+     * False when nothing came of it (nothing to read, or the list changed meanwhile).
+     */
+    suspend fun checkNear(mailbox: Mailbox, first: String, last: String, settled: suspend () -> Unit = {}): Boolean {
+        val gen = cache.generation
+        val asked = session
+        val grouped = grouping.grouped.value
+        val (start, fresh, before) = loading.withLock {
+            val start = _pages.value[mailbox]?.toCheck(first, last) ?: return false
+            val before = edits.get()
+            Triple(start, fetch(mailbox, start.cursor), before)
+        }
+        settled()
+        var gone = emptyList<MailRow>()
+        var done = false
+        withContext(Dispatchers.Default) {
+            _pages.update { pages ->
+                val now = pages[mailbox]
+                done = now != null && asked == session && grouped == grouping.grouped.value && before == edits.get() && start in now.starts
+                if (now == null || !done) return@update pages
+                val merged = mergePage(now, start, fresh, grouped)
+                val ids = merged.rows.mapTo(HashSet()) { it.id }
+                gone = now.rows.filter { it.id !in ids }
+                pages + (mailbox to merged)
+            }
+        }
+        // The phone's copy too, or it would bring them back; as at the first page, not from a conversation nor a label.
+        if (done && !grouped && mailbox !is Mailbox.Label) {
+            val answered = fresh.rows.mapTo(HashSet()) { it.accountId }
+            val left = gone.filter { mailbox is Mailbox.Folder || it.accountId in answered }.map { it.id }
+            if (left.isNotEmpty()) keep(gen) { cache.remove(left) }
+        }
+        return done
+    }
+
+    /** What the server says some messages are now ([MailNews.Flagged]), without a request. */
+    fun flagged(changes: List<MailNews.Flags>) {
+        val byId = changes.associateBy { it.id }
+        val different = _pages.value.values.any { page -> page.rows.any { row -> byId[row.id]?.let { row.with(it) != row } == true } }
+        if (different) editRows(byId.keys) { row -> byId[row.id]?.let(row::with) ?: row }
+    }
+
+    private fun MailRow.with(f: MailNews.Flags) =
+        (f.read?.let { withRead(it) } ?: this).let { it.copy(isStarred = f.starred ?: it.isStarred, labels = f.labels ?: it.labels) }
 
     /**
      * Trash and Drafts list one row per message, as on the web: a delete there is permanent and acts on one
@@ -464,6 +551,7 @@ class MailRepository @Inject constructor(
      * every mail of the conversation in its folder (`mail.archiveThreads`), a plain row its message.
      */
     suspend fun archive(ids: List<String>) {
+        movedHereAt = System.nanoTime()
         _hidden.update { it + ids }
         try {
             val rows = snapshot(ids)
@@ -507,6 +595,7 @@ class MailRepository @Inject constructor(
      * its mails (`mail.trashThreads`): a move, never an expunge.
      */
     suspend fun trash(ids: List<String>) {
+        movedHereAt = System.nanoTime()
         _hidden.update { it + ids }
         try {
             val rows = snapshot(ids)
@@ -629,6 +718,7 @@ class MailRepository @Inject constructor(
      * stay hidden until the server answered; those it did not move come back.
      */
     suspend fun move(ids: List<String>, accountId: String, path: String) {
+        movedHereAt = System.nanoTime()
         _hidden.update { it + ids }
         try {
             val rows = snapshot(ids)
@@ -676,6 +766,7 @@ class MailRepository @Inject constructor(
     suspend fun notSpam(ids: List<String>) = moveToSpamState(ids, MailAction.NotSpam) { mail.mailMarkHam(it).bodyOrThrow() }
 
     private suspend fun moveToSpamState(ids: List<String>, action: MailAction, send: suspend (String) -> Unit) {
+        movedHereAt = System.nanoTime()
         _hidden.update { it + ids }
         try {
             val moved = ArrayList<String>()
@@ -751,9 +842,10 @@ class MailRepository @Inject constructor(
 
     private fun editRows(ids: Collection<String>, edit: (MailRow) -> MailRow) {
         val wanted = ids.toSet()
-        _pages.update { pages ->
-            pages.mapValues { (_, page) -> page.copy(rows = page.rows.map { if (it.id in wanted) edit(it) else it }) }
-        }
+        val change = { rows: List<MailRow> -> rows.map { if (it.id in wanted) edit(it) else it } }
+        edits.incrementAndGet()
+        _pages.update { pages -> pages.mapValues { (_, page) -> page.copy(rows = change(page.rows)) } }
+        _rowChanges.tryEmit(change)
     }
 
     private suspend fun dropRows(ids: Collection<String>) {
@@ -761,6 +853,9 @@ class MailRepository @Inject constructor(
         val gen = cache.generation
         keep(gen) { cache.remove(ids) }
         val gone = ids.toSet()
+        movedHereAt = System.nanoTime()
+        edits.incrementAndGet()
+        _rowChanges.tryEmit { rows -> rows.filter { it.id !in gone } }
         _pages.update { pages ->
             pages.mapValues { (_, page) ->
                 val rows = page.rows.filter { it.id !in gone }
@@ -861,21 +956,84 @@ internal fun withKept(rows: List<MailRow>, kept: List<MailRow>, grouped: Boolean
  * there are gone. Below its last row, the known ones stay, with the place where the next page starts. Nothing of it known
  * (more than a page of new mail): how much lies between is not known either, so it takes the place of everything.
  */
-internal fun mergeFirst(known: MailPage, fresh: MailPage, grouped: Boolean): MailPage {
+internal fun mergeFirst(known: MailPage, fresh: MailPage, grouped: Boolean): MailPage = mergePage(known, null, fresh, grouped)
+
+/**
+ * The page [fresh], read at [start] (null: the first one, see [mergeFirst]), over the ones [known]: from there to its last
+ * row it is the server's word, above and below every row stays.
+ */
+internal fun mergePage(known: MailPage, start: PageStart?, fresh: MailPage, grouped: Boolean): MailPage {
     val last = fresh.rows.lastOrNull()
-    if (last == null || fresh.endReached) return fresh
     val served = known.rows.filter { it.id !in known.phone }
     val ids = fresh.rows.mapTo(HashSet()) { it.id }
-    if (served.none { it.id in ids }) return fresh
-    // By its place when the last row did not move; mails of the same second have no other order here.
-    val at = served.indexOfLast { it.id == last.id && it.date == last.date }
-    val end = epochMs(last.date)
-    val below = if (at >= 0) served.drop(at + 1) else served.filter { epochMs(it.date) <= end }
+    if (start == null && (last == null || fresh.endReached || served.none { it.id in ids })) return fresh
+    val from = if (start == null) 0 else served.startOf(start)
+    val rest = served.drop(from)
+    val below = if (last == null || fresh.endReached) emptyList() else {
+        // By its place when the last row did not move; mails of the same second have no other order here.
+        val at = rest.indexOfLast { it.id == last.id && it.date == last.date }
+        val end = epochMs(last.date)
+        if (at >= 0) rest.drop(at + 1) else rest.filter { epochMs(it.date) <= end }
+    }
     // A conversation that got a mail moved up, under the id of that mail.
     val threads = if (grouped) fresh.rows.mapNotNullTo(HashSet()) { it.conversation } else emptySet()
-    val older = below.filter { it.id !in ids && (it.conversation == null || it.conversation !in threads) }
-    return if (older.isEmpty()) fresh else MailPage(fresh.rows + older, known.nextCursor, fresh.total)
+    val stays = { row: MailRow -> row.id !in ids && (row.conversation == null || row.conversation !in threads) }
+    val above = served.take(from).filter(stays)
+    val older = below.filter(stays)
+    if (start == null && older.isEmpty()) return fresh
+    val starts = ArrayList<PageStart>()
+    if (start != null) starts += known.starts.takeWhile { it != start } + start
+    if (older.isNotEmpty() && last != null && fresh.nextCursor != null) {
+        // The next page starts where this one ends now; the starts it went past are of no use.
+        starts += PageStart(fresh.nextCursor, last.id, last.date)
+        val end = epochMs(last.date)
+        starts += (if (start == null) known.starts else known.starts.dropWhile { it != start }.drop(1)).filter { epochMs(it.afterDate) < end }
+    }
+    val unchecked = if (start == null) older.mapTo(HashSet()) { it.id } else (above + older).mapNotNullTo(HashSet()) { row -> row.id.takeIf { it in known.unchecked } }
+    // Outside of what was just read, what the server counts less than the list did.
+    val owed = known.owed + (known.total - (rest.size - below.size)) - (fresh.total - fresh.rows.size)
+    return MailPage(
+        rows = above + fresh.rows + older,
+        nextCursor = if (older.isEmpty()) fresh.nextCursor else known.nextCursor,
+        total = fresh.total,
+        starts = starts,
+        unchecked = unchecked,
+        owed = if (unchecked.isEmpty()) 0 else owed,
+    )
 }
+
+/** Where the page of [start] begins in these rows. */
+private fun List<MailRow>.startOf(start: PageStart): Int {
+    val at = indexOfFirst { it.id == start.afterId && it.date == start.afterDate }
+    if (at >= 0) return at + 1
+    val date = epochMs(start.afterDate)
+    return indexOfFirst { epochMs(it.date) < date }.let { if (it < 0) size else it }
+}
+
+/** The page to read again for a screen that shows the rows from [first] to [last]; null when none is to be. */
+internal fun MailPage.toCheck(first: String, last: String): PageStart? {
+    if (unchecked.isEmpty() || starts.isEmpty()) return null
+    val top = rows.indexOfFirst { it.id == first }
+    val bottom = rows.indexOfFirst { it.id == last }
+    if (top < 0 && bottom < 0) return null
+    val seen = (if (top < 0) bottom else top)..(if (bottom < 0) top else bottom)
+    val near = (seen.first - CHECK_AHEAD)..(seen.last + CHECK_AHEAD)
+    var best = -1
+    var away = Int.MAX_VALUE
+    rows.forEachIndexed { n, row ->
+        if (row.id !in unchecked) return@forEachIndexed
+        val distance = if (n < seen.first) seen.first - n else if (n > seen.last) n - seen.last else 0
+        if ((n in near || owed != 0) && distance < away) {
+            best = n
+            away = distance
+        }
+    }
+    if (best < 0) return null
+    return starts.lastOrNull { rows.startOf(it) <= best }
+}
+
+/** Rows above and below the screen that are read again with it. */
+private const val CHECK_AHEAD = 15
 
 private val MailRow.conversation: Pair<String, String>? get() = threadId?.let { accountId to it }
 

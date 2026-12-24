@@ -430,7 +430,8 @@ browser so the next password sign-in skips the second factor.
   the duration therefore shortens trust of existing devices; `never` disables them all.
 - Logout deletes the row matching the cookie and clears `mf_td`. A password change (new: the old
   backend kept them), a password reset or an admin password set deletes all of the user's rows;
-  `auth.revokeOtherSessions` deletes all but the one of the request's cookie.
+  `auth.revokeOtherSessions` deletes all but the one of the request's cookie. Turning two-factor on (in the settings
+  or at sign-in) or off deletes them all: the trust was given for the second factor before.
 - `login` and both second-factor answers report `deviceTrustAvailable: true` when the setting is not
   `never`; the login page shows the "remember this device" checkbox only then.
 - Passkey sign-in never needs trust (it is two factors already).

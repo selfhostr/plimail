@@ -1,6 +1,7 @@
 // Request helpers shared by the auth, totp, passkeys and admin routes: client address, the user
 // object of every sign-in, trusted-device cookie, 429 answers.
 import { createHash, randomBytes } from 'node:crypto';
+import type { Database } from '@plimail/core';
 import type { Context } from 'hono';
 import { clientAddress } from '../clientAddress.ts';
 import type { AppEnv } from '../env.ts';
@@ -268,6 +269,11 @@ export async function forgetDevice(c: Ctx, userId: string): Promise<void> {
     .where('token_hash', '=', sha256(token))
     .execute()
     .catch((err) => log.error({ err }, 'forgetting the trusted device failed'));
+}
+
+/** Forgets every trusted browser, when the second factor changes: the trust was given for the one before. */
+export async function forgetTrustedDevices(db: Database, userId: string): Promise<void> {
+  await db.deleteFrom('trusted_devices').where('user_id', '=', userId).execute();
 }
 
 /** Forgets every browser the user trusted but the one of this request (an app holds none). */

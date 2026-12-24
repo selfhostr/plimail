@@ -18,6 +18,7 @@ import {
   clientIp,
   completeSignIn,
   forgetDevice,
+  forgetTrustedDevices,
   reauthAttempt,
   rememberDevice,
   sessionKey,
@@ -662,6 +663,7 @@ export function registerAuthRoutes(api: Api): void {
       // The code just typed cannot sign in again.
       await setTotpLastStep(trx, pending.userId, step);
       await logTotpEnabled(trx, { id: pending.userId, username: row.username, ip: clientIp(c) });
+      await forgetTrustedDevices(trx, pending.userId);
       // Codes of an earlier secret would no longer match anyway; the new set replaces them and the
       // answer shows it this once.
       return replaceRecoveryCodes(trx, hmacKey, pending.userId, secret);

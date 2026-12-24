@@ -1,7 +1,7 @@
 // Two-factor settings of a signed-in user (specs/api/auth.md#totpsetup to #totprecoverycodes).
 import { authRoutes } from '@plimail/contract';
 import { logAuthEvent } from '../auth/events.ts';
-import { clientIp, tooMany } from '../auth/http.ts';
+import { clientIp, forgetTrustedDevices, tooMany } from '../auth/http.ts';
 import { TOTP_SETTINGS_LIMIT, TOTP_SETUP_LIMIT } from '../auth/limits.ts';
 import { logTotpEnabled } from '../auth/newMeans.ts';
 import { verifyPassword } from '../auth/password.ts';
@@ -134,6 +134,7 @@ export function registerTotpRoutes(api: Api): void {
       await setTotpLastStep(trx, userId, step);
       await logTotpEnabled(trx, { id: userId, username: user.username, ip: clientIp(c) });
       // Codes of an earlier secret would no longer match anyway; they are replaced by the new set, which
+      await forgetTrustedDevices(trx, userId);
       // the answer shows this once.
       return replaceRecoveryCodes(trx, hmacKey, userId, secret);
     });
@@ -200,6 +201,7 @@ export function registerTotpRoutes(api: Api): void {
       await deleteRecoveryCodes(trx, userId);
     });
     return c.json({ ok: true as const });
+      await forgetTrustedDevices(trx, userId);
   });
 
   api.route(R['totp.recoveryCodesStatus'], async (c) => {

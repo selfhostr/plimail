@@ -26,6 +26,7 @@ import { logAuthEvent } from '../auth/events.ts';
 import {
   authUser,
   clientIp,
+  forgetTrustedDevices,
   signInAttempt,
   signInBudgetHit,
   TOO_MANY,
@@ -492,6 +493,7 @@ export function registerAuthDeviceRoutes(api: Api): void {
           .execute();
         // The code just typed cannot sign in again.
         await setTotpLastStep(trx, row.id, step);
+        await forgetTrustedDevices(trx, row.id);
         await logTotpEnabled(trx, { id: row.id, username: row.username, ip });
         const recoveryCodes = await replaceRecoveryCodes(trx, hmacKey, row.id, secret);
         const user = { ...row, totp_enabled: true };

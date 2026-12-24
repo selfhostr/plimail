@@ -2,13 +2,14 @@
 // the admin guard, which re-reads `users.is_admin`.
 import { adminRoutes } from '@plimail/contract';
 import { sql } from 'kysely';
-import { deleteUserAccount } from '../auth/accountDeletion.ts';
+import { deleteUserAccount, stillAdmin } from '../auth/accountDeletion.ts';
 import { logAdminChange as logChange } from '../auth/adminAudit.ts';
 import { unconfirmedAdmin } from '../auth/adminConfirmation.ts';
 import { authEvents, authEventsCsv, authEventsJson, countAuthEvents, streamOf } from '../auth/eventsFile.ts';
 import { tooMany } from '../auth/http.ts';
 import { hashPassword, looksLikeEmail, normalizeUsername, passwordProblem } from '../auth/password.ts';
 import { deleteRecoveryCodes } from '../auth/recoveryCodes.ts';
+import { dropPendingRecoveryEmail } from '../auth/recoveryEmail.ts';
 import { bumpSessionEpoch } from '../auth/sessionEpoch.ts';
 import type { Api, RouteOptions } from '../route.ts';
 import {
@@ -19,6 +20,9 @@ import {
 } from './auth.ts';
 
 class RecoveryEmailTaken extends Error {}
+class NoLongerAdmin extends Error {}
+
+const NOT_ADMIN = { error: 'Admin access required' };
 
 import { byId, type Ctx, loose, UUID_RE } from './helpers.ts';
 
@@ -89,6 +93,14 @@ export function registerAdminUserRoutes(api: Api): void {
   const logAdminChange = (c: Ctx, type: string, target: { id: string | null; username: string }) =>
     logChange(deps, c, type, target);
 
+  /** After the commit that moved the epoch: the session rows, the sockets, and a place in a voice room. */
+  const endSessions = async (id: string) => {
+    const gone = await deps.sessions.destroyUser(id);
+    deps.hub.closeUser(id);
+    void deps.rooms?.evictUser(id).catch((err) => deps.log.warn({ err }, 'voice rooms not left'));
+    return gone;
+  };
+
   const badId = (c: Ctx, params: Record<string, string>) => {
     if (!UUID_RE.test(params.id ?? '')) return c.json({ error: 'Invalid id' }, 400);
     if (params.identityId !== undefined && !UUID_RE.test(params.identityId)) {
@@ -100,7 +112,7 @@ export function registerAdminUserRoutes(api: Api): void {
   const target = (id: string) =>
     deps.db
       .selectFrom('users')
-      .select(['username', 'recovery_email', 'password_hash'])
+      .select(['username', 'recovery_email', 'password_hash', 'is_admin'])
       .where('id', '=', id)
       .executeTakeFirst();
 
@@ -171,6 +183,8 @@ export function registerAdminUserRoutes(api: Api): void {
       let change: RecoveryEmailChange | undefined;
       try {
         await deps.db.transaction().execute(async (trx) => {
+          // Two administrators taking the role from each other: the second is no longer one.
+          if (set.is_admin === false && !(await stillAdmin(trx, c.get('userId')))) throw new NoLongerAdmin();
           if (Object.keys(set).length > 0)
             await trx.updateTable('users').set(set).where('id', '=', id).execute();
           if (email !== undefined) {
@@ -181,6 +195,7 @@ export function registerAdminUserRoutes(api: Api): void {
           }
         });
       } catch (err) {
+        if (err instanceof NoLongerAdmin) return c.json(NOT_ADMIN, 403);
         if (err instanceof RecoveryEmailTaken) return c.json({ error: RECOVERY_EMAIL_TAKEN }, 409);
         if ((err as { code?: string }).code === '23505')
           return c.json({ error: 'Username already taken' }, 409);
@@ -204,7 +219,8 @@ export function registerAdminUserRoutes(api: Api): void {
       if (id === c.get('userId')) return c.json({ error: 'Cannot delete your own account' }, 400);
       const before = await target(id);
       if (!before) return c.json({ error: 'User not found' }, 404);
-      const done = await deleteUserAccount(deps, id);
+      const done = await deleteUserAccount(deps, id, { by: c.get('userId') });
+      if (done.outcome === 'not_admin') return c.json(NOT_ADMIN, 403);
       if (done.outcome !== 'deleted') return c.json({ error: 'User not found' }, 404);
       await logAdminChange(c, 'admin_user_delete', { id: null, username: done.username });
       return c.json({ ok: true as const });
@@ -233,7 +249,11 @@ export function registerAdminUserRoutes(api: Api): void {
           .execute();
         await trx.deleteFrom('api_tokens').where('user_id', '=', id).execute();
         await deleteRecoveryCodes(trx, id);
+        // Whoever turned it on may still be signed in: every sign-in ends, as in admin.revokeUserSessions.
+        await trx.deleteFrom('trusted_devices').where('user_id', '=', id).execute();
+        await bumpSessionEpoch(trx, id);
       });
+      await endSessions(id);
       await logAdminChange(c, 'admin_totp_disable', { id, username: before.username });
       return c.json({ ok: true as const });
     },
@@ -273,6 +293,8 @@ export function registerAdminUserRoutes(api: Api): void {
           .returning('id')
           .execute();
         await trx.deleteFrom('api_tokens').where('user_id', '=', id).execute();
+        // A recovery address still waiting for its link may be an intruder's (as in auth.changePassword).
+        await dropPendingRecoveryEmail(trx, id);
         return { gone: gone.length, epoch: await bumpSessionEpoch(trx, id) };
       });
       // The admin's own session, when they target themselves, moves to the new epoch and stays.
@@ -376,11 +398,12 @@ export function registerAdminUserRoutes(api: Api): void {
         await bumpSessionEpoch(trx, id);
         await trx.deleteFrom('trusted_devices').where('user_id', '=', id).execute();
         await trx.deleteFrom('api_tokens').where('user_id', '=', id).execute();
+        // Nor what would let them in again from a mail already on its way.
+        await trx.deleteFrom('password_reset_tokens').where('user_id', '=', id).execute();
+        await trx.deleteFrom('email_otp_tokens').where('user_id', '=', id).execute();
+        await dropPendingRecoveryEmail(trx, id);
       });
-      const gone = await deps.sessions.destroyUser(id);
-      deps.hub.closeUser(id);
-      // No session left: nor a place in a voice room.
-      void deps.rooms?.evictUser(id).catch((err) => deps.log.warn({ err }, 'voice rooms not left'));
+      const gone = await endSessions(id);
       await logAdminChange(c, 'admin_sessions_revoke', { id, username: before.username });
       return c.json({ ok: true as const, revoked: gone.length });
     },

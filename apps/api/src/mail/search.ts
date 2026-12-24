@@ -168,6 +168,9 @@ async function byIds(db: Database, ids: string[], timeout: number): Promise<Reco
   return page(db, sql`m.id = ANY(${ids}::uuid[])`, ids.length, 0, timeout);
 }
 
+/** Suggestions come while the user types: later than this they are of no use, and the contacts alone will do. */
+const SUGGEST_TIMEOUT_MS = 3_000;
+
 const MACHINE_SENDER = /(^|[._+-])(no-?reply|donotreply|mailer-daemon|notifications?|bounces?[^@]*)@/i;
 
 /** Up to 10 recipients for the composer: the user's contacts, then auto-collected ones, then senders. */
@@ -176,7 +179,7 @@ export async function suggestContacts(db: Database, userId: string, q: string) {
   if (accounts.length === 0) return [];
   const ids = accounts.map((a) => a.id);
   const like = `%${escapeSearchLike(q)}%`;
-  const { rows } = await sql<{ email: string; name: string | null; grp: number }>`
+  const suggest = (withSenders: boolean) => sql<{ email: string; name: string | null; grp: number }>`
     WITH known AS (
       SELECT lower(co.primary_email) AS email, co.display_name AS name,
              CASE WHEN co.is_auto THEN 1 ELSE 0 END AS grp, co.send_count AS sends, co.last_sent AS seen
@@ -188,7 +191,7 @@ export async function suggestContacts(db: Database, userId: string, q: string) {
       SELECT DISTINCT ON (lower(m.from_email)) lower(m.from_email) AS email, nullif(m.from_name, '') AS name,
              2 AS grp, 0 AS sends, m.date AS seen
       FROM messages m
-      WHERE m.account_id = ANY(${ids}::uuid[]) AND m.from_email IS NOT NULL
+      WHERE ${withSenders} AND m.account_id = ANY(${ids}::uuid[]) AND m.from_email IS NOT NULL
         AND (m.from_email ILIKE ${like} OR m.from_name ILIKE ${like})
         AND coalesce(m.is_bulk, false) = false AND m.is_deleted = false
       ORDER BY lower(m.from_email), m.date DESC NULLS LAST
@@ -201,7 +204,16 @@ export async function suggestContacts(db: Database, userId: string, q: string) {
     )
     SELECT email, name, grp FROM everyone
     ORDER BY grp, sends DESC, seen DESC NULLS LAST, email
-    LIMIT 40`.execute(db);
+    LIMIT 40`;
+  const within = (withSenders: boolean) =>
+    db.transaction().execute(async (trx) => {
+      await sql`SELECT set_config('statement_timeout', ${String(SUGGEST_TIMEOUT_MS)}, true)`.execute(trx);
+      return suggest(withSenders).execute(trx);
+    });
+  const { rows } = await within(true).catch((err) => {
+    if ((err as { code?: string }).code !== '57014') throw err;
+    return within(false);
+  });
   return rows
     .filter((r) => r.grp < 2 || !MACHINE_SENDER.test(r.email))
     .slice(0, 10)

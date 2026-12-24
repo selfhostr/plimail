@@ -1,4 +1,5 @@
 // Authentication guards (specs/api/auth.md#authentication-guards).
+import { asUser } from '@plimail/core';
 import type { MiddlewareHandler } from 'hono';
 import { sessionEpochOf } from './auth/sessionEpoch.ts';
 import type { AppEnv, UserDirectory, UserRecord } from './env.ts';
@@ -30,7 +31,7 @@ export const requireAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
   }
   users.touchLastSeen(user.id);
   c.set('userId', user.id);
-  return next();
+  return asUser(user.id, next);
 };
 
 /** Admin rights are re-read from the database on every request, so a revoked admin is stopped at once. */
@@ -48,5 +49,5 @@ export const requireAdmin: MiddlewareHandler<AppEnv> = async (c, next) => {
   }
   users.touchLastSeen(userId);
   c.set('userId', userId);
-  return next();
+  return asUser(userId, next);
 };

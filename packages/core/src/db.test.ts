@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import type pg from 'pg';
 import { describe, expect, it } from 'vitest';
-import { CONNECT_TIMEOUT_MS, createPool, poolOptions } from './db.ts';
+import { asUser, CONNECT_TIMEOUT_MS, createPool, poolOptions, shareConnections } from './db.ts';
 import { createLogger } from './logger.ts';
 
 describe('createPool', () => {
@@ -55,5 +55,76 @@ describe('poolOptions', () => {
     expect(poolOptions({ databaseUrl: 'postgres://h/d', dbStatementTimeoutMs: 0 })).not.toHaveProperty(
       'statement_timeout',
     );
+  });
+});
+
+describe('shareConnections', () => {
+  /** A pool of `max` connections, first come first served, as pg.Pool. */
+  function fakePool(max: number) {
+    let free = max;
+    const waiting: Array<() => void> = [];
+    const connect = async () => {
+      if (free === 0) await new Promise<void>((go) => waiting.push(go));
+      else free--;
+      const client = {
+        release: () => {
+          const next = waiting.shift();
+          if (next) next();
+          else free++;
+        },
+      };
+      return client as unknown as pg.PoolClient;
+    };
+    return { pool: { connect, end: async () => {}, options: {} as pg.PoolOptions }, free: () => free };
+  }
+  const soon = () => new Promise((r) => setImmediate(r));
+
+  it('one user with many slow requests leaves connections to the others', async () => {
+    const { pool, free } = fakePool(10);
+    const shared = shareConnections(pool, 10);
+    let finish = () => {};
+    const slow = new Promise<void>((r) => {
+      finish = r;
+    });
+    const request = async () => {
+      const c = await shared.connect();
+      await slow;
+      c.release();
+    };
+    const greedy = Array.from({ length: 20 }, () => asUser('greedy', request));
+    await soon();
+    expect(free()).toBe(7);
+    // somebody else, and the process's own work
+    await asUser('other', async () => (await shared.connect()).release());
+    (await shared.connect()).release();
+    finish();
+    await Promise.all(greedy);
+    expect(free()).toBe(10);
+  });
+
+  it('requests that need a second connection inside a transaction never wait for each other', async () => {
+    const { pool, free } = fakePool(10);
+    const shared = shareConnections(pool, 10);
+    const request = async () => {
+      const outer = await shared.connect();
+      await soon();
+      const inner = await shared.connect();
+      inner.release();
+      outer.release();
+    };
+    await Promise.all(Array.from({ length: 30 }, () => asUser('u', request)));
+    expect(free()).toBe(10);
+  });
+
+  it('what a request leaves running is not counted as its user', async () => {
+    const { pool, free } = fakePool(10);
+    const shared = shareConnections(pool, 10);
+    let later: Promise<Array<{ release(): void }>> | undefined;
+    await asUser('u', async () => {
+      later = soon().then(() => Promise.all(Array.from({ length: 6 }, () => shared.connect())));
+    });
+    const clients = await later;
+    expect(free()).toBe(4);
+    for (const c of clients ?? []) c.release();
   });
 });

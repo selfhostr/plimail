@@ -1,5 +1,7 @@
-import { Kysely, PostgresDialect } from 'kysely';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { Kysely, PostgresDialect, type PostgresPool } from 'kysely';
 import pg from 'pg';
+import { FairSlots } from './budget.ts';
 import type { Config } from './config.ts';
 import type { DB } from './db.types.ts';
 import type { Logger } from './logger.ts';
@@ -44,7 +46,68 @@ export function createPool(config: PoolConfig, log: Logger): pg.Pool {
   return pool;
 }
 
+/** A request of a signed-in user, while it runs. */
+type UserWork = { owner: string; held: number; over: boolean };
+const userWork = new AsyncLocalStorage<UserWork>();
+
+/**
+ * Runs `work` (one request) for a user: the connections it takes count as his until it ends (see shareConnections).
+ * What it leaves running afterwards (a timer it armed, a job it started) counts for nobody, like the process's own work.
+ */
+export async function asUser<T>(owner: string, work: () => Promise<T>): Promise<T> {
+  const mine: UserWork = { owner, held: 0, over: false };
+  try {
+    return await userWork.run(mine, work);
+  } finally {
+    mine.over = true;
+  }
+}
+
+/**
+ * The pool, with a place in line per user: slow queries of one user (a large mailbox, a deep page) hold at most a few
+ * connections, and the requests of the others, the sync and the background jobs keep the rest. A request that holds a
+ * connection and needs a second one (a query inside a transaction) takes it from places of their own, so requests that
+ * wait for each other's connection cannot happen.
+ */
+export function shareConnections(
+  pool: Pick<pg.Pool, 'connect' | 'end' | 'options'>,
+  max: number,
+): PostgresPool & { connect(): Promise<pg.PoolClient> } {
+  const part = (share: number) => Math.max(1, Math.floor(max * share));
+  const first = new FairSlots({ total: Math.max(1, max - part(0.3)), perOwner: part(0.3) });
+  const second = new FairSlots({ total: part(0.2), perOwner: part(0.1) });
+  return {
+    async connect() {
+      const work = userWork.getStore();
+      if (!work || work.over) return pool.connect();
+      const free = await (work.held > 0 ? second : first).acquire(work.owner, CONNECT_TIMEOUT_MS);
+      let client: pg.PoolClient;
+      try {
+        client = await pool.connect();
+      } catch (err) {
+        free();
+        throw err;
+      }
+      work.held++;
+      // Set anew by the pool at every checkout.
+      const release = client.release;
+      client.release = (err) => {
+        work.held--;
+        free();
+        client.release = release;
+        release.call(client, err);
+      };
+      return client;
+    },
+    end: () => pool.end(),
+    // kysely opens a connection of its own with these to cancel a query
+    options: pool.options,
+    Client: (pool as { Client?: PostgresPool['Client'] }).Client,
+  };
+}
+
 export function createDb(config: PoolConfig, log: Logger): { db: Database; pool: pg.Pool } {
   const pool = createPool(config, log);
-  return { db: new Kysely<DB>({ dialect: new PostgresDialect({ pool }) }), pool };
+  const shared = shareConnections(pool, poolOptions(config).max ?? 10);
+  return { db: new Kysely<DB>({ dialect: new PostgresDialect({ pool: shared }) }), pool };
 }

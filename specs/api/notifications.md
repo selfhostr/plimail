@@ -18,6 +18,9 @@ Kinds:
 - `new_sign_in`: a device or a browser was signed in with a QR code ([QR sign-in](auth.md#qr-sign-in)).
   `title` "New sign-in from a QR code", `detail` the device or browser and its address, `ref` null. Added
   when the flow completes. The web client must accept the kind before the backend produces it.
+- `security`: the ways into the account changed ([security notices](auth.md#security-notices)). `ref` says what
+  (`password_changed`, `passkey_added`, `totp_enabled`, `totp_disabled`, `still_acting`) and the client words it;
+  `detail` is the address it came from, or for `still_acting` how many things there are to look at.
 
 Storage: `user_notifications` (migration `0013_user_notifications`, a new table the old backend ignores).
 Kept 30 days and at most 200 per user (expired ones are deleted before a new one is added, the oldest past

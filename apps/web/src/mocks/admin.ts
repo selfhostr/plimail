@@ -262,6 +262,8 @@ export const adminMock = {
   reauthSecret: 'correct-horse',
   /** The bodies `backupPrepare` and the restore calls received, to check what leaves the browser. */
   prepareBodies: [] as Record<string, unknown>[],
+  /** Warnings `backupPrepare` gives before its usual one. */
+  prepareWarnings: [] as Record<string, unknown>[],
   restoreCalls: [] as { query: Record<string, string>; passphrase: string | null; bytes: number }[],
   /** The queries of the audit log's downloads, and what the server answers them. */
   exports: [] as Record<string, string>[],
@@ -289,12 +291,15 @@ export function mockPlan() {
     createdAt: '2026-12-01T08:30:00.000Z',
     app: { name: 'plimail', version: '0.1.0' },
     includesSecrets: true,
-    counts: { users: 3, accounts: 5, rules: 12 },
-    existing: { users: 7, accounts: 14 },
+    counts: { user: 3, account: 5, accountAlias: 2, rule: 12 },
+    existing: { users: 7, email_accounts: 14, account_aliases: 4 },
     needsWipeConfirm: true,
     alreadyRestored: false,
     staysSignedIn: true,
-    warnings: [{ code: 'passkeys_excluded', message: 'Passkeys are never part of a backup.' }],
+    warnings: [
+      { code: 'passkeys_excluded', message: 'Passkeys are never part of a backup.' },
+      { code: 'admins_back', message: 'Will be administrators: bob.', items: ['bob'] },
+    ],
     planHash: PLAN_HASH,
   };
 }
@@ -317,6 +322,7 @@ export function resetAdminMocks() {
   adminMock.confirmedUntil = null;
   adminMock.askIdentity = false;
   adminMock.prepareBodies = [];
+  adminMock.prepareWarnings = [];
   adminMock.restoreCalls = [];
 }
 
@@ -561,8 +567,11 @@ export const adminHandlers: RequestHandler[] = [
       backupId: BACKUP_ID,
       size: 48_213,
       includesSecrets: b.includeSecrets !== false,
-      counts: { users: 7, accounts: 14 },
-      warnings: [{ code: 'passkeys_excluded', message: 'Passkeys are never part of a backup.' }],
+      counts: { user: 7, account: 14, accountAlias: 4 },
+      warnings: [
+        ...adminMock.prepareWarnings,
+        { code: 'passkeys_excluded', message: 'Passkeys are never part of a backup.' },
+      ],
     };
   }),
   http.post('*/api/admin/backup/restore', async ({ request }) => {
@@ -581,14 +590,14 @@ export const adminHandlers: RequestHandler[] = [
       return fail(409, 'Confirm the wipe', { code: 'wipe_required' });
     }
     const lines = [
-      { kind: 'users', rows: 3 },
-      { kind: 'accounts', rows: 8 },
+      { kind: 'user', rows: 3 },
+      { kind: 'account', rows: 8 },
       {
         ok: true,
         mode: 'replace',
         backupId: BACKUP_ID,
         rows: 20,
-        counts: { users: 3, accounts: 5, rules: 12 },
+        counts: { user: 3, account: 5, accountAlias: 2, rule: 12 },
         alreadyRestored: false,
         signedOut: false,
       },

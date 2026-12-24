@@ -23,7 +23,7 @@ import { xt } from './actions/strings.ts';
 import { type Target, targetOf } from './actions/target.ts';
 import type { Row } from './cache.ts';
 import { Favicon } from './Favicon.tsx';
-import { avatarEmail, fullDate, participants, rowLabel, rowTime } from './format.ts';
+import { avatarEmail, fullDate, participants, rowLabel, rowTime, shownSnippet } from './format.ts';
 import { type Handled, HandledMark, handledLabel, handledOf } from './HandledMark.tsx';
 import { IconCheck, IconConversation } from './icons.tsx';
 import type { Entry, GroupInfo, Item } from './items.ts';
@@ -376,7 +376,9 @@ const ItemView = memo(function ItemView({ item, shared, ...state }: ViewProps) {
                 : rowSender(item.row, shared.ownAddresses)
           }
           conversation={item.count > 1 ? item.count : null}
-          subject={item.group ? item.row.snippet?.trim() || rowSubject(item.row) : rowSubject(item.row)}
+          subject={
+            item.group ? shownSnippet(item.row.snippet).trim() || rowSubject(item.row) : rowSubject(item.row)
+          }
           subjectTitle={item.group ? (conversationTitle(item.row) ?? undefined) : undefined}
           date={item.row.date}
           time={

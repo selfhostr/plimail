@@ -33,7 +33,7 @@ function build(full = false) {
     );
   }
   const warns = () => lines.filter((l) => l.level === 'warn');
-  return { app, warns, raw };
+  return { app, warns, raw, lines };
 }
 
 const secretHeaders = {
@@ -184,5 +184,23 @@ describe('refusal logs', () => {
     const dropped = warns().filter((l) => l.msg === 'refusal logs dropped');
     expect(dropped).toEqual([expect.objectContaining({ ip: '203.0.113.7', dropped: 5 })]);
     expect(warns().filter((l) => l.msg === 'csrf header missing')).toHaveLength(REFUSALS_PER_MINUTE + 2);
+  });
+});
+
+describe('unhandled error logs', () => {
+  it.each([
+    ['/api/calendar/public/', '/api/calendar/public/:token'],
+    ['/api/auth/invite/', '/api/auth/invite/:token'],
+  ])('name the route of %s, never the token of the link', async (prefix, template) => {
+    const { app, lines, raw } = build();
+    app.get(template, () => {
+      throw new Error('the database is away');
+    });
+    const res = await app.request(`${prefix}${SECRET}`);
+    expect(res.status).toBe(500);
+    expect(lines).toContainEqual(
+      expect.objectContaining({ msg: 'unhandled route error', method: 'GET', path: template }),
+    );
+    expect(raw.join('')).not.toContain(SECRET);
   });
 });

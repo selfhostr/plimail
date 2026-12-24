@@ -43,6 +43,7 @@ function deps(over: Partial<DraftMailbox> = {}, rows: Record<number, string | nu
     isDraftsFolder: async (_a, f) => f === 'Drafts',
     ownsAccount: async (_u, a) => a === 'acc',
     rowMessageId: async (_a, _f, uid) => rows[uid],
+    isEncrypted: vi.fn(async () => false),
     writeDraftRow: vi.fn(async (_a, _f, uid) => void calls.push(`row:${uid}`)),
     deleteRow: vi.fn(async (_a, _f, uid) => void calls.push(`delrow:${uid}`)),
     changed: vi.fn(() => void calls.push('changed')),
@@ -68,6 +69,53 @@ describe('saveDraft', () => {
     await saveDraft('u', validateDraftInput({ ...body, priority: 'urgent' }), me, d);
     expect(raw).not.toMatch(/^X-Priority:/im);
     expect(raw).not.toMatch(/^Disposition-Notification-To:/im);
+  });
+
+  describe('encrypted', () => {
+    const armored = '-----BEGIN PGP MESSAGE-----\n\nwcBMA0\n=abcd\n-----END PGP MESSAGE-----';
+    const sealed = { accountId: 'acc', to: 'b@example.test', subject: 'S', pgp: { encrypted: armored } };
+    const existing = { existingUid: 5, existingFolder: 'Drafts' };
+
+    it('is stored as the ciphertext alone, and refuses anything in the clear beside it', async () => {
+      const { d, calls } = deps();
+      const renderPgp = vi.fn(async () => Buffer.from('sealed'));
+      await saveDraft('u', validateDraftInput(sealed), me, { ...d, renderPgp });
+      expect(renderPgp).toHaveBeenCalledWith(expect.anything(), {
+        kind: 'encrypted',
+        armored: expect.stringContaining('BEGIN PGP MESSAGE'),
+      });
+      expect(calls[0]).toBe('append:\\Draft \\Seen:plain');
+      expect(d.drafts.writeDraftRow).toHaveBeenCalledWith('acc', 'Drafts', 9, {
+        messageId: expect.any(String),
+        raw: Buffer.from('sealed'),
+        keepBody: false,
+      });
+      for (const beside of [
+        { body: 'x' },
+        { quotedBodyHtml: '<p>x</p>' },
+        { bcc: ['c@example.test'] },
+        { attachments: [{ filename: 'a', contentBase64: 'YQ==' }] },
+      ])
+        expect(() => validateDraftInput({ ...sealed, ...beside })).toThrow(/inside the encryption/);
+      expect(() =>
+        validateDraftInput({ ...sealed, pgp: { signed: { content: 'x', signature: 'y' } } }),
+      ).toThrow();
+    });
+
+    it('is neither replaced nor deleted by a client that did not read it', async () => {
+      const { d, calls, drafts } = deps();
+      vi.mocked(drafts.isEncrypted).mockResolvedValue(true);
+      const blind = saveDraft('u', validateDraftInput({ ...body, ...existing }), me, d);
+      await expect(blind).rejects.toMatchObject({ status: 409, code: 'draft_encrypted' });
+      const q = { uid: '5', accountId: 'acc', folder: 'Drafts' };
+      await expect(deleteDraft('u', q, d)).rejects.toMatchObject({ status: 409, code: 'draft_encrypted' });
+      expect(calls).toEqual([]);
+      await saveDraft('u', validateDraftInput({ ...body, ...existing, existingEncrypted: true }), me, d);
+      expect(calls).toContain('delrow:5');
+      calls.length = 0;
+      await deleteDraft('u', { ...q, encrypted: true }, d);
+      expect(calls).toContain('delrow:5');
+    });
   });
 
   it('appends the new copy first, then removes the old one checked by Message-ID', async () => {
@@ -158,7 +206,7 @@ describe('validateDraftInput', () => {
       { attachments: [{ filename: 'a', contentBase64: 'A'.repeat(21 * 1024 * 1024) }] },
       'Attachments are too large (15 MB max)',
     );
-    bad({ pgp: { encrypted: 'x' } }, 'Encrypted messages are not supported yet');
+    bad({ pgp: { encrypted: 'x' } }, 'pgp.encrypted must be an armored OpenPGP message');
     expect(validateDraftInput({ ...body, to: ['', 'x@y'], references: '<a@x> <b@x>' })).toMatchObject({
       to: ['x@y'],
       references: '<a@x> <b@x>',

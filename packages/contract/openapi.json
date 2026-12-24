@@ -9052,7 +9052,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CodedErrorBody"
+                  "$ref": "#/components/schemas/BackupRestoreRefusal"
                 }
               }
             }
@@ -9092,7 +9092,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CodedErrorBody"
+                  "$ref": "#/components/schemas/BackupRestoreRefusal"
                 }
               }
             }
@@ -11605,6 +11605,9 @@
                 "properties": {
                   "pin": {
                     "type": "string"
+                  },
+                  "password": {
+                    "type": "string"
                   }
                 }
               }
@@ -12638,6 +12641,81 @@
           },
           "404": {
             "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/still-acting": {
+      "get": {
+        "operationId": "auth_stillActing",
+        "tags": [
+          "auth"
+        ],
+        "description": "specs/api/auth.md#authstillacting",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "forward",
+                              "public_link",
+                              "reply_to",
+                              "assistant"
+                            ]
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "target": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "name",
+                          "target"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
             "content": {
               "application/json": {
                 "schema": {
@@ -37971,6 +38049,16 @@
               }
             }
           },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Unprocessable Entity",
             "content": {
@@ -38054,6 +38142,16 @@
               "type": "string"
             },
             "required": true
+          },
+          {
+            "in": "query",
+            "name": "encrypted",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
           }
         ],
         "responses": {
@@ -49098,6 +49196,39 @@
           }
         }
       },
+      "BackupOverLimit": {
+        "type": "object",
+        "properties": {
+          "what": {
+            "type": "string",
+            "enum": [
+              "file",
+              "content"
+            ]
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "max": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "setting": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "what",
+          "size",
+          "max",
+          "setting"
+        ]
+      },
       "BackupPrepareBody": {
         "type": "object",
         "properties": {
@@ -49306,6 +49437,29 @@
           "planHash"
         ]
       },
+      "BackupRestoreRefusal": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "over": {
+            "$ref": "#/components/schemas/BackupOverLimit"
+          },
+          "maxBytes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "error",
+          "code"
+        ]
+      },
       "BackupRestoreResult": {
         "type": "object",
         "properties": {
@@ -49363,6 +49517,15 @@
           },
           "message": {
             "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "over": {
+            "$ref": "#/components/schemas/BackupOverLimit"
           }
         },
         "required": [
@@ -54039,6 +54202,9 @@
               "string",
               "null"
             ]
+          },
+          "encrypted": {
+            "type": "boolean"
           }
         }
       },
@@ -56706,7 +56872,8 @@
         "enum": [
           "rule_failed",
           "ai_quota",
-          "new_sign_in"
+          "new_sign_in",
+          "security"
         ]
       },
       "OAuthClientSettings": {
@@ -60430,6 +60597,9 @@
           },
           "existingAccountId": {
             "type": "string"
+          },
+          "existingEncrypted": {
+            "type": "boolean"
           },
           "attachments": {
             "maxItems": 100,

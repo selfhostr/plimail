@@ -1,6 +1,7 @@
 // The backup page, on the mock server (msw): no real instance is read, written or restored.
 import { screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
+import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { adminHandlers, adminMock, resetAdminMocks } from '../mocks/admin.ts';
 import { server } from '../mocks/server.ts';
@@ -95,6 +96,36 @@ describe('admin: backup, download', () => {
   });
 });
 
+describe('admin: backup, over the size a restore takes', () => {
+  const over = { what: 'file', size: 109_549_247, max: 52_428_800, setting: 110_100_480 };
+  const words = /Ce fichier fait .*110.*, et ce serveur restaure .*52.* au plus.*BACKUP_MAX_BYTES=110100480/;
+
+  it('says it right after the export, which still gives the file', async () => {
+    adminMock.confirmedUntil = inFiveMinutes();
+    adminMock.prepareWarnings = [{ code: 'over_restore_limit', message: 'over', over }];
+    const user = await open();
+    await user.type(screen.getByLabelText('Phrase secrète'), 'a long passphrase');
+    await user.type(screen.getByLabelText('Confirmer la phrase secrète'), 'a long passphrase');
+    await user.click(screen.getByRole('button', { name: 'Préparer la sauvegarde' }));
+    expect(await screen.findByText(words)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Télécharger la sauvegarde' })).toBeTruthy();
+  });
+
+  it('says it when the restore refuses the file', async () => {
+    adminMock.confirmedUntil = inFiveMinutes();
+    server.use(
+      http.post('*/api/admin/backup/restore', () =>
+        HttpResponse.json({ error: 'over', code: 'too_large', maxBytes: over.max, over }, { status: 413 }),
+      ),
+    );
+    const user = await open();
+    await user.upload(screen.getByLabelText('Fichier de sauvegarde'), archive());
+    await user.type(screen.getByLabelText('Phrase secrète de la sauvegarde'), 'a long passphrase');
+    await user.click(screen.getByRole('button', { name: 'Analyser' }));
+    expect(await screen.findByText(words)).toBeTruthy();
+  });
+});
+
 describe('admin: backup, restore', () => {
   async function analyse(user: ReturnType<typeof userEvent.setup>, passphrase = 'a long passphrase') {
     await user.upload(screen.getByLabelText('Fichier de sauvegarde'), archive());
@@ -114,6 +145,10 @@ describe('admin: backup, restore', () => {
     });
     expect(adminMock.restoreCalls[0]?.bytes).toBe(4);
     expect(screen.getByText('Vous restez connecté.')).toBeTruthy();
+    // Who gets a right back, by name; the data in words, its inner parts left out.
+    expect(screen.getByText('Seront administrateurs, et ne le sont pas aujourd’hui : bob.')).toBeTruthy();
+    expect(screen.getAllByText('Comptes mail')).toHaveLength(2);
+    expect(screen.queryByText(/accountAlias|account_aliases|email_accounts/)).toBeNull();
     expect(screen.getByText(/Les clés d'accès ne sont jamais sauvegardées/)).toBeTruthy();
   });
 
@@ -132,7 +167,7 @@ describe('admin: backup, restore', () => {
     await screen.findByText('Ce que la restauration fera');
     await user.click(screen.getByRole('button', { name: 'Restaurer…' }));
     const d = await screen.findByRole('alertdialog', { name: "Remplacer toute l'instance ?" });
-    expect(within(d).getByText(/dont 7 autres utilisateurs/)).toBeTruthy();
+    expect(within(d).getByText(/dont 6 autres utilisateurs/)).toBeTruthy();
     const go = within(d).getByRole('button', { name: 'Remplacer et restaurer' });
     expect(go.hasAttribute('disabled') || go.getAttribute('aria-disabled') === 'true').toBe(true);
     await user.type(within(d).getByLabelText('Tapez « RESTAURER » pour confirmer'), 'restaurer');

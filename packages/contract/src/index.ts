@@ -42,6 +42,7 @@ export * from './chatReply.ts';
 export * from './chatRights.ts';
 export * from './common.ts';
 export * from './dav.ts';
+export * from './encryptedSnippet.ts';
 export * from './mailEngine.ts';
 export * from './route.ts';
 export * from './senderState.ts';

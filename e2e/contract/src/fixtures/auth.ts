@@ -223,6 +223,7 @@ export default defineFixtures({
   'auth.pushUnsubscribe': { body: (ctx) => ({ endpoint: pushEndpoint(ctx) }) },
   // The totp routes share a per-user budget of 5 calls per 15 minutes: a fresh user each run.
   'auth.sessions': { name: 'ok', legacySkip: 'new route (#49): the old backend has none' },
+  'auth.stillActing': { name: 'ok', legacySkip: 'new route: the old backend has none' },
   'auth.deviceLogin': [
     {
       name: 'ok',

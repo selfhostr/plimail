@@ -11,6 +11,7 @@ import { tooMany } from '../auth/http.ts';
 import { hashPassword, looksLikeEmail, normalizeUsername, passwordProblem } from '../auth/password.ts';
 import { deleteRecoveryCodes } from '../auth/recoveryCodes.ts';
 import { dropPendingRecoveryEmail } from '../auth/recoveryEmail.ts';
+import { reviewNotice } from '../auth/securityNotice.ts';
 import { bumpSessionEpoch } from '../auth/sessionEpoch.ts';
 import type { Api, RouteOptions } from '../route.ts';
 import {
@@ -325,6 +326,7 @@ export function registerAdminUserRoutes(api: Api): void {
       const keep = self ? (c.get('session').id ?? undefined) : undefined;
       await deps.sessions.destroyUser(id, keep);
       deps.hub.closeUser(id, keep);
+      reviewNotice(c, id);
       await logAdminChange(c, 'admin_password_set', { id, username: before.username });
       if (!self) {
         notifyAccessEnded(c, {
@@ -443,6 +445,7 @@ export function registerAdminUserRoutes(api: Api): void {
         return removePasskeys(trx, id);
       });
       const gone = await endSessions(id);
+      reviewNotice(c, id);
       await logAdminChange(c, 'admin_sessions_revoke', { id, username: before.username });
       notifyAccessEnded(c, {
         id,

@@ -6,3 +6,14 @@
 .app[hidden] {
   display: none;
 }
+
+/* Over everything the app has put in <body>, of which nothing is drawn while the session is locked. */
+.lock {
+  position: fixed;
+  z-index: 2147483647;
+  inset: 0;
+}
+
+:global(html[data-locked]) body > :not(.lock) {
+  display: none !important;
+}

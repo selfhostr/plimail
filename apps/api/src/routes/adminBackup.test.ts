@@ -1,7 +1,8 @@
 // Admin backup and restore on real databases (PGlite, or the lab server with PLIMAIL_TEST_DATABASE_URL):
 // a backup of one instance restored into a fresh one under another ENCRYPTION_KEY gives the same logical
 // data, and every refusal (passphrase, checksum, bomb, rights, confirmation, concurrent job) holds.
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { createLogger, decrypt, encrypt } from '@plimail/core';
 import { aad, open, seal } from '@plimail/smtp';
 import { sql } from 'kysely';
@@ -11,7 +12,9 @@ import { backgroundIdle } from '../background.ts';
 import { packArchive, sha256Hex, unpackArchive } from '../backup/archive.ts';
 import { deriveKeys, manifestMac } from '../backup/crypto.ts';
 import { collect } from '../backup/export.ts';
+import { openEnvelope, readManifest } from '../backup/restore.ts';
 import { PgSessionStore } from '../pgSessionStore.ts';
+import { resumeScheduled, type ScheduledContext } from '../send/scheduled.ts';
 import { createTestDb, type TestDb } from '../testing/db.ts';
 import { createTestApp, createTestDeps, jsonOf, loginCookie, type TestDeps } from '../testing.ts';
 import { PgUserDirectory } from '../users.ts';
@@ -96,6 +99,12 @@ async function backupOf(
   return Buffer.from(await dl.arrayBuffer());
 }
 
+/** The archive of the records inside a backup file: what a file of format 1 is by itself. */
+async function contentOf(file: Buffer): Promise<Buffer> {
+  const entries = await unpackArchive(file);
+  return (await openEnvelope(entries, readManifest(entries), PASSPHRASE)).archive;
+}
+
 const restore = (
   br: Awaited<ReturnType<typeof adminBrowser>>,
   file: Buffer,
@@ -118,6 +127,15 @@ async function logical(t: TestDb, key: string) {
     log: createLogger({ logLevel: 'silent' }),
   });
   return { lines: Object.fromEntries(got.lines), secrets: got.secrets, files: got.files, counts: got.counts };
+}
+
+/** A scheduled record as it comes back: waiting for its owner, everything else as it was. */
+function pausedByRestore(line: string): string {
+  const rec = JSON.parse(line);
+  if (rec.kind === 'scheduledMessage') {
+    Object.assign(rec.data, { status: 'paused', pause_reason: 'restored', status_before: null });
+  }
+  return JSON.stringify(rec);
 }
 
 const SCHEDULED = {
@@ -314,7 +332,7 @@ describe('admin backup round trip', () => {
     expect(lines[0]).toMatchObject({ kind: 'user', rows: 2 });
 
     const [la, lb] = await Promise.all([logical(a, KEY_A), logical(b, KEY_B)]);
-    expect(lb.lines).toEqual(la.lines);
+    expect(lb.lines).toEqual({ ...la.lines, scheduled: la.lines.scheduled?.map(pausedByRestore) });
     expect(lb.secrets).toEqual(la.secrets);
     expect(lb.files).toEqual(la.files);
 
@@ -345,6 +363,201 @@ describe('admin backup round trip', () => {
       .at(-1);
     expect(last).toMatchObject({ ok: true, alreadyRestored: true, rows: 0 });
     expect(await logical(b, KEY_B)).toEqual(lb);
+  });
+
+  it('brings scheduled messages back paused, whatever they were: nothing leaves until their owner says so', async () => {
+    const ids = await seed(a, KEY_A);
+    // Two hours late, still under the six hours past which the sender pauses by itself.
+    await a.pool.query(
+      `UPDATE scheduled_messages SET send_at = now() - interval '2 hours', due_at = now() - interval '2 hours'`,
+    );
+    const A = instance(a, KEY_A);
+    const br = await confirmed(A, ids.admin, 'rox');
+    const states: Array<[string, string | null, string | null]> = [
+      ['scheduled', null, null],
+      ['paused', 'needs_reauth', null],
+      ['editing', null, 'scheduled'],
+    ];
+    for (const [status, reason, before] of states) {
+      await a.pool.query(
+        `UPDATE scheduled_messages SET status = $1, pause_reason = $2, status_before = $3,
+           edit_token = CASE WHEN $1 = 'editing' THEN gen_random_uuid() END,
+           edit_lease_until = CASE WHEN $1 = 'editing' THEN now() + interval '5 minutes' END`,
+        [status, reason, before],
+      );
+      const file = await backupOf(br);
+      const plan = await jsonOf(await restore(br, file, 'dryRun=1'));
+      expect(plan.warnings.map((w: { code: string }) => w.code)).toContain('scheduled_paused');
+      const run = await restore(br, file, `planHash=${plan.planHash}&confirm=wipe`);
+      expect(run.status, status).toBe(200);
+      await run.text();
+      const rows = (await a.pool.query('SELECT status, pause_reason, status_before FROM scheduled_messages'))
+        .rows;
+      expect(rows, status).toEqual([{ status: 'paused', pause_reason: 'restored', status_before: null }]);
+    }
+    // Sending it from here asks first.
+    const asked = await resumeScheduled({ db: a.db } as ScheduledContext, ids.alice, ids.sched, {});
+    expect(asked).toMatchObject({ status: 409, body: { code: 'confirm_restored' } });
+  });
+
+  it('shows nothing of its content without the passphrase, with or without secrets', async () => {
+    const ids = await seed(a, KEY_A);
+    const br = await confirmed(instance(a, KEY_A), ids.admin, 'rox');
+    for (const includeSecrets of [true, false]) {
+      const file = await backupOf(br, { includeSecrets, passphrase: PASSPHRASE });
+      const entries = await unpackArchive(file);
+      expect([...entries.keys()]).toEqual(['manifest.json', 'backup.enc']);
+      const manifest = JSON.parse((entries.get('manifest.json') as Buffer).toString('utf8'));
+      expect(Object.keys(manifest).sort()).toEqual(['backupId', 'encryption', 'format', 'kind']);
+      expect(manifest.format).toBe(2);
+      // The words are in the archive inside, and nowhere in the file, compressed or not.
+      const inner = [...(await unpackArchive(await contentOf(file))).values()]
+        .map((v) => v.toString('latin1'))
+        .join('\n');
+      const outer = [...entries.values()].map((v) => v.toString('latin1')).join('\n');
+      for (const word of ['alice', 'bob@example.com', 'BEGIN:VCALENDAR', 'imap.example.com']) {
+        expect(inner.includes(word), word).toBe(true);
+        expect(outer.includes(word), word).toBe(false);
+      }
+    }
+  });
+
+  it('restores a backup file of format 1, made before the whole file was encrypted', async () => {
+    // Written by the version before, from the data of `seed`: never made again, or it proves nothing.
+    const old = readFileSync(new URL('../backup/fixtures/format-1.tar.gz', import.meta.url));
+    const B = instance(b, KEY_B);
+    const br = await confirmed(B, await addUser(b, 'rox', true), 'rox');
+    const plan = await jsonOf(await restore(br, old, 'dryRun=1'));
+    expect(plan.warnings.map((w: { code: string }) => w.code)).toContain('not_encrypted');
+    const run = await restore(br, old, `planHash=${plan.planHash}`);
+    expect(run.status).toBe(200);
+    await run.text();
+    const got = await logical(b, KEY_B);
+    expect(got.counts).toMatchObject(plan.counts);
+
+    // What the file holds, read without the code under test, is what the server holds now.
+    const entries = await unpackArchive(old);
+    const recordsOf = (text: string) =>
+      text
+        .split('\n')
+        .filter(Boolean)
+        .map((l) => JSON.parse(pausedByRestore(l)));
+    for (const [entity, lines] of Object.entries(got.lines)) {
+      const held = recordsOf((entries.get(`data/${entity}.jsonl`) as Buffer).toString('utf8'));
+      const now = recordsOf(lines.join('\n'));
+      expect(now.length, entity).toBe(held.length);
+      // A later version may carry more columns than this file has.
+      held.forEach((rec, i) => {
+        expect(now[i], entity).toMatchObject(rec);
+      });
+    }
+    const acc = (await b.pool.query('SELECT auth_pass FROM email_accounts')).rows[0];
+    expect(decrypt(acc.auth_pass, KEY_B)).toBe('imap-secret');
+    const s = (await b.pool.query('SELECT id, user_id, version, payload_enc FROM scheduled_messages'))
+      .rows[0];
+    expect(open(s.payload_enc, KEY_B, aad.payload(s))).toEqual(SCHEDULED);
+  });
+
+  it('says before the restore what an older backup brings back, by name', async () => {
+    const ids = await seed(a, KEY_A);
+    const A = instance(a, KEY_A);
+    const br = await confirmed(A, ids.admin, 'rox');
+    const bob = await addUser(a, 'bob', true);
+    await addUser(a, 'gone', false);
+    await a.pool.query(
+      `UPDATE inbox_rules SET actions = '[{"type":"forward","value":"out@example.net"}]' WHERE user_id = $1`,
+      [ids.alice],
+    );
+    const file = await backupOf(br);
+    const warningsOf = async () => {
+      const plan = await jsonOf(await restore(br, file, 'dryRun=1'));
+      const list = plan.warnings as Array<{ code: string; message: string; items?: string[] }>;
+      return {
+        plan,
+        codes: list.map((w) => w.code),
+        of: (code: string) => list.find((w) => w.code === code),
+      };
+    };
+    // Nothing changed since: only the date is worth saying.
+    const same = await warningsOf();
+    expect(same.codes).toContain('goes_back');
+    expect(same.codes.filter((c) => /_(?:back|off)$/.test(c) && c !== 'goes_back')).toEqual([]);
+
+    await a.pool.query('UPDATE users SET is_admin = false WHERE id = $1', [bob]);
+    await a.pool.query(`DELETE FROM users WHERE username = 'gone'`);
+    await a.pool.query(`UPDATE users SET password_hash = 'new-hash', recovery_email = NULL WHERE id = $1`, [
+      ids.alice,
+    ]);
+    await a.pool.query('UPDATE users SET totp_enabled = true WHERE id = $1', [ids.admin]);
+    await a.pool.query('UPDATE inbox_rules SET enabled = false');
+    const later = await warningsOf();
+    // The plan of before the changes no longer runs.
+    expect(later.plan.planHash).not.toBe(same.plan.planHash);
+    expect(later.of('admins_back')?.items).toEqual(['bob']);
+    expect(later.of('users_back')?.items).toEqual(['gone']);
+    expect(later.of('passwords_back')?.items).toEqual(['alice']);
+    expect(later.of('two_factor_off')?.items).toEqual(['rox']);
+    expect(later.of('recovery_back')?.items).toEqual(['alice']);
+    expect(later.of('forwards_back')?.items).toEqual(['alice: out@example.net']);
+    expect(later.of('admins_back')?.message).toContain('bob');
+    expect(JSON.stringify(later.plan)).not.toContain(adminHash);
+
+    // Restored: the same file has nothing left to bring back, until a password changes again.
+    const run = await restore(br, file, `planHash=${later.plan.planHash}&confirm=wipe`);
+    expect(run.status).toBe(200);
+    await run.text();
+    const done = await warningsOf();
+    expect(done.plan.alreadyRestored).toBe(true);
+    expect(done.codes).not.toContain('goes_back');
+    await a.pool.query(`UPDATE users SET password_hash = 'newer-hash' WHERE username = 'alice'`);
+    const again = await warningsOf();
+    expect(again.plan.alreadyRestored).toBe(false);
+    expect(again.of('passwords_back')?.items).toEqual(['alice']);
+  });
+
+  it('brings back no sign-in, no push subscription and no judged mail, and ends the ones of this server', async () => {
+    const ids = await seed(a, KEY_A);
+    const br = await confirmed(instance(a, KEY_A), ids.admin, 'rox');
+    const q = (text: string, values: unknown[] = []) => a.pool.query(text, values);
+    const alice = await loginCookie(
+      instance(a, KEY_A).deps,
+      { userId: ids.alice, username: 'alice', isAdmin: false, sessionEpoch: 0 },
+      randomUUID(),
+    );
+    expect(alice).toBeTruthy();
+    const [sub] = (
+      await q(
+        `INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth) VALUES ($1, 'https://push.example.net/e1', 'p256', 'push-auth') RETURNING id`,
+        [ids.alice],
+      )
+    ).rows;
+    await q(
+      `INSERT INTO push_subscription_sign_ins (subscription_id, session_hash) VALUES ($1, 'session-hash-1')`,
+      [sub.id],
+    );
+    await q(
+      `INSERT INTO messages (account_id, uid, folder, subject, sender_verified, sender_failed) VALUES ($1, 1, 'INBOX', 'judged-mail', false, true)`,
+      [ids.account],
+    );
+    const file = await backupOf(br);
+    const inner = await unpackArchive(await contentOf(file));
+    const manifest = JSON.parse((inner.get('manifest.json') as Buffer).toString('utf8'));
+    expect(manifest.excluded).toEqual(
+      expect.arrayContaining(['messages', 'push_subscription_sign_ins', 'push_subscriptions', 'sessions']),
+    );
+    inner.delete('manifest.json');
+    const held = JSON.stringify([...inner.values()].map((v) => v.toString('utf8')));
+    for (const word of ['session-hash-1', 'push.example.net', 'push-auth', 'judged-mail', 'sender_failed'])
+      expect(held.includes(word), word).toBe(false);
+
+    const plan = await jsonOf(await restore(br, file, 'dryRun=1'));
+    const run = await restore(br, file, `planHash=${plan.planHash}&confirm=wipe`);
+    expect(run.status).toBe(200);
+    await run.text();
+    for (const table of ['push_subscriptions', 'push_subscription_sign_ins', 'messages'])
+      expect((await q(`SELECT 1 FROM ${table}`)).rows, table).toHaveLength(0);
+    // Only the admin who restored is signed in.
+    expect((await q('SELECT user_id FROM sessions')).rows).toEqual([{ user_id: ids.admin }]);
   });
 
   it('deletes the team chat of the instance it replaces, and says so first', async () => {
@@ -384,7 +597,7 @@ describe('admin backup round trip', () => {
       includeSecrets: false,
       passphrase: PASSPHRASE,
     });
-    const entries = await unpackArchive(file);
+    const entries = await unpackArchive(await contentOf(file));
     expect((entries.get('secrets.jsonl.enc') as Buffer).length).toBe(0);
     const all = [...entries.values()].map((v) => v.toString('latin1')).join('\n');
     for (const secret of ['imap-secret', 'dav-secret', 'smtp-secret', 'PRIVATE', adminHash, 'enc:v1:']) {
@@ -414,6 +627,8 @@ describe('admin backup round trip', () => {
 });
 
 describe('admin backup refusals', () => {
+  /** The backup as downloaded, and the archive of the records inside it. */
+  let sealed: Buffer;
   let file: Buffer;
   let B: Instance;
   let br: Awaited<ReturnType<typeof adminBrowser>>;
@@ -421,19 +636,51 @@ describe('admin backup refusals', () => {
   beforeEach(async () => {
     const A = instance(a, KEY_A);
     const ids = await seed(a, KEY_A);
-    file = await backupOf(await confirmed(A, ids.admin, 'rox'));
+    sealed = await backupOf(await confirmed(A, ids.admin, 'rox'));
+    file = await contentOf(sealed);
     B = instance(b, KEY_B);
     br = await confirmed(B, await addUser(b, 'rox', true), 'rox');
   });
 
   const codeOf = async (res: Response) => ((await jsonOf(res)) as { code: string }).code;
 
-  it('refuses a wrong or missing passphrase', async () => {
-    const wrong = await restore(br, file, 'dryRun=1', 'not the passphrase at all');
-    expect(wrong.status).toBe(400);
-    expect(await codeOf(wrong)).toBe('wrong_passphrase');
-    const none = await restore(br, file, 'dryRun=1', null);
-    expect(await codeOf(none)).toBe('passphrase_required');
+  it('refuses a wrong or missing passphrase, on the file as downloaded and on an older one', async () => {
+    for (const f of [sealed, file]) {
+      const wrong = await restore(br, f, 'dryRun=1', 'not the passphrase at all');
+      expect(wrong.status).toBe(400);
+      expect(await codeOf(wrong)).toBe('wrong_passphrase');
+      const none = await restore(br, f, 'dryRun=1', null);
+      expect(await codeOf(none)).toBe('passphrase_required');
+    }
+  });
+
+  it('refuses an encrypted file that was changed, mixed with another one, or given an extra entry', async () => {
+    const other = await backupOf(
+      await confirmed(
+        instance(a, KEY_A),
+        (await a.pool.query(`SELECT id FROM users WHERE username = 'rox'`)).rows[0].id,
+        'rox',
+      ),
+    );
+    const edited = async (edit: (entries: Map<string, Buffer>) => void) => {
+      const entries = await unpackArchive(sealed);
+      edit(entries);
+      const archive = await packArchive([...entries].map(([path, data]) => ({ path, data })));
+      return codeOf(await restore(br, archive, 'dryRun=1'));
+    };
+    const elsewhere = await unpackArchive(other);
+    expect(
+      await edited((e) => {
+        const bytes = Buffer.from(e.get('backup.enc') as Buffer);
+        bytes[bytes.length - 1] = (bytes[bytes.length - 1] as number) ^ 1;
+        e.set('backup.enc', bytes);
+      }),
+    ).toBe('tampered');
+    expect(await edited((e) => e.set('backup.enc', Buffer.alloc(8)))).toBe('tampered');
+    expect(await edited((e) => e.set('backup.enc', elsewhere.get('backup.enc') as Buffer))).toBe('tampered');
+    expect(await edited((e) => e.set('extra.txt', Buffer.from('x')))).toBe('invalid_backup');
+    expect(await edited((e) => e.delete('backup.enc'))).toBe('invalid_backup');
+    expect((await b.pool.query('SELECT count(*)::int AS n FROM users')).rows[0].n).toBe(1);
   });
 
   it('refuses a data file that does not match its sha256, and a manifest edited to match', async () => {
@@ -528,19 +775,19 @@ describe('admin backup refusals', () => {
       passphrase: PASSPHRASE,
     });
     const withKey = await resigned(
-      bare,
+      await contentOf(bare),
       (recs) => [...recs, { kind: 'instanceKey', v: 1, data: { name: 'totp_recovery_codes', value: null } }],
       'system',
     );
     expect(await codeOf(await restore(br, withKey, 'dryRun=1'))).toBe('invalid_backup');
-    const totp = await resigned(bare, (recs) =>
+    const totp = await resigned(await contentOf(bare), (recs) =>
       recs.map((r) =>
         r.kind === 'user' ? { ...r, data: { ...r.data, totp_secret: 'JBSWY3DPEHPK3PXP' } } : r,
       ),
     );
     expect(await codeOf(await restore(br, totp, 'dryRun=1'))).toBe('invalid_backup');
     const smtp = await resigned(
-      bare,
+      await contentOf(bare),
       (recs) =>
         recs.map((r) =>
           r.kind === 'systemSetting' && r.data.key === 'system_email_config'
@@ -553,7 +800,7 @@ describe('admin backup refusals', () => {
 
     // Enabled providers and two-factor flags in the records: restored off.
     const sso = await resigned(
-      bare,
+      await contentOf(bare),
       (recs) =>
         recs.map((r) => (r.kind === 'oidcProvider' ? { ...r, data: { ...r.data, enabled: true } } : r)),
       'system',
@@ -621,8 +868,44 @@ describe('admin backup refusals', () => {
     });
     expect(json.status).toBe(415);
     (B.deps.config as { backupMaxBytes: number }).backupMaxBytes = 100;
-    const big = await restore(br, file, 'dryRun=1');
+    const big = await br.call('POST', '/api/admin/backup/restore?dryRun=1', {
+      body: new Uint8Array(file),
+      headers: { 'Content-Type': 'application/gzip', 'Content-Length': String(file.length) },
+    });
     expect(big.status).toBe(413);
+    expect(await jsonOf(big)).toMatchObject({
+      code: 'too_large',
+      maxBytes: 100,
+      over: { what: 'file', size: file.length, max: 100, setting: 1048576 },
+      error: expect.stringContaining('BACKUP_MAX_BYTES=1048576'),
+    });
+    // Sent in pieces, its size is not known: the setting is still named.
+    const pieces = await jsonOf(await restore(br, file, 'dryRun=1'));
+    expect(pieces.error).toContain('BACKUP_MAX_BYTES');
+  });
+
+  it('says at the export that this server would refuse the file, with the value that takes it', async () => {
+    const admin = (await b.pool.query(`SELECT id FROM users WHERE username = 'rox'`)).rows[0].id;
+    // 1.5 MB that do not compress.
+    const noise = randomBytes(1_100_000).toString('base64');
+    await b.pool.query(`INSERT INTO signatures (user_id, name, html) VALUES ($1, 'Big', $2)`, [admin, noise]);
+    const config = B.deps.config as { backupMaxBytes: number };
+    const prepare = async () =>
+      jsonOf(await br.json('POST', '/api/admin/backup/prepare', { passphrase: PASSPHRASE }));
+    config.backupMaxBytes = 1048576;
+    const { warnings, size, token } = await prepare();
+    expect(warnings[0]).toMatchObject({
+      code: 'over_restore_limit',
+      over: { what: 'file', size, max: 1048576, setting: 2097152 },
+    });
+    // Made all the same, refused here, and taken with the value the warning gives.
+    const dl = await br.call('GET', `/api/admin/backup?token=${token}`);
+    const large = Buffer.from(await dl.arrayBuffer());
+    expect(await codeOf(await restore(br, large, 'dryRun=1'))).toBe('too_large');
+    config.backupMaxBytes = warnings[0].over.setting;
+    expect((await restore(br, large, 'dryRun=1')).status).toBe(200);
+    const again = await prepare();
+    expect(again.warnings.map((w: { code: string }) => w.code)).not.toContain('over_restore_limit');
   });
 });
 

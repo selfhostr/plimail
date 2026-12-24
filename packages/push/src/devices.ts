@@ -89,6 +89,8 @@ export type PushDeviceTarget = {
   p256dh: string;
   auth: string;
   previews: boolean;
+  /** The language the install registered with. */
+  locale?: string;
   /**
    * The install's X-Wing public key (base64url, 1216 bytes), when it registered one: its pushes get the
    * post-quantum layer (xwing.ts).
@@ -310,7 +312,7 @@ export class PushDeviceStore {
           WHERE f.device_id = d.id), '{}'::text[])`
       : sql`'{}'::text[]`;
     const { rows } = await sql<PushDeviceTarget & { valid: boolean }>`
-      SELECT d.id, d.platform, d.endpoint, d.p256dh, d.auth, d.previews, ${xwing} AS xwing,
+      SELECT d.id, d.platform, d.endpoint, d.p256dh, d.auth, d.previews, d.locale, ${xwing} AS xwing,
         ${features} AS features,
         CASE WHEN d.device_token_id IS NOT NULL THEN ${tokenValid}
              WHEN d.session_hash IS NOT NULL THEN ${sessionValid}

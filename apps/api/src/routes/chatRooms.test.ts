@@ -104,6 +104,8 @@ async function world(opts: Options = {}) {
   const { app } = createTestApp(deps);
   const root = await user('root');
   deps.users.add(root, true);
+  // Deleting an account reads again, in the database, that who asks is still an administrator.
+  await q('UPDATE users SET is_admin = true WHERE id = $1', [root]);
   const cookies = new Map<string, string>();
   const as = async (id: string) => {
     let c = cookies.get(id);

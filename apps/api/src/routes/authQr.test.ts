@@ -586,6 +586,21 @@ describe('B: signing a browser in from a signed-in device', () => {
     expect((await poll(req.id, req.verifier)).body.status).toBe('approved');
   });
 
+  it('takes the password from a browser signed in long ago, and nothing more from an app', async () => {
+    const ann = await user('ann');
+    const cookie = await browser(ann, 'ann', null);
+    const req = await request();
+    await call('POST', `/api/auth/qr/logins/${req.id}/scan`, { cookie });
+    const approve = (body: unknown) =>
+      call('POST', `/api/auth/qr/logins/${req.id}/approve`, { cookie, body });
+    expect(await approve({})).toMatchObject({ status: 403, body: { code: 'reauth_required' } });
+    expect(await approve({ password: 'nope' })).toMatchObject({
+      status: 403,
+      body: { code: 'wrong_password' },
+    });
+    expect((await approve({ password: PASSWORD })).status).toBe(200);
+  });
+
   it('cannot be approved from a locked browser session', async () => {
     const ann = await user('ann');
     const cookie = await browser(ann, 'ann');

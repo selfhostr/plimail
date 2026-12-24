@@ -192,7 +192,7 @@ export const ad: Shape<typeof fr> = {
     secrets: 'Passwörter und Schlüssel einschliessen',
     secretsHint: 'Ohne sie muss jedes E-Mail-Passwort nach der Wiederherstellung neu eingegeben werden.',
     passphrase: 'Passphrase',
-    passphraseHint: 'Geht sie verloren, ist die Sicherung unbrauchbar.',
+    passphraseHint: 'Sie verschlüsselt die ganze Datei. Geht sie verloren, ist die Sicherung unbrauchbar.',
     passphraseMin: 'Mindestens 12 Zeichen',
     passphraseAgain: 'Passphrase bestätigen',
     tooShort: 'Mindestens 12 Zeichen.',
@@ -242,6 +242,10 @@ export const ad: Shape<typeof fr> = {
     reload: 'Anwendung neu laden',
     signIn: 'Erneut anmelden',
 
+    overLimit: (content: boolean, size: string, max: string, setting: string) =>
+      `${content ? 'Der Inhalt dieser Sicherung' : 'Diese Datei'} ist ${size} gross, und dieser Server stellt höchstens ${max} wieder her. Um sie wiederherstellen zu können, setzen Sie ${setting} (oder mehr) in der Konfiguration des Servers (.env) und starten Sie ihn neu.`,
+    named: (text: string, names: string, more: number) =>
+      `${text}: ${names}${more > 0 ? ` und ${more} weitere` : ''}.`,
     kinds: {
       users: 'Benutzer',
       system: 'Einstellungen',
@@ -249,6 +253,8 @@ export const ad: Shape<typeof fr> = {
       accounts: 'E-Mail-Konten',
       rules: 'Regeln',
       calendars: 'Kalender',
+      events: 'Termine',
+      shares: 'Kalenderfreigaben',
       contacts: 'Kontakte',
       pgp: 'PGP-Schlüssel',
       scheduled: 'Geplante Sendungen',
@@ -261,6 +267,22 @@ export const ad: Shape<typeof fr> = {
         'Einige Werte lassen sich mit dem Schlüssel dieser Instanz nicht entschlüsseln: Sie wurden ausgelassen.',
       passkeys_excluded: 'Passkeys werden nie gesichert: Alle müssen neue registrieren.',
       signed_out: 'Sie werden nach der Wiederherstellung abgemeldet.',
+      goes_back:
+        'Alles geht auf den Tag der Sicherung zurück: Passwörter, Zwei-Faktor, Administratoren, Regeln, Weiterleitungen und Freigaben. Was seither geändert oder entfernt wurde, kommt ebenfalls zurück.',
+      goes_back_no_secrets:
+        'Alles ausser den Passwörtern geht auf den Tag der Sicherung zurück: Administratoren, Regeln, Weiterleitungen und Freigaben. Was seither geändert oder entfernt wurde, kommt ebenfalls zurück.',
+      admins_back: 'Werden Administratoren und sind es heute nicht',
+      users_back: 'Kommen zurück, obwohl ihr Konto hier nicht mehr existiert',
+      passwords_back: 'Ihr Passwort vom Tag der Sicherung gilt wieder, das aktuelle nicht mehr',
+      two_factor_off: 'Haben keine Zwei-Faktor-Authentifizierung mehr',
+      recovery_back: 'Ihre Wiederherstellungsadresse ist wieder die der Sicherung',
+      forwards_back: 'Regeln leiten E-Mails wieder weiter',
+      sensitive_settings:
+        'Sicherheitseinstellungen dieses Servers ändern sich (Registrierung, Anmeldung, SSO, System-E-Mail, Assistent): Prüfen Sie sie nach der Wiederherstellung.',
+      not_encrypted:
+        'Diese Datei stammt aus einer älteren Version: Kontakte, Kalender und die Benutzerliste sind darin ohne Passphrase lesbar. Erstellen Sie nach der Wiederherstellung eine neue Sicherung und löschen Sie diese Datei.',
+      scheduled_paused:
+        'Geplante E-Mails kommen pausiert zurück: Einige wurden vielleicht schon gesendet. Jede Person entscheidet, welche noch gesendet werden.',
       chat_deleted:
         'Backups enthalten den Chat nicht: Der Chat dieser Instanz wird mit allen Nachrichten gelöscht.',
       other_version: 'Dieses Backup stammt aus einer anderen Version von Plimail.',
@@ -279,7 +301,7 @@ export const ad: Shape<typeof fr> = {
       unsupported_format:
         'Dieses Backup stammt aus einer neueren Version von Plimail. Aktualisieren Sie die Instanz.',
       tampered: 'Die Datei wurde verändert oder die Passphrase ist falsch. Es wurde nichts geändert.',
-      passphrase_required: 'Dieses Backup enthält Geheimnisse: Geben Sie seine Passphrase ein.',
+      passphrase_required: 'Geben Sie die Passphrase dieser Sicherung ein.',
       wrong_passphrase: 'Falsche Passphrase.',
       too_large: 'Die Datei ist für diese Instanz zu gross.',
       plan_changed: 'Die Datei oder die Instanz hat sich seit der Analyse geändert. Analysieren Sie erneut.',

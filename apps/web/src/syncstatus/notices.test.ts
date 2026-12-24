@@ -153,3 +153,33 @@ describe('new sign-in notification', () => {
     });
   });
 });
+
+describe('security notification', () => {
+  const one = (ref: string, detail: string) =>
+    buildNotices({
+      ...none,
+      server: [
+        {
+          id: 'n2',
+          kind: 'security',
+          at: '2026-12-24T10:00:00Z',
+          title: 'Server words',
+          detail,
+          accountId: null,
+          ref,
+          read: false,
+        },
+      ],
+    })[0];
+
+  it('is worded by what changed, and keeps the server words for one it does not know', () => {
+    expect(one('passkey_added', '203.0.113.7')).toMatchObject({
+      level: 'warn',
+      title: 'Clé d’accès ajoutée',
+      detail: '203.0.113.7',
+      href: '/settings/security',
+    });
+    expect(one('still_acting', '3')).toMatchObject({ detail: null });
+    expect(one('later', 'x')?.title).toBe('Server words');
+  });
+});

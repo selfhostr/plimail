@@ -96,7 +96,9 @@ export interface SendAccounts {
 }
 
 /** The tables of the send side itself (messages, folders, contacts, signature images, preferences). */
-export interface SendTables extends Omit<DraftBookkeeping, 'changed' | 'ownsAccount'> {
+export interface SendTables extends Omit<DraftBookkeeping, 'changed' | 'ownsAccount' | 'isEncrypted'> {
+  /** The snippet of a row: null when none was computed yet, undefined without a row. */
+  rowSnippet(accountId: string, folder: string, uid: number): Promise<string | null | undefined>;
   /** `users.preferences`. */
   preferences(userId: string): Promise<Record<string, unknown>>;
   /** A live (not deleted) message row of the user, or null. */

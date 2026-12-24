@@ -1345,7 +1345,8 @@
           "enum": [
             "rule_failed",
             "ai_quota",
-            "new_sign_in"
+            "new_sign_in",
+            "security"
           ]
         }
       },

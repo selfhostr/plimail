@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { adminMock } from '../../mocks/admin.ts';
@@ -594,6 +594,17 @@ describe('security: sessions', () => {
     expect(d.textContent).toContain('les applications mobiles devront se reconnecter');
     if (has) await within(d).findByText(/Vos jetons d'API restent valables/);
     expect(within(d).queryAllByText(/Vos jetons d'API restent valables/)).toHaveLength(times);
+  });
+
+  it('shows what still acts for the user, and nothing when there is nothing', async () => {
+    await open();
+    expect(screen.queryByRole('list', { name: 'Ce qui agit encore pour vous' })).toBeNull();
+    cleanup();
+    security.stillActing = [{ kind: 'forward', name: 'Copie', target: 'eve@else.example' }];
+    await open();
+    const list = await screen.findByRole('list', { name: 'Ce qui agit encore pour vous' });
+    expect(list.textContent).toContain('Copie · eve@else.example');
+    expect(within(list).getByRole('button', { name: 'Voir : Transfert, Copie' })).toBeTruthy();
   });
 
   it('signs out all the other sessions after a confirmation', async () => {

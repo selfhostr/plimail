@@ -12,6 +12,9 @@ import { type Account, api, useAccounts } from '../../app/api.ts';
 import { bodyFullKey, bodyKey, INLINE_IMAGES } from '../../app/bodyRequest.ts';
 import { formatDate } from '../../i18n/core.ts';
 import { usePgpCompose } from '../../pgp/ComposePgp.tsx';
+import { openedDraft, sealedDraftBody, sealedKeepsFiles } from '../../pgp/draft.ts';
+import type { Opened } from '../../pgp/mime.ts';
+import { SealedDraft } from '../../pgp/SealedDraft.tsx';
 import { pgpErrorText } from '../../pgp/send.ts';
 import { pgp } from '../../pgp/strings.ts';
 import { soundForSent } from '../../sounds/useSound.ts';
@@ -157,6 +160,8 @@ function ComposeLoader({ session }: { session: ComposeSession }) {
   // Once the form is up it stays up: a query that fails or empties later (a reconnect refetches everything,
   // the original of a reply moved away, the lock screen) must not take what is being written with it.
   const started = useRef<Started | null>(null);
+  /** An encrypted draft, once opened with the user's key. */
+  const [unsealed, setUnsealed] = useState<Opened | null>(null);
   // A copy kept in this browser wins over what the window was opened with: it is what was being written.
   const user = composeUser(queryClient);
   const local = started.current ? null : user ? readLocal(user, session.localId) : null;
@@ -214,7 +219,7 @@ function ComposeLoader({ session }: { session: ComposeSession }) {
   const files = useQuery({
     queryKey: ['compose.draftFiles', { id }],
     queryFn: ({ signal }) => draftFiles(id ?? '', body.data, signal),
-    enabled: isDraft && needsMessage && body.isSuccess,
+    enabled: isDraft && needsMessage && body.isSuccess && body.data?.pgp !== 'encrypted',
     gcTime: 0,
     staleTime: 0,
     retry: 1,
@@ -277,7 +282,8 @@ function ComposeLoader({ session }: { session: ComposeSession }) {
   }
   // The body of a reply is only for the quote: one that does not load is not worth blocking the reply.
   const bodyReady = !needsMessage || !body.isPending;
-  const filesReady = !isDraft || !needsMessage || files.isSuccess;
+  const sealed = isDraft && needsMessage && body.data?.pgp === 'encrypted';
+  const filesReady = !isDraft || !needsMessage || sealed || files.isSuccess;
   // A quote that does not come is not worth blocking the message either: it is quoted as text, and told.
   const quoteReady = !wantsQuote || !quote.isPending;
   if (
@@ -300,6 +306,14 @@ function ComposeLoader({ session }: { session: ComposeSession }) {
     );
   }
 
+  if (sealed && message.data && !unsealed) {
+    return (
+      <Frame title={title} sessionKey={session.key}>
+        <SealedDraft id={message.data.id} from={message.data.from_email} onOpen={setUnsealed} />
+      </Frame>
+    );
+  }
+
   const identities = identitiesOf(accounts.data);
   const pref = prefs.data?.defaultSender;
   // A new message leaves from the mailbox it is written in; else from the default sender, else the first account.
@@ -313,7 +327,14 @@ function ComposeLoader({ session }: { session: ComposeSession }) {
       const from =
         inAccount.find((i) => i.email.toLowerCase() === sender)?.value ?? inAccount[0]?.value ?? fallback;
       const always = remoteImagesMode(prefs.data as Record<string, unknown> | undefined) === 'always';
-      initial = savedDraftOf(m, body.data ?? undefined, from, files.data ?? [], always);
+      initial = unsealed
+        ? openedDraft(
+            m,
+            unsealed,
+            from,
+            identities.map((i) => i.value),
+          )
+        : savedDraftOf(m, body.data ?? undefined, from, files.data ?? [], always);
     } else {
       const own = new Set(identities.map((i) => i.email.trim().toLowerCase()));
       // The address the mail was sent to wins; a mail in an account that cannot send falls back as a new one does.
@@ -439,7 +460,11 @@ type SaveState =
 const deleteCopy = (pointer: DraftPointer) =>
   api.call(route('mailSend.deleteDraft'), {
     params: { uid: String(pointer.uid) },
-    query: { accountId: pointer.accountId, folder: pointer.folder },
+    query: {
+      accountId: pointer.accountId,
+      folder: pointer.folder,
+      ...(pointer.encrypted ? { encrypted: '1' as const } : {}),
+    },
   });
 
 function errorText(err: unknown, fallback: string): string {
@@ -542,6 +567,9 @@ export function ComposeForm(props: {
 
   const signatureHtml = signatureOf(accounts, draft.from);
   const pgpc = usePgpCompose({ draft, accounts, signatureHtml });
+  // Read by saves that start from timers.
+  const draftKey = useRef(pgpc.draftKey);
+  draftKey.current = pgpc.draftKey;
   /** What leaves: no identity signature means none from the server either (turned off for the account). */
   const outgoing = (d: ComposeDraft): ComposeDraft =>
     d.signature === 'auto' && !signatureOf(accounts, d.from) ? { ...d, signature: 'off' } : d;
@@ -554,22 +582,30 @@ export function ComposeForm(props: {
   const saveNow = (): Promise<boolean> => {
     clearTimeout(timer.current);
     chain.current = chain.current.then(async () => {
-      // To be encrypted: no copy in the clear goes to Drafts. It stays unsaved, and closing says so.
-      if (finished.current || !dirty.current || draftRef.current.encrypt) return true;
+      // To be encrypted: the copy in Drafts is, to the user's own key. Without one it stays unsaved, and is said to.
+      const sealed = !!draftRef.current.encrypt;
+      const key = draftKey.current;
+      if (finished.current || !dirty.current || (sealed && !key)) return true;
       const d = outgoing(draftRef.current);
-      if (isBlank(d) && !d.pointer) {
+      if (!hasContent(d) && !d.pointer) {
         dirty.current = false;
         return true;
       }
       dirty.current = false;
       setSave({ kind: 'saving' });
       try {
-        const res = await api.call(route('mailSend.saveDraft'), { body: draftBody(d) });
+        const body = sealed && key ? await sealedDraftBody(d, key.armoredPublic) : draftBody(d);
+        const res = await api.call(route('mailSend.saveDraft'), { body });
         const pointer =
           res.uid === null
             ? null
-            : { uid: res.uid, folder: res.folder, accountId: senderOf(d.from).accountId };
-        if (!pointer) lostCopy.current = true;
+            : {
+                uid: res.uid,
+                folder: res.folder,
+                accountId: senderOf(d.from).accountId,
+                ...(sealed ? { encrypted: true } : {}),
+              };
+        if (!pointer && !sealed) lostCopy.current = true;
         draftRef.current = { ...draftRef.current, pointer };
         setDraft(draftRef.current);
         // The copy here points at the new server copy, so that one restored replaces it. Once the window is
@@ -578,7 +614,7 @@ export function ComposeForm(props: {
         setSave({
           kind: 'saved',
           at: new Date(),
-          withoutFiles: d.attachments.length > 0 && !draftKeepsFiles(d),
+          withoutFiles: d.attachments.length > 0 && !(sealed ? sealedKeepsFiles(d) : draftKeepsFiles(d)),
         });
         return true;
       } catch {
@@ -617,6 +653,7 @@ export function ComposeForm(props: {
     chain.current = chain.current.then(async () => {
       const { pointer, encrypt } = draftRef.current;
       if (!encrypt || finished.current) return true;
+      if (pointer?.encrypted) return true;
       if (!pointer) {
         // Saved on a server that did not say where: the user is told rather than left to believe it is gone.
         if (lostCopy.current) setError(pgp.compose.copyLeft);
@@ -638,19 +675,29 @@ export function ComposeForm(props: {
     });
   };
 
-  // A message to be encrypted is written down nowhere: the browser asks before the page goes with it, whether its
-  // tab is closed, reloaded or sent elsewhere.
-  const unkept = encrypt && hasContent(draft);
+  // The key came, or encryption was turned on with one: what is not saved yet can be.
+  const canKeep = encrypt && pgpc.draftKey !== null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: saveNow reads refs
   useEffect(() => {
-    if (!unkept) return;
+    if (!canKeep || !dirty.current) return;
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => void saveNow(), AUTOSAVE_MS);
+  }, [canKeep]);
+
+  // A message to be encrypted has no copy in this browser, and one in Drafts only under the user's key: the browser
+  // asks before the page goes with what is saved nowhere, whether its tab is closed, reloaded or sent elsewhere.
+  useEffect(() => {
+    if (!encrypt) return;
     const ask = (e: BeforeUnloadEvent) => {
+      const d = draftRef.current;
+      if (!hasContent(d) || (draftKey.current && !dirty.current && d.pointer)) return;
       e.preventDefault();
       // What Chrome before 119 and Safari read.
       e.returnValue = true;
     };
     window.addEventListener('beforeunload', ask);
     return () => window.removeEventListener('beforeunload', ask);
-  }, [unkept]);
+  }, [encrypt]);
 
   // Leaving without closing (another message opened, another screen): what was written is saved, and
   // files still being read are dropped.
@@ -775,9 +822,13 @@ export function ComposeForm(props: {
 
   // The window always goes. A draft the server did not take stays in this browser and is tried again
   // in the background; once saved, its copy here goes too. Still unsaved at the next load, it reopens.
-  // One to be encrypted is kept nowhere: closing it loses it, so it is asked.
+  // One to be encrypted that cannot be kept is lost with it, so it is asked.
   const close = async () => {
-    if (draftRef.current.encrypt && hasContent(draftRef.current)) return setConfirmDelete(true);
+    if (draftRef.current.encrypt && hasContent(draftRef.current)) {
+      if (!draftRef.current.pointer) dirty.current = true;
+      if (!draftKey.current || !(await saveNow())) return setConfirmDelete(true);
+      return closeCompose();
+    }
     for (const c of readers.current.values()) c.abort();
     if (!dirty.current || (await saveNow())) return closeCompose();
     keepNow();
@@ -1045,7 +1096,8 @@ export function ComposeForm(props: {
     { triggerClassName: s.iconBtn, subject: () => draftRef.current.subject },
   );
 
-  const status = encrypt
+  const unkept = encrypt && (!pgpc.draftKey || save.kind === 'failed');
+  const status = unkept
     ? ''
     : save.kind === 'saving'
       ? t.composer.saving
@@ -1106,7 +1158,7 @@ export function ComposeForm(props: {
         <HeaderButtons
           onPopOut={popOut}
           onClose={() => void close()}
-          {...(encrypt ? { closeLabel: pgp.compose.close } : {})}
+          {...(unkept ? { closeLabel: pgp.compose.close } : {})}
         />
       </header>
       <input
@@ -1259,10 +1311,11 @@ export function ComposeForm(props: {
               {error}
             </p>
           ) : null}
-          {encrypt ? (
+          {unkept || (encrypt && cleared) ? (
             <p className={s.unkept} role="status">
-              {pgp.compose.notKept}
-              {cleared ? ` ${pgp.compose.copiesDeleted}` : ''}
+              {[unkept && pgp.compose.notKept, cleared && pgp.compose.copiesDeleted]
+                .filter(Boolean)
+                .join(' ')}
             </p>
           ) : null}
           {formatBar ? editor ? <Toolbar editor={editor} /> : <div className={s.toolbar} /> : null}
@@ -1349,7 +1402,7 @@ export function ComposeForm(props: {
             <Heading slot="title" className={s.dialogTitle}>
               {t.composer.deleteTitle}
             </Heading>
-            <p className={s.dialogText}>{encrypt ? pgp.compose.closeLoses : t.composer.deleteHint}</p>
+            <p className={s.dialogText}>{unkept ? pgp.compose.closeLoses : t.composer.deleteHint}</p>
             <div className={s.dialogActions}>
               <Button className={s.textBtn} onPress={() => setConfirmDelete(false)} autoFocus>
                 {t.composer.cancel}

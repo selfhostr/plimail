@@ -1,3 +1,4 @@
+import { isEncryptedSnippet } from '@plimail/contract';
 import type { Logger } from '@plimail/core';
 import type { MobilePlatform, PushDeviceStore, PushDeviceTarget } from './devices.ts';
 import {
@@ -112,6 +113,19 @@ export function deviceBody(
     }
     return out;
   }
+}
+
+const ENCRYPTED: Record<string, string> = {
+  fr: 'Message chiffré',
+  en: 'Encrypted message',
+  de: 'Verschlüsselte Nachricht',
+  it: 'Messaggio cifrato',
+};
+
+/** The start of the text as a person reads it: an encrypted message has none, and says so in the app's language. */
+export function readableSnippet(snippet: string | null, locale: string | undefined): string | null {
+  if (!isEncryptedSnippet(snippet)) return snippet;
+  return ENCRYPTED[(locale ?? '').slice(0, 2).toLowerCase()] ?? (ENCRYPTED.en as string);
 }
 
 export function mobileNewMailPayload(

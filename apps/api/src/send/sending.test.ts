@@ -125,6 +125,7 @@ describe('deleteSentDraft: a draft is expunged only when every check holds (INV-
       account: vi.fn(async () => ({ id: ACCOUNT })),
       isDraftsFolder: vi.fn(async () => true),
       rowMessageId: vi.fn(async () => '<d@x>'),
+      rowSnippet: vi.fn(async (): Promise<string | null> => 'Hello'),
       deleteRow: vi.fn(async () => {}),
       ...over,
     };
@@ -148,6 +149,15 @@ describe('deleteSentDraft: a draft is expunged only when every check holds (INV-
     });
     expect(t.store.deleteRow).toHaveBeenCalledWith(ACCOUNT, 'Drafts', 7);
     expect(t.push).toHaveBeenCalledWith('u1', { type: 'drafts_changed', accountId: ACCOUNT });
+  });
+
+  it('keeps an encrypted draft unless the client says it read it', async () => {
+    const t = setup({ rowSnippet: async () => '-----BEGIN PGP MESSAGE-----' });
+    await t.run(draft);
+    expect(t.mailbox.removeIfMessageId).not.toHaveBeenCalled();
+    expect(t.store.deleteRow).not.toHaveBeenCalled();
+    await t.run({ ...draft, encrypted: true });
+    expect(t.store.deleteRow).toHaveBeenCalledWith(ACCOUNT, 'Drafts', 7);
   });
 
   it('keeps the draft when the UID now holds another message', async () => {

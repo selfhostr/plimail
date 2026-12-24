@@ -1,5 +1,6 @@
 // What the list and the reading pane print: day groups, times, senders, recipients, attachment sizes.
 
+import { isEncryptedSnippet } from '@plimail/contract';
 import { currentTimeFormat, locale, timeOptions } from '../../i18n/core.ts';
 import { dayDiff } from '../../shell/when.ts';
 import { t } from '../../strings.ts';
@@ -305,3 +306,7 @@ export const personalProviders = new Set([
   'infomaniak.com',
   'ik.me',
 ]);
+
+/** The start of a mail's text as a person reads it: an encrypted one has none, and says so. */
+export const shownSnippet = (snippet: string | null | undefined): string =>
+  isEncryptedSnippet(snippet) ? t.messages.encrypted : (snippet ?? '');

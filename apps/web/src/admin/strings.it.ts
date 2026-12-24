@@ -190,7 +190,7 @@ export const ad: Shape<typeof fr> = {
     secrets: 'Includi password e chiavi',
     secretsHint: 'Senza di essi, ogni password di posta andrà reinserita dopo il ripristino.',
     passphrase: 'Frase segreta',
-    passphraseHint: 'Se la perdi, il backup è inutilizzabile.',
+    passphraseHint: 'Cifra tutto il file. Se la perdi, il backup è inutilizzabile.',
     passphraseMin: 'Almeno 12 caratteri',
     passphraseAgain: 'Conferma la frase segreta',
     tooShort: 'Almeno 12 caratteri.',
@@ -240,6 +240,10 @@ export const ad: Shape<typeof fr> = {
     reload: "Ricarica l'applicazione",
     signIn: 'Accedi di nuovo',
 
+    overLimit: (content: boolean, size: string, max: string, setting: string) =>
+      `${content ? 'Il contenuto di questo backup' : 'Questo file'} è di ${size}, e questo server ripristina al massimo ${max}. Per poterlo ripristinare, imposta ${setting} (o più) nella configurazione del server (.env), poi riavvialo.`,
+    named: (text: string, names: string, more: number) =>
+      `${text}: ${names}${more > 0 ? ` e altri ${more}` : ''}.`,
     kinds: {
       users: 'Utenti',
       system: 'Impostazioni',
@@ -247,6 +251,8 @@ export const ad: Shape<typeof fr> = {
       accounts: 'Account di posta',
       rules: 'Regole',
       calendars: 'Calendari',
+      events: 'Eventi',
+      shares: 'Condivisioni dei calendari',
       contacts: 'Contatti',
       pgp: 'Chiavi PGP',
       scheduled: 'Invii programmati',
@@ -259,6 +265,22 @@ export const ad: Shape<typeof fr> = {
         'Alcuni valori non si decifrano con la chiave di questa istanza: sono stati lasciati da parte.',
       passkeys_excluded: 'Le passkey non vengono mai salvate nel backup: ognuno dovrà registrarne di nuove.',
       signed_out: 'Dopo il ripristino verrai disconnesso.',
+      goes_back:
+        'Tutto torna al giorno del backup: password, autenticazione a due fattori, amministratori, regole, inoltri e condivisioni. Torna anche ciò che è stato modificato o rimosso da allora.',
+      goes_back_no_secrets:
+        'Tutto tranne le password torna al giorno del backup: amministratori, regole, inoltri e condivisioni. Torna anche ciò che è stato modificato o rimosso da allora.',
+      admins_back: 'Saranno amministratori, e oggi non lo sono',
+      users_back: 'Tornano, anche se il loro account qui non esiste più',
+      passwords_back: 'La loro password del giorno del backup funziona di nuovo, quella attuale no',
+      two_factor_off: 'Non avranno più l’autenticazione a due fattori',
+      recovery_back: 'Il loro indirizzo di recupero torna quello del backup',
+      forwards_back: 'Alcune regole inoltreranno di nuovo la posta',
+      sensitive_settings:
+        'Cambiano impostazioni di sicurezza di questo server (registrazione, accesso, SSO, email di sistema, assistente): controllale dopo il ripristino.',
+      not_encrypted:
+        'Questo file viene da una versione precedente: contatti, calendari ed elenco degli utenti si leggono senza la frase segreta. Dopo il ripristino crea un nuovo backup ed elimina questo file.',
+      scheduled_paused:
+        'Gli invii programmati tornano in pausa: alcuni potrebbero essere già partiti. Ognuno sceglie quali inviare ancora.',
       chat_deleted:
         'I backup non contengono la chat: quella di questa istanza, con tutti i messaggi, sarà eliminata.',
       other_version: 'Questo backup proviene da un’altra versione di Plimail.',
@@ -276,7 +298,7 @@ export const ad: Shape<typeof fr> = {
       unsupported_format:
         "Questo backup proviene da una versione più recente di Plimail. Aggiorna l'istanza.",
       tampered: 'Il file è stato alterato o la frase segreta è errata. Non è stato modificato nulla.',
-      passphrase_required: 'Questo backup contiene segreti: inserisci la sua frase segreta.',
+      passphrase_required: 'Inserisci la frase segreta di questo backup.',
       wrong_passphrase: 'Frase segreta errata.',
       too_large: 'Il file è troppo grande per questa istanza.',
       plan_changed: "Il file o l'istanza sono cambiati dopo l'analisi. Analizza di nuovo.",

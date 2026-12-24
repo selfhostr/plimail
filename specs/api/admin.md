@@ -417,13 +417,16 @@ Source: `backend/src/routes/backup.js:53-59`
 carry a passphrase, so the archive is built here and handed out by a one-time link.
 
 Body `{ "includeSecrets"?: boolean (default true), "passphrase": string }`. The passphrase is always
-required, 12 to 1024 characters (counted in code points): it signs every backup, and seals its secrets when
+required, 12 to 1024 characters (counted in code points): it encrypts and signs every backup, and seals its secrets when
 they are included. It is never stored or logged.
 
 - `200 { "token", "expiresAt", "filename", "backupId", "size", "includesSecrets", "counts": { <kind>: n },
   "warnings": [{ "code", "message" }] }`. The front then navigates to `GET /api/admin/backup?token=<token>`
   within 60 seconds. Warning codes: `no_secrets`, `undecryptable_secrets` (stored values that do not decrypt
-  with `ENCRYPTION_KEY` were left out, the backup is still made), `passkeys_excluded` (always).
+  with `ENCRYPTION_KEY` were left out, the backup is still made), `passkeys_excluded` (always),
+  `over_restore_limit` (first; this server would refuse the file at a restore, see `BACKUP_MAX_BYTES` below: the backup
+  is still made), with `over: { "what": "file" | "content", "size", "max", "setting" }` in bytes, `setting` being the
+  smallest `BACKUP_MAX_BYTES` that takes it.
 - `400 { "code": "weak_passphrase" }`, `403 reauth_required`, `409 job_running`, `500 unclassified` or
   `500 { "code": "backup_failed" }`.
 
@@ -451,17 +454,23 @@ Source: `backend/src/routes/backup.js:61-96`
 `POST /api/admin/backup/restore?mode=replace&dryRun=1|planHash=<hex>&confirm=wipe`, admin, confirmed, CSRF
 header. Body: the archive, `Content-Type: application/gzip` (or `application/x-gzip`), at most
 `BACKUP_MAX_BYTES` (default 50 MiB). Header `X-Backup-Passphrase`: the passphrase, percent-encoded
-(`encodeURIComponent`), required when the backup holds secrets.
+(`encodeURIComponent`), always required.
 
 Two calls, the same file each time:
 
 1. **Dry run** (`dryRun=1`): every check, nothing written. `200` plan: `{ "dryRun": true, "mode": "replace",
    "backupId", "createdAt", "app", "includesSecrets", "counts": { <kind>: n }, "existing": { <table>: n },
    "needsWipeConfirm", "alreadyRestored", "staysSignedIn", "warnings": [{ "code", "message" }], "planHash" }`.
-   Warning codes: `no_secrets`, `passkeys_excluded`, `signed_out` (no admin of the same username in the
+   A warning may carry `items`, the people or addresses it is about. What the restore turns back to the day of the
+   backup is named: `goes_back` or `goes_back_no_secrets` (always, unless `alreadyRestored`), `admins_back`
+   (administrators in the backup, not today), `users_back` (accounts deleted since; not on a server with one user),
+   `passwords_back`, `two_factor_off`, `recovery_back` (a password, two-factor or recovery address that differs),
+   `forwards_back` (`user: address` of the mail rules that forward again). Other codes: `no_secrets`, `passkeys_excluded`, `signed_out` (no admin of the same username in the
    backup: the restoring admin is signed out after), `sensitive_settings` (the restore changes a sign-in or
-   connection setting, the custom CSS or the system email, or brings single sign-on providers or instance
-   keys; the message names them), `chat_deleted` (this server has a team chat: the restore deletes it),
+   connection setting, the custom CSS, the system email or the assistant's account, or brings single sign-on providers or instance
+   keys; the message names them), `scheduled_paused` (the backup holds scheduled messages: they come back
+   paused), `not_encrypted` (a file of format 1: all but its secrets can be read without the passphrase),
+   `chat_deleted` (this server has a team chat: the restore deletes it),
    `other_version`.
 2. **Execution** (`planHash` of the dry run): `200` `application/x-ndjson`, one progress line per record kind
    `{ "kind", "rows" }` (rows so far), then the result line `{ "ok": true, "mode": "replace", "backupId",
@@ -475,7 +484,8 @@ Refusals, all before any write (`{ "error", "code" }`):
   `wrong_passphrase`, `too_large` (unpacks past the limits below), `plan_required`.
 - `403 reauth_required` (body not read), `409 job_running`, `409 plan_changed` (the file or the instance is
   not what the dry run saw), `409 wipe_required` (users other than the restoring admin exist and `confirm=wipe`
-  is missing), `413 { "code": "too_large", "maxBytes" }`, `415 unsupported_type`, `500` unexpected
+  is missing), `413 { "code": "too_large", "maxBytes", "over"? }` (`over` as in the warning of `admin.backupPrepare`, also on a
+  `400 too_large` that a higher `BACKUP_MAX_BYTES` would take; the message names the setting and its value), `415 unsupported_type`, `500` unexpected
   (nothing changed).
 
 Execution, `replace`:
@@ -493,8 +503,12 @@ Execution, `replace`:
   message).
 - A backup without secrets restores as one: users without a TOTP secret have two-factor off, OIDC providers
   are disabled, whatever the records say.
+- **Scheduled messages come back paused** (`status: "paused"`, `pauseReason: "restored"`), whatever their status
+  was: one may have been sent or deleted since the backup, or still leave from the server the backup comes from.
+  Nothing is sent until its owner says so, with a confirmation (`409 confirm_restored`, mail-send.md).
 - Idempotent: the setting `backup_restored` keeps `{ backupId, fingerprint, at }`. The same backup sent again
-  while nothing changed answers `alreadyRestored: true` and writes nothing.
+  while nothing changed answers `alreadyRestored: true` and writes nothing. What counts as a change: the number of
+  rows of each table, the users with their password, two-factor, rights and recovery address, and the settings.
 - The WebSockets of every previous user are closed.
 - Around the write: the scheduled sender stops, the mail connections of the previous users close; after the
   commit (or a failure) they start again, for the restored users. No process restart.
@@ -509,7 +523,19 @@ Source: `backend/src/routes/backup.js:98-200`, `backend/src/services/backup.js`
 
 ## Backup format
 
-`plimail-backup-<time>.tar.gz`: a gzip-compressed ustar archive of regular files.
+`plimail-backup-<time>.tar.gz`: a gzip-compressed ustar archive of regular files. Since format 2 it holds two,
+and tells nothing of the instance without the passphrase, with or without secrets:
+
+- `manifest.json`: `{ "kind": "plimail-backup", "format": 2, "backupId", "encryption": { "kdf", "aead":
+  "aes-256-gcm", "file": "backup.enc", "check" } }` (`BackupEnvelope` in the contract);
+- `backup.enc`: the whole archive below, encrypted: nonce (12 bytes), tag (16), ciphertext, under the key of
+  [Backup secrets](#backup-secrets), additional data `plimail-backup:1:<backupId>:archive`.
+
+A **format 1** file, made by an older Plimail, is the archive below by itself: only its secrets are encrypted, so
+contacts, calendars, users and settings can be read by whoever has the file. It still restores, and its plan says so
+(`not_encrypted`). An older server refuses a format 2 file with `unsupported_format`.
+
+The archive (its own manifest keeps `"format": 1`):
 
 | Entry                 | Content                                                                                                                                                                                                                                                                                                                 |
 | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -521,7 +547,7 @@ Source: `backend/src/routes/backup.js:98-200`, `backend/src/services/backup.js`
 In `data`: dates are ISO text, a secret field is `{ "$secret": "<id>" }`, a file field `{ "$file": "<path>" }`,
 other bytes `{ "$bytes": base64 }`. A reader accepts `format` and record versions up to its own and refuses
 newer ones, unknown kinds, unknown fields and entries the manifest does not list. Limits: 4 MiB per line,
-8 MiB per file, 20 000 entries, unpacked size at most 256 MiB and at most 100 times the upload (a
+8 MiB per file, 20 000 entries, unpacked size at most 256 MiB, or five times `BACKUP_MAX_BYTES` when that is more, and at most 100 times the upload (a
 decompression bomb is refused while unzipping), paths of lower-case segments only (no `..`, no absolute
 path, no link or device entry).
 
@@ -556,7 +582,7 @@ codes, instance keys, system settings, signatures and their images, mail account
 and account id; the epoch moves on by one so the resynced mail never matches an older ref), aliases, notification
 folders, folder sync exclusions, address proofs already made, inbox rules, block list, CalDAV accounts, calendars, events, invitation
 replies, shares and their recipients, address books, contacts, groups and members, CardDAV accounts and books (sync state reset),
-PGP keys, scheduled messages still waiting (`scheduled`, `paused`, `editing` restored as waiting) with their
+PGP keys, scheduled messages still waiting (`scheduled`, `paused`, `editing`; restored paused) with their
 attachment chunks, snoozed messages. Left out of carried tables: last activity, AI columns, sync bookkeeping,
 send claims and edit leases.
 

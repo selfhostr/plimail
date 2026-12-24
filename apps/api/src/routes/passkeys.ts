@@ -29,6 +29,7 @@ import {
   userHandleBase64Url,
 } from '../auth/passkeys.ts';
 import { verifyPassword } from '../auth/password.ts';
+import { securityNotice } from '../auth/securityNotice.ts';
 import { sessionEpochOf, sessionEpochSql } from '../auth/sessionEpoch.ts';
 import { passwordLoginDisabled } from '../auth/settings.ts';
 import type { Api } from '../route.ts';
@@ -453,6 +454,7 @@ export function registerPasskeyRoutes(api: Api): void {
       ip: clientIp(c),
       success: true,
     });
+    securityNotice(c, userId, 'passkey_added');
     return c.json({ passkey: passkeyView(added) }, 201);
   });
 

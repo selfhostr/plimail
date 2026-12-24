@@ -101,7 +101,7 @@ describe('settings with a device token', () => {
       notificationFolders: ['INBOX', 'Work'],
     });
     expect((await call('GET', '/api/push/config')).status).toBe(200);
-    expect((await call('GET', '/api/push/devices')).body).toEqual({ devices: [] });
+    expect((await call('GET', '/api/push/devices')).body).toMatchObject({ devices: [] });
   });
 
   it('sets, checks and removes the lock PIN, and stores the auto-lock delay', async () => {

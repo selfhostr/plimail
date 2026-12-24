@@ -89,7 +89,16 @@ export const pushRoutes = defineRoutes([
     method: 'GET',
     path: '/api/push/devices',
     auth: 'session',
-    responses: { 200: z.object({ devices: z.array(PushDevice) }), 401: ErrorBody },
+    responses: {
+      200: z.object({
+        devices: z.array(PushDevice),
+        /** As in `push.config`, so that one call tells an app whether its registration still stands; absent before. */
+        vapidPublicKey: z.string().nullable().optional(),
+        /** As in `push.config`. */
+        relayUrl: z.string().nullable().optional(),
+      }),
+      401: ErrorBody,
+    },
     spec: `${SPEC}#pushlistdevices`,
   },
   {

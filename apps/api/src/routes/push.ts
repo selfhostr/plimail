@@ -72,7 +72,16 @@ export function registerPushRoutes(api: Api): void {
     c.json({ vapidPublicKey: api.deps.config.vapidPublicKey, relayUrl: relayOrigin() }, 200),
   );
 
-  api.route(list, async (c) => c.json({ devices: await store.list(c.get('userId')) }, 200));
+  api.route(list, async (c) =>
+    c.json(
+      {
+        devices: await store.list(c.get('userId')),
+        vapidPublicKey: api.deps.config.vapidPublicKey,
+        relayUrl: relayOrigin(),
+      },
+      200,
+    ),
+  );
 
   // A refused registration means a phone that never gets a push while everything looks fine: log why.
   const refused = (c: Context<AppEnv>, reason: string, detail?: unknown) => {

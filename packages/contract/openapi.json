@@ -50871,6 +50871,18 @@
                       "items": {
                         "$ref": "#/components/schemas/PushDevice"
                       }
+                    },
+                    "vapidPublicKey": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "relayUrl": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [

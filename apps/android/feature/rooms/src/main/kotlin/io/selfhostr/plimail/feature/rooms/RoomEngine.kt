@@ -52,10 +52,18 @@ enum class CallNotice {
 }
 
 /**
- * Packets of the call: [micSent] on the own microphone track (when [micPublished]), and [remoteReceived] on the remote
- * microphones that are subscribed and not muted by their sender ([remoteTracks] of them).
+ * Packets of the call, from the media statistics of this connection: what the own microphone and camera tracks sent (when
+ * published), how many other people's microphones and cameras are open ([othersOpen]: subscribed, not muted by their sender),
+ * and the packets received on every remote track, of any kind ([received]).
  */
-data class EngineHealth(val micPublished: Boolean, val micSent: Long, val remoteTracks: Int, val remoteReceived: Long)
+data class EngineHealth(
+    val micPublished: Boolean,
+    val micSent: Long,
+    val camPublished: Boolean = false,
+    val camSent: Long = 0,
+    val othersOpen: Int = 0,
+    val received: Long = 0,
+)
 
 /** How a camera change ended. [Off] and [On] are the states now; the others leave the camera off. */
 enum class CameraResult { On, Off, Denied, NoCamera, Unsupported, Failed }

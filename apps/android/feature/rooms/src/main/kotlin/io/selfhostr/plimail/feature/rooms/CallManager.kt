@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -176,6 +177,7 @@ internal class CallManager(
         val s = _state.value
         if (s.roomId == roomId && s.active) return
         release()
+        stuck.reset()
         volumeChoices.clear()
         routeChoice = null
         val mine = ++attempt
@@ -256,9 +258,14 @@ internal class CallManager(
     /** A rejoin is under way: the first sign after it counts from its connection. */
     private var rejoining = false
 
+    /** Reads of the server's list in a row, since the camera was turned on, that say this person has no camera. */
+    private var cameraOffReads = 0
+
     private fun watchHealth(eng: RoomEngine, mine: Int) {
         healthJob?.cancel()
         rejoining = false
+        // The counters of this connection start from zero, and it settles before it is judged.
+        stuck.newConnection()
         healthJob = scope.launch {
             while (true) {
                 delay(HEALTH_PERIOD_MS)
@@ -279,20 +286,24 @@ internal class CallManager(
                 }
                 val me = s.me
                 val micOpen = h != null && s.micAllowed && !s.micMuted && !s.deafened && h.micPublished && me?.hasMic == true && !me.muted
+                val camOn = h != null && s.camera && h.camPublished
                 val verdict = stuck.check(
                     StuckCallDetector.Reading(
                         eligible = h != null,
                         micOpen = micOpen,
                         micSent = h?.micSent ?: 0,
-                        remoteTracks = h?.remoteTracks ?: 0,
-                        remoteReceived = h?.remoteReceived ?: 0,
+                        camOn = camOn,
+                        camSent = h?.camSent ?: 0,
+                        othersOpen = h?.othersOpen ?: 0,
+                        received = h?.received ?: 0,
                         serverMuted = serverMutedMe,
+                        cameraOffReads = cameraOffReads,
                     ),
                 )
                 when (verdict) {
                     StuckCallDetector.Verdict.None -> Unit
-                    StuckCallDetector.Verdict.Repair -> {
-                        android.util.Log.w("RoomEngine", "call connected but nothing passes, rejoining (try ${stuck.attempt})")
+                    StuckCallDetector.Verdict.Repair, StuckCallDetector.Verdict.SilentRepair -> {
+                        android.util.Log.w("RoomEngine", "call connected but nothing passes ($verdict), rejoining (try ${stuck.attempt})")
                         rejoin(byUser = false)
                         return@launch
                     }
@@ -300,6 +311,7 @@ internal class CallManager(
                         android.util.Log.w("RoomEngine", "call connected but nothing passes after ${StuckCallDetector.MAX_REPAIRS} repairs, saying so")
                         _state.update { it.copy(notice = CallNotice.Stuck) }
                     }
+                    StuckCallDetector.Verdict.Clear -> _state.update { if (it.notice == CallNotice.Stuck) it.copy(notice = null) else it }
                 }
             }
         }
@@ -339,7 +351,8 @@ internal class CallManager(
                 // a moment after the connection, once what the new engine said first has been read. An off meanwhile wins.
                 val gen = cameraGen
                 scope.launch {
-                    delay(CAMERA_REJOIN_DELAY_MS)
+                    // After what the new engine said first has been read, and no later: the camera is closed meanwhile.
+                    yield()
                     if (mine == attempt && eng === engine && gen == cameraGen && _state.value.camera) startCamera()
                 }
             }
@@ -380,6 +393,7 @@ internal class CallManager(
         healthJob = null
         focusLost = false
         serverMutedMe = false
+        cameraOffReads = 0
         remoteDeafened = emptySet()
         presenceSeq++
         presenceJob?.cancel()
@@ -394,6 +408,7 @@ internal class CallManager(
 
     /** Leaves the room (or closes the error of a failed join): back to idle. */
     fun leave() {
+        stuck.reset()
         if (_state.value.phase == CallPhase.Idle) return
         stop()
         _state.value = CallState()
@@ -880,6 +895,8 @@ internal class CallManager(
     /** What a finished start (or reopening) shows: on, or off with the reason. */
     private fun finishCameraStart(eng: RoomEngine, result: CameraResult) {
         cameraRepublish = false
+        // The server's list is judged only from reads made after the camera was turned on.
+        cameraOffReads = 0
         _state.update {
             when (result) {
                 CameraResult.On -> it.copy(camera = true, cameraBusy = false, cameraFront = true, cameraFlippable = eng.canFlipCamera(), notice = if (it.notice == CallNotice.CameraFailed) null else it.notice)
@@ -1047,7 +1064,11 @@ internal class CallManager(
         val deaf = room?.participants?.filter { it.deafened }?.map { it.identity }?.toSet() ?: remoteDeafened
         if (room != null && _state.value.roomId == id && _state.value.active) {
             remoteDeafened = deaf
-            serverMutedMe = room.participants.any { it.identity == myIdentity && it.muted }
+            val mine = room.participants.firstOrNull { it.identity == myIdentity }
+            serverMutedMe = mine?.muted == true
+            // Only a read made while the camera is on here and settled counts, and any read that shows it resets the count.
+            val st = _state.value
+            cameraOffReads = if (mine != null && st.camera && !st.cameraBusy && !mine.camera) cameraOffReads + 1 else 0
         }
         _state.update { s ->
             when {
@@ -1087,9 +1108,6 @@ internal const val CAMERA_REOPEN_QUIET_MS = 5_000L
 /** An opened microphone is looked for in the published tracks this many times, this far apart (milliseconds). */
 internal const val MIC_VERIFY_CHECKS = 3
 internal const val MIC_VERIFY_MS = 3_000L
-
-/** After a rejoin the camera is opened again this long after the connection. */
-internal const val CAMERA_REJOIN_DELAY_MS = 300L
 
 /** How often a connected call is looked at for packets. */
 internal const val HEALTH_PERIOD_MS = 1_000L

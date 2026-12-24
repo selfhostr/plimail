@@ -5,95 +5,156 @@ import io.selfhostr.plimail.feature.rooms.StuckCallDetector.Verdict
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 
-/** When a call that says connected is judged to carry nothing, with a clock the test moves. */
+/** When a call that says connected is judged to carry nothing: each scene of the emulator check, with a clock the test moves. */
 class StuckCallDetectorTest {
     private var now = 0L
     private val d = StuckCallDetector { now }
 
-    private fun tick(micOpen: Boolean = true, sent: Long = 0, tracks: Int = 0, received: Long = 0, eligible: Boolean = true, serverMuted: Boolean = false): Verdict {
+    private fun tick(
+        micOpen: Boolean = false,
+        micSent: Long = 0,
+        camOn: Boolean = false,
+        camSent: Long = 0,
+        othersOpen: Int = 0,
+        received: Long = 0,
+        serverMuted: Boolean = false,
+        camReads: Int = 0,
+        eligible: Boolean = true,
+    ): Verdict {
         now += 1_000
-        return d.check(Reading(eligible, micOpen, sent, tracks, received, serverMuted))
+        return d.check(Reading(eligible, micOpen, micSent, camOn, camSent, othersOpen, received, serverMuted, camReads))
     }
 
-    private fun verdicts(seconds: Int, f: (Int) -> Verdict) = (1..seconds).map(f)
+    private fun run(seconds: Int, f: (Int) -> Verdict) = (1..seconds).map(f)
+
+    private fun List<Verdict>.fired() = filter { it != Verdict.None }
 
     @Test
-    fun `a microphone whose packets grow, even a silent one, is healthy`() {
-        var sent = 0L
-        assertEquals(true, verdicts(120) { sent += 3; tick(sent = sent) }.all { it == Verdict.None })
-    }
-
-    @Test
-    fun `an open microphone that sends nothing for ten seconds is repaired`() {
-        val v = verdicts(12) { tick(sent = 0) }
-        // The first reading only sets the baseline; ten seconds later the verdict comes.
-        assertEquals(1, v.count { it == Verdict.Repair })
-        assertEquals(Verdict.Repair, v[10])
-        assertEquals(1, d.attempt)
-    }
-
-    @Test
-    fun `the server saying muted confirms it and shortens the wait`() {
-        val v = verdicts(8) { tick(sent = 0, serverMuted = true) }
-        assertEquals(Verdict.Repair, v[5])
-        assertEquals(1, v.count { it == Verdict.Repair })
-    }
-
-    @Test
-    fun `a closed microphone with a quiet remote side is never judged by the own packets`() {
-        val v = verdicts(60) { tick(micOpen = false, sent = 0) }
-        assertEquals(true, v.all { it == Verdict.None })
-    }
-
-    @Test
-    fun `nothing received on remote microphones that are subscribed is a sign when the own one proves nothing`() {
-        val v = verdicts(12) { tick(micOpen = false, tracks = 2, received = 100) }
-        assertEquals(Verdict.Repair, v[10])
-    }
-
-    @Test
-    fun `remote packets that arrive, or no remote microphone to wait for, are no sign`() {
+    fun `frozen browser, nothing more received from someone who did speak, is never judged`() {
         var received = 0L
-        assertEquals(true, verdicts(60) { received += 10; tick(micOpen = false, tracks = 1, received = received) }.all { it == Verdict.None })
-        assertEquals(true, verdicts(60) { tick(micOpen = false, tracks = 0) }.all { it == Verdict.None })
+        // Someone spoke for a while, then their browser froze: everything received before counts for good.
+        run(20) { received += 40; tick(othersOpen = 1, received = received) }
+        assertEquals(emptyList<Verdict>(), run(600) { tick(othersOpen = 1, received = received) }.fired())
     }
 
     @Test
-    fun `with the own microphone sending, a silent remote side is theirs to mend`() {
+    fun `published but silent, a microphone that sends nothing from the start, gets one single rejoin and no notice`() {
+        val first = run(30) { tick(othersOpen = 1, received = 0) }.fired()
+        assertEquals(listOf(Verdict.SilentRepair), first)
+        // The new connection: still silent. No second rejoin, no notice, however long.
+        d.newConnection()
+        assertEquals(emptyList<Verdict>(), run(600) { tick(othersOpen = 1, received = 0) }.fired())
+    }
+
+    @Test
+    fun `nobody sending from the start is no sign`() {
+        assertEquals(emptyList<Verdict>(), run(600) { tick(othersOpen = 0) }.fired())
+    }
+
+    @Test
+    fun `all closed for minutes, nothing is ever judged`() {
+        assertEquals(emptyList<Verdict>(), run(900) { tick() }.fired())
+    }
+
+    @Test
+    fun `camera only, its packets stopped and the server says camera off twice, is repaired after ten seconds`() {
+        val v = run(14) { tick(camOn = true, camSent = 0, camReads = 2) }
+        assertEquals(Verdict.Repair, v[10])
+        assertEquals(1, v.fired().size)
+        // One read only is not enough, and packets that grow are healthy.
+        val d2 = StuckCallDetector { now }
+        now = 0
+        val v2 = run(30) { now += 0; d2.check(Reading(true, false, 0, true, 0, 0, 0, false, 1)).also { now += 1_000 } }
+        assertEquals(emptyList<Verdict>(), v2.fired())
         var sent = 0L
-        assertEquals(true, verdicts(60) { sent += 3; tick(sent = sent, tracks = 1, received = 0) }.all { it == Verdict.None })
+        assertEquals(emptyList<Verdict>(), run(60) { sent += 20; tick(camOn = true, camSent = sent, camReads = 5) }.fired())
+    }
+
+    @Test
+    fun `a camera on and watched by nobody, alone in the room, sends nothing and is left alone`() {
+        // Dynacast stops an unwatched video: no packets, and the server's list still shows the camera.
+        assertEquals(emptyList<Verdict>(), run(900) { tick(camOn = true, camSent = 0, camReads = 0) }.fired())
+        // And a list that disagrees only once is not twice in a row.
+        assertEquals(emptyList<Verdict>(), run(60) { tick(camOn = true, camSent = 0, camReads = 1) }.fired())
+    }
+
+    @Test
+    fun `an open microphone that sends nothing for ten seconds is repaired, five when the server says muted and the connection settled`() {
+        val v = run(14) { tick(micOpen = true, micSent = 0) }
+        assertEquals(Verdict.Repair, v[10])
+        assertEquals(1, v.fired().size)
+        val d2 = StuckCallDetector { now }
+        now = 0
+        d2.newConnection()
+        now = 20_000
+        val out = (1..8).map { now += 1_000; d2.check(Reading(true, true, 0, false, 0, 0, 0, true, 0)) }
+        assertEquals(Verdict.Repair, out[5])
+    }
+
+    @Test
+    fun `the short wait does not apply during the first fifteen seconds of a connection, the server's list is late`() {
+        d.newConnection()
+        // The list still says muted for the first seconds of the new connection, and the microphone is slow to start sending.
+        val early = run(8) { tick(micOpen = true, micSent = 0, serverMuted = true) }
+        assertEquals(emptyList<Verdict>(), early.fired())
+        var sent = 0L
+        assertEquals(emptyList<Verdict>(), run(60) { sent += 3; tick(micOpen = true, micSent = sent, serverMuted = true) }.fired())
+    }
+
+    @Test
+    fun `one good repair followed by quiet is not repaired again`() {
+        assertEquals(1, run(14) { tick(micOpen = true, micSent = 0) }.count { it == Verdict.Repair })
+        // The new connection: counters from zero, the microphone sends (a silent one still does), then nobody speaks.
+        d.newConnection()
+        var sent = 0L
+        val after = run(600) { sent += 3; tick(micOpen = true, micSent = sent, othersOpen = 1, received = 0) }
+        assertEquals(emptyList<Verdict>(), after.fired())
+    }
+
+    @Test
+    fun `counters that restart from zero on a new connection are not a stop`() {
+        var sent = 5_000L
+        run(5) { sent += 3; tick(micOpen = true, micSent = sent) }
+        d.newConnection()
+        sent = 0
+        assertEquals(emptyList<Verdict>(), run(60) { sent += 3; tick(micOpen = true, micSent = sent) }.fired())
     }
 
     @Test
     fun `nothing is judged while joining, reconnecting, in a phone call or without network, and the wait starts over`() {
-        repeat(8) { tick(sent = 0) }
-        // Not eligible for a long time: the eight seconds already waited do not count any more.
-        assertEquals(true, verdicts(60) { tick(sent = 0, eligible = false) }.all { it == Verdict.None })
-        val v = verdicts(12) { tick(sent = 0) }
-        assertEquals(Verdict.Repair, v[10])
+        run(8) { tick(micOpen = true, micSent = 0) }
+        assertEquals(emptyList<Verdict>(), run(60) { tick(micOpen = true, micSent = 0, eligible = false) }.fired())
+        assertEquals(Verdict.Repair, run(14) { tick(micOpen = true, micSent = 0) }[10])
     }
 
     @Test
-    fun `at most two repairs, then the truth once, then silence`() {
-        val all = verdicts(200) { tick(sent = 0) }
-        // Every window is ten seconds plus the reading that restarts it.
-        assertEquals(listOf(Verdict.Repair, Verdict.Repair, Verdict.GiveUp), all.filter { it != Verdict.None })
+    fun `at most two repairs by our own sending, then the truth once, then silence`() {
+        val all = run(200) { tick(micOpen = true, micSent = 0) }
+        assertEquals(listOf(Verdict.Repair, Verdict.Repair, Verdict.GiveUp), all.fired())
     }
 
     @Test
-    fun `a sign of life starts the count of repairs over`() {
-        verdicts(12) { tick(sent = 0) }
-        assertEquals(1, d.attempt)
-        var sent = 0L
-        verdicts(5) { sent += 3; tick(sent = sent) }
-        assertEquals(0, d.attempt)
+    fun `the notice is kept while the phone only receives, and goes when our packets grow again`() {
+        run(200) { tick(micOpen = true, micSent = 0) }
+        var received = 0L
+        // Others are heard all the time: this does not remove it.
+        assertEquals(emptyList<Verdict>(), run(120) { received += 50; tick(micOpen = true, micSent = 0, othersOpen = 1, received = received) }.fired())
+        tick(micOpen = true, micSent = 0, othersOpen = 1, received = received + 1)
+        val back = tick(micOpen = true, micSent = 10, othersOpen = 1, received = received + 2)
+        assertEquals(Verdict.Clear, back)
     }
 
     @Test
-    fun `a rejoin by the user starts all over`() {
-        verdicts(200) { tick(sent = 0) }
+    fun `the notice goes when the user closes what we were failing to send`() {
+        run(200) { tick(micOpen = true, micSent = 0) }
+        assertEquals(Verdict.Clear, tick(micOpen = false))
+        assertEquals(emptyList<Verdict>(), run(60) { tick() }.fired())
+    }
+
+    @Test
+    fun `a rejoin by hand, or leaving, starts all over`() {
+        run(200) { tick(micOpen = true, micSent = 0) }
         d.reset()
-        val v = verdicts(12) { tick(sent = 0) }
-        assertEquals(Verdict.Repair, v[10])
+        assertEquals(Verdict.Repair, run(14) { tick(micOpen = true, micSent = 0) }[10])
     }
 }

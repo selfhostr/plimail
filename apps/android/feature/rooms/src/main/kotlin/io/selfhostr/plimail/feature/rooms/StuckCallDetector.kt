@@ -3,18 +3,25 @@ package io.selfhostr.plimail.feature.rooms
 /**
  * Tells a call that says "connected" but carries no media from one that is merely quiet.
  *
- * Seen once on the emulator: an SDP answer lost after the join leaves the negotiation stuck. The phone says connected with
- * the microphone open, the server says the person is muted, the others' cameras never show. The publication exists, so the
- * microphone check cannot see it; the packets can. The signs, over [STUCK_MS]:
+ * Seen on the emulator: an SDP answer lost after the join leaves the negotiation stuck. The phone says connected with the
+ * microphone on, the server says it is muted, nobody hears us. The publication exists, so a publication check cannot see
+ * it; the packets can. The rules (corrected after the emulator check):
  *
- *  - the microphone is open, published and not muted, and the packets it sent stay where they were. A silent microphone is
- *    no sign: the codec's discontinuous transmission still sends a packet every few hundred ms, so the count grows;
- *  - or, when the own microphone proves nothing (closed, or no packet either), nothing at all arrived on the remote
- *    microphones that are subscribed and not muted. Cameras and screens are left out: a still screen sends nothing.
+ *  1. Our own sending is the main sign. Microphone open: its packets not growing for [STUCK_MS] ([CONFIRMED_MS] if the
+ *     server also says muted). A silent microphone is no sign: the codec's discontinuous transmission keeps sending. Camera:
+ *     its packets alone prove nothing (dynacast lets the server stop a video nobody watches); suspect only when the camera is
+ *     on here, sends nothing for [STUCK_MS] AND the server's list, read after it was turned on, says camera off at least
+ *     [CAMERA_READS] times in a row.
+ *  2. The others' silence proves nothing once anything was received on this connection, from anyone. Only when we send
+ *     nothing ourselves (microphone and camera closed), at least one other microphone or camera is open, and NOTHING was ever
+ *     received since this connection was made, for [STUCK_MS]: one single silent rejoin, never a second, never a notice.
+ *  3. The notice leaves when the sign that raised it recovers (our packets grow again), when the user closes what we were
+ *     failing to send, and on leaving. Receiving does NOT remove it: in this fault the others are still heard.
+ *  4. After a repair the new connection settles before it is judged: its counters start from zero, and the short wait does
+ *     not apply during its first [SETTLE_MS] (the server's list is late).
  *
- * What the server says (muted while the phone says open) is a confirmation and shortens the wait to [CONFIRMED_MS].
- * Never judged while joining, reconnecting, in a phone call, without network. After [MAX_REPAIRS] repairs in a row the verdict
- * is [Verdict.GiveUp], once: the screen says the truth. A healthy sign starts the count over.
+ * Never judged while joining, reconnecting, in a phone call, without network. After [MAX_REPAIRS] repairs by our own sending
+ * in a row the verdict is [Verdict.GiveUp], once: the screen says the truth.
  */
 internal class StuckCallDetector(private val clock: () -> Long) {
     /** One reading. [eligible]: connected, engine up, network up, no phone call, no change in flight, not rejoining. */
@@ -23,82 +30,163 @@ internal class StuckCallDetector(private val clock: () -> Long) {
         /** The phone says the microphone is open (not muted, not deafened) and the engine has it published. */
         val micOpen: Boolean,
         val micSent: Long,
-        /** Remote microphones subscribed and not muted by their sender, and the packets received on them. */
-        val remoteTracks: Int,
-        val remoteReceived: Long,
+        /** The phone says the camera is on and the engine has it published. */
+        val camOn: Boolean,
+        val camSent: Long,
+        /** Other people's microphones and cameras that are subscribed and not muted by their sender. */
+        val othersOpen: Int,
+        /** Packets received on every remote track of this connection, whatever its kind. */
+        val received: Long,
         /** The server's list says this person is muted. */
         val serverMuted: Boolean,
+        /** How many reads of the server's list in a row, since the camera was turned on, said this person has no camera. */
+        val cameraOffReads: Int,
     )
 
-    enum class Verdict { None, Repair, GiveUp }
+    enum class Verdict { None, Repair, SilentRepair, GiveUp, Clear }
 
-    private var windowStart = -1L
-    private var lastSent = -1L
-    private var lastReceived = -1L
+    private enum class Sign { Mic, Camera }
+
+    private var connectedAt = 0L
+    private var micStart = -1L
+    private var camStart = -1L
+    private var lastMic = -1L
+    private var lastCam = -1L
+    private var everReceived = false
     private var repairs = 0
     private var gaveUp = false
+    private var silentUsed = false
+    private var noticeSign: Sign? = null
+    private var silentStart = -1L
 
     /** The number of the repair just asked for (1 or 2), for the log. */
     val attempt: Int get() = repairs
 
+    /** A new connection was made (the join, a rejoin): its counters start from zero, and it settles before it is judged. */
+    @Synchronized
+    fun newConnection() {
+        connectedAt = clock()
+        micStart = -1
+        camStart = -1
+        lastMic = -1
+        lastCam = -1
+        silentStart = -1
+        everReceived = false
+    }
+
     @Synchronized
     fun check(r: Reading): Verdict {
         val now = clock()
-        if (!r.eligible) {
-            windowStart = -1
-            lastSent = -1
-            lastReceived = -1
-            return Verdict.None
+        // What the user closed is no longer ours to fail at: the notice about it goes.
+        if (!r.micOpen) {
+            lastMic = -1
+            micStart = -1
         }
-        val sentGrew = lastSent >= 0 && r.micSent > lastSent
-        val receivedGrew = lastReceived >= 0 && r.remoteReceived > lastReceived
-        val firstReading = lastSent < 0
-        lastSent = r.micSent
-        lastReceived = r.remoteReceived
-        val ownProof = r.micOpen && sentGrew
-        // Remote packets prove the whole call only when the own microphone has nothing to prove (it is closed).
-        val remoteProof = !r.micOpen && r.remoteTracks > 0 && receivedGrew
-        if (ownProof || remoteProof) {
-            windowStart = now
+        if (!r.camOn) {
+            lastCam = -1
+            camStart = -1
+        }
+        var clear = false
+        if (noticeSign == Sign.Mic && !r.micOpen || noticeSign == Sign.Camera && !r.camOn) {
+            noticeSign = null
+            clear = true
+        }
+        if (!r.eligible) {
+            micStart = -1
+            camStart = -1
+            silentStart = -1
+            lastMic = -1
+            lastCam = -1
+            return if (clear) Verdict.Clear else Verdict.None
+        }
+        if (r.received > 0) everReceived = true
+        val micGrew = r.micOpen && lastMic >= 0 && r.micSent > lastMic
+        val camGrew = r.camOn && lastCam >= 0 && r.camSent > lastCam
+        val micFirst = r.micOpen && lastMic < 0
+        val camFirst = r.camOn && lastCam < 0
+        if (r.micOpen) lastMic = r.micSent
+        if (r.camOn) lastCam = r.camSent
+        if (micGrew) {
+            micStart = now
             repairs = 0
             gaveUp = false
+            if (noticeSign == Sign.Mic) {
+                noticeSign = null
+                clear = true
+            }
+        }
+        if (camGrew) {
+            camStart = now
+            if (noticeSign == Sign.Camera) {
+                noticeSign = null
+                clear = true
+            }
+        }
+        if (micFirst) micStart = now
+        if (camFirst) camStart = now
+        val settled = now - connectedAt >= SETTLE_MS
+        var suspect: Sign? = null
+        if (r.micOpen && !micGrew && !micFirst) {
+            if (micStart < 0) micStart = now
+            val need = if (r.serverMuted && settled) CONFIRMED_MS else STUCK_MS
+            if (now - micStart >= need) suspect = Sign.Mic
+        }
+        if (suspect == null && r.camOn && !camGrew && !camFirst) {
+            if (camStart < 0) camStart = now
+            // Packets alone prove nothing for a camera: the server must also say, repeatedly, that it shows none.
+            if (now - camStart >= STUCK_MS && r.cameraOffReads >= CAMERA_READS) suspect = Sign.Camera
+        }
+        if (suspect != null) {
+            micStart = -1
+            camStart = -1
+            lastMic = -1
+            lastCam = -1
+            if (repairs >= MAX_REPAIRS) {
+                if (gaveUp) return if (clear) Verdict.Clear else Verdict.None
+                gaveUp = true
+                noticeSign = suspect
+                return Verdict.GiveUp
+            }
+            repairs++
+            return Verdict.Repair
+        }
+        if (clear) return Verdict.Clear
+        if (r.micOpen || r.camOn) {
+            silentStart = -1
             return Verdict.None
         }
-        val ownSuspect = r.micOpen
-        val remoteSuspect = !r.micOpen && r.remoteTracks > 0
-        // With the own microphone sending, a silent remote side is theirs to mend, not ours.
-        if (!ownSuspect && !remoteSuspect || firstReading) {
-            windowStart = now
+        // Nothing of ours is open: only a connection that never received anything, with others open, is doubted, once.
+        if (everReceived || r.othersOpen == 0 || silentUsed) {
+            silentStart = -1
             return Verdict.None
         }
-        if (windowStart < 0) windowStart = now
-        val need = if (ownSuspect && r.serverMuted) CONFIRMED_MS else STUCK_MS
-        if (now - windowStart < need) return Verdict.None
-        windowStart = -1
-        lastSent = -1
-        lastReceived = -1
-        if (repairs >= MAX_REPAIRS) {
-            if (gaveUp) return Verdict.None
-            gaveUp = true
-            return Verdict.GiveUp
-        }
-        repairs++
-        return Verdict.Repair
+        if (silentStart < 0) silentStart = now
+        if (now - silentStart < STUCK_MS) return Verdict.None
+        silentStart = -1
+        silentUsed = true
+        return Verdict.SilentRepair
     }
 
-    /** The user rejoined by hand: all starts over. */
+    /** The user rejoined by hand, or left: all starts over. */
     @Synchronized
     fun reset() {
-        windowStart = -1
-        lastSent = -1
-        lastReceived = -1
+        micStart = -1
+        camStart = -1
+        lastMic = -1
+        lastCam = -1
+        silentStart = -1
+        everReceived = false
         repairs = 0
         gaveUp = false
+        silentUsed = false
+        noticeSign = null
     }
 
     companion object {
         const val STUCK_MS = 10_000L
         const val CONFIRMED_MS = 5_000L
+        const val SETTLE_MS = 15_000L
         const val MAX_REPAIRS = 2
+        const val CAMERA_READS = 2
     }
 }

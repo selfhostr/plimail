@@ -486,28 +486,37 @@ internal class LiveKitRoomEngine(
 
     override suspend fun health(): EngineHealth? {
         val r = room ?: return null
-        suspend fun packets(track: io.livekit.android.room.track.Track, type: String, member: String): Long? {
+        suspend fun packets(track: io.livekit.android.room.track.Track, type: String, member: String, kind: String): Long? {
             val report = withTimeoutOrNull(STATS_TIMEOUT_MS) { track.getRTCStats() } ?: return null
             return report.statsMap.values
-                .filter { it.type == type && it.members["kind"] == "audio" }
+                .filter { it.type == type && it.members["kind"] == kind }
                 .sumOf { (it.members[member] as? Number)?.toLong() ?: 0L }
         }
         val micTrack = r.localParticipant.getTrackPublication(Track.Source.MICROPHONE)?.track as? LocalAudioTrack
         // A reading that fails is no reading: the caller judges nothing from it.
-        val sent = if (micTrack == null) 0L else packets(micTrack, "outbound-rtp", "packetsSent") ?: return null
-        var tracks = 0
+        val sent = if (micTrack == null) 0L else packets(micTrack, "outbound-rtp", "packetsSent", "audio") ?: return null
+        val camTrack = cameraTrack
+        val camPublished = camTrack != null && r.localParticipant.getTrackPublication(Track.Source.CAMERA) != null
+        val camSent = if (camTrack == null || !camPublished) 0L else packets(camTrack, "outbound-rtp", "packetsSent", "video") ?: return null
+        var open = 0
         var received = 0L
         for (p in r.remoteParticipants.values) {
-            // A bot may stop sending when it plays nothing; only people count.
-            if (p.identity?.value?.startsWith("bot:") == true) continue
+            // A bot may stop sending when it plays nothing: it never counts as someone who is open, but what it sends is received.
+            val bot = p.identity?.value?.startsWith("bot:") == true
             for ((pub, track) in p.audioTrackPublications) {
                 val t = track as? RemoteAudioTrack ?: continue
-                if (!pub.subscribed || pub.muted) continue
-                tracks++
-                received += packets(t, "inbound-rtp", "packetsReceived") ?: return null
+                if (!pub.subscribed) continue
+                if (!bot && !pub.muted) open++
+                received += packets(t, "inbound-rtp", "packetsReceived", "audio") ?: return null
+            }
+            for ((pub, track) in p.videoTrackPublications) {
+                val t = track as? io.livekit.android.room.track.RemoteVideoTrack ?: continue
+                if (!pub.subscribed) continue
+                if (!bot && !pub.muted && pub.source == Track.Source.CAMERA) open++
+                received += packets(t, "inbound-rtp", "packetsReceived", "video") ?: return null
             }
         }
-        return EngineHealth(micPublished = micTrack != null, micSent = sent, remoteTracks = tracks, remoteReceived = received)
+        return EngineHealth(micPublished = micTrack != null, micSent = sent, camPublished = camPublished, camSent = camSent, othersOpen = open, received = received)
     }
 
     override fun setDeafened(on: Boolean) {

@@ -1352,6 +1352,16 @@ function organizerEmail(prop: Property): string | null {
   return email && (!email.includes('@') || isOneAddress(email)) ? email : null;
 }
 
+/** The SENT-BY parameter (RFC 5545 3.2.18), lowercased; null unless it is exactly one mail address. */
+function sentByOf(prop: Property | null | undefined): string | null {
+  const value = prop?.getParameter('sent-by');
+  const email = (typeof value === 'string' ? value : '')
+    .replace(/^mailto:/i, '')
+    .trim()
+    .toLowerCase();
+  return isOneAddress(email) ? email : null;
+}
+
 function cnOf(prop: Property): string | null {
   const cn = prop.getParameter('cn');
   return typeof cn === 'string' && cn ? cn : null;
@@ -2399,6 +2409,8 @@ export type ItipEvent = {
   stamp: number;
   cancelled: boolean;
   organizer: { email: string | null; name: string | null } | null;
+  /** The SENT-BY of the ORGANIZER, when it is one address: who may write for them, if the mail is really theirs. */
+  organizerSentBy: string | null;
   /** Every ATTENDEE, addresses lowercased. */
   attendees: { email: string; status: string }[];
   me: { email: string; status: string } | null;
@@ -2428,6 +2440,7 @@ export function itipObjects(
         stamp: stampOf(vevent),
         cancelled: text(vevent, 'status') === 'CANCELLED',
         organizer: organizerProp ? { email: organizerEmail(organizerProp), name: cnOf(organizerProp) } : null,
+        organizerSentBy: sentByOf(organizerProp),
         attendees: vevent
           .getAllProperties('attendee')
           .filter((p) => emailOf(p))

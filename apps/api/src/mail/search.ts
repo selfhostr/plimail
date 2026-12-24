@@ -267,14 +267,17 @@ export class SearchLimiter {
 export class WindowSearches {
   private readonly running = new Map<string, AbortController>();
 
-  /** Stops the search this window was running. `signal` aborts when this one is replaced or its request is gone. */
+  /**
+   * Stops the search this window was running. `signal` aborts when this one is replaced or its request is gone. One whose
+   * request is gone already (it waited behind the newer one) takes nobody's place.
+   */
   begin(userId: string, window: string | undefined, gone: AbortSignal): { signal: AbortSignal; end(): void } {
     const mine = new AbortController();
     const leave = () => mine.abort();
     if (gone.aborted) leave();
     else gone.addEventListener('abort', leave, { once: true });
     const key = window ? `${userId} ${window}` : null;
-    if (key) {
+    if (key && !gone.aborted) {
       this.running.get(key)?.abort();
       this.running.set(key, mine);
     }

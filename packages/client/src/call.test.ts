@@ -225,4 +225,25 @@ describe('503 server_busy', () => {
     expect(off).toHaveBeenCalledTimes(1);
     expect(isSwitchedOff(err)).toBe(true);
   });
+
+  it('a search whose place was taken asks once more, unless its caller has gone', async () => {
+    const replaced = () => respond(409, { error: 'A newer search took its place', code: 'search_replaced' });
+    const once = answers(replaced, () => respond(200, { messages: [] }));
+    expect(await createClient({ fetch: once }).call(route('search.messages'), {})).toEqual({ messages: [] });
+    expect(once).toHaveBeenCalledTimes(2);
+
+    const twice = answers(replaced);
+    await expect(createClient({ fetch: twice }).call(route('search.messages'), {})).rejects.toMatchObject({
+      code: 'search_replaced',
+    });
+    expect(twice).toHaveBeenCalledTimes(2);
+
+    const left = answers(replaced);
+    const gone = new AbortController();
+    const call = createClient({ fetch: left }).call(route('search.messages'), {}, { signal: gone.signal });
+    await vi.waitFor(() => expect(left).toHaveBeenCalledTimes(1));
+    gone.abort();
+    await expect(call).rejects.toMatchObject({ name: 'AbortError' });
+    expect(left).toHaveBeenCalledTimes(1);
+  });
 });

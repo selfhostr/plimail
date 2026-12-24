@@ -51,8 +51,10 @@ export class ApiError extends Error {
   }
 }
 
+const codeOf = (body: unknown): unknown => (body as { code?: unknown } | null)?.code;
+
 /** `503 server_busy`: every place of the user is taken by slow requests; nothing is off or refused. */
-const isBusy = (body: unknown): boolean => (body as { code?: unknown } | null)?.code === 'server_busy';
+const isBusy = (body: unknown): boolean => codeOf(body) === 'server_busy';
 
 /** A `503` that says a function is off on this server (sending, calendar writes, push), not that it is busy. */
 export const isSwitchedOff = (err: unknown): boolean =>
@@ -62,6 +64,7 @@ export const isServerBusy = (err: unknown): boolean => err instanceof ApiError &
 
 /** A read answered `server_busy` is sent again by itself, this many times. */
 const BUSY_RETRIES = 2;
+const REPLACED_WAIT_MS = 150;
 const BUSY_WAIT_S = { default: 5, max: 15 };
 
 /** Seconds from `Retry-After`, a little spread so that the requests of one page do not come back together. */
@@ -210,6 +213,11 @@ export function createClient(options: ClientOptions = {}): Client {
     if (res.status === 423) throw new LockedError(route.id, res.status, data);
     if (route.method === 'GET' && res.status === 503 && isBusy(data) && attempt < BUSY_RETRIES) {
       await pause(busyWaitMs(res), init?.signal);
+      return call(route, input, init, attempt + 1);
+    }
+    // Its caller still waits, so what took its place is a request its window gave up: once more, it is the newest now.
+    if (res.status === 409 && codeOf(data) === 'search_replaced' && attempt === 0) {
+      await pause(REPLACED_WAIT_MS, init?.signal);
       return call(route, input, init, attempt + 1);
     }
     if (!res.ok) throw new ApiError(route.id, res.status, data);

@@ -77,6 +77,17 @@ final class FakeCallMedia: CallMedia, @unchecked Sendable {
         if let switchError { throw switchError }
     }
 
+    /// What the statistics say now (nil: no sign), read by the repairs; and the pictures asked to be subscribed again.
+    var healthNow: CallMediaHealth?
+    private(set) var healthReads = 0
+    func health() async -> CallMediaHealth? {
+        lock.withLock {
+            healthReads += 1
+            return healthNow
+        }
+    }
+    func resubscribeVideo(key: String) async { note("resubscribe \(key)") }
+
     func setVolume(_ volume: Double, identity: String) { note("volume \(identity) \(volume)") }
     func setDeafened(_ deafened: Bool) { note("deafened \(deafened)") }
     func setWatching(identity: String, _ watching: Bool) { note("watching \(identity) \(watching)") }

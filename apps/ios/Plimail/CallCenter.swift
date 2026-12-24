@@ -47,7 +47,7 @@ final class CallCenter {
             noiseReduction: UserDefaults.standard.object(forKey: Self.noiseReductionKey) as? Bool ?? true,
             makeMedia: { [weak self] in
                 let next = Self.makeEngine()
-                self?.media = next
+                self?.adopt(next)
                 return next
             },
             join: { [weak self] id in
@@ -63,6 +63,11 @@ final class CallCenter {
             announceDeafened: { [weak self] id, deafened in
                 guard let client = await self?.client else { throw PlimailError.unauthorized(nil) }
                 try await client.chatRoomPresence(roomId: id, deafened: deafened)
+            },
+            isOnline: { Connectivity.shared.isOnline },
+            serverSaysMuted: { [weak self] in
+                guard let self, let me = self.state.me?.identity else { return false }
+                return self.room?.participants.first { $0.identity == me }?.muted == true
             })
         controller.onChange = { [weak self] in self?.sync() }
         // iOS takes the camera away in the background: the call stops it then (the others see the avatar, the audio goes on)
@@ -87,6 +92,13 @@ final class CallCenter {
                 }
             }
         }
+    }
+
+    /// The media of the call that starts, or of the one that is joined again: the tiles are on screen already then, and do not say
+    /// it a second time, so the new media is told whose picture is looked at.
+    private func adopt(_ next: any CallMedia) {
+        media = next
+        (next as? CallCameraProviding)?.setVisibleCameras(Set(seenBy.keys))
     }
 
     /// The media: LiveKit, or a stand-in for the UI tests (`-callFakeMedia`).
@@ -177,6 +189,8 @@ final class CallCenter {
 
     func toggleMicrophone() { Task { await controller.toggleMicrophone() } }
     func toggleDeafened() { Task { await controller.toggleDeafened() } }
+    /// The notice's « Rejoindre »: a new connection to the same room, with what the user has kept.
+    func rejoin() { Task { await controller.rejoin() } }
     func toggleCamera() { Task { await controller.toggleCamera() } }
     func switchCamera() { Task { await controller.switchCamera() } }
     func toggleScreenShare() { Task { await controller.toggleScreenShare() } }
@@ -250,6 +264,8 @@ final class CallCenter {
 
     private var savedVolumes: [String: Double] = [:]
     private var savedNoiseReduction = true
+    /// While the call reconnects no sound runs, and iOS would suspend an app in the background in the middle of it.
+    @ObservationIgnored private var reconnectTime: BackgroundTime?
 
     private func sync() {
         let next = controller.state
@@ -262,6 +278,12 @@ final class CallCenter {
             UserDefaults.standard.set(next.noiseReduction, forKey: Self.noiseReductionKey)
         }
         state = next
+        if next.phase == .reconnecting {
+            if reconnectTime == nil { reconnectTime = BackgroundTime("callReconnect") }
+        } else {
+            reconnectTime?.end()
+            reconnectTime = nil
+        }
         // The screen being watched stopped, or the call is over: the viewer closes.
         if next.watching == nil { showsViewer = false }
         if !next.isActive {

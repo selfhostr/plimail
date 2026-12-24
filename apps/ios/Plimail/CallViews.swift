@@ -148,6 +148,19 @@ struct CallScreen: View {
             }
             if let notice = state.notice {
                 banner(notice.text, symbol: "exclamationmark.triangle", id: "callNotice") { call.dismissNotice() }
+                if notice == .stuck {
+                    Button {
+                        call.rejoin()
+                    } label: {
+                        Text("Rejoindre")
+                            .plimailFont(15, weight: .semibold)
+                            .foregroundStyle(Color.onPrimary)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .background(Color.primaryFill, in: RoundedRectangle(cornerRadius: 12))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("callRejoin")
+                }
             }
             if state.interrupted {
                 Button {
@@ -593,6 +606,7 @@ struct CallBar: View {
         case .joining: return String(localized: "Connexion…")
         case .reconnecting: return String(localized: "Reconnexion…")
         default:
+            if state.notice == .stuck { return String(localized: "Appel bloqué") }
             if state.deafened { return String(localized: "Son coupé") }
             return state.micEnabled ? String(localized: "Micro ouvert") : String(localized: "Micro coupé")
         }

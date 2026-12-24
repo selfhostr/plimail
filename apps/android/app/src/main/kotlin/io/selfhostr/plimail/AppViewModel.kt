@@ -19,7 +19,6 @@ import io.selfhostr.plimail.feature.agenda.AgendaOpenRequests
 import io.selfhostr.plimail.feature.agenda.EventToOpen
 import io.selfhostr.plimail.core.auth.shareOwner
 import io.selfhostr.plimail.feature.compose.MailtoLink
-import io.selfhostr.plimail.feature.compose.RecipientCache
 import io.selfhostr.plimail.feature.maillist.data.MailRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,7 +40,6 @@ class AppViewModel @Inject constructor(
     private val mail: MailRepository,
     private val appLock: AppLock,
     private val push: PushRegistrar,
-    private val recipients: RecipientCache,
     network: NetworkMonitor,
     private val clock: TimeFormatStore,
     private val agendaRequests: AgendaOpenRequests,
@@ -77,20 +75,12 @@ class AppViewModel @Inject constructor(
 
     init {
         // The session was read in PlimailApplication.onCreate, before the first frame.
-        // Signed out (here or elsewhere): the next user must not see this one's mail or lock, even for a frame.
+        // What a sign-out erases is in ForgetPerson, with or without a screen.
         viewModelScope.launch {
             auth.collect {
                 // Not on Unavailable: the session is still there, only unreadable for now.
                 // The account's clock, as iOS reads it with the accounts; unreadable, the one kept stays.
                 if (it is AuthState.SignedIn) refreshTimeFormat()
-                if (it is AuthState.SignedOut) {
-                    // The mail kept on the phone too (MailCache).
-                    mail.clear()
-                    // The addresses « À : » suggests offline.
-                    recipients.clear()
-                    // Signed out by a dead token too: this phone must not keep getting that user's pushes.
-                    push.forget()
-                }
             }
         }
     }

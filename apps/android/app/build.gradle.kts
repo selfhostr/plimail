@@ -77,6 +77,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
 
     // Robolectric and Roborazzi, as in the feature modules: the screen transitions frame by frame.
+    testImplementation(project(":core:testing"))
     testImplementation(libs.junit4)
     testRuntimeOnly(libs.junit.vintage.engine)
     testImplementation(libs.robolectric)

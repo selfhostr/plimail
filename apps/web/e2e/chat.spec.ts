@@ -146,7 +146,9 @@ test('an organisation admin creates a team', async ({ page }) => {
   await page.getByRole('option', { name: /Léa Monnet/ }).click();
   await dialog.getByRole('button', { name: 'Créer' }).click();
   await expect(page.getByRole('region', { name: '#compta' })).toBeVisible();
-  await expect(page.getByRole('complementary').getByText('Léa Monnet')).toBeVisible();
+  await expect(
+    page.getByRole('complementary', { name: 'Détails de la discussion' }).getByText('Léa Monnet'),
+  ).toBeVisible();
 });
 
 test('Messagerie in the light theme', async ({ page }) => {
@@ -271,7 +273,8 @@ for (const light of [false, true]) {
     await shot(page, `chat-lot4-menu-${theme}`);
     await page.keyboard.press('Escape');
     await page.goto(`/chat?c=${GENERAL}`);
-    await page.getByRole('button', { name: 'Théo Rossier' }).first().click();
+    // The author's name in the messages (the voice room lists Théo too, with its own menu).
+    await page.getByRole('main').getByRole('button', { name: 'Théo Rossier' }).first().click();
     const card = page.getByRole('dialog', { name: 'Théo Rossier' });
     await expect(card.getByText('En ligne')).toBeVisible();
     await expect(card.getByText('Gérant')).toHaveCount(0);

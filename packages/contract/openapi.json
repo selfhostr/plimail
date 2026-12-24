@@ -8086,6 +8086,24 @@
                         "fromName",
                         "fromEmail"
                       ]
+                    },
+                    "lastFailure": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "at": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "at",
+                        "message"
+                      ]
                     }
                   },
                   "required": [
@@ -20925,6 +20943,31 @@
                           "type": [
                             "string",
                             "null"
+                          ]
+                        },
+                        "agendaHas": {
+                          "type": [
+                            "object",
+                            "null"
+                          ],
+                          "properties": {
+                            "start": {
+                              "type": "string"
+                            },
+                            "end": {
+                              "type": "string"
+                            },
+                            "location": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "start",
+                            "end",
+                            "location"
                           ]
                         },
                         "replier": {

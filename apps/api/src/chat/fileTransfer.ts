@@ -9,15 +9,38 @@ import { Slots } from './slots.ts';
 
 /** Bytes read from the database at once. */
 export const FILE_SLICE_BYTES = 1024 * 1024;
-/** Files one person receives at once, and everybody: the most slices held in memory. */
-export const DOWNLOADS_AT_ONCE = { perUser: 8, total: 64, waitingPerUser: 500 };
-/** Files one person sends at once, and everybody: each is held whole until it is stored. */
-export const UPLOADS_AT_ONCE = { perUser: 3, total: 12, waitingPerUser: 30 };
-/** A client that takes nothing for this long is cut off, and its place given to the next one. */
-export const DOWNLOAD_STALL_MS = 60_000;
+const MB = 1024 * 1024;
+/**
+ * Files one person receives at once, and everybody: the most slices held in memory. The iPhone gives up on an answer
+ * that does not start within 30 s, so past their own places a person waits 10 s, while half of all of them are free.
+ */
+export const DOWNLOADS_AT_ONCE = {
+  perUser: 8,
+  total: 64,
+  waitingPerUser: 500,
+  overflow: { afterMs: 10_000, below: 32 },
+};
+/** Files one person sends at once: as many as a message holds. */
+export const UPLOADS_PER_USER = 10;
+/** Files of the largest size one person sends at once: Android sends five, and gives up on a write held for 10 s. */
+const LARGEST_PER_USER = 5;
+
+/** How long nothing at all may pass before the client is cut off and its place given back. */
+export const STALL_MS = { upload: 45_000, download: 180_000 };
 
 export const downloadSlots = () => new Slots(DOWNLOADS_AT_ONCE);
-export const uploadSlots = () => new Slots(UPLOADS_AT_ONCE);
+/**
+ * An upload is held whole until it is stored, so the bound is on the bytes (the weight of each is its size): small files
+ * never wait for one another, and the largest ones take 512 MiB together, up to 1 GiB where the files may be larger.
+ */
+export const uploadSlots = (maxFileBytes: number) =>
+  new Slots({
+    perUser: UPLOADS_PER_USER,
+    total: Number.POSITIVE_INFINITY,
+    waitingPerUser: 30,
+    userWeight: LARGEST_PER_USER * maxFileBytes,
+    totalWeight: Math.max(Math.min(20 * maxFileBytes, 1024 * MB), 512 * MB, LARGEST_PER_USER * maxFileBytes),
+  });
 
 export type FileSource = {
   size: number;
@@ -48,7 +71,7 @@ export function fileBody(
   c: Context<AppEnv>,
   file: FileSource,
   done: () => void,
-  stallMs = DOWNLOAD_STALL_MS,
+  stallMs = STALL_MS.download,
 ): ReadableStream<Uint8Array> {
   const outgoing = (c.env as { outgoing?: ServerResponse } | undefined)?.outgoing;
   if (outgoing) {
@@ -70,21 +93,35 @@ export function fileBody(
   return pullStream(counted());
 }
 
-/** The bytes of an upload, at most `max` and one more: a body without a declared length is not read past that. */
-export async function readUpload(req: Request, max: number): Promise<Buffer> {
-  if (req.headers.has('content-length') || !req.body) return Buffer.from(await req.arrayBuffer());
+/** The sender of an upload sent nothing for STALL_MS.upload. */
+export class UploadStalledError extends Error {}
+
+/**
+ * The bytes of an upload, at most `max` and one read more: a body without a declared length is not read past that. Throws
+ * UploadStalledError when nothing comes for `stallMs`.
+ */
+export async function readUpload(req: Request, max: number, stallMs = STALL_MS.upload): Promise<Buffer> {
+  if (!req.body) return Buffer.alloc(0);
+  const reader = req.body.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
-  const reader = req.body.getReader();
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    chunks.push(value);
-    size += value.byteLength;
-    if (size > max) {
-      void reader.cancel().catch(() => {});
-      break;
+  let timer: NodeJS.Timeout | undefined;
+  let stalled = () => {};
+  const silence = new Promise<never>((_, reject) => {
+    stalled = () => reject(new UploadStalledError('nothing received'));
+  });
+  try {
+    while (size <= max) {
+      timer = setTimeout(stalled, stallMs);
+      const { done, value } = await Promise.race([reader.read(), silence]);
+      clearTimeout(timer);
+      if (done) return Buffer.concat(chunks);
+      chunks.push(value);
+      size += value.byteLength;
     }
+  } finally {
+    clearTimeout(timer);
   }
+  // Too large. The rest is left unread and not cancelled: that would close the socket before the answer.
   return Buffer.concat(chunks);
 }

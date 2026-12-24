@@ -4,7 +4,7 @@ import type { Server } from 'node:http';
 import { type AddressInfo, connect, type Socket } from 'node:net';
 import { serve } from '@hono/node-server';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { DOWNLOADS_AT_ONCE, FILE_SLICE_BYTES, readUpload } from '../chat/fileTransfer.ts';
+import { DOWNLOADS_AT_ONCE, FILE_SLICE_BYTES, readUpload, STALL_MS } from '../chat/fileTransfer.ts';
 import { CHAT_LIMITS } from '../chat/limits.ts';
 import { createTestDb, type TestDb } from '../testing/db.ts';
 import { createTestApp, createTestDeps, jsonOf, loginCookie, type TestDeps } from '../testing.ts';
@@ -129,6 +129,36 @@ describe('chat: limits per person', () => {
   });
 });
 
+describe('chat: limits of the webhooks of one person', () => {
+  it('counts what they post together, the deleted ones included, and how many are made', async () => {
+    const w = await world();
+    const hooks = `${w.base}/webhooks`;
+    const make = async (who: string) => {
+      const { webhook, url } = await w.ok(who, 'POST', hooks, { name: 'h' });
+      return { id: webhook.id as string, path: new URL(url).pathname };
+    };
+    const post = (path: string) =>
+      w.app.request(path, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ text: 'alert' }),
+      });
+    // An honest one uses all of its thirty a minute; three others, each deleted after its thirty, use the rest.
+    for (let k = 0; k < 4; k++) {
+      const h = await make(w.ann);
+      for (let i = 0; i < 30; i++) expect((await post(h.path)).status).toBe(201);
+      await refused(await post(h.path));
+      await w.ok(w.ann, 'DELETE', `${hooks}/${h.id}`);
+    }
+    const fifth = await make(w.ann);
+    await refused(await post(fifth.path));
+    // Those of someone else go on.
+    expect((await post((await make(w.bob)).path)).status).toBe(201);
+    spend(w, w.ann, 'webhooks', CHAT_LIMITS.webhooks.max - 5);
+    await refused(await w.call(w.ann, 'POST', hooks, { name: 'again' }));
+  });
+});
+
 describe('chat: room for files', () => {
   it('refuses a new file past the organisation limit an admin sets, keeps the old ones, and says what is used', async () => {
     const w = await world();
@@ -181,6 +211,81 @@ describe('chat: files on their way', () => {
     expect((await readUpload(req, 5000)).length).toBe(6000);
     expect(given).toBeLessThan(10_000);
   });
+
+  /** The app on a real port, and a way to send an upload by hand. */
+  async function listening(w: Awaited<ReturnType<typeof world>>) {
+    const server = serve({ fetch: w.app.fetch, port: 0, hostname: '127.0.0.1' }) as Server;
+    await new Promise<void>((r) => (server.listening ? r() : server.once('listening', r)));
+    const { port } = server.address() as AddressInfo;
+    const sockets: Socket[] = [];
+    const start = (who: string, size: number) => {
+      const s = connect(port, '127.0.0.1');
+      sockets.push(s);
+      s.on('error', () => {});
+      const status = new Promise<number>((r) => {
+        s.once('data', (d) => r(Number(d.toString().split(' ')[1])));
+      });
+      s.write(
+        `POST ${w.base}/attachments HTTP/1.1\r\nHost: x\r\nCookie: ${w.cookies.get(who)}\r\n` +
+          `X-Requested-With: Plimail\r\nX-Filename: a.bin\r\nContent-Type: application/octet-stream\r\n` +
+          `Content-Length: ${size}\r\n\r\n`,
+      );
+      return { socket: s, status };
+    };
+    const close = async () => {
+      for (const s of sockets) s.destroy();
+      server.closeAllConnections();
+      await new Promise((r) => server.close(r));
+    };
+    return { start, close };
+  }
+
+  it('five slow uploads of one person all move at once: none is held for the others', async () => {
+    const w = await world();
+    const net = await listening(w);
+    const size = 8 * 1024 * 1024;
+    const pieces = 32;
+    const piece = Buffer.alloc(size / pieces, 1);
+    let longest = 0;
+    try {
+      const all = Array.from({ length: 5 }, () => net.start(w.ann, size));
+      await Promise.all(
+        all.map(async ({ socket }) => {
+          for (let i = 0; i < pieces; i++) {
+            const at = Date.now();
+            await new Promise((r) => socket.write(piece, r));
+            longest = Math.max(longest, Date.now() - at);
+            // Nothing of the others ends before each has sent nearly all: a place kept for later would show.
+            await new Promise((r) => setTimeout(r, 100));
+          }
+        }),
+      );
+      expect(await Promise.all(all.map((u) => u.status))).toEqual([201, 201, 201, 201, 201]);
+      expect(longest).toBeLessThan(2000);
+    } finally {
+      await net.close();
+    }
+  }, 60_000);
+
+  it('cuts an upload that went silent, and gives its place back at once', async () => {
+    const w = await world();
+    const net = await listening(w);
+    const before = STALL_MS.upload;
+    STALL_MS.upload = 1000;
+    try {
+      // Five of the largest files: all that one person may have on their way.
+      const silent = Array.from({ length: 5 }, () => net.start(w.ann, 26_214_400));
+      for (const { socket } of silent) socket.write(Buffer.alloc(1000));
+      await new Promise((r) => setTimeout(r, 300));
+      const next = net.start(w.ann, 1000);
+      next.socket.write(Buffer.alloc(1000, 1));
+      expect(await Promise.all(silent.map((u) => u.status))).toEqual([408, 408, 408, 408, 408]);
+      expect(await next.status).toBe(201);
+    } finally {
+      STALL_MS.upload = before;
+      await net.close();
+    }
+  }, 30_000);
 
   it('a person who reads nothing holds their own places only, and gives them back when gone', async () => {
     const w = await world();

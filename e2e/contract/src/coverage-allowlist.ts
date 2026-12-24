@@ -107,6 +107,7 @@ const justified: readonly Exemption[] = [
     [
       'chat.createTeam',
       'chat.updateTeam',
+      'chat.createWebhook',
       'chat.openDirect',
       'chat.send',
       'chat.editMessage',
@@ -124,6 +125,11 @@ const justified: readonly Exemption[] = [
         'a limit per person far above what the run does, which would spend it for its own user: apps/api routes/chatLimits.test.ts covers it',
     }),
   ),
+  {
+    route: 'chat.uploadAttachment',
+    want: 408,
+    reason: 'a body that stops for 45 s: apps/api routes/chatLimits.test.ts covers it',
+  },
   {
     route: 'chat.uploadAttachment',
     want: 409,

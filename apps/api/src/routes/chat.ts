@@ -727,6 +727,8 @@ export function registerChatRoutes(api: Api): void {
   api.route(createWebhookRoute, async (c, { params, body }) => {
     const found = await inTeam(c, params.id);
     if (!found) return notFound(c);
+    const slow = tooOften(c, found.seat, 'webhooks');
+    if (slow) return slow;
     try {
       const made = await createWebhook(db, found.seat.orgId, params.id, c.get('userId'), body.name);
       if (!made) return notFound(c);
@@ -780,6 +782,14 @@ export function registerChatRoutes(api: Api): void {
       if (rate.limited) {
         refuse(c, 'rate limited', { webhookId: target.id });
         return tooMany(c, rate.resetMs, { error: 'Too many requests', code: 'rate_limited' });
+      }
+      // Of all the webhooks of its maker together, so that making more of them does not post more.
+      const maker = target.createdBy
+        ? consumeChat(limiter, { userId: target.createdBy, external: false }, 'hookPosts')
+        : null;
+      if (maker?.limited) {
+        refuse(c, 'rate limited, all the webhooks of its maker', { webhookId: target.id });
+        return tooMany(c, maker.resetMs, { error: 'Too many requests', code: 'rate_limited' });
       }
       const card: ChatCard | null =
         body.title !== undefined || body.status !== undefined || body.fields?.length

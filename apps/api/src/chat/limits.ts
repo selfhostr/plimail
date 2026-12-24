@@ -21,6 +21,10 @@ export const CHAT_LIMITS = {
   directs: { max: 100, external: 30, windowMs: HOUR },
   /** New teams. */
   teams: { max: 60, external: 0, windowMs: HOUR },
+  /** New webhooks: deleting one gives nothing back. */
+  webhooks: { max: 60, external: 0, windowMs: HOUR },
+  /** What all the webhooks a person made post together, whichever still exist; each has its own limit besides. */
+  hookPosts: { max: 120, external: 0, windowMs: MINUTE },
   /** Files read: a page of pictures is one request each. */
   downloads: { max: 1200, external: 600, windowMs: MINUTE },
 } as const;

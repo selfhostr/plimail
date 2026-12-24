@@ -490,9 +490,13 @@ file stays with its message (deleting the team deletes it; its uploader leaving 
 - An organisation keeps at most a number of gigabytes of files, sent and unsent ones together: 20, or what the
   instance admin sets with [chatAdmin.setFiles](#chatadminsetfiles). Past it a new file is refused; the ones already
   there stay, whatever the new number.
-- At most 3 uploads and 8 downloads at once per person; the next ones wait for their turn, and past 30 (uploads) or 500
-  (downloads) waiting ones the answer is 429. A download is read from the database in slices of 1 MiB, each once the
-  one before has left; a client that takes nothing for 60 s is cut off.
+- Uploads are held in memory until stored, so the bytes on their way are bounded: per person 10 files at once and the
+  size of 5 of the largest, 512 MiB in all (up to 1 GiB where larger files are allowed). The next ones wait, their body
+  unread; past 30 waiting ones of a person the answer is 429. An upload that sends nothing for 45 s is `408
+  chat_upload_stalled`.
+- 8 downloads at once per person, 64 in all. The next ones wait; after 10 s one more is served all the same while fewer
+  than 32 are on their way in all. Past 500 waiting ones of a person the answer is 429. A download is read from the
+  database in slices of 1 MiB, each once the one before has left; a client that takes nothing for 180 s is cut off.
 
 ## Limits
 
@@ -506,6 +510,7 @@ Per person, on all their devices together; past one of them `429 { "error": "Too
 | reactions put or taken off                                                            | 240 (120) a minute                  |
 | [chat.openDirect](#chatopendirect); of which direct messages that did not exist       | 120 (60) a minute; 100 (30) an hour |
 | [chat.createTeam](#chatcreateteam)                                                    | 60 an hour                          |
+| [chat.createWebhook](#chatcreatewebhook), deleted ones included | 60 an hour |
 | [chat.getAttachment](#chatgetattachment)                                              | 1200 (600) a minute                 |
 
 The bots ([chat-bots.md](chat-bots.md)) and the incoming webhooks ([below](#chatwebhookingress)) have their own.
@@ -769,7 +774,8 @@ curl -s -d "{\"text\":\"Part two\",\"replyTo\":\"$id\"}" -H 'content-type: appli
 - An unknown or revoked token is `404 { "error": "Not found" }`. Unknown tokens count per client address, checked
   before the token is looked up (a known token gives its hit back): past 30 in 15 minutes the address gets `429 { "error": "Too many requests", "code": "rate_limited" }` with
   `Retry-After`.
-- One webhook may post 30 messages a minute; past that `429` as above.
+- One webhook may post 30 messages a minute, and all the webhooks one person made 120 together, the deleted ones
+  included; past that `429` as above.
 - Every refusal (unknown token, body that does not validate, rate limit) is logged as a warning with the reason, the webhook id when
   known and the client address; never the token or the body.
 - The token never reaches a log: wherever the API logs a request path (the 500 handler), it reads

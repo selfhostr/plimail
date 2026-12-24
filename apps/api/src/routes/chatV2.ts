@@ -5,7 +5,7 @@ import { CHAT_SEARCH_PAGE_MAX, CHAT_VOICE_MAX_BYTES, chatRoutes } from '@plimail
 import type { Context } from 'hono';
 import { tooMany } from '../auth/http.ts';
 import { deletePendingFile, openFile, storeFile, UPLOADS_PER_MINUTE, VoiceTypeError } from '../chat/files.ts';
-import { downloadSlots, fileBody, readUpload, uploadSlots } from '../chat/fileTransfer.ts';
+import { downloadSlots, fileBody, readUpload, UploadStalledError, uploadSlots } from '../chat/fileTransfer.ts';
 import { effectiveGiphyKey } from '../chat/gifKey.ts';
 import {
   fetchGif,
@@ -72,7 +72,7 @@ export function registerChatV2Routes(api: Api): void {
   const outbound = () => deps.chatOutbound ?? systemOutbound();
   const gifFetches = new UserLimiter(GIF_MEDIA_AT_ONCE);
   const downloads = downloadSlots();
-  const uploads = uploadSlots();
+  const uploads = uploadSlots(maxFileBytes(deps));
 
   async function inConversation(c: Ctx, id: string) {
     const seat = await placeOf(db, c.get('userId'));
@@ -119,15 +119,22 @@ export function registerChatV2Routes(api: Api): void {
           },
           413,
         );
-      if (Number(c.req.header('content-length')) > limit) return tooLarge();
+      const declared = c.req.header('content-length');
+      if (Number(declared) > limit) return tooLarge();
       // The body stays with its sender until there is a place to hold it.
-      const release = await uploads.acquire(userId, c.req.raw.signal);
+      const release = await uploads.acquire(userId, {
+        signal: c.req.raw.signal,
+        weight: declared === undefined ? limit : Number(declared),
+      });
       if (!release) return rateLimited(c, 5_000, 'Too many uploads at once. Try again in a moment.');
       let stored: Awaited<ReturnType<typeof storeFile>>;
       try {
         const data = await readUpload(c.req.raw, limit);
         if (!data.length) return c.json({ error: 'The file is empty' }, 415);
-        if (data.length > limit) return tooLarge();
+        if (data.length > limit) {
+          c.header('Connection', 'close');
+          return tooLarge();
+        }
         stored = await storeFile(
           db,
           found.seat.orgId,
@@ -138,6 +145,10 @@ export function registerChatV2Routes(api: Api): void {
           new Date(),
         );
       } catch (err) {
+        if (err instanceof UploadStalledError) {
+          c.header('Connection', 'close');
+          return c.json({ error: 'The file stopped arriving', code: 'chat_upload_stalled' }, 408);
+        }
         if (err instanceof VoiceTypeError) {
           return c.json({ error: 'Not a supported audio file', code: 'chat_voice_type' }, 415);
         }
@@ -185,7 +196,7 @@ export function registerChatV2Routes(api: Api): void {
     const userId = c.get('userId');
     const rate = consumeChat(limiter, found.seat, 'downloads');
     if (rate.limited) return rateLimited(c, rate.resetMs);
-    const release = await downloads.acquire(userId, c.req.raw.signal);
+    const release = await downloads.acquire(userId, { signal: c.req.raw.signal });
     if (!release) return rateLimited(c, 5_000);
     let file: Awaited<ReturnType<typeof openFile>>;
     try {

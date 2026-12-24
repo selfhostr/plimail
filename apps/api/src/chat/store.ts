@@ -1726,15 +1726,33 @@ export async function revokeWebhook(
   return rows.length > 0;
 }
 
-export type WebhookTarget = { id: string; orgId: string; conversationId: string; name: string };
+export type WebhookTarget = {
+  id: string;
+  orgId: string;
+  conversationId: string;
+  name: string;
+  createdBy: string | null;
+};
 
 export async function webhookByToken(db: Database, token: string): Promise<WebhookTarget | null> {
   if (!isWebhookTokenShape(token)) return null;
-  const { rows } = await sql<{ id: string; org_id: string; conversation_id: string; name: string }>`
-    SELECT id, org_id, conversation_id, name FROM chat_webhooks
+  const { rows } = await sql<{
+    id: string;
+    org_id: string;
+    conversation_id: string;
+    name: string;
+    created_by: string | null;
+  }>`SELECT id, org_id, conversation_id, name, created_by FROM chat_webhooks
     WHERE token_hash = ${hashWebhookToken(token)}`.execute(db);
   const r = rows[0];
-  return r ? { id: r.id, orgId: r.org_id, conversationId: r.conversation_id, name: r.name } : null;
+  if (!r) return null;
+  return {
+    id: r.id,
+    orgId: r.org_id,
+    conversationId: r.conversation_id,
+    name: r.name,
+    createdBy: r.created_by,
+  };
 }
 
 /** Records a message the webhook posted. */

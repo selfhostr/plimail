@@ -1,7 +1,7 @@
 // The reading pane: body, headers, Bcc, attachments, ZIP and raw source (specs/api/mail-read.md).
 // The body comes from Postgres when stored, else from the engine, then is sanitized and stored.
 import { deflateRawSync } from 'node:zlib';
-import type { MessageRef } from '@plimail/contract';
+import { type MessageRef, senderState } from '@plimail/contract';
 import type { Database } from '@plimail/core';
 import {
   blockRemoteImages,
@@ -313,17 +313,20 @@ export async function knownSender(db: Database, userId: string, email: string | 
  * The image preferences of one body: `senderKnown` is looked up only when it can change the answer (images
  * blocked by the preference, `remoteImagesKnown` on, the sender not already trusted). A draft is the user's own, but
  * the pictures it quotes are of the mail it answers: its From says nothing about them. In Junk no From is
- * believed, the trusted senders' neither.
+ * believed, the trusted senders' neither. When the server reports a failure of the sender, a known one is not
+ * recognized; a sender the user listed as trusted still is, and one the server says nothing of too.
  */
 export async function bodyImagePrefs(
   db: Database,
   userId: string,
-  row: Pick<BodyRow, 'from_email' | 'is_draft' | 'in_junk'>,
+  row: Pick<BodyRow, 'from_email' | 'is_draft' | 'in_junk' | 'sender_verified' | 'sender_failed'>,
   forceShow: boolean,
 ): Promise<{ prefs: ImagePrefs; senderKnown: boolean }> {
   const stored = await imagePrefs(db, userId);
   const prefs = row.in_junk ? { ...stored, known: false, addresses: [], domains: [] } : stored;
-  const asks = !row.is_draft && prefs.known !== false && imagesBlocked(prefs, row.from_email, forceShow);
+  const failed = senderState(row.sender_verified, row.sender_failed) === 'failed';
+  const asks =
+    !row.is_draft && !failed && prefs.known !== false && imagesBlocked(prefs, row.from_email, forceShow);
   return { prefs, senderKnown: asks && !prefs.never ? await knownSender(db, userId, row.from_email) : false };
 }
 

@@ -1,14 +1,24 @@
 // Reads, checks and restores a `plimail-backup` archive (specs/api/admin.md#adminbackuprestore). Every
 // check runs before the first write: the archive, each checksum, the passphrase, the manifest's MAC, each
 // sealed secret and each record. The write is one transaction: everything or nothing.
-import { BACKUP_FORMAT, BackupManifest, BackupRecord } from '@plimail/contract';
+import { BACKUP_FORMAT, BackupEnvelope, BackupManifest, BackupRecord } from '@plimail/contract';
 import { type Database, encrypt, encryptBytes } from '@plimail/core';
 import { PURPOSE as SCHEDULED_PURPOSE } from '@plimail/smtp';
 import { type RawBuilder, sql } from 'kysely';
 import type { z } from 'zod';
 import { type ArchiveLimits, BackupFileError, sha256Hex, unpackArchive } from './archive.ts';
-import { checkPassphrase, deriveKeys, macMatches, type Sealed, unseal } from './crypto.ts';
 import {
+  type BackupKeys,
+  checkPassphrase,
+  deriveKeys,
+  type Kdf,
+  macMatches,
+  openArchive,
+  type Sealed,
+  unseal,
+} from './crypto.ts';
+import {
+  ARCHIVE_FILE,
   BACKUP_LOCK_KEY,
   BackupJobBusy,
   FILE_MAX_BYTES,
@@ -41,19 +51,73 @@ export type ParsedBackup = {
   secrets: Map<string, SecretValue>;
   /** The manifest's `includesSecrets`: false forces every secret field to its "without" value. */
   includesSecrets: boolean;
+  /** False for a file of format 1: everything but its secrets can be read without the passphrase. */
+  encrypted: boolean;
   counts: Record<string, number>;
 };
 
 const tampered = (what: string) =>
   new BackupFileError('tampered', `${what} does not match its checksum: the backup was changed or damaged.`);
 
-/** Checks and decodes an uploaded archive. Throws BackupFileError for anything wrong with it. */
+type OpenedKeys = { backupId: string; kdf: Kdf; keys: BackupKeys };
+
+/** The keys of a passphrase, or the refusal of a missing or a wrong one. */
+async function openKeys(
+  passphrase: string | undefined,
+  backupId: string,
+  kdf: Kdf,
+  check: Sealed,
+): Promise<BackupKeys> {
+  if (!passphrase) {
+    throw new BackupFileError('passphrase_required', 'Enter the passphrase of this backup.');
+  }
+  const keys = await deriveKeys(passphrase, kdf);
+  if (!checkPassphrase(keys, backupId, check)) {
+    throw new BackupFileError('wrong_passphrase', 'The passphrase is wrong.');
+  }
+  return keys;
+}
+
+/** The archive of the records inside a format 2 file, and the keys that opened it. */
+export async function openEnvelope(
+  entries: Map<string, Buffer>,
+  raw: unknown,
+  passphrase: string | undefined,
+): Promise<{ archive: Buffer; opened: OpenedKeys }> {
+  const parsed = BackupEnvelope.safeParse(raw);
+  if (!parsed.success) throw new BackupFileError('invalid_backup', 'The backup manifest is not valid.');
+  const { backupId, encryption } = parsed.data;
+  const sealed = entries.get(ARCHIVE_FILE);
+  if (encryption.file !== ARCHIVE_FILE || !sealed || entries.size !== 2) {
+    throw new BackupFileError('invalid_backup', 'The backup does not hold the files its manifest names.');
+  }
+  const keys = await openKeys(passphrase, backupId, encryption.kdf, encryption.check);
+  const archive = openArchive(keys, backupId, sealed);
+  if (!archive) throw new BackupFileError('tampered', 'The backup does not open: it was changed or damaged.');
+  return { archive, opened: { backupId, kdf: encryption.kdf, keys } };
+}
+
+/** Checks and decodes an uploaded backup file. Throws BackupFileError for anything wrong with it. */
 export async function readBackup(
   upload: Buffer,
   passphrase: string | undefined,
   limits?: ArchiveLimits,
 ): Promise<ParsedBackup> {
+  const fileSha256 = sha256Hex(upload);
   const entries = await unpackArchive(upload, limits);
+  const raw = readManifest(entries);
+  // Format 1, made before the whole file was encrypted: the upload is the archive of the records itself.
+  if (raw.format !== BACKUP_FORMAT) {
+    return { ...(await readContent(entries, raw, passphrase)), fileSha256, encrypted: false };
+  }
+  const { archive, opened } = await openEnvelope(entries, raw, passphrase);
+  const inner = await unpackArchive(archive, limits);
+  const content = await readContent(inner, readManifest(inner), passphrase, opened);
+  return { ...content, fileSha256, encrypted: true };
+}
+
+/** The manifest as parsed JSON, once it says it is a backup of a format this server reads. */
+export function readManifest(entries: Map<string, Buffer>): { format?: unknown } {
   const manifestBytes = entries.get('manifest.json');
   if (!manifestBytes)
     throw new BackupFileError('invalid_backup', 'The file is not a Plimail backup (no manifest).');
@@ -73,9 +137,22 @@ export async function readBackup(
       `This backup was made by a newer Plimail (format ${head.format}); this server reads format ${BACKUP_FORMAT}.`,
     );
   }
+  return head;
+}
+
+/** Checks and decodes the archive that holds the records (format 1). */
+async function readContent(
+  entries: Map<string, Buffer>,
+  raw: unknown,
+  passphrase: string | undefined,
+  opened?: OpenedKeys,
+): Promise<Omit<ParsedBackup, 'fileSha256' | 'encrypted'>> {
   const parsed = BackupManifest.safeParse(raw);
   if (!parsed.success) throw new BackupFileError('invalid_backup', 'The backup manifest is not valid.');
   const manifest = parsed.data;
+  if (opened && opened.backupId !== manifest.backupId) {
+    throw new BackupFileError('invalid_backup', 'The backup holds the archive of another one.');
+  }
 
   // Every entry is named by the manifest, and every named entry is there with its checksum.
   const known = new Set<string>(['manifest.json']);
@@ -99,18 +176,14 @@ export async function readBackup(
     known.add(f.path);
   }
 
-  // Every format-1 backup is signed with its passphrase (with or without secrets): nothing below is
+  // Every archive is signed with its passphrase (with or without secrets): nothing below is
   // trusted before the MAC of the manifest, which holds every checksum, matches.
   const secrets = new Map<string, SecretValue>();
   {
     const block = manifest.secrets;
-    if (!passphrase) {
-      throw new BackupFileError('passphrase_required', 'Enter the passphrase of this backup.');
-    }
-    const keys = await deriveKeys(passphrase, block.kdf);
-    if (!checkPassphrase(keys, manifest.backupId, block.check)) {
-      throw new BackupFileError('wrong_passphrase', 'The passphrase is wrong.');
-    }
+    // The envelope's keys, when the archive was sealed with the same derivation: scrypt runs once.
+    const same = opened && JSON.stringify(opened.kdf) === JSON.stringify(block.kdf);
+    const keys = same ? opened.keys : await openKeys(passphrase, manifest.backupId, block.kdf, block.check);
     const unsigned = structuredClone(raw) as { secrets: { mac: string } };
     unsigned.secrets.mac = '';
     if (!macMatches(keys, Buffer.from(JSON.stringify(unsigned), 'utf8'), block.mac)) {
@@ -195,7 +268,6 @@ export async function readBackup(
   }
   return {
     manifest,
-    fileSha256: sha256Hex(upload),
     records,
     files,
     secrets,
@@ -525,6 +597,13 @@ export function planRestore(
     warnings.push({
       code: 'scheduled_paused',
       message: `Scheduled messages come back paused (${scheduled}): some may have been sent since the backup. Each person decides which ones still leave.`,
+    });
+  }
+  if (!backup.encrypted) {
+    warnings.push({
+      code: 'not_encrypted',
+      message:
+        'This file is from an older Plimail: contacts, calendars and the list of users in it can be read without the passphrase. Make a new backup after the restore and delete this one.',
     });
   }
   if (backup.manifest.app.version !== appVersion) {

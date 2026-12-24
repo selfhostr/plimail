@@ -1,4 +1,5 @@
-// The secrets of a backup (specs/api/admin.md#backup-secrets): sealed with a key derived from a passphrase
+// The encryption of a backup (specs/api/admin.md#backup-secrets): the whole archive, and each secret in it once
+// more, sealed with a key derived from a passphrase
 // the admin chooses, never with the server's ENCRYPTION_KEY, so a backup moves to another instance.
 // scrypt (node:crypto) gives 64 bytes: the first 32 are the AES-256-GCM key, the last 32 the HMAC key of
 // the manifest. Each value gets its own random nonce and is bound by its additional data to the backup and
@@ -86,6 +87,30 @@ export function unseal(keys: BackupKeys, backupId: string, id: string, sealed: S
     decipher.setAAD(aadOf(backupId, id));
     decipher.setAuthTag(tag);
     return Buffer.concat([decipher.update(Buffer.from(sealed.ct, 'base64')), decipher.final()]);
+  } catch {
+    return null;
+  }
+}
+
+const ARCHIVE_ID = 'archive';
+
+/** The whole archive sealed: nonce (12 bytes), tag (16), ciphertext. */
+export function sealArchive(keys: BackupKeys, backupId: string, archive: Buffer): Buffer {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', keys.enc, iv, { authTagLength: 16 });
+  cipher.setAAD(aadOf(backupId, ARCHIVE_ID));
+  const ct = [cipher.update(archive), cipher.final()];
+  return Buffer.concat([iv, cipher.getAuthTag(), ...ct]);
+}
+
+/** The archive, or null when the key, the backup or the bytes do not match. */
+export function openArchive(keys: BackupKeys, backupId: string, sealed: Buffer): Buffer | null {
+  if (sealed.length < 28) return null;
+  try {
+    const decipher = createDecipheriv('aes-256-gcm', keys.enc, sealed.subarray(0, 12), { authTagLength: 16 });
+    decipher.setAAD(aadOf(backupId, ARCHIVE_ID));
+    decipher.setAuthTag(sealed.subarray(12, 28));
+    return Buffer.concat([decipher.update(sealed.subarray(28)), decipher.final()]);
   } catch {
     return null;
   }

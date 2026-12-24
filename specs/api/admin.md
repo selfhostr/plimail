@@ -378,7 +378,7 @@ Source: `backend/src/routes/backup.js:53-59`
 carry a passphrase, so the archive is built here and handed out by a one-time link.
 
 Body `{ "includeSecrets"?: boolean (default true), "passphrase": string }`. The passphrase is always
-required, 12 to 1024 characters (counted in code points): it signs every backup, and seals its secrets when
+required, 12 to 1024 characters (counted in code points): it encrypts and signs every backup, and seals its secrets when
 they are included. It is never stored or logged.
 
 - `200 { "token", "expiresAt", "filename", "backupId", "size", "includesSecrets", "counts": { <kind>: n },
@@ -412,7 +412,7 @@ Source: `backend/src/routes/backup.js:61-96`
 `POST /api/admin/backup/restore?mode=replace&dryRun=1|planHash=<hex>&confirm=wipe`, admin, confirmed, CSRF
 header. Body: the archive, `Content-Type: application/gzip` (or `application/x-gzip`), at most
 `BACKUP_MAX_BYTES` (default 50 MiB). Header `X-Backup-Passphrase`: the passphrase, percent-encoded
-(`encodeURIComponent`), required when the backup holds secrets.
+(`encodeURIComponent`), always required.
 
 Two calls, the same file each time:
 
@@ -427,7 +427,8 @@ Two calls, the same file each time:
    backup: the restoring admin is signed out after), `sensitive_settings` (the restore changes a sign-in or
    connection setting, the custom CSS, the system email or the assistant's account, or brings single sign-on providers or instance
    keys; the message names them), `scheduled_paused` (the backup holds scheduled messages: they come back
-   paused), `other_version`.
+   paused), `not_encrypted` (a file of format 1: all but its secrets can be read without the passphrase),
+   `other_version`.
 2. **Execution** (`planHash` of the dry run): `200` `application/x-ndjson`, one progress line per record kind
    `{ "kind", "rows" }` (rows so far), then the result line `{ "ok": true, "mode": "replace", "backupId",
    "rows", "counts", "alreadyRestored", "signedOut" }`. The whole restore is done when the answer is sent.
@@ -477,7 +478,19 @@ Source: `backend/src/routes/backup.js:98-200`, `backend/src/services/backup.js`
 
 ## Backup format
 
-`plimail-backup-<time>.tar.gz`: a gzip-compressed ustar archive of regular files.
+`plimail-backup-<time>.tar.gz`: a gzip-compressed ustar archive of regular files. Since format 2 it holds two,
+and tells nothing of the instance without the passphrase, with or without secrets:
+
+- `manifest.json`: `{ "kind": "plimail-backup", "format": 2, "backupId", "encryption": { "kdf", "aead":
+  "aes-256-gcm", "file": "backup.enc", "check" } }` (`BackupEnvelope` in the contract);
+- `backup.enc`: the whole archive below, encrypted: nonce (12 bytes), tag (16), ciphertext, under the key of
+  [Backup secrets](#backup-secrets), additional data `plimail-backup:1:<backupId>:archive`.
+
+A **format 1** file, made by an older Plimail, is the archive below by itself: only its secrets are encrypted, so
+contacts, calendars, users and settings can be read by whoever has the file. It still restores, and its plan says so
+(`not_encrypted`). An older server refuses a format 2 file with `unsupported_format`.
+
+The archive (its own manifest keeps `"format": 1`):
 
 | Entry                 | Content                                                                                                                                                                                                                                                                                                                 |
 | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

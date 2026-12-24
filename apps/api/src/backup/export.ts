@@ -1,12 +1,12 @@
 // Builds a `plimail-backup` archive (specs/api/admin.md#backup-format) from one consistent snapshot of the
 // database: a REPEATABLE READ transaction, so the rows of every table belong to the same moment.
 import { randomUUID } from 'node:crypto';
-import { BACKUP_FORMAT } from '@plimail/contract';
+import { BACKUP_CONTENT_FORMAT, BACKUP_FORMAT } from '@plimail/contract';
 import { type Database, decrypt, decryptBytes, type Logger } from '@plimail/core';
 import { PURPOSE as SCHEDULED_PURPOSE } from '@plimail/smtp';
 import { sql } from 'kysely';
 import { packArchive, sha256Hex } from './archive.ts';
-import { deriveKeys, manifestMac, newKdf, seal, sealCheck } from './crypto.ts';
+import { deriveKeys, manifestMac, newKdf, seal, sealArchive, sealCheck } from './crypto.ts';
 import {
   type ColumnSpec,
   DROP_ROW,
@@ -24,6 +24,8 @@ export const FILE_MAX_BYTES = 8 * 1024 * 1024;
 export const RESTORED_MARKER = 'backup_restored';
 export const SYSTEM_EMAIL_KEY = 'system_email_config';
 export const SECRETS_FILE = 'secrets.jsonl.enc';
+/** The encrypted archive inside a backup file (format 2). */
+export const ARCHIVE_FILE = 'backup.enc';
 
 /** The advisory lock every backup job holds in its transaction ('plim' in ASCII). */
 export const BACKUP_LOCK_KEY = 0x706c696d;
@@ -219,9 +221,16 @@ async function selectRows(db: Database, r: RecordSpec): Promise<Row[]> {
 export const backupFilename = (createdAt: string) =>
   `plimail-backup-${createdAt.slice(0, 19).replace(/:/g, '-')}.tar.gz`;
 
-/** Reads the database and returns the archive. The passphrase is required with the secrets. */
+/**
+ * Reads the database and returns the backup file: the archive of the records, signed, inside an envelope that
+ * encrypts all of it. Whoever finds the file learns nothing from it without the passphrase, which is why there
+ * is no backup without one, even without secrets.
+ */
 export async function buildBackup(db: Database, opts: ExportOptions): Promise<BuiltBackup> {
   const now = opts.now ?? Date.now;
+  if (!opts.passphrase) throw new Error('a backup needs a passphrase');
+  const kdf = newKdf(opts.kdfLogN);
+  const keys = await deriveKeys(opts.passphrase, kdf);
   const collected = await db
     .transaction()
     .setIsolationLevel('repeatable read')
@@ -253,7 +262,7 @@ export async function buildBackup(db: Database, opts: ExportOptions): Promise<Bu
 
   const manifest: Record<string, unknown> = {
     kind: 'plimail-backup',
-    format: BACKUP_FORMAT,
+    format: BACKUP_CONTENT_FORMAT,
     backupId,
     createdAt,
     app: { name: 'plimail', version: opts.appVersion },
@@ -264,12 +273,9 @@ export async function buildBackup(db: Database, opts: ExportOptions): Promise<Bu
     secrets: null,
     excluded: Object.keys(EXCLUDED).sort(),
   };
-  // Every backup is signed with the passphrase, with or without secrets: a file nobody can re-sign
+  // The archive is signed with the passphrase, with or without secrets: a file nobody can re-sign
   // cannot be edited, nor stripped of its secrets block to slip edited records through.
   {
-    if (!opts.passphrase) throw new Error('a backup needs a passphrase');
-    const kdf = newKdf(opts.kdfLogN);
-    const keys = await deriveKeys(opts.passphrase, kdf);
     const sealedLines = collected.secrets.map(({ id, value }) =>
       JSON.stringify({ id, ...seal(keys, backupId, id, Buffer.from(JSON.stringify(value), 'utf8')) }),
     );
@@ -289,8 +295,22 @@ export async function buildBackup(db: Database, opts: ExportOptions): Promise<Bu
   }
   entries.unshift({ path: 'manifest.json', data: Buffer.from(JSON.stringify(manifest), 'utf8') });
   entries.push(...collected.files);
+  const envelope = {
+    kind: 'plimail-backup',
+    format: BACKUP_FORMAT,
+    backupId,
+    encryption: { kdf, aead: 'aes-256-gcm', file: ARCHIVE_FILE, check: sealCheck(keys, backupId) },
+  };
+  const sealed = sealArchive(keys, backupId, await packArchive(entries, now()));
   return {
-    archive: await packArchive(entries, now()),
+    archive: await packArchive(
+      [
+        { path: 'manifest.json', data: Buffer.from(JSON.stringify(envelope), 'utf8') },
+        { path: ARCHIVE_FILE, data: sealed },
+      ],
+      now(),
+      0,
+    ),
     backupId,
     createdAt,
     counts: collected.counts,

@@ -70,10 +70,11 @@ function header(path: string, size: number, mtime: number): Buffer {
   return h;
 }
 
-/** Packs the entries in the given order and gzips the result. */
+/** Packs the entries in the given order and gzips the result (level 0 for what no longer compresses). */
 export async function packArchive(
   entries: ReadonlyArray<{ path: string; data: Buffer }>,
   now = Date.now(),
+  level = 9,
 ): Promise<Buffer> {
   const mtime = Math.floor(now / 1000);
   const parts: Buffer[] = [];
@@ -84,7 +85,7 @@ export async function packArchive(
     if (pad) parts.push(Buffer.alloc(pad, 0));
   }
   parts.push(Buffer.alloc(BLOCK * 2, 0));
-  return gzip(Buffer.concat(parts), { level: 9 });
+  return gzip(Buffer.concat(parts), { level });
 }
 
 function readOctal(buf: Buffer, start: number, width: number): number {

@@ -187,7 +187,7 @@ export const ad: Shape<typeof fr> = {
     secrets: 'Include passwords and keys',
     secretsHint: 'Without them, every mail password has to be typed again after the restore.',
     passphrase: 'Passphrase',
-    passphraseHint: 'If it is lost, the backup is useless.',
+    passphraseHint: 'It encrypts the whole file. If it is lost, the backup is useless.',
     passphraseMin: 'At least 12 characters',
     passphraseAgain: 'Confirm the passphrase',
     tooShort: 'At least 12 characters.',
@@ -262,20 +262,16 @@ export const ad: Shape<typeof fr> = {
         'Everything goes back to the day of the backup: passwords, two-factor, administrators, rules, forwards and shares. What was changed or removed since then comes back too.',
       goes_back_no_secrets:
         'Everything except passwords goes back to the day of the backup: administrators, rules, forwards and shares. What was changed or removed since then comes back too.',
-      admins_back:
-        'Will be administrators, and are not today',
-      users_back:
-        'Come back, although their account no longer exists here',
-      passwords_back:
-        'Their password from the day of the backup works again, the current one stops working',
-      two_factor_off:
-        'Will no longer have two-factor authentication',
-      recovery_back:
-        'Their recovery address goes back to the one in the backup',
-      forwards_back:
-        'Rules will forward mail again',
+      admins_back: 'Will be administrators, and are not today',
+      users_back: 'Come back, although their account no longer exists here',
+      passwords_back: 'Their password from the day of the backup works again, the current one stops working',
+      two_factor_off: 'Will no longer have two-factor authentication',
+      recovery_back: 'Their recovery address goes back to the one in the backup',
+      forwards_back: 'Rules will forward mail again',
       sensitive_settings:
         'Security settings of this server change (sign-up, sign-in, SSO, system email, assistant): check them after the restore.',
+      not_encrypted:
+        'This file comes from an older version: contacts, calendars and the list of users can be read in it without the passphrase. Make a new backup after the restore and delete this file.',
       scheduled_paused:
         'Scheduled sends come back paused: some may already have been sent. Each person chooses which ones still go out.',
       other_version: 'This backup comes from another version of Plimail.',
@@ -289,7 +285,7 @@ export const ad: Shape<typeof fr> = {
       invalid_backup: 'This file is not a valid Plimail backup. Nothing was changed.',
       unsupported_format: 'This backup comes from a newer version of Plimail. Update the instance.',
       tampered: 'The file has been altered or the passphrase is wrong. Nothing was changed.',
-      passphrase_required: 'This backup contains secrets: enter its passphrase.',
+      passphrase_required: 'Enter the passphrase of this backup.',
       wrong_passphrase: 'Wrong passphrase.',
       too_large: 'The file is too large for this instance.',
       plan_changed: 'The file or the instance changed since the analysis. Analyze again.',

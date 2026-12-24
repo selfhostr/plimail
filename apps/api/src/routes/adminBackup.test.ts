@@ -2,6 +2,7 @@
 // a backup of one instance restored into a fresh one under another ENCRYPTION_KEY gives the same logical
 // data, and every refusal (passphrase, checksum, bomb, rights, confirmation, concurrent job) holds.
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { createLogger, decrypt, encrypt } from '@plimail/core';
 import { aad, open, seal } from '@plimail/smtp';
 import { sql } from 'kysely';
@@ -11,6 +12,7 @@ import { backgroundIdle } from '../background.ts';
 import { packArchive, sha256Hex, unpackArchive } from '../backup/archive.ts';
 import { deriveKeys, manifestMac } from '../backup/crypto.ts';
 import { collect } from '../backup/export.ts';
+import { openEnvelope, readManifest } from '../backup/restore.ts';
 import { PgSessionStore } from '../pgSessionStore.ts';
 import { resumeScheduled, type ScheduledContext } from '../send/scheduled.ts';
 import { createTestDb, type TestDb } from '../testing/db.ts';
@@ -95,6 +97,12 @@ async function backupOf(
   expect(dl.status).toBe(200);
   expect(dl.headers.get('content-type')).toBe('application/gzip');
   return Buffer.from(await dl.arrayBuffer());
+}
+
+/** The archive of the records inside a backup file: what a file of format 1 is by itself. */
+async function contentOf(file: Buffer): Promise<Buffer> {
+  const entries = await unpackArchive(file);
+  return (await openEnvelope(entries, readManifest(entries), PASSPHRASE)).archive;
 }
 
 const restore = (
@@ -392,6 +400,64 @@ describe('admin backup round trip', () => {
     expect(asked).toMatchObject({ status: 409, body: { code: 'confirm_restored' } });
   });
 
+  it('shows nothing of its content without the passphrase, with or without secrets', async () => {
+    const ids = await seed(a, KEY_A);
+    const br = await confirmed(instance(a, KEY_A), ids.admin, 'rox');
+    for (const includeSecrets of [true, false]) {
+      const file = await backupOf(br, { includeSecrets, passphrase: PASSPHRASE });
+      const entries = await unpackArchive(file);
+      expect([...entries.keys()]).toEqual(['manifest.json', 'backup.enc']);
+      const manifest = JSON.parse((entries.get('manifest.json') as Buffer).toString('utf8'));
+      expect(Object.keys(manifest).sort()).toEqual(['backupId', 'encryption', 'format', 'kind']);
+      expect(manifest.format).toBe(2);
+      // The words are in the archive inside, and nowhere in the file, compressed or not.
+      const inner = [...(await unpackArchive(await contentOf(file))).values()]
+        .map((v) => v.toString('latin1'))
+        .join('\n');
+      const outer = [...entries.values()].map((v) => v.toString('latin1')).join('\n');
+      for (const word of ['alice', 'bob@example.com', 'BEGIN:VCALENDAR', 'imap.example.com']) {
+        expect(inner.includes(word), word).toBe(true);
+        expect(outer.includes(word), word).toBe(false);
+      }
+    }
+  });
+
+  it('restores a backup file of format 1, made before the whole file was encrypted', async () => {
+    // Written by the version before, from the data of `seed`: never made again, or it proves nothing.
+    const old = readFileSync(new URL('../backup/fixtures/format-1.tar.gz', import.meta.url));
+    const B = instance(b, KEY_B);
+    const br = await confirmed(B, await addUser(b, 'rox', true), 'rox');
+    const plan = await jsonOf(await restore(br, old, 'dryRun=1'));
+    expect(plan.warnings.map((w: { code: string }) => w.code)).toContain('not_encrypted');
+    const run = await restore(br, old, `planHash=${plan.planHash}`);
+    expect(run.status).toBe(200);
+    await run.text();
+    const got = await logical(b, KEY_B);
+    expect(got.counts).toMatchObject(plan.counts);
+
+    // What the file holds, read without the code under test, is what the server holds now.
+    const entries = await unpackArchive(old);
+    const recordsOf = (text: string) =>
+      text
+        .split('\n')
+        .filter(Boolean)
+        .map((l) => JSON.parse(pausedByRestore(l)));
+    for (const [entity, lines] of Object.entries(got.lines)) {
+      const held = recordsOf((entries.get(`data/${entity}.jsonl`) as Buffer).toString('utf8'));
+      const now = recordsOf(lines.join('\n'));
+      expect(now.length, entity).toBe(held.length);
+      // A later version may carry more columns than this file has.
+      held.forEach((rec, i) => {
+        expect(now[i], entity).toMatchObject(rec);
+      });
+    }
+    const acc = (await b.pool.query('SELECT auth_pass FROM email_accounts')).rows[0];
+    expect(decrypt(acc.auth_pass, KEY_B)).toBe('imap-secret');
+    const s = (await b.pool.query('SELECT id, user_id, version, payload_enc FROM scheduled_messages'))
+      .rows[0];
+    expect(open(s.payload_enc, KEY_B, aad.payload(s))).toEqual(SCHEDULED);
+  });
+
   it('says before the restore what an older backup brings back, by name', async () => {
     const ids = await seed(a, KEY_A);
     const A = instance(a, KEY_A);
@@ -406,7 +472,11 @@ describe('admin backup round trip', () => {
     const warningsOf = async () => {
       const plan = await jsonOf(await restore(br, file, 'dryRun=1'));
       const list = plan.warnings as Array<{ code: string; message: string; items?: string[] }>;
-      return { plan, codes: list.map((w) => w.code), of: (code: string) => list.find((w) => w.code === code) };
+      return {
+        plan,
+        codes: list.map((w) => w.code),
+        of: (code: string) => list.find((w) => w.code === code),
+      };
     };
     // Nothing changed since: only the date is worth saying.
     const same = await warningsOf();
@@ -452,7 +522,7 @@ describe('admin backup round trip', () => {
       includeSecrets: false,
       passphrase: PASSPHRASE,
     });
-    const entries = await unpackArchive(file);
+    const entries = await unpackArchive(await contentOf(file));
     expect((entries.get('secrets.jsonl.enc') as Buffer).length).toBe(0);
     const all = [...entries.values()].map((v) => v.toString('latin1')).join('\n');
     for (const secret of ['imap-secret', 'dav-secret', 'smtp-secret', 'PRIVATE', adminHash, 'enc:v1:']) {
@@ -482,6 +552,8 @@ describe('admin backup round trip', () => {
 });
 
 describe('admin backup refusals', () => {
+  /** The backup as downloaded, and the archive of the records inside it. */
+  let sealed: Buffer;
   let file: Buffer;
   let B: Instance;
   let br: Awaited<ReturnType<typeof adminBrowser>>;
@@ -489,19 +561,51 @@ describe('admin backup refusals', () => {
   beforeEach(async () => {
     const A = instance(a, KEY_A);
     const ids = await seed(a, KEY_A);
-    file = await backupOf(await confirmed(A, ids.admin, 'rox'));
+    sealed = await backupOf(await confirmed(A, ids.admin, 'rox'));
+    file = await contentOf(sealed);
     B = instance(b, KEY_B);
     br = await confirmed(B, await addUser(b, 'rox', true), 'rox');
   });
 
   const codeOf = async (res: Response) => ((await jsonOf(res)) as { code: string }).code;
 
-  it('refuses a wrong or missing passphrase', async () => {
-    const wrong = await restore(br, file, 'dryRun=1', 'not the passphrase at all');
-    expect(wrong.status).toBe(400);
-    expect(await codeOf(wrong)).toBe('wrong_passphrase');
-    const none = await restore(br, file, 'dryRun=1', null);
-    expect(await codeOf(none)).toBe('passphrase_required');
+  it('refuses a wrong or missing passphrase, on the file as downloaded and on an older one', async () => {
+    for (const f of [sealed, file]) {
+      const wrong = await restore(br, f, 'dryRun=1', 'not the passphrase at all');
+      expect(wrong.status).toBe(400);
+      expect(await codeOf(wrong)).toBe('wrong_passphrase');
+      const none = await restore(br, f, 'dryRun=1', null);
+      expect(await codeOf(none)).toBe('passphrase_required');
+    }
+  });
+
+  it('refuses an encrypted file that was changed, mixed with another one, or given an extra entry', async () => {
+    const other = await backupOf(
+      await confirmed(
+        instance(a, KEY_A),
+        (await a.pool.query(`SELECT id FROM users WHERE username = 'rox'`)).rows[0].id,
+        'rox',
+      ),
+    );
+    const edited = async (edit: (entries: Map<string, Buffer>) => void) => {
+      const entries = await unpackArchive(sealed);
+      edit(entries);
+      const archive = await packArchive([...entries].map(([path, data]) => ({ path, data })));
+      return codeOf(await restore(br, archive, 'dryRun=1'));
+    };
+    const elsewhere = await unpackArchive(other);
+    expect(
+      await edited((e) => {
+        const bytes = Buffer.from(e.get('backup.enc') as Buffer);
+        bytes[bytes.length - 1] = (bytes[bytes.length - 1] as number) ^ 1;
+        e.set('backup.enc', bytes);
+      }),
+    ).toBe('tampered');
+    expect(await edited((e) => e.set('backup.enc', Buffer.alloc(8)))).toBe('tampered');
+    expect(await edited((e) => e.set('backup.enc', elsewhere.get('backup.enc') as Buffer))).toBe('tampered');
+    expect(await edited((e) => e.set('extra.txt', Buffer.from('x')))).toBe('invalid_backup');
+    expect(await edited((e) => e.delete('backup.enc'))).toBe('invalid_backup');
+    expect((await b.pool.query('SELECT count(*)::int AS n FROM users')).rows[0].n).toBe(1);
   });
 
   it('refuses a data file that does not match its sha256, and a manifest edited to match', async () => {
@@ -596,19 +700,19 @@ describe('admin backup refusals', () => {
       passphrase: PASSPHRASE,
     });
     const withKey = await resigned(
-      bare,
+      await contentOf(bare),
       (recs) => [...recs, { kind: 'instanceKey', v: 1, data: { name: 'totp_recovery_codes', value: null } }],
       'system',
     );
     expect(await codeOf(await restore(br, withKey, 'dryRun=1'))).toBe('invalid_backup');
-    const totp = await resigned(bare, (recs) =>
+    const totp = await resigned(await contentOf(bare), (recs) =>
       recs.map((r) =>
         r.kind === 'user' ? { ...r, data: { ...r.data, totp_secret: 'JBSWY3DPEHPK3PXP' } } : r,
       ),
     );
     expect(await codeOf(await restore(br, totp, 'dryRun=1'))).toBe('invalid_backup');
     const smtp = await resigned(
-      bare,
+      await contentOf(bare),
       (recs) =>
         recs.map((r) =>
           r.kind === 'systemSetting' && r.data.key === 'system_email_config'
@@ -621,7 +725,7 @@ describe('admin backup refusals', () => {
 
     // Enabled providers and two-factor flags in the records: restored off.
     const sso = await resigned(
-      bare,
+      await contentOf(bare),
       (recs) =>
         recs.map((r) => (r.kind === 'oidcProvider' ? { ...r, data: { ...r.data, enabled: true } } : r)),
       'system',

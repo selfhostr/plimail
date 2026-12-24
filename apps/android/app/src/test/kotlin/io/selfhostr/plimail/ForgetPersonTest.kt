@@ -43,6 +43,7 @@ import io.selfhostr.plimail.feature.maillist.PrefsRecentSearches
 import io.selfhostr.plimail.feature.maillist.data.FaviconCache
 import io.selfhostr.plimail.feature.maillist.data.MailRepository
 import io.selfhostr.plimail.core.ui.SecretClipboard
+import io.selfhostr.plimail.core.ui.secretClip
 import io.selfhostr.plimail.feature.widgets.AgendaSnapshot
 import io.selfhostr.plimail.feature.widgets.AgendaWidgetStore
 import io.selfhostr.plimail.feature.widgets.WidgetEvent
@@ -184,7 +185,7 @@ class ForgetPersonTest {
     @Test
     fun `the sign-in code leaves the clipboard, another text stays`() = runBlocking {
         val clipboard = context.getSystemService(ClipboardManager::class.java)
-        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Plimail sign-in code", "ABCD"))
+        clipboard.setPrimaryClip(secretClip("ABCD"))
         forget.forget()
         assertFalse(clipboard.hasPrimaryClip())
         clipboard.setPrimaryClip(android.content.ClipData.newPlainText("x", "mine"))

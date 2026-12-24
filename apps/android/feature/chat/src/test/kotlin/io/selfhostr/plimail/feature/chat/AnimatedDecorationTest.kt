@@ -49,10 +49,10 @@ class AnimatedDecorationTest {
         override fun reset() = Unit
     }
 
-    private fun show(directory: Directory, userId: String, play: Boolean) {
+    private fun show(directory: Directory, userId: String, play: Boolean, size: Int = 48) {
         compose.setContent {
             CompositionLocalProvider(LocalDecorationHost provides directory) {
-                PlimailTheme { MessagerieDecorations { ChatAvatar("L", size = 48, userId = userId, playDecoration = play) } }
+                PlimailTheme { MessagerieDecorations { ChatAvatar("L", size = size, userId = userId, playDecoration = play) } }
             }
         }
         compose.waitForIdle()
@@ -92,6 +92,22 @@ class AnimatedDecorationTest {
         shadowOf(context.getSystemService(Context.POWER_SERVICE) as PowerManager).setIsPowerSaveMode(true)
         val directory = Directory()
         show(directory, "u1", play = true)
+        assertTrue(directory.asked.isEmpty())
+    }
+
+    // xxhdpi is 3 px per dp: an avatar of 48 dp has a ring of 88 dp (264 px), one of 24 dp a ring of 44 dp (131 px).
+    @Test
+    fun `a small ring asks for the small file`() {
+        val directory = Directory()
+        show(directory, "u1", play = true, size = 24)
+        assertEquals(listOf("or/false/v1"), directory.asked)
+    }
+
+    @Test
+    fun `a ring larger than the largest file is not animated, never blown up`() {
+        val directory = Directory()
+        // 140 dp: a ring of 256 dp, 768 px, over the 400 px of the file.
+        show(directory, "u1", play = true, size = 140)
         assertTrue(directory.asked.isEmpty())
     }
 }

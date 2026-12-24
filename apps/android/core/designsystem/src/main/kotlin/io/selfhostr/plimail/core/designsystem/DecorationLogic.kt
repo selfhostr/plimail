@@ -153,3 +153,17 @@ class OnePlay {
 
     val busy: Boolean @Synchronized get() = current != null
 }
+
+/** The canvases of the two animated files (px): the large one and the small one. */
+const val DECORATION_ANIM_BIG_PX = 400
+const val DECORATION_ANIM_SMALL_PX = 160
+
+/**
+ * Which animated file serves a ring drawn [px] wide (true: the 400 px one, false: the 160 px one), or null when the ring is
+ * larger than the largest file: nothing is drawn larger than its file, so the animation is left out and the still ring stays.
+ */
+fun decorationAnimBig(px: Int): Boolean? = when {
+    px <= 0 || px > DECORATION_ANIM_BIG_PX -> null
+    px > DECORATION_ANIM_SMALL_PX -> true
+    else -> false
+}

@@ -1,0 +1,133 @@
+package io.selfhostr.plimail.feature.chat
+
+import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.drawable.Drawable
+import android.os.Looper
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.unit.dp
+import com.github.takahirom.roborazzi.captureRoboImage
+import io.selfhostr.plimail.core.designsystem.AvatarDecoration
+import io.selfhostr.plimail.core.designsystem.DecorationBook
+import io.selfhostr.plimail.core.designsystem.DecorationFrame
+import io.selfhostr.plimail.core.designsystem.DecorationSource
+import io.selfhostr.plimail.core.designsystem.LocalDecorationHost
+import io.selfhostr.plimail.core.designsystem.MessagerieDecorations
+import io.selfhostr.plimail.core.designsystem.PlimailTheme
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.ByteArrayOutputStream
+import java.time.Duration
+
+/**
+ * What is drawn while a decoration moves, rendered by the real compositor with a WebP made here (the product's files are
+ * never in the repo): the still ring is blue on the left half; the animation begins and ends on it, and its middle image is
+ * red on the RIGHT half. So at any moment exactly one of them is seen: nothing is drawn beside the other, and nothing is
+ * missing (a blink) at the start or at the end.
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], application = Application::class, qualifiers = "w390dp-h844dp-xxhdpi")
+class DecorationRenderTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private fun half(color: Int, left: Boolean): Bitmap = Bitmap.createBitmap(40, 40, Bitmap.Config.ARGB_8888).apply {
+        for (x in 0 until 40) for (y in 0 until 40) if ((x < 20) == left) setPixel(x, y, color)
+    }
+
+    /** The lossless chunk of [bitmap]: what follows the 12 bytes of the simple WebP header. */
+    private fun lossless(bitmap: Bitmap): ByteArray {
+        val out = ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.WEBP_LOSSLESS, 100, it) }.toByteArray()
+        assertEquals("VP8L", String(out, 12, 4))
+        return out.copyOfRange(12, out.size)
+    }
+
+    private fun le(v: Int, n: Int) = ByteArray(n) { (v shr (8 * it)).toByte() }
+
+    private fun chunk(tag: String, body: ByteArray) = tag.toByteArray() + le(body.size, 4) + body + ByteArray(body.size % 2)
+
+    /** Three images of the canvas, each replacing the one before (no blending): still, [middle] for [middleMs], still. */
+    private fun webp(still: Bitmap, middle: Bitmap, middleMs: Int): ByteArray {
+        fun frame(bitmap: Bitmap, ms: Int) = chunk("ANMF", le(0, 3) + le(0, 3) + le(39, 3) + le(39, 3) + le(ms, 3) + byteArrayOf(0x02) + lossless(bitmap))
+        val body = "WEBP".toByteArray() + chunk("VP8X", byteArrayOf(0x12, 0, 0, 0) + le(39, 3) + le(39, 3)) +
+            chunk("ANIM", ByteArray(6)) + frame(still, 100) + frame(middle, middleMs) + frame(still, 100)
+        return "RIFF".toByteArray() + le(body.size, 4) + body
+    }
+
+    private val blue = Color.rgb(0, 0, 255)
+    private val red = Color.rgb(255, 0, 0)
+
+    private class Source(val file: ByteArray) : DecorationSource {
+        var drawable: Drawable? = null
+        override val book: StateFlow<DecorationBook> = MutableStateFlow(DecorationBook.EMPTY)
+        override suspend fun image(id: String, big: Boolean, version: String): ImageBitmap? = null
+        override fun hasAnimation(id: String) = true
+        override suspend fun animation(id: String, big: Boolean, version: String, px: Int): Drawable? =
+            ChatMediaLoader.decodeDecoration(file, px).also { drawable = it }
+        override suspend fun refresh(force: Boolean) = Unit
+        override fun reset() = Unit
+    }
+
+    private enum class Seen { Still, Moving, Both, Nothing }
+
+    /** What the screen shows now: blue on the left is the still ring, red on the right is the moving image. */
+    private fun seen(): Seen {
+        val shot = compose.onRoot().captureToImage().toPixelMap()
+        fun at(fx: Float, fy: Float) = shot[(shot.width * fx).toInt(), (shot.height * fy).toInt()]
+        val leftBlue = at(0.30f, 0.5f).let { it.blue > 0.8f && it.red < 0.2f && it.alpha > 0.8f }
+        val rightRed = at(0.70f, 0.5f).let { it.red > 0.8f && it.blue < 0.2f && it.alpha > 0.8f }
+        return when {
+            leftBlue && rightRed -> Seen.Both
+            leftBlue -> Seen.Still
+            rightRed -> Seen.Moving
+            else -> Seen.Nothing
+        }
+    }
+
+    @Test
+    fun `the still ring, then only the moving image, then the still ring again, never both and never nothing`() {
+        val stillBitmap = half(blue, left = true)
+        val source = Source(webp(stillBitmap, half(red, left = false), middleMs = 2500))
+        val decoration = AvatarDecoration(stillBitmap.asImageBitmap(), 80.dp, 0.dp, "or", true, "v1")
+        compose.setContent {
+            CompositionLocalProvider(LocalDecorationHost provides source) {
+                PlimailTheme { MessagerieDecorations { Box(Modifier.size(80.dp)) { DecorationFrame(decoration, playOnOpen = true) } } }
+            }
+        }
+        val seenInOrder = mutableListOf<Seen>()
+        val shots = mutableSetOf<Seen>()
+        val start = System.currentTimeMillis()
+        while (System.currentTimeMillis() - start < 9_000) {
+            compose.waitForIdle()
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(40))
+            Thread.sleep(40)
+            val now = seen()
+            if (seenInOrder.lastOrNull() != now) seenInOrder += now
+            // One picture of each moment for a human to look at: before, in the middle, after.
+            if (shots.add(now) && now != Seen.Nothing) compose.onRoot().captureRoboImage("build/outputs/roborazzi/decoration_anim_${seenInOrder.size}_$now.png")
+            if (seenInOrder.size >= 3 && now == Seen.Still && seenInOrder.contains(Seen.Moving)) break
+        }
+        assertEquals("what was on screen, in order: $seenInOrder", listOf(Seen.Still, Seen.Moving, Seen.Still), seenInOrder)
+        assertTrue("the animation is let go at the end", source.drawable?.let { (it as android.graphics.drawable.AnimatedImageDrawable).isRunning } == false)
+    }
+}

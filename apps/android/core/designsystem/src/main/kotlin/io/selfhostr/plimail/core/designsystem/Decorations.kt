@@ -17,6 +17,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -129,14 +131,18 @@ fun Modifier.decoratedPhoto(decoration: AvatarDecoration?): Modifier =
 @Composable
 fun BoxScope.DecorationFrame(decoration: AvatarDecoration?, playOnOpen: Boolean = false) {
     if (decoration == null) return
+    // The still ring is drawn all the time except while the animation moves (the animation is transparent).
+    var stillShown by remember { mutableStateOf(true) }
     Image(
         decoration.image,
         contentDescription = null,
-        modifier = Modifier.align(Alignment.Center).requiredSize(decoration.diameter),
+        modifier = Modifier.align(Alignment.Center).requiredSize(decoration.diameter).graphicsLayer { alpha = if (stillShown) 1f else 0f },
         contentScale = ContentScale.Fit,
     )
     // Only where the caller says so (a person's card): never in a list, a conversation or a call.
-    if (playOnOpen) DecorationPlayOnce(decoration.id, decoration.big, decoration.version, decoration.diameter, trigger = Unit, modifier = Modifier.align(Alignment.Center))
+    if (playOnOpen) {
+        DecorationPlayOnce(decoration.id, decoration.version, decoration.diameter, trigger = Unit, onStill = { stillShown = it }, modifier = Modifier.align(Alignment.Center))
+    }
 }
 
 private val onePlay = OnePlay()
@@ -146,46 +152,63 @@ private const val PLAY_LIMIT_MS = 15_000L
 
 /**
  * Plays the animated image of decoration [id] once over the still one drawn under it, then removes it: at first, and each
- * time [trigger] changes. Nothing when the phone's animations are off or in battery saver (nothing is even read then), the
- * server has no animation for it, it cannot be read, or before Android 9: the still image stays alone, as before. One
- * animation at a time in the app; it is stopped and let go when the composable leaves.
+ * time [trigger] changes. The animation is transparent, so the still ring must not show beside it: the animation is first
+ * put on screen stopped (its first frame is the still ring, drawn over it), and in the frame it starts [onStill] says
+ * `false` (the caller stops drawing the still ring); when it ends [onStill] says `true` and the animation goes in the same
+ * frame, so nothing blinks at either moment. Nothing when the phone's animations are off or in battery saver (nothing is
+ * even read then), the server has no animation for it, the ring is drawn larger than the file (never blown up), it cannot
+ * be read, or before Android 9: the still ring stays alone, as before. One animation at a time in the app; it is stopped
+ * and let go when the composable leaves.
  */
 @Composable
-fun DecorationPlayOnce(id: String?, big: Boolean, version: String?, diameter: Dp, trigger: Any?, modifier: Modifier = Modifier) {
+fun DecorationPlayOnce(
+    id: String?,
+    version: String?,
+    diameter: Dp,
+    trigger: Any?,
+    onStill: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val source = LocalDecorations.current
     val context = LocalContext.current
     val px = with(LocalDensity.current) { diameter.roundToPx() }
+    val still by rememberUpdatedState(onStill)
     var playing by remember { mutableStateOf<Drawable?>(null) }
-    LaunchedEffect(id, big, trigger) {
+    LaunchedEffect(id, px, trigger) {
         playing = null
         if (id == null || version == null || source == null || !canPlayDecoration(Build.VERSION.SDK_INT)) return@LaunchedEffect
+        val big = decorationAnimBig(px) ?: return@LaunchedEffect
         if (!source.hasAnimation(id) || !motionAllowed(context)) return@LaunchedEffect
         val drawable = source.animation(id, big, version, px) ?: return@LaunchedEffect
         // The setting may have been turned on while the file was coming.
         if (!motionAllowed(context)) return@LaunchedEffect
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && drawable is AnimatedImageDrawable) playOnce(drawable) { playing = it }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && drawable is AnimatedImageDrawable) {
+            playOnce(drawable, show = { playing = it }, still = { still(it) })
+        }
     }
     playing?.let { drawable ->
         AndroidView(
             factory = { ImageView(it).apply { scaleType = ImageView.ScaleType.FIT_CENTER; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO } },
-            update = { view ->
-                if (view.tag !== drawable) {
-                    view.tag = drawable
-                    view.setImageDrawable(drawable)
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && drawable is AnimatedImageDrawable) drawable.start()
-                }
-            },
+            update = { view -> if (view.tag !== drawable) { view.tag = drawable; view.setImageDrawable(drawable) } },
             modifier = modifier.requiredSize(diameter),
         )
     }
 }
 
-/** [show]s [drawable], waits for its one turn to end (or for [PLAY_LIMIT_MS], or another play to take over), then lets it go. */
+/**
+ * [show]s [drawable] stopped (its first frame is the still ring), waits for it to be drawn, then in one step hides the
+ * still ring ([still] false) and starts it; waits for its one turn to end (or for [PLAY_LIMIT_MS], or another play to take
+ * over), then in one step draws the still ring again and lets the animation go.
+ */
 @RequiresApi(Build.VERSION_CODES.P)
-private suspend fun playOnce(drawable: AnimatedImageDrawable, show: (Drawable?) -> Unit) {
+private suspend fun playOnce(drawable: AnimatedImageDrawable, show: (Drawable?) -> Unit, still: (Boolean) -> Unit) {
     val owner = Any()
     drawable.repeatCount = 0
     try {
+        show(drawable)
+        // Composed, then laid out and drawn once with its first frame over the still ring.
+        withFrameNanos { }
+        withFrameNanos { }
         withTimeoutOrNull(PLAY_LIMIT_MS) {
             suspendCancellableCoroutine<Unit> { done ->
                 drawable.registerAnimationCallback(object : Animatable2.AnimationCallback() {
@@ -194,13 +217,16 @@ private suspend fun playOnce(drawable: AnimatedImageDrawable, show: (Drawable?) 
                     }
                 })
                 onePlay.begin(owner) { if (done.isActive) done.resume(Unit) }
-                show(drawable)
+                still(false)
+                drawable.start()
             }
         }
     } finally {
         drawable.stop()
         drawable.clearAnimationCallbacks()
         onePlay.end(owner)
+        // Both at once: the still ring is back in the frame the animation leaves.
+        still(true)
         show(null)
     }
 }

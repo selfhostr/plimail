@@ -148,4 +148,15 @@ class DecorationAnimationLogicTest {
         plays.end(second)
         assertFalse(plays.busy)
     }
+
+    @Test
+    fun `nothing is drawn larger than its animated file`() {
+        assertEquals(false, decorationAnimBig(100))
+        assertEquals(false, decorationAnimBig(160))
+        assertEquals(true, decorationAnimBig(161))
+        assertEquals(true, decorationAnimBig(400))
+        assertNull(decorationAnimBig(401))
+        assertNull(decorationAnimBig(768))
+        assertNull(decorationAnimBig(0))
+    }
 }

@@ -232,9 +232,11 @@ private fun DecorationStage(id: String, version: String, size: Dp, photoPath: St
             }
         }
         frame?.let {
-            Image(it, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-            // Over the still ring, after a tap only: the ring stays under it, so nothing blinks if the file does not come.
-            if (taps > 0) DecorationPlayOnce(id, big = true, version = version, diameter = size, trigger = taps)
+            // The still ring is hidden only while the animation (transparent) moves over it.
+            var stillShown by remember { mutableStateOf(true) }
+            Image(it, contentDescription = null, modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (stillShown) 1f else 0f }, contentScale = ContentScale.Fit)
+            // After a tap only: the ring stays under it until it moves, so nothing blinks if the file does not come.
+            if (taps > 0) DecorationPlayOnce(id, version, diameter = size, trigger = taps, onStill = { stillShown = it })
         }
     }
 }

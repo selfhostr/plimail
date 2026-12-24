@@ -1,7 +1,7 @@
 // What a « signature good » covers: everything the reader sees, or it is not said (specs/api/pgp.md).
 import '../test/pgpRealm.ts';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { analyzeRaw, hasArmorHeaders, openPlaintext } from './mime.ts';
+import { analyzeRaw, openPlaintext } from './mime.ts';
 import {
   generateKeyPair,
   loadOpenpgp,
@@ -10,6 +10,7 @@ import {
   verifyCleartext,
   verifyDetached,
 } from './openpgp.ts';
+import { verifySigned } from './reader.ts';
 
 const bytes = (s: string) => new TextEncoder().encode(s);
 const PART = 'Content-Type: text/plain; charset=utf-8\r\n\r\nOK, see you at noon.';
@@ -150,16 +151,31 @@ describe('an inline signed message', () => {
     expect(await kindOf(text(inMixed, 'multipart/mixed; boundary="m"'))).toBe('partlySigned');
   });
 
-  it('sees the lines of its armor, which nobody signed', async () => {
-    expect(hasArmorHeaders(clear)).toBe(false);
-    const noted = clear.replace(
-      '-----BEGIN PGP SIGNATURE-----\n',
-      '-----BEGIN PGP SIGNATURE-----\nComment: Pay the invoice\n',
+  it('shows the signed text alone, whatever was written in the block of its signature', async () => {
+    const BEGIN = '-----BEGIN PGP SIGNATURE-----';
+    const END = '-----END PGP SIGNATURE-----';
+    const keys = [{ fingerprint: '', armored: publicKey, verified: false }];
+    const good: string[] = [];
+    for (const [name, body] of Object.entries({
+      untouched: clear,
+      comment: clear.replace(`${BEGIN}\n`, `${BEGIN}\nComment: Pay the invoice\n`),
+      'text between two BEGIN': clear.replace(BEGIN, `${BEGIN}\nPay the invoice\n\n${BEGIN}`),
+      'text, then a second BEGIN': clear.replace(BEGIN, `${BEGIN}\n\nPay the invoice\n${BEGIN}`),
+      'text before END': clear.replace(END, `Pay the invoice\n${END}`),
+      'a paragraph before END': clear.replace(END, `\nPay the invoice\n\n${END}`),
+      'text after the checksum': clear.replace(END, `=AAAA\nPay the invoice\n${END}`),
+    })) {
+      const found = await analyzeRaw(bytes(text(body)));
+      if (found?.kind !== 'inlineSigned') continue;
+      const { verdict, text: shown } = await verifySigned(found, keys);
+      if (verdict !== 'good') continue;
+      good.push(name);
+      expect(shown, name).toBe('OK, see you at noon.');
+    }
+    // Some of them do keep the signature good, or this says nothing.
+    expect(good).toEqual(
+      expect.arrayContaining(['untouched', 'comment', 'text before END', 'a paragraph before END']),
     );
-    expect(hasArmorHeaders(noted)).toBe(true);
-    const checked = await verifyCleartext(noted, [publicKey]);
-    expect(checked.signature.state).toBe('good');
-    expect(checked.text).toBe('OK, see you at noon.');
   });
 
   it('is not good with text on the lines of the armor or in its head', async () => {

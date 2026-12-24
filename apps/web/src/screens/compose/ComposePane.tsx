@@ -69,7 +69,7 @@ import {
   TOTAL_MAX_BYTES,
 } from './files.ts';
 import { setFormatBar, useFormatBar } from './formatBar.ts';
-import { watchHeldSend } from './held.ts';
+import { CHECK_SENT, watchHeldSend } from './held.ts';
 import {
   IconChevronUp,
   IconMaximize,
@@ -472,6 +472,7 @@ const deleteCopy = (pointer: DraftPointer) =>
   });
 
 function errorText(err: unknown, fallback: string): string {
+  if (err instanceof ApiError && err.code === CHECK_SENT) return t.composer.sendUnknown;
   const why = err instanceof ApiError ? plainMessage(err.message) : null;
   return why ? `${fallback} ${why}` : fallback;
 }

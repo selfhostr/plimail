@@ -229,15 +229,6 @@ export async function analyzeRaw(raw: Uint8Array): Promise<Analyzed | null> {
   return null;
 }
 
-/**
- * Whether an inline signed block shows lines its signature does not cover: the headers of the signature's armor
- * (`Comment:`, `Version:`), which anyone can write.
- */
-export function hasArmorHeaders(cleartext: string): boolean {
-  const armor = cleartext.slice(cleartext.lastIndexOf('-----BEGIN PGP SIGNATURE-----'));
-  return /^[^\n]*\n[ \t]*\S/.test(armor);
-}
-
 /** The addresses the message was delivered to, from its own headers, for choosing a key. */
 export function deliveryAddresses(raw: Uint8Array): string[] {
   const str = bytesToBinary(raw.subarray(0, 64 * 1024));

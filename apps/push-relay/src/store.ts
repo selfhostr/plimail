@@ -20,8 +20,16 @@ export type Registration = {
  * 404 and drops the install.
  */
 export const DEFAULT_REGISTRATION_TTL_MS = 270 * 86_400_000;
-/** Registrations the relay holds in all: past it a new one is refused (503) until old ones expire. */
+/**
+ * The same for a registration that never got a push and whose server key no allowed instance has ever pushed with:
+ * nothing has ever reached it. Anyone may register any string, so these are what a flood leaves behind. Not shorter:
+ * an app that is registered does not register again by itself, so a quiet new instance would lose its phones.
+ */
+export const UNKNOWN_KEY_TTL_MS = 60 * 86_400_000;
+/** Registrations the relay holds in all: past it `makeRoom`, and with no room to make a new one is refused (503). */
 export const DEFAULT_MAX_REGISTRATIONS = 1_000_000;
+/** The part of the total that `makeRoom` frees at once, and past which one server key counts as a flood. */
+const ROOM_SHARE = 0.01;
 /** Instances one device may be registered with; a new one past it drops the device's least recently used. */
 export const MAX_REGISTRATIONS_PER_DEVICE = 32;
 /** Last use is written at most this often per registration: not one write per push. */
@@ -44,6 +52,10 @@ const toRegistration = (r: Row): Registration => ({
  */
 export class RegistrationStore {
   private readonly db: DatabaseSync;
+  /** Rows of `registrations`, counted once: a count(*) per registration would read the whole table. */
+  private total: number;
+  /** The keys of `instance_keys` already written by this process. */
+  private readonly knownKeys = new Set<string>();
 
   constructor(path: string) {
     this.db = new DatabaseSync(path);
@@ -64,7 +76,20 @@ export class RegistrationStore {
         token   TEXT PRIMARY KEY,
         used_at INTEGER NOT NULL
       );
+      -- Registrations no push was ever delivered to. One without a row here is trusted: it got a push, or a
+      -- version without this table made it. That version opens the file as before and leaves these tables alone.
+      CREATE TABLE IF NOT EXISTS registration_unproven (
+        token TEXT PRIMARY KEY,
+        since INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS registration_unproven_since ON registration_unproven (since);
+      -- Server keys an allowed instance has pushed with.
+      CREATE TABLE IF NOT EXISTS instance_keys (
+        server_key TEXT PRIMARY KEY,
+        seen_at    INTEGER NOT NULL
+      );
     `);
+    this.total = this.countRows();
   }
 
   /** When the registration was last used: its activity row, else its creation. */
@@ -81,19 +106,100 @@ export class RegistrationStore {
       .run(token, nowMs, TOUCH_EVERY_MS);
   }
 
-  /** Deletes the registrations unused for `ttlMs`; returns how many. */
-  deleteExpired(nowMs: number, ttlMs: number): number {
-    const cutoff = nowMs - ttlMs;
+  /** A push reached the device: a use, and the proof that the registration is real. */
+  delivered(token: string, nowMs: number): void {
+    this.touch(token, nowMs);
+    this.db.prepare('DELETE FROM registration_unproven WHERE token = ?').run(token);
+  }
+
+  /** An allowed instance signed a push with this key. */
+  sawInstanceKey(serverKey: string, nowMs: number): void {
+    if (this.knownKeys.has(serverKey)) return;
+    this.db
+      .prepare('INSERT INTO instance_keys (server_key, seen_at) VALUES (?, ?) ON CONFLICT DO NOTHING')
+      .run(serverKey, nowMs);
+    this.knownKeys.add(serverKey);
+  }
+
+  /**
+   * Deletes the registrations unused for `ttlMs`, or for `unknownTtlMs` when none was delivered to them and no
+   * allowed instance uses their server key; returns how many.
+   */
+  deleteExpired(nowMs: number, ttlMs: number, unknownTtlMs: number = UNKNOWN_KEY_TTL_MS): number {
     const n = Number(
-      this.db.prepare(`DELETE FROM registrations AS r WHERE ${RegistrationStore.USED_AT} < ?`).run(cutoff)
-        .changes,
+      this.db
+        .prepare(
+          `DELETE FROM registrations AS r WHERE ${RegistrationStore.USED_AT} < ?
+             OR (${RegistrationStore.USED_AT} < ?
+               AND r.token IN (SELECT token FROM registration_unproven)
+               AND r.server_key NOT IN (SELECT server_key FROM instance_keys))`,
+        )
+        .run(nowMs - ttlMs, nowMs - unknownTtlMs).changes,
     );
+    this.total -= n;
     this.db.exec('DELETE FROM registration_activity WHERE token NOT IN (SELECT token FROM registrations)');
+    this.db.exec('DELETE FROM registration_unproven WHERE token NOT IN (SELECT token FROM registrations)');
     return n;
   }
 
-  count(): number {
+  /**
+   * Frees places in a full relay, and returns how many. First the oldest registrations nothing can reach: never
+   * delivered to, of a server key no allowed instance uses. With none left, the oldest undelivered ones of the server
+   * key that has the most of them, when it has so many that it is a flood: the other instances' phones are not
+   * touched. A registration that got a push never goes.
+   */
+  makeRoom(maxTotal: number = DEFAULT_MAX_REGISTRATIONS): number {
+    const batch = Math.max(1, Math.floor(maxTotal * ROOM_SHARE));
+    // CROSS JOIN keeps SQLite on the index by age, so it stops at the first `batch` rows.
+    let rows = this.db
+      .prepare(
+        `SELECT u.token FROM registration_unproven AS u CROSS JOIN registrations AS r ON r.token = u.token
+         WHERE r.server_key NOT IN (SELECT server_key FROM instance_keys) ORDER BY u.since LIMIT ?`,
+      )
+      .all(batch) as Array<{ token: string }>;
+    if (rows.length === 0) {
+      const most = this.db
+        .prepare(
+          `SELECT r.server_key AS key, count(*) AS n FROM registration_unproven AS u
+           JOIN registrations AS r ON r.token = u.token GROUP BY r.server_key ORDER BY n DESC LIMIT 1`,
+        )
+        .get() as { key: string; n: number } | undefined;
+      if (!most || Number(most.n) <= maxTotal * ROOM_SHARE) return 0;
+      rows = this.db
+        .prepare(
+          `SELECT u.token FROM registration_unproven AS u CROSS JOIN registrations AS r ON r.token = u.token
+           WHERE r.server_key = ? ORDER BY u.since LIMIT ?`,
+        )
+        .all(most.key, batch) as Array<{ token: string }>;
+    }
+    this.db.exec('BEGIN');
+    try {
+      for (const table of ['registration_activity', 'registration_unproven', 'registrations']) {
+        const drop = this.db.prepare(`DELETE FROM ${table} WHERE token = ?`);
+        for (const r of rows) drop.run(r.token);
+      }
+      this.db.exec('COMMIT');
+      this.total -= rows.length;
+    } catch (err) {
+      this.db.exec('ROLLBACK');
+      throw err;
+    }
+    return rows.length;
+  }
+
+  private countRows(): number {
     return Number((this.db.prepare('SELECT count(*) AS n FROM registrations').get() as { n: number }).n);
+  }
+
+  count(): number {
+    return this.total;
+  }
+
+  /** Whether this device is registered with this server key already. */
+  has(input: Pick<Registration, 'platform' | 'deviceToken' | 'serverKey'>): boolean {
+    return !!this.db
+      .prepare('SELECT 1 FROM registrations WHERE platform = ? AND device_token = ? AND server_key = ?')
+      .get(input.platform, input.deviceToken, input.serverKey);
   }
 
   /**
@@ -116,6 +222,10 @@ export class RegistrationStore {
           .run(input.sandbox ? 1 : 0, existing.token);
       }
       this.touch(existing.token, nowMs);
+      // The app is alive: it goes to the back of the queue of `makeRoom`.
+      this.db
+        .prepare('UPDATE registration_unproven SET since = ? WHERE token = ? AND since < ?')
+        .run(nowMs, existing.token, nowMs - TOUCH_EVERY_MS);
       return { ...toRegistration(existing), sandbox: input.sandbox };
     }
     const same = this.db
@@ -133,7 +243,9 @@ export class RegistrationStore {
         'INSERT INTO registrations (token, platform, device_token, server_key, sandbox, created_at) VALUES (?, ?, ?, ?, ?, ?)',
       )
       .run(token, input.platform, input.deviceToken, input.serverKey, input.sandbox ? 1 : 0, nowMs);
+    this.total++;
     this.touch(token, nowMs);
+    this.db.prepare('INSERT INTO registration_unproven (token, since) VALUES (?, ?)').run(token, nowMs);
     return { token, ...input };
   }
 
@@ -144,7 +256,10 @@ export class RegistrationStore {
 
   delete(token: string): boolean {
     this.db.prepare('DELETE FROM registration_activity WHERE token = ?').run(token);
-    return Number(this.db.prepare('DELETE FROM registrations WHERE token = ?').run(token).changes) > 0;
+    this.db.prepare('DELETE FROM registration_unproven WHERE token = ?').run(token);
+    const n = Number(this.db.prepare('DELETE FROM registrations WHERE token = ?').run(token).changes);
+    this.total -= n;
+    return n > 0;
   }
 
   close(): void {

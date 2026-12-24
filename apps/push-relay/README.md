@@ -5,8 +5,14 @@ Takes Web Push (RFC 8030/8291/8292, aes128gcm) for the native apps and forwards 
 - Instance side: the app reads `push.config` (VAPID key, relay origin), registers here, then gives the instance the endpoint and its keys with `push.registerDevice` (specs/api/push.md). The FCM/APNs token never reaches the instance; the instance drops the install on 404/410.
 - App: `POST /register {platform, deviceToken, applicationServerKey, sandbox?}` → `{endpoint}`; `DELETE /register/:token {deviceToken}`.
 - Instance: `POST /push/:token` with VAPID and `X-Relay-Token` (sent by `packages/push` when `PUSH_RELAY_URL` and `PUSH_RELAY_TOKEN` are set). No listed token, 401: the relay starts only with `RELAY_INSTANCES`.
-- Answers: 410 when APNs/FCM say the device is gone (the instance drops the subscription), 413 above 3000 bytes, 429 over the limits (endpoint, device, instance), 502 after a bounded exponential backoff on 429/5xx.
-- Registrations: open to the apps (they hold no instance token), bounded by the per-address rate limit, at most 32 instances per device token (a new one drops the device's least recently used), a TTL (`RELAY_REGISTRATION_TTL_DAYS`, default 270: deleted when no push was delivered and the app did not register again for that long) and a total cap (`RELAY_MAX_REGISTRATIONS`, default 1000000, then 503).
+- Answers: 410 when APNs/FCM say the device is gone or never existed (the instance drops the subscription), 413 above 3000 bytes, 429 over the limits (endpoint, device, instance), 502 after a bounded exponential backoff on 429/5xx.
+- Registrations: open to the apps (they hold no instance token), so anyone can send made-up ones. What bounds them:
+  - 10 a minute per IPv4 address or IPv6 /64, and 120 new devices a minute per IPv6 /48;
+  - at most 32 instances per device token (a new one drops the device's least recently used);
+  - a TTL (`RELAY_REGISTRATION_TTL_DAYS`, default 270: deleted when no push was delivered and the app did not register again for that long), 60 days when no push was ever delivered and no allowed instance uses the server key;
+  - a total cap (`RELAY_MAX_REGISTRATIONS`, default 1000000). A full relay deletes the oldest registrations that never got a push, those whose server key no allowed instance uses first, and answers 503 only when there are none. A phone that got a push never gives way. The log says `relay filling up` at 50 and 80 %.
+- Pushes: 600 a minute per instance. Past half of it each device keeps an equal share, so one user's devices cannot take it all.
+- The SQLite file can be opened by the previous version: new tables are added, the existing ones do not change.
 - Logs carry 12-character hashes, never a device token, endpoint token or payload.
 
-Config: [`relay.env.example`](relay.env.example). Image: `docker build --target push-relay .`, a volume on `RELAY_DB`. Tests use fake APNs/FCM servers and generated keys only.
+Config: [`relay.env.example`](relay.env.example). Image: `docker build --target push-relay .`, a volume on `RELAY_DB`. Limit the size of the container's log (`--log-opt max-size=10m --log-opt max-file=5`). Tests use fake APNs/FCM servers and generated keys only.

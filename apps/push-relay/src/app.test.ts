@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { fakeCiphertext, vapidHeader, vapidKeys } from '../test/helpers.ts';
 import { createRelay, DEFAULT_LIMITS, type Limits, type Log } from './app.ts';
+import { clientAddress } from './clientAddress.ts';
 import { hashInstanceToken, InstanceAuth } from './instances.ts';
 import type { Delivery, DeliveryResult, Provider } from './providers/types.ts';
 import { type Registration, RegistrationStore } from './store.ts';
@@ -161,6 +162,7 @@ describe('registration bounds', () => {
     });
     const first = await register(full);
     expect(first.res.status).toBe(201);
+    expect((await push(full, first.json.token)).status).toBe(201); // a real phone: it does not give way
     const second = await register(full, { deviceToken: `${FCM_TOKEN}x` });
     expect(second.res.status).toBe(503);
     expect(logs.at(-1)?.msg).toBe('registration refused, relay full');
@@ -168,6 +170,55 @@ describe('registration bounds', () => {
     const third = await register(full, { deviceToken: `${FCM_TOKEN}x` });
     expect(third.res.status).toBe(201);
     expect(store.get(first.json.token)).toBeNull();
+  });
+
+  it('a relay full of made-up registrations still takes a new phone', async () => {
+    const full = createRelay({
+      store,
+      providers: { fcm },
+      instances,
+      publicUrl: ORIGIN,
+      now: () => now,
+      log,
+      maxRegistrations: 4,
+    });
+    const real = await register(full);
+    expect((await push(full, real.json.token)).status).toBe(201);
+    for (let i = 0; i < 3; i++)
+      await register(full, { deviceToken: `${FCM_TOKEN}-${i}`, applicationServerKey: vapidKeys().publicKey });
+    expect(logs.filter((l) => l.msg === 'relay filling up')).toHaveLength(2); // at half, then at 80 %
+    const late = await register(full, { deviceToken: `${FCM_TOKEN}-late` });
+    expect(late.res.status).toBe(201);
+    expect((await push(full, late.json.token)).status).toBe(201);
+    expect(store.get(real.json.token)).not.toBeNull();
+    expect(store.count()).toBe(4);
+    expect(logs.at(-1)?.msg).toBe('relay full, registrations that never got a push deleted');
+  });
+
+  it('counts the new devices of an IPv6 /48 together, and lets the known ones register again', async () => {
+    let from = '';
+    const app = createRelay({
+      store,
+      providers: { fcm },
+      instances,
+      publicUrl: ORIGIN,
+      limits: { ...DEFAULT_LIMITS, registerPerNetworkPerMinute: 2 },
+      now: () => now,
+      log,
+      clientAddress: () => clientAddress({ forwardedFor: undefined, remote: from, trustProxy: false }),
+    });
+    const as = (address: string, device: string) => {
+      from = address;
+      return register(app, { deviceToken: `${FCM_TOKEN}-${device}` }).then((x) => x.res.status);
+    };
+    expect(await as('2001:db8:1:1::1', 'a')).toBe(201);
+    expect(await as('2001:db8:1:2::1', 'b')).toBe(201);
+    expect(await as('2001:db8:1:3::1', 'c')).toBe(429);
+    expect(await as('2001:db8:1:4::1', 'a')).toBe(201); // already known
+    expect(await as('2001:db8:2:3::1', 'c')).toBe(201); // another network
+    expect(await as('203.0.113.5', 'd')).toBe(201);
+    now += 60_000;
+    expect(await as('2001:db8:1:3::1', 'e')).toBe(201);
   });
 
   it('a delivered push counts as use of the registration', async () => {
@@ -309,7 +360,7 @@ describe('POST /push/:token', () => {
 
   it('rate limits per endpoint, per device and per instance', async () => {
     const app = relay({
-      registerPerMinute: 10,
+      ...DEFAULT_LIMITS,
       pushPerInstancePerMinute: 3,
       pushPerTokenPerMinute: 2,
       pushPerDevicePerMinute: 3,
@@ -330,6 +381,28 @@ describe('POST /push/:token', () => {
     expect(fcm.sent).toHaveLength(4);
     now += 60_000;
     expect((await push(app, a)).status).toBe(201);
+  });
+});
+
+describe('the share of each device in the budget of its instance', () => {
+  it('a few devices that take all they can leave room for the others', async () => {
+    const app = relay({ ...DEFAULT_LIMITS, registerPerMinute: 100, pushPerInstancePerMinute: 60 });
+    const add = async (name: string) =>
+      (await register(app, { deviceToken: `${FCM_TOKEN}-${name}` })).json.token;
+    const greedy = [await add('g1'), await add('g2'), await add('g3')];
+    const others: string[] = [];
+    for (let i = 0; i < 10; i++) others.push(await add(`o${i}`));
+    for (let i = 0; i < 40; i++) for (const t of greedy) await push(app, t);
+    for (const t of others) expect((await push(app, t)).status).toBe(201);
+    // The limit of the instance itself still holds.
+    expect(fcm.sent.length).toBeLessThanOrEqual(60);
+  });
+
+  it('one device alone may use what its own limits allow', async () => {
+    const app = relay();
+    const { json } = await register(app);
+    for (let i = 0; i < DEFAULT_LIMITS.pushPerTokenPerMinute; i++)
+      expect((await push(app, json.token)).status).toBe(201);
   });
 });
 
@@ -359,6 +432,15 @@ describe('instance authentication', () => {
 });
 
 describe('logs', () => {
+  it('are bounded for an address that is refused again and again', async () => {
+    const app = relay();
+    for (let i = 0; i < 200; i++) await push(app, 'nope', { 'x-relay-token': '' });
+    expect(logs).toHaveLength(20);
+    now += 60_000;
+    await push(app, 'nope', { 'x-relay-token': '' });
+    expect(logs).toHaveLength(21);
+  });
+
   it('never carry the device token, the endpoint token, the instance token or the payload', async () => {
     const app = relay();
     const { json } = await register(app);

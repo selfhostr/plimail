@@ -23,6 +23,12 @@ function bucket(address: string): string {
   return prefix64(address) ?? address;
 }
 
+/** The IPv6 /48 around a key of `clientAddress`, or null: one customer may be given 65 536 /64s. */
+export function clientNetwork(address: string): string | null {
+  const m = /^((?:[0-9a-f]{4}:){2}[0-9a-f]{4}):[0-9a-f]{4}::\/64$/.exec(address);
+  return m?.[1] ? `${m[1]}::/48` : null;
+}
+
 /**
  * The key the per-client rate limits count under. Behind a trusted proxy it is the last
  * X-Forwarded-For entry, the one the proxy appended: the entries before it are whatever the client

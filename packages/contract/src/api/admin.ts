@@ -126,7 +126,12 @@ export const BackupPrepareBody = z.object({
   passphrase: z.string().max(BACKUP_PASSPHRASE_MAX).optional(),
 });
 
-export const BackupWarning = z.object({ code: z.string(), message: z.string() });
+export const BackupWarning = z.object({
+  code: z.string(),
+  message: z.string(),
+  /** The people or addresses the message is about, all of them. */
+  items: z.array(z.string()).optional(),
+});
 
 /** One-time download of the archive `prepare` built: `GET /api/admin/backup?token=` within 60 seconds. */
 export const BackupPrepared = z.object({

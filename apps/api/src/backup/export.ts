@@ -31,7 +31,8 @@ export const BACKUP_LOCK_KEY = 0x706c696d;
 /** Another export or restore holds the backup lock. */
 export class BackupJobBusy extends Error {}
 
-export type Warning = { code: string; message: string };
+/** `items`: the people or addresses the message names, for a client that words it itself. */
+export type Warning = { code: string; message: string; items?: string[] };
 
 /** A secret in clear inside the archive's sealed file: text (`s`) or bytes in base64 (`b`). */
 export type SecretValue = { s: string } | { b: string };

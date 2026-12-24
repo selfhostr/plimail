@@ -239,6 +239,8 @@ export const ad: Shape<typeof fr> = {
     reload: "Ricarica l'applicazione",
     signIn: 'Accedi di nuovo',
 
+    named: (text: string, names: string, more: number) =>
+      `${text}: ${names}${more > 0 ? ` e altri ${more}` : ''}.`,
     kinds: {
       users: 'Utenti',
       system: 'Impostazioni',
@@ -246,6 +248,8 @@ export const ad: Shape<typeof fr> = {
       accounts: 'Account di posta',
       rules: 'Regole',
       calendars: 'Calendari',
+      events: 'Eventi',
+      shares: 'Condivisioni dei calendari',
       contacts: 'Contatti',
       pgp: 'Chiavi PGP',
       scheduled: 'Invii programmati',
@@ -258,6 +262,24 @@ export const ad: Shape<typeof fr> = {
         'Alcuni valori non si decifrano con la chiave di questa istanza: sono stati lasciati da parte.',
       passkeys_excluded: 'Le passkey non vengono mai salvate nel backup: ognuno dovrà registrarne di nuove.',
       signed_out: 'Dopo il ripristino verrai disconnesso.',
+      goes_back:
+        'Tutto torna al giorno del backup: password, autenticazione a due fattori, amministratori, regole, inoltri e condivisioni. Torna anche ciò che è stato modificato o rimosso da allora.',
+      goes_back_no_secrets:
+        'Tutto tranne le password torna al giorno del backup: amministratori, regole, inoltri e condivisioni. Torna anche ciò che è stato modificato o rimosso da allora.',
+      admins_back:
+        'Saranno amministratori, e oggi non lo sono',
+      users_back:
+        'Tornano, anche se il loro account qui non esiste più',
+      passwords_back:
+        'La loro password del giorno del backup funziona di nuovo, quella attuale no',
+      two_factor_off:
+        'Non avranno più l’autenticazione a due fattori',
+      recovery_back:
+        'Il loro indirizzo di recupero torna quello del backup',
+      forwards_back:
+        'Alcune regole inoltreranno di nuovo la posta',
+      sensitive_settings:
+        'Cambiano impostazioni di sicurezza di questo server (registrazione, accesso, SSO, email di sistema, assistente): controllale dopo il ripristino.',
       scheduled_paused:
         'Gli invii programmati tornano in pausa: alcuni potrebbero essere già partiti. Ognuno sceglie quali inviare ancora.',
       other_version: 'Questo backup proviene da un’altra versione di Plimail.',

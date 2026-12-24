@@ -82,19 +82,65 @@ function Confirm({ kind, until }: { kind: string; until: string | null }) {
 
 // ── 2. Download ─────────────────────────────────────────────────────────────
 
+/**
+ * What an admin knows by name, from the record kinds of an archive and the tables of the server. The other parts
+ * (aliases, group members, attachment chunks...) go with these and are not listed.
+ */
+const KINDS: Record<string, string> = {
+  user: 'users',
+  account: 'accounts',
+  email_accounts: 'accounts',
+  rule: 'rules',
+  inbox_rules: 'rules',
+  systemSetting: 'system',
+  system_settings: 'system',
+  signature: 'signatures',
+  calendar: 'calendars',
+  calendarEvent: 'events',
+  calendar_events: 'events',
+  calendarShare: 'shares',
+  calendar_shares: 'shares',
+  contact: 'contacts',
+  pgpKey: 'pgp',
+  pgp_keys: 'pgp',
+  scheduledMessage: 'scheduled',
+  scheduled_messages: 'scheduled',
+  snoozedMessage: 'snoozed',
+  snoozed_messages: 'snoozed',
+};
+const kindLabel = (kind: string): string | undefined => b.kinds[KINDS[kind] ?? kind];
+
+/** The counts with a name, as [label, number]; none at zero. */
+const labelled = (counts: Record<string, number>): [string, number][] =>
+  Object.entries(counts).flatMap(([kind, n]) => {
+    const label = kindLabel(kind);
+    return label && n > 0 ? [[label, n]] : [];
+  });
+
 /** « Utilisateurs 3, Comptes mail 5 ». */
-function countsText(counts: Record<string, number>): string {
-  return Object.entries(counts)
-    .map(([kind, n]) => `${b.kinds[kind] ?? kind} ${n}`)
+const countsText = (counts: Record<string, number>): string =>
+  labelled(counts)
+    .map(([label, n]) => `${label} ${n}`)
     .join(', ');
+
+/** As many names as a warning spells out; the rest is counted. */
+const NAMED_MAX = 20;
+
+type Warning = RestorePlan['warnings'][number];
+
+function warningText(w: Warning): string {
+  const text = b.warnings[w.code];
+  if (!text) return w.message;
+  if (!w.items?.length) return text;
+  return b.named(text, w.items.slice(0, NAMED_MAX).join(', '), w.items.length - NAMED_MAX);
 }
 
-function Warnings({ list }: { list: readonly { code: string; message: string }[] }) {
+function Warnings({ list }: { list: readonly Warning[] }) {
   if (list.length === 0) return null;
   return (
     <ul className={s.warnings}>
       {list.map((w) => (
-        <li key={w.code}>{b.warnings[w.code] ?? w.message}</li>
+        <li key={w.code}>{warningText(w)}</li>
       ))}
     </ul>
   );
@@ -177,13 +223,13 @@ function Export() {
 // ── 3. Restore ──────────────────────────────────────────────────────────────
 
 function Counts({ counts, empty }: { counts: Record<string, number>; empty: string }) {
-  const rows = Object.entries(counts).filter(([, n]) => n > 0);
+  const rows = labelled(counts);
   if (rows.length === 0) return <Note>{empty}</Note>;
   return (
     <List label={b.toRestore}>
-      {rows.map(([kind, n]) => (
-        <li key={kind}>
-          <Row label={b.kinds[kind] ?? kind}>
+      {rows.map(([label, n]) => (
+        <li key={label}>
+          <Row label={label}>
             <span>{n}</span>
           </Row>
         </li>
@@ -232,9 +278,10 @@ function Restore() {
     setRunning(true);
     setDialogError(null);
     try {
-      const done = await executeRestore(file, pass, plan, (kind, rows) =>
-        setProgress(b.progress(b.kinds[kind] ?? kind, rows)),
-      );
+      const done = await executeRestore(file, pass, plan, (kind, rows) => {
+        const label = kindLabel(kind);
+        if (label) setProgress(b.progress(label, rows));
+      });
       setAsking(false);
       setPlan(null);
       setResult(done);
@@ -246,8 +293,8 @@ function Restore() {
     }
   };
 
-  const existing = plan ? Object.values(plan.existing).reduce((n, x) => n + x, 0) : 0;
-  const others = plan?.existing.users ?? 0;
+  // The admin who restores is one of them.
+  const others = plan?.needsWipeConfirm ? Math.max(1, (plan.existing.users ?? 0) - 1) : 0;
   return (
     <>
       <form className={s.rows} onSubmit={analyse} aria-label={b.restoreTitle}>

@@ -419,9 +419,13 @@ Two calls, the same file each time:
 1. **Dry run** (`dryRun=1`): every check, nothing written. `200` plan: `{ "dryRun": true, "mode": "replace",
    "backupId", "createdAt", "app", "includesSecrets", "counts": { <kind>: n }, "existing": { <table>: n },
    "needsWipeConfirm", "alreadyRestored", "staysSignedIn", "warnings": [{ "code", "message" }], "planHash" }`.
-   Warning codes: `no_secrets`, `passkeys_excluded`, `signed_out` (no admin of the same username in the
+   A warning may carry `items`, the people or addresses it is about. What the restore turns back to the day of the
+   backup is named: `goes_back` or `goes_back_no_secrets` (always, unless `alreadyRestored`), `admins_back`
+   (administrators in the backup, not today), `users_back` (accounts deleted since; not on a server with one user),
+   `passwords_back`, `two_factor_off`, `recovery_back` (a password, two-factor or recovery address that differs),
+   `forwards_back` (`user: address` of the mail rules that forward again). Other codes: `no_secrets`, `passkeys_excluded`, `signed_out` (no admin of the same username in the
    backup: the restoring admin is signed out after), `sensitive_settings` (the restore changes a sign-in or
-   connection setting, the custom CSS or the system email, or brings single sign-on providers or instance
+   connection setting, the custom CSS, the system email or the assistant's account, or brings single sign-on providers or instance
    keys; the message names them), `scheduled_paused` (the backup holds scheduled messages: they come back
    paused), `other_version`.
 2. **Execution** (`planHash` of the dry run): `200` `application/x-ndjson`, one progress line per record kind
@@ -457,7 +461,8 @@ Execution, `replace`:
   was: one may have been sent or deleted since the backup, or still leave from the server the backup comes from.
   Nothing is sent until its owner says so, with a confirmation (`409 confirm_restored`, mail-send.md).
 - Idempotent: the setting `backup_restored` keeps `{ backupId, fingerprint, at }`. The same backup sent again
-  while nothing changed answers `alreadyRestored: true` and writes nothing.
+  while nothing changed answers `alreadyRestored: true` and writes nothing. What counts as a change: the number of
+  rows of each table, the users with their password, two-factor, rights and recovery address, and the settings.
 - The WebSockets of every previous user are closed.
 - Around the write: the scheduled sender stops, the mail connections of the previous users close; after the
   commit (or a failure) they start again, for the restored users. No process restart.

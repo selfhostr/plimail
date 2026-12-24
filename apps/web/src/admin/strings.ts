@@ -240,6 +240,8 @@ export const ad = defineStrings('admin.strings.ad', {
     reload: "Recharger l'application",
     signIn: 'Se reconnecter',
 
+    named: (text: string, names: string, more: number) =>
+      `${text} : ${names}${more > 0 ? ` et ${more} autre${more > 1 ? 's' : ''}` : ''}.`,
     kinds: {
       users: 'Utilisateurs',
       system: 'Réglages',
@@ -247,6 +249,8 @@ export const ad = defineStrings('admin.strings.ad', {
       accounts: 'Comptes mail',
       rules: 'Règles',
       calendars: 'Agendas',
+      events: 'Événements',
+      shares: 'Partages d’agenda',
       contacts: 'Contacts',
       pgp: 'Clés PGP',
       scheduled: 'Envois programmés',
@@ -260,6 +264,24 @@ export const ad = defineStrings('admin.strings.ad', {
       passkeys_excluded:
         "Les clés d'accès ne sont jamais sauvegardées : chacun devra en enregistrer de nouvelles.",
       signed_out: 'Vous serez déconnecté après la restauration.',
+      goes_back:
+        'Tout revient au jour de la sauvegarde : mots de passe, double authentification, administrateurs, règles, transferts et partages. Ce qui a été changé ou supprimé depuis revient aussi.',
+      goes_back_no_secrets:
+        'Tout sauf les mots de passe revient au jour de la sauvegarde : administrateurs, règles, transferts et partages. Ce qui a été changé ou supprimé depuis revient aussi.',
+      admins_back:
+        'Seront administrateurs, et ne le sont pas aujourd’hui',
+      users_back:
+        'Reviennent, alors que leur compte n’existe plus ici',
+      passwords_back:
+        'Leur mot de passe du jour de la sauvegarde remarche, l’actuel ne marche plus',
+      two_factor_off:
+        'N’auront plus la double authentification',
+      recovery_back:
+        'Leur adresse de secours redevient celle de la sauvegarde',
+      forwards_back:
+        'Des règles transféreront de nouveau le courrier',
+      sensitive_settings:
+        'Des réglages de sécurité de ce serveur changent (inscription, connexion, SSO, e-mail système, assistant) : vérifiez-les après la restauration.',
       scheduled_paused:
         'Les envois programmés reviennent en pause : certains sont peut-être déjà partis. Chacun choisit ceux qui partent encore.',
       other_version: "Cette sauvegarde vient d'une autre version de Plimail.",

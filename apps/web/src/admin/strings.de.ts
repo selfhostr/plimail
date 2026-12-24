@@ -241,6 +241,8 @@ export const ad: Shape<typeof fr> = {
     reload: 'Anwendung neu laden',
     signIn: 'Erneut anmelden',
 
+    named: (text: string, names: string, more: number) =>
+      `${text}: ${names}${more > 0 ? ` und ${more} weitere` : ''}.`,
     kinds: {
       users: 'Benutzer',
       system: 'Einstellungen',
@@ -248,6 +250,8 @@ export const ad: Shape<typeof fr> = {
       accounts: 'E-Mail-Konten',
       rules: 'Regeln',
       calendars: 'Kalender',
+      events: 'Termine',
+      shares: 'Kalenderfreigaben',
       contacts: 'Kontakte',
       pgp: 'PGP-Schlüssel',
       scheduled: 'Geplante Sendungen',
@@ -260,6 +264,24 @@ export const ad: Shape<typeof fr> = {
         'Einige Werte lassen sich mit dem Schlüssel dieser Instanz nicht entschlüsseln: Sie wurden ausgelassen.',
       passkeys_excluded: 'Passkeys werden nie gesichert: Alle müssen neue registrieren.',
       signed_out: 'Sie werden nach der Wiederherstellung abgemeldet.',
+      goes_back:
+        'Alles geht auf den Tag der Sicherung zurück: Passwörter, Zwei-Faktor, Administratoren, Regeln, Weiterleitungen und Freigaben. Was seither geändert oder entfernt wurde, kommt ebenfalls zurück.',
+      goes_back_no_secrets:
+        'Alles ausser den Passwörtern geht auf den Tag der Sicherung zurück: Administratoren, Regeln, Weiterleitungen und Freigaben. Was seither geändert oder entfernt wurde, kommt ebenfalls zurück.',
+      admins_back:
+        'Werden Administratoren und sind es heute nicht',
+      users_back:
+        'Kommen zurück, obwohl ihr Konto hier nicht mehr existiert',
+      passwords_back:
+        'Ihr Passwort vom Tag der Sicherung gilt wieder, das aktuelle nicht mehr',
+      two_factor_off:
+        'Haben keine Zwei-Faktor-Authentifizierung mehr',
+      recovery_back:
+        'Ihre Wiederherstellungsadresse ist wieder die der Sicherung',
+      forwards_back:
+        'Regeln leiten E-Mails wieder weiter',
+      sensitive_settings:
+        'Sicherheitseinstellungen dieses Servers ändern sich (Registrierung, Anmeldung, SSO, System-E-Mail, Assistent): Prüfen Sie sie nach der Wiederherstellung.',
       scheduled_paused:
         'Geplante E-Mails kommen pausiert zurück: Einige wurden vielleicht schon gesendet. Jede Person entscheidet, welche noch gesendet werden.',
       other_version: 'Dieses Backup stammt aus einer anderen Version von Plimail.',

@@ -236,6 +236,8 @@ export const ad: Shape<typeof fr> = {
     reload: 'Reload the app',
     signIn: 'Sign in again',
 
+    named: (text: string, names: string, more: number) =>
+      `${text}: ${names}${more > 0 ? ` and ${more} more` : ''}.`,
     kinds: {
       users: 'Users',
       system: 'Settings',
@@ -243,6 +245,8 @@ export const ad: Shape<typeof fr> = {
       accounts: 'Mail accounts',
       rules: 'Rules',
       calendars: 'Calendars',
+      events: 'Events',
+      shares: 'Calendar shares',
       contacts: 'Contacts',
       pgp: 'PGP keys',
       scheduled: 'Scheduled sends',
@@ -254,6 +258,24 @@ export const ad: Shape<typeof fr> = {
       undecryptable_secrets: 'Some values cannot be decrypted with this instance’s key: they were left out.',
       passkeys_excluded: 'Passkeys are never backed up: everyone will have to register new ones.',
       signed_out: 'You will be signed out after the restore.',
+      goes_back:
+        'Everything goes back to the day of the backup: passwords, two-factor, administrators, rules, forwards and shares. What was changed or removed since then comes back too.',
+      goes_back_no_secrets:
+        'Everything except passwords goes back to the day of the backup: administrators, rules, forwards and shares. What was changed or removed since then comes back too.',
+      admins_back:
+        'Will be administrators, and are not today',
+      users_back:
+        'Come back, although their account no longer exists here',
+      passwords_back:
+        'Their password from the day of the backup works again, the current one stops working',
+      two_factor_off:
+        'Will no longer have two-factor authentication',
+      recovery_back:
+        'Their recovery address goes back to the one in the backup',
+      forwards_back:
+        'Rules will forward mail again',
+      sensitive_settings:
+        'Security settings of this server change (sign-up, sign-in, SSO, system email, assistant): check them after the restore.',
       scheduled_paused:
         'Scheduled sends come back paused: some may already have been sent. Each person chooses which ones still go out.',
       other_version: 'This backup comes from another version of Plimail.',

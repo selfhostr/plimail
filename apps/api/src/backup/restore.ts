@@ -290,12 +290,29 @@ export type RestoreMarker = { backupId: string; fingerprint: string; at: string 
 
 export type InstanceState = {
   counts: Record<string, number>;
-  users: Array<{ id: string; username: string; is_admin: boolean }>;
+  users: Array<{
+    id: string;
+    username: string;
+    is_admin: boolean;
+    password_hash: string | null;
+    totp_enabled: boolean;
+    recovery_email: string | null;
+  }>;
+  /** The addresses active mail rules forward to, by rule id. */
+  forwards: Map<string, string[]>;
   marker: RestoreMarker | null;
   /** The system settings (the restore marker aside): the plan warns about the sensitive ones it changes. */
   settings: Record<string, string>;
   fingerprint: string;
 };
+
+/** The addresses an inbox rule forwards mail to; none while it is off. */
+function forwardsOf(rule: { enabled?: unknown; actions?: unknown }): string[] {
+  if (rule.enabled === false || !Array.isArray(rule.actions)) return [];
+  return rule.actions.flatMap((a: { type?: unknown; value?: unknown } | null) =>
+    a?.type === 'forward' && typeof a.value === 'string' && a.value.trim() ? [a.value.trim()] : [],
+  );
+}
 
 /** What a restore would replace, and a hash of it: the plan hash changes when any of it does. */
 export async function instanceState(db: Database): Promise<InstanceState> {
@@ -307,7 +324,14 @@ export async function instanceState(db: Database): Promise<InstanceState> {
     }>`SELECT count(*) AS n FROM ${sql.table(r.table)}${where}`.execute(db);
     counts[r.table] = Number(rows[0]?.n ?? 0);
   }
-  const users = await db.selectFrom('users').select(['id', 'username', 'is_admin']).orderBy('id').execute();
+  // Also what a restore turns back for each person: a password changed since the dry run changes the plan.
+  const users = await db
+    .selectFrom('users')
+    .select(['id', 'username', 'is_admin', 'password_hash', 'totp_enabled', 'recovery_email'])
+    .orderBy('id')
+    .execute();
+  const rules = await db.selectFrom('inbox_rules').select(['id', 'enabled', 'actions']).execute();
+  const forwards = new Map(rules.map((x) => [x.id, forwardsOf(x)]));
   const markerRow = await db
     .selectFrom('system_settings')
     .select('value')
@@ -327,7 +351,7 @@ export async function instanceState(db: Database): Promise<InstanceState> {
     .execute();
   const settings = Object.fromEntries(settingRows.map((r) => [r.key, r.value]));
   const fingerprint = sha256Hex(JSON.stringify({ counts, users, settings }));
-  return { counts, users, marker, settings, fingerprint };
+  return { counts, users, forwards, marker, settings, fingerprint };
 }
 
 export type RestorePlan = {
@@ -359,6 +383,7 @@ const SENSITIVE_SETTINGS = [
   'allow_nonstandard_ports',
   'api_tokens_enabled',
   'custom_css',
+  'ai_instance',
   SYSTEM_EMAIL_KEY,
 ];
 
@@ -379,6 +404,76 @@ function sensitiveChanges(backup: ParsedBackup, state: InstanceState): string[] 
   return out;
 }
 
+/** As many names as a warning's sentence holds; its `items` has them all. */
+const NAMED_MAX = 20;
+const named = (items: string[]) =>
+  items.length > NAMED_MAX
+    ? `${items.slice(0, NAMED_MAX).join(', ')} and ${items.length - NAMED_MAX} more`
+    : items.join(', ');
+
+/** What the restore turns back to the day of the backup, person by person: nothing of it may come as a surprise. */
+function comesBack(backup: ParsedBackup, state: InstanceState): Warning[] {
+  const byId = new Map(state.users.map((u) => [u.id, u]));
+  const byName = new Map(state.users.map((u) => [u.username.toLowerCase(), u]));
+  const nowOf = (row: Row) => byId.get(String(row.id)) ?? byName.get(String(row.username).toLowerCase());
+  const secretOf = (v: unknown): string | null => {
+    const id = (v as { $secret?: unknown } | null | undefined)?.$secret;
+    const secret = typeof id === 'string' ? backup.secrets.get(id) : undefined;
+    return secret && 's' in secret ? secret.s : null;
+  };
+  const users: string[] = [];
+  const admins: string[] = [];
+  const passwords: string[] = [];
+  const twoFactorOff: string[] = [];
+  const recovery: string[] = [];
+  const names = new Map<string, string>();
+  for (const row of backup.records.get('user') ?? []) {
+    const name = String(row.username);
+    names.set(String(row.id), name);
+    const now = nowOf(row);
+    if (row.is_admin === true && !now?.is_admin) admins.push(name);
+    if (!now) {
+      users.push(name);
+      continue;
+    }
+    if ((row.recovery_email ?? null) !== now.recovery_email) recovery.push(name);
+    // Without secrets everyone loses both: `no_secrets` says it.
+    if (!backup.includesSecrets) continue;
+    if (secretOf(row.password_hash) !== now.password_hash) passwords.push(name);
+    if (now.totp_enabled && !(row.totp_enabled && row.totp_secret)) twoFactorOff.push(name);
+  }
+  const forwards: string[] = [];
+  for (const row of backup.records.get('rule') ?? []) {
+    const active = new Set(state.forwards.get(String(row.id)) ?? []);
+    for (const to of forwardsOf(row)) {
+      if (!active.has(to)) forwards.push(`${names.get(String(row.user_id)) ?? '?'}: ${to}`);
+    }
+  }
+  const day = backup.manifest.createdAt;
+  const out: Warning[] = [
+    backup.includesSecrets
+      ? {
+          code: 'goes_back',
+          message: `Everything goes back to ${day}: passwords, two-factor, administrators, mail rules, forwards and shares. What was changed or removed since then comes back.`,
+        }
+      : {
+          code: 'goes_back_no_secrets',
+          message: `Everything but the passwords goes back to ${day}: administrators, mail rules, forwards and shares. What was changed or removed since then comes back.`,
+        },
+  ];
+  const add = (code: string, sentence: string, items: string[]) => {
+    if (items.length) out.push({ code, message: `${sentence}: ${named(items)}.`, items });
+  };
+  add('admins_back', 'Will be administrators, and are not today', admins);
+  // On a server just installed everyone is missing: that is what the restore is for.
+  if (state.users.length > 1) add('users_back', 'Accounts this server no longer has come back', users);
+  add('passwords_back', 'The password of the day of the backup works again, not the present one', passwords);
+  add('two_factor_off', 'Two-factor will be off', twoFactorOff);
+  add('recovery_back', 'The recovery address goes back to the one of the backup', recovery);
+  add('forwards_back', 'Mail rules will forward mail again', forwards);
+  return out;
+}
+
 export const planHashOf = (backup: ParsedBackup, state: InstanceState) =>
   sha256Hex(`${backup.fileSha256}:replace:${state.fingerprint}:${state.marker?.backupId ?? ''}`);
 
@@ -396,9 +491,11 @@ export function planRestore(
   admin: { id: string; username: string },
   appVersion: string,
 ): RestorePlan {
+  const alreadyRestored =
+    state.marker?.backupId === backup.manifest.backupId && state.marker.fingerprint === state.fingerprint;
   const existing = Object.fromEntries(Object.entries(state.counts).filter(([, n]) => n > 0));
   const staysSignedIn = Boolean(restoredAdmin(backup, admin.username));
-  const warnings: Warning[] = [];
+  const warnings: Warning[] = alreadyRestored ? [] : comesBack(backup, state);
   if (!backup.includesSecrets) {
     warnings.push({
       code: 'no_secrets',
@@ -424,7 +521,7 @@ export function planRestore(
     });
   }
   const scheduled = backup.counts.scheduledMessage ?? 0;
-  if (scheduled > 0) {
+  if (scheduled > 0 && !alreadyRestored) {
     warnings.push({
       code: 'scheduled_paused',
       message: `Scheduled messages come back paused (${scheduled}): some may have been sent since the backup. Each person decides which ones still leave.`,
@@ -446,8 +543,7 @@ export function planRestore(
     counts: backup.counts,
     existing,
     needsWipeConfirm: state.users.some((u) => u.id !== admin.id),
-    alreadyRestored:
-      state.marker?.backupId === backup.manifest.backupId && state.marker.fingerprint === state.fingerprint,
+    alreadyRestored,
     staysSignedIn,
     warnings,
     planHash: planHashOf(backup, state),

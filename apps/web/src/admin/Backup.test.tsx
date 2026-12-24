@@ -114,6 +114,10 @@ describe('admin: backup, restore', () => {
     });
     expect(adminMock.restoreCalls[0]?.bytes).toBe(4);
     expect(screen.getByText('Vous restez connecté.')).toBeTruthy();
+    // Who gets a right back, by name; the data in words, its inner parts left out.
+    expect(screen.getByText('Seront administrateurs, et ne le sont pas aujourd’hui : bob.')).toBeTruthy();
+    expect(screen.getAllByText('Comptes mail')).toHaveLength(2);
+    expect(screen.queryByText(/accountAlias|account_aliases|email_accounts/)).toBeNull();
     expect(screen.getByText(/Les clés d'accès ne sont jamais sauvegardées/)).toBeTruthy();
   });
 
@@ -132,7 +136,7 @@ describe('admin: backup, restore', () => {
     await screen.findByText('Ce que la restauration fera');
     await user.click(screen.getByRole('button', { name: 'Restaurer…' }));
     const d = await screen.findByRole('alertdialog', { name: "Remplacer toute l'instance ?" });
-    expect(within(d).getByText(/dont 7 autres utilisateurs/)).toBeTruthy();
+    expect(within(d).getByText(/dont 6 autres utilisateurs/)).toBeTruthy();
     const go = within(d).getByRole('button', { name: 'Remplacer et restaurer' });
     expect(go.hasAttribute('disabled') || go.getAttribute('aria-disabled') === 'true').toBe(true);
     await user.type(within(d).getByLabelText('Tapez « RESTAURER » pour confirmer'), 'restaurer');

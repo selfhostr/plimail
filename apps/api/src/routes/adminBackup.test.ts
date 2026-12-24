@@ -392,6 +392,59 @@ describe('admin backup round trip', () => {
     expect(asked).toMatchObject({ status: 409, body: { code: 'confirm_restored' } });
   });
 
+  it('says before the restore what an older backup brings back, by name', async () => {
+    const ids = await seed(a, KEY_A);
+    const A = instance(a, KEY_A);
+    const br = await confirmed(A, ids.admin, 'rox');
+    const bob = await addUser(a, 'bob', true);
+    await addUser(a, 'gone', false);
+    await a.pool.query(
+      `UPDATE inbox_rules SET actions = '[{"type":"forward","value":"out@example.net"}]' WHERE user_id = $1`,
+      [ids.alice],
+    );
+    const file = await backupOf(br);
+    const warningsOf = async () => {
+      const plan = await jsonOf(await restore(br, file, 'dryRun=1'));
+      const list = plan.warnings as Array<{ code: string; message: string; items?: string[] }>;
+      return { plan, codes: list.map((w) => w.code), of: (code: string) => list.find((w) => w.code === code) };
+    };
+    // Nothing changed since: only the date is worth saying.
+    const same = await warningsOf();
+    expect(same.codes).toContain('goes_back');
+    expect(same.codes.filter((c) => /_(?:back|off)$/.test(c) && c !== 'goes_back')).toEqual([]);
+
+    await a.pool.query('UPDATE users SET is_admin = false WHERE id = $1', [bob]);
+    await a.pool.query(`DELETE FROM users WHERE username = 'gone'`);
+    await a.pool.query(`UPDATE users SET password_hash = 'new-hash', recovery_email = NULL WHERE id = $1`, [
+      ids.alice,
+    ]);
+    await a.pool.query('UPDATE users SET totp_enabled = true WHERE id = $1', [ids.admin]);
+    await a.pool.query('UPDATE inbox_rules SET enabled = false');
+    const later = await warningsOf();
+    // The plan of before the changes no longer runs.
+    expect(later.plan.planHash).not.toBe(same.plan.planHash);
+    expect(later.of('admins_back')?.items).toEqual(['bob']);
+    expect(later.of('users_back')?.items).toEqual(['gone']);
+    expect(later.of('passwords_back')?.items).toEqual(['alice']);
+    expect(later.of('two_factor_off')?.items).toEqual(['rox']);
+    expect(later.of('recovery_back')?.items).toEqual(['alice']);
+    expect(later.of('forwards_back')?.items).toEqual(['alice: out@example.net']);
+    expect(later.of('admins_back')?.message).toContain('bob');
+    expect(JSON.stringify(later.plan)).not.toContain(adminHash);
+
+    // Restored: the same file has nothing left to bring back, until a password changes again.
+    const run = await restore(br, file, `planHash=${later.plan.planHash}&confirm=wipe`);
+    expect(run.status).toBe(200);
+    await run.text();
+    const done = await warningsOf();
+    expect(done.plan.alreadyRestored).toBe(true);
+    expect(done.codes).not.toContain('goes_back');
+    await a.pool.query(`UPDATE users SET password_hash = 'newer-hash' WHERE username = 'alice'`);
+    const again = await warningsOf();
+    expect(again.plan.alreadyRestored).toBe(false);
+    expect(again.of('passwords_back')?.items).toEqual(['alice']);
+  });
+
   it('without secrets: no password leaves, accounts ask for theirs again', async () => {
     const A = instance(a, KEY_A);
     const ids = await seed(a, KEY_A);

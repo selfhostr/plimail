@@ -83,10 +83,10 @@ const json = (status: number, body: unknown = {}) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 /** A store holding the copy of user A's session: a user, an account list. */
-function storeOf(userId: string, accounts: unknown): KV {
+function storeOf(userId: string, accounts: unknown, updatedAt = Date.now()): KV {
   const rows = [
-    { queryKey: ['accounts.list'], data: accounts, updatedAt: 1, userId },
-    { queryKey: ['auth.me'], data: { user: { id: userId } }, updatedAt: 1, userId },
+    { queryKey: ['accounts.list'], data: accounts, updatedAt, userId },
+    { queryKey: ['auth.me'], data: { user: { id: userId } }, updatedAt, userId },
   ];
   return {
     get: async () => undefined,
@@ -171,5 +171,18 @@ test('offline, nothing is asked: the stored copy is what starts the app', async 
   expect(urls).toEqual([]);
   await prepareOffline(qc, storeOf('u1', [{ id: 'stored' }]));
   expect(qc.getQueryData(['accounts.list'])).toEqual([{ id: 'stored' }]);
+  setOnline(true);
+});
+
+test('offline, a copy older than any session is not opened, and not erased either', async () => {
+  localStorage.setItem('plimail-offline-user', 'u1');
+  setOnline(false);
+  const qc = new QueryClient();
+  const kv = storeOf('u1', [{ id: 'stored' }], Date.now() - 8 * 86_400_000);
+  const cleared = vi.spyOn(kv, 'clear');
+  await prepareOffline(qc, kv);
+  expect(qc.getQueryData(['accounts.list'])).toBeUndefined();
+  expect(cleared).not.toHaveBeenCalled();
+  expect(localStorage.getItem('plimail-offline-user')).toBe('u1');
   setOnline(true);
 });

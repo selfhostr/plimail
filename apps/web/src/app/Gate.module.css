@@ -14,6 +14,11 @@
   inset: 0;
 }
 
-:global(html[data-locked]) body > :not(.lock) {
+:global(html[data-locked]) body > :not(.lock, :has([data-over-lock])) {
   display: none !important;
+}
+
+/* The question of a sign-out asked from the lock screen (screens/auth/LeaveDialog.tsx): later in <body>, so above. */
+:global(html[data-locked]) body > :has([data-over-lock]) {
+  z-index: 2147483647 !important;
 }

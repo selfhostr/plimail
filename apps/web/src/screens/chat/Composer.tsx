@@ -9,6 +9,7 @@ import {
   type ChatMember,
 } from '@plimail/contract';
 import { Button, cx, IconClose } from '@plimail/ui';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   type ClipboardEvent,
   type DragEvent,
@@ -19,6 +20,9 @@ import {
   useRef,
   useState,
 } from 'react';
+import type { Me } from '../../app/api.ts';
+import { chatDraftsKey } from '../../app/storedKeys.ts';
+import { registerUnsaved } from '../../app/unsaved.ts';
 import { errorMessage, isAvailable, isConfigured, useAiRun, useAiSettings } from '../ai/queries.ts';
 import { ta } from '../ai/strings.ts';
 import { formatSize } from '../compose/draft.ts';
@@ -48,6 +52,47 @@ const drafts = new Map<string, string>();
 const carried = new Set<string>();
 /** The title of a post being written, kept the same way. */
 const titleDrafts = new Map<string, string>();
+
+type KeptDrafts = { texts?: [string, string][]; titles?: [string, string][] };
+
+const written = (m: Map<string, string>) => [...m].filter(([, text]) => text.trim() !== '');
+
+// The server never has these. A sign-out asks before they are lost; a session that died keeps them for the next
+// sign-in of the same user (app/leave.ts).
+registerUnsaved({
+  atRisk: () => written(drafts).length + written(titleDrafts).length > 0,
+  keep: (user) => {
+    try {
+      // Another tab may have kept its own.
+      const before = JSON.parse(localStorage.getItem(chatDraftsKey(user)) ?? '{}') as KeptDrafts;
+      const kept = {
+        at: Date.now(),
+        texts: [...(before.texts ?? []), ...written(drafts)],
+        titles: [...(before.titles ?? []), ...written(titleDrafts)],
+      };
+      localStorage.setItem(chatDraftsKey(user), JSON.stringify(kept));
+      return true;
+    } catch {
+      // Storage full or blocked.
+      return false;
+    }
+  },
+});
+
+/** Takes back what a dead session kept, once: from then on this page holds it. */
+function takeKept(user: string | undefined) {
+  if (!user) return;
+  try {
+    const raw = localStorage.getItem(chatDraftsKey(user));
+    if (!raw) return;
+    localStorage.removeItem(chatDraftsKey(user));
+    const kept = JSON.parse(raw) as KeptDrafts;
+    for (const [key, text] of kept.texts ?? []) if (!drafts.get(key)) drafts.set(key, text);
+    for (const [key, title] of kept.titles ?? []) if (!titleDrafts.get(key)) titleDrafts.set(key, title);
+  } catch {
+    // Not readable: there is nothing to take back.
+  }
+}
 
 /** Writes a draft into a conversation that is not open: its composer shows it, focused, when it opens. */
 export function carryDraft(conversationId: string, text: string) {
@@ -92,7 +137,11 @@ export function Composer(props: {
   bots?: ComposerBots | undefined;
 }) {
   const draftKey = props.parentId ? `${props.conversationId}:${props.parentId}` : props.conversationId;
-  const [text, setTextState] = useState(() => drafts.get(draftKey) ?? '');
+  const queryClient = useQueryClient();
+  const [text, setTextState] = useState(() => {
+    takeKept(queryClient.getQueryData<{ user: Me }>(['auth.me'])?.user.id);
+    return drafts.get(draftKey) ?? '';
+  });
   const [title, setTitleState] = useState(() => titleDrafts.get(draftKey) ?? '');
   const [inside, setInside] = useState(false);
   const [caret, setCaret] = useState(0);

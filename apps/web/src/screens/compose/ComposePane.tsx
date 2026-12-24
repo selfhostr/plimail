@@ -11,6 +11,7 @@ import { replyIdentity } from '../../accounts/reply.ts';
 import { type Account, api, useAccounts } from '../../app/api.ts';
 import { bodyFullKey, bodyKey, INLINE_IMAGES } from '../../app/bodyRequest.ts';
 import { plainMessage } from '../../app/plain/plain.ts';
+import { registerUnsaved } from '../../app/unsaved.ts';
 import { formatDate } from '../../i18n/core.ts';
 import { usePgpCompose } from '../../pgp/ComposePgp.tsx';
 import { openedDraft, sealedDraftBody, sealedKeepsFiles } from '../../pgp/draft.ts';
@@ -381,6 +382,7 @@ function ComposeLoader({ session }: { session: ComposeSession }) {
       focusBody={session.mode === 'reply' || session.mode === 'replyAll'}
       undoSeconds={undoDelayOf(prefs.data)}
       replyToId={needsMessage && !isDraft ? session.messageId : undefined}
+      cameBack={!!session.restore}
     />
   );
 }
@@ -492,6 +494,8 @@ export function ComposeForm(props: {
   replyToId?: string | undefined;
   /** What it starts with may not be on the server yet: it is saved as typing would. */
   unsaved?: boolean | undefined;
+  /** A message whose send was undone or failed: saved by the next typing, or before the session ends. */
+  cameBack?: boolean | undefined;
 }) {
   const {
     sessionKey,
@@ -506,6 +510,7 @@ export function ComposeForm(props: {
     undoSeconds,
     replyToId,
     unsaved,
+    cameBack,
   } = props;
   const closeSession = useCompose((st) => st.closeCompose);
   const showToast = useCompose((st) => st.showToast);
@@ -535,6 +540,8 @@ export function ComposeForm(props: {
   // The latest content, read by saves and sends that start from timers and key handlers.
   const draftRef = useRef(initial);
   const dirty = useRef(!!unsaved);
+  /** What the server may lack besides a change: a save on its way, a message that came back, files too large for a draft. */
+  const lacking = useRef({ saving: false, cameBack: !!cameBack, files: false });
   const finished = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const localTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -551,12 +558,24 @@ export function ComposeForm(props: {
   const reserved = useRef(0);
   const dragDepth = useRef(0);
 
+  /** Something here would be lost with this browser's copy. */
+  const atRisk = () => {
+    const d = draftRef.current;
+    if (finished.current || (!hasContent(d) && !d.pointer && readers.current.size === 0)) return false;
+    const nowhere = !!d.encrypt && !d.pointer;
+    return (
+      dirty.current || nowhere || readers.current.size > 0 || Object.values(lacking.current).some(Boolean)
+    );
+  };
+
   /** Writes the copy in this browser now. */
   const keepNow = () => {
     clearTimeout(localTimer.current);
     pending.current = false;
-    if (user && !finished.current) keepLocal(user, localId, draftRef.current);
+    if (user && !finished.current) keepLocal(user, localId, draftRef.current, !atRisk());
   };
+  /** For the next sign-in of `owner`. Never a message to be encrypted: nothing of it is written in the clear. */
+  const keep = (owner: string) => !draftRef.current.encrypt && keepLocal(owner, localId, draftRef.current);
   /** The message is done with (sent, scheduled, saved and closed, deleted): its copy here goes with it. */
   const closeCompose = () => {
     finished.current = true;
@@ -592,10 +611,13 @@ export function ComposeForm(props: {
         return true;
       }
       dirty.current = false;
+      lacking.current.saving = true;
       setSave({ kind: 'saving' });
       try {
         const body = sealed && key ? await sealedDraftBody(d, key.armoredPublic) : draftBody(d);
         const res = await api.call(route('mailSend.saveDraft'), { body });
+        const withoutFiles = d.attachments.length > 0 && !(sealed ? sealedKeepsFiles(d) : draftKeepsFiles(d));
+        lacking.current = { saving: false, cameBack: false, files: withoutFiles };
         const pointer =
           res.uid === null
             ? null
@@ -611,14 +633,11 @@ export function ComposeForm(props: {
         // The copy here points at the new server copy, so that one restored replaces it. Once the window is
         // gone, only a copy still kept is brought up to date.
         if (mounted.current || (user && readLocal(user, localId))) keepNow();
-        setSave({
-          kind: 'saved',
-          at: new Date(),
-          withoutFiles: d.attachments.length > 0 && !(sealed ? sealedKeepsFiles(d) : draftKeepsFiles(d)),
-        });
+        setSave({ kind: 'saved', at: new Date(), withoutFiles });
         return true;
       } catch {
         dirty.current = true;
+        lacking.current.saving = false;
         setSave({ kind: 'failed' });
         // Tried again without waiting for more typing; the copy in this browser holds it meanwhile.
         if (mounted.current && !finished.current) {
@@ -711,8 +730,21 @@ export function ComposeForm(props: {
       if (pending.current) keepNow();
     };
     window.addEventListener('pagehide', onHide);
+    // A tab in the background runs its timers late: another one that signs out reads the copy here (app/leave.ts).
+    document.addEventListener('visibilitychange', onHide);
+    const unregister = registerUnsaved({
+      atRisk,
+      save: () => {
+        // A message that came back, or one to be encrypted whose copies in the clear were deleted.
+        if (lacking.current.cameBack || !draftRef.current.pointer) dirty.current = true;
+        return saveNow();
+      },
+      keep,
+    });
     return () => {
       mounted.current = false;
+      unregister();
+      document.removeEventListener('visibilitychange', onHide);
       window.removeEventListener('pagehide', onHide);
       if (pending.current) keepNow();
       release();
@@ -758,7 +790,7 @@ export function ComposeForm(props: {
       const body = pgpc.sign || encrypt ? await pgpc.build(ready, undo, encrypt) : sendBody(ready, undo);
       const res = await api.call(route('mailSend.send'), { body });
       finished.current = true;
-      rememberRecipients(recipientsOf(ready));
+      if (user) rememberRecipients(user, recipientsOf(ready));
       closeCompose();
       soundForSent(queryClient);
       if ('pending' in res && res.pending) {
@@ -788,7 +820,7 @@ export function ComposeForm(props: {
         body: scheduledBody(ready, at, Intl.DateTimeFormat().resolvedOptions().timeZone, crypto.randomUUID()),
       });
       finished.current = true;
-      rememberRecipients(recipientsOf(ready));
+      if (user) rememberRecipients(user, recipientsOf(ready));
       closeCompose();
       showToast({
         text: t.composer.scheduled(
@@ -845,20 +877,33 @@ export function ComposeForm(props: {
   const retryClosed = () => {
     const release = holdLocal(localId);
     let tries = 0;
+    let done = false;
+    let next: ReturnType<typeof setTimeout> | undefined;
     const attempt = () => {
+      clearTimeout(next);
       chain.current = chain.current.then(async () => {
+        if (done) return true;
         try {
           await api.call(route('mailSend.saveDraft'), { body: draftBody(outgoing(draftRef.current)) });
+          done = true;
           if (user) dropLocal(user, localId);
-          release();
         } catch {
-          if (++tries < CLOSED_RETRIES) setTimeout(attempt, SAVE_RETRY_MS);
-          else release();
+          if (++tries < CLOSED_RETRIES) next = setTimeout(attempt, SAVE_RETRY_MS);
         }
-        return true;
+        if (done || tries >= CLOSED_RETRIES) {
+          release();
+          unregister();
+        }
+        return done;
       });
+      return chain.current;
     };
-    setTimeout(attempt, SAVE_RETRY_MS);
+    const unregister = registerUnsaved({
+      atRisk: () => !done,
+      save: attempt,
+      keep,
+    });
+    next = setTimeout(attempt, SAVE_RETRY_MS);
   };
 
   const remove = async () => {

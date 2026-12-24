@@ -67,7 +67,10 @@ export function safeRedirect(target: unknown): string {
 
 export const NOTICES = [
   'expired',
+  'expiredDraft',
+  'expiredLost',
   'lockedOut',
+  'lockedOutDraft',
   'pinForgotten',
   'reset',
   'restored',

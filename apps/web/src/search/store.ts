@@ -2,6 +2,7 @@
 // `auth.patchPreferences`), so they follow the account to every device. Recent searches stay in this browser.
 import { useQueryClient } from '@tanstack/react-query';
 import { useSyncExternalStore } from 'react';
+import { SEARCHES } from '../app/storedKeys.ts';
 import { PREFS_KEY, usePatchPreferences, usePreferencesQuery } from '../settings/prefs.ts';
 
 export type SavedSearch = {
@@ -44,58 +45,63 @@ export function useSavedSearchActions() {
 
 // --- Recent searches, in this browser ---
 
-const KEY = 'plimail.search.recent';
+/** One list per user: the next one of this browser is not shown what the one before looked for. */
+const keyOf = (user: string) => SEARCHES + user;
 const MAX_RECENT = 8;
+const NONE: string[] = [];
 
-function read(): string[] {
+function read(user: string): string[] {
   try {
-    const raw = JSON.parse(localStorage.getItem(KEY) ?? '[]') as unknown;
+    const raw = JSON.parse(localStorage.getItem(keyOf(user)) ?? '[]') as unknown;
     return Array.isArray(raw) ? raw.filter((r): r is string => typeof r === 'string') : [];
   } catch {
     return [];
   }
 }
 
-let recent: string[] = read();
+/** The list as this page has it, for the last user asked about. */
+let recent: { user: string; list: string[] } | null = null;
 const listeners = new Set<() => void>();
 
-function write(next: string[]) {
-  recent = next;
+function recentOf(user: string | undefined): string[] {
+  if (!user) return NONE;
+  if (recent?.user !== user) recent = { user, list: read(user) };
+  return recent.list;
+}
+
+function write(user: string, next: string[]) {
+  recent = { user, list: next };
   try {
-    localStorage.setItem(KEY, JSON.stringify(next));
+    localStorage.setItem(keyOf(user), JSON.stringify(next));
   } catch {
     // Private mode or a full quota: the change holds for this page load.
   }
   for (const l of listeners) l();
 }
 
-export function useRecentSearches(): string[] {
+export function useRecentSearches(user: string | undefined): string[] {
   return useSyncExternalStore(
     (cb) => {
       listeners.add(cb);
       return () => listeners.delete(cb);
     },
-    () => recent,
+    () => recentOf(user),
   );
 }
 
 /** Most recent first, no duplicate, at most eight. */
-export function rememberSearch(q: string) {
+export function rememberSearch(user: string | undefined, q: string) {
   const text = q.trim();
-  if (!text) return;
-  write([text, ...recent.filter((r) => r !== text)].slice(0, MAX_RECENT));
+  if (!text || !user) return;
+  write(user, [text, ...recentOf(user).filter((r) => r !== text)].slice(0, MAX_RECENT));
 }
 
-export function forgetRecent() {
-  write([]);
+export function forgetRecent(user: string | undefined) {
+  if (user) write(user, []);
 }
 
-/** Forgets everything (tests). */
+/** For tests: what a page load does to this module. */
 export function resetSearchStore() {
-  try {
-    localStorage.removeItem(KEY);
-  } catch {
-    // nothing to forget
-  }
-  write([]);
+  recent = null;
+  for (const l of listeners) l();
 }

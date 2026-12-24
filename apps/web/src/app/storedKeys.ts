@@ -1,0 +1,120 @@
+// What this browser keeps in localStorage, and what goes when its user leaves. Everything is personal unless it is
+// listed here as a choice about the device: a key added later is forgotten at sign-out by default.
+
+/** Remembered so that an app opened offline knows whose copy to show before `auth.me` can answer. */
+export const LAST_USER = 'plimail-offline-user';
+
+/** How this device shows the app: nothing about a person, kept from one user to the next. */
+const DEVICE = new Set([
+  'plimail.theme',
+  'plimail.language',
+  'plimail.seenVersion',
+  'plimail.sidebar.width',
+  'plimail.sidebar.compact',
+  'plimail.nav.favorites',
+  'plimail.mail.listWidth',
+  'plimail.mail.readingTheme',
+  'plimail-list-choice',
+  'plimail.compose.size',
+  'plimail.compose.formatBar',
+  'plimail.chat.pushBanner',
+  // By user id, without content: « off » stays off for whoever chose it (settings/notifications/pushChoice.ts).
+  'plimail.push.choices',
+  'plimail.push.failures',
+  // A sign-out the server has not heard of (app/unfinished.ts): nobody's any more, and sent until it has.
+  'plimail-signout-unfinished',
+  // How the last one left, for the other tabs (app/leave.ts).
+  'plimail-left',
+]);
+/** By user id, a date only: asked again at each sign-in, it would be a nuisance (status/RecoveryReminder.tsx). */
+const REMINDER = 'plimail.recoveryReminder.';
+/** The switches of the mock build. */
+const MOCK = 'plimail.mock.';
+
+const COMPOSE = 'plimail.compose.';
+const CHAT_DRAFTS = 'plimail.chat.drafts.';
+export const RECIPIENTS = 'plimail.recipients.';
+export const SEARCHES = 'plimail.searches.';
+/** The keys that name their user, right after the prefix and up to the next dot. */
+const OWNED = [COMPOSE, CHAT_DRAFTS, RECIPIENTS, SEARCHES, 'plimail.notices.'];
+/** The same lists as they were before they were kept per user: nobody's, never read again. */
+const OLD = ['plimail.compose.recents', 'plimail.search.recent'];
+/** The devices are the browser's, the volume given to each person is not (rooms/prefs.ts). */
+const ROOMS = 'plimail.rooms.prefs';
+
+/** How long a message the server never took waits here for its author, once nobody is signed in. */
+export const DRAFT_DAYS = 7;
+
+export const chatDraftsKey = (user: string) => CHAT_DRAFTS + user;
+
+function keys(): string[] {
+  try {
+    return Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i) ?? '').filter(
+      (k) => k !== '' && k !== LAST_USER && !DEVICE.has(k) && !k.startsWith(MOCK) && !k.startsWith(REMINDER),
+    );
+  } catch {
+    return [];
+  }
+}
+
+function ownerOf(key: string): string | null {
+  if (OLD.includes(key)) return null;
+  const prefix = OWNED.find((p) => key.startsWith(p));
+  return prefix ? (key.slice(prefix.length).split('.')[0] ?? null) : null;
+}
+
+function drop(key: string) {
+  try {
+    if (key !== ROOMS) return localStorage.removeItem(key);
+    const { volumes: _, ...devices } = JSON.parse(localStorage.getItem(key) ?? '{}') as { volumes?: unknown };
+    localStorage.setItem(key, JSON.stringify(devices));
+  } catch {
+    try {
+      localStorage.removeItem(key);
+    } catch {
+      // storage blocked: nothing is kept either
+    }
+  }
+}
+
+type Draft = { at?: number; saved?: boolean };
+
+/** The text kept under `key` when the server does not have it (`saved`, written by localDraft.ts); else null. */
+function unsavedDraft(key: string): Draft | null {
+  if (ownerOf(key) === null || !(key.startsWith(COMPOSE) || key.startsWith(CHAT_DRAFTS))) return null;
+  try {
+    const draft = JSON.parse(localStorage.getItem(key) ?? 'null') as Draft | null;
+    return draft && draft.saved !== true ? draft : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The texts of `user` in this browser that the server does not have. */
+export function unsavedKeys(user: string): string[] {
+  return keys().filter((k) => ownerOf(k) === user && unsavedDraft(k));
+}
+
+/** `user` leaves this browser. `stays`: the one it remembers now, when that is someone else. */
+export function forgetKeys(user: string | null, stays: string | null, kept: readonly string[] = []): void {
+  for (const key of keys()) {
+    const owner = ownerOf(key);
+    if (owner === null ? stays === null : owner === user) if (!kept.includes(key)) drop(key);
+  }
+}
+
+/** `me` is signed in: nothing of anyone else stays. `changed`: someone else was remembered here until now. */
+export function forgetOthers(me: string, changed: boolean): void {
+  for (const key of keys()) {
+    const owner = ownerOf(key);
+    if (owner === null ? changed || OLD.includes(key) : owner !== me) drop(key);
+  }
+}
+
+/** A page that starts with nobody signed in: only the texts still waited for stay, and not for ever. */
+export function forgetSignedOut(now = Date.now()): void {
+  for (const key of keys()) {
+    const at = unsavedDraft(key)?.at;
+    if (at === undefined || now - at > DRAFT_DAYS * 86_400_000) drop(key);
+  }
+}

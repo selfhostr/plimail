@@ -7,7 +7,7 @@ import { cx, IconClose, IconSearch } from '@plimail/ui';
 import { useQuery } from '@tanstack/react-query';
 import { lazy, Suspense, useEffect, useEffectEvent, useId, useRef, useState } from 'react';
 import { Button } from 'react-aria-components';
-import { api } from '../app/api.ts';
+import { api, useMe } from '../app/api.ts';
 import s from '../screens/mail/MailScreen.module.css';
 import { shortcutLabel } from '../shortcuts/platform.ts';
 import { t } from '../strings.ts';
@@ -78,7 +78,8 @@ export function SearchBox({
       setText(q);
     }
   }, [q]);
-  const recent = useRecentSearches();
+  const user = useMe().data?.user.id;
+  const recent = useRecentSearches(user);
   const box = useRef<HTMLElement>(null);
   // The advanced search closes on a click elsewhere and on Échap.
   useEffect(() => {
@@ -138,7 +139,7 @@ export function SearchBox({
 
   const commit = (next: string, account: string = acc) => {
     const clean = next.trim();
-    rememberSearch(clean);
+    rememberSearch(user, clean);
     search(clean, account);
   };
 
@@ -259,7 +260,7 @@ export function SearchBox({
                     type="button"
                     className={f.clearRecent}
                     onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => forgetRecent()}
+                    onClick={() => forgetRecent(user)}
                   >
                     {t.search.suggestions.clearRecent}
                   </button>

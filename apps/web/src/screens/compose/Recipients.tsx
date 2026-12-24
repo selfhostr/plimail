@@ -2,7 +2,7 @@
 // (`search.contacts`) and turns what is typed into chips on Enter, `,`, `;` or when it loses focus.
 // What is not an address stays in the field, marked invalid. A chip can be dragged to another row.
 import { route } from '@plimail/client';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type DragEvent, type ReactNode, useContext, useEffect, useId, useRef, useState } from 'react';
 import {
   ComboBox,
@@ -18,6 +18,7 @@ import { t } from '../../strings.ts';
 import s from './Compose.module.css';
 import { addRecipients, parseRecipients, type Recipient } from './draft.ts';
 import { IconChipClose } from './icons.tsx';
+import { composeUser } from './localDraft.ts';
 import { matchRecents, readRecents } from './recents.ts';
 import { tc } from './strings.ts';
 
@@ -99,6 +100,7 @@ export function RecipientRow(props: {
   const [invalid, setInvalid] = useState<string | null>(null);
   const [focused, setFocused] = useState(false);
   const [dropping, setDropping] = useState(false);
+  const user = composeUser(useQueryClient());
   const rowRef = useRef<HTMLDivElement>(null);
   const errorId = useId();
   const typed = text.trim();
@@ -111,7 +113,7 @@ export function RecipientRow(props: {
   });
   const chosen = new Set(value.map((r) => r.email.toLowerCase()));
   // Read on each render: a send from another pane adds to them.
-  const recents = matchRecents(readRecents(), typed).slice(0, typed ? 5 : 8);
+  const recents = matchRecents(readRecents(user), typed).slice(0, typed ? 5 : 8);
   const items = mergeSuggestions(
     recents,
     q.length > 0 && q === typed ? (suggestions.data?.contacts ?? []) : [],

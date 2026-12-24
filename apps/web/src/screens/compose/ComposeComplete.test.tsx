@@ -14,7 +14,7 @@ import { t } from '../../strings.ts';
 import { findFromPicker, pickFrom, sendLater } from '../../test/fromPicker.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 import { CHIP_TYPE } from './Recipients.tsx';
-import { forgetRecents, rememberRecipients } from './recents.ts';
+import { rememberRecipients } from './recents.ts';
 import { currentSession, useCompose } from './store.ts';
 
 const selfhostr = fx.accounts[1];
@@ -61,7 +61,6 @@ beforeEach(() => {
   defaultSenderSelfhostr();
   resetComposeMock();
   localStorage.clear();
-  forgetRecents();
   useCompose.setState({ sessions: [], toast: null });
 });
 afterEach(() => {
@@ -108,7 +107,7 @@ function transfer(files: File[] = [], data: Record<string, string> = {}) {
 
 describe('recipients', () => {
   it('suggests recent recipients first, as you type', async () => {
-    rememberRecipients([{ email: 'claire@atelier.test', name: 'Claire Rochat' }]);
+    rememberRecipients(fx.me.id, [{ email: 'claire@atelier.test', name: 'Claire Rochat' }]);
     const { pane } = await openNew();
     await userEvent.type(within(pane).getByRole('combobox', { name: 'À' }), 'cla');
     const option = await screen.findByRole('option', { name: /Claire Rochat/ });
@@ -123,7 +122,7 @@ describe('recipients', () => {
     await subject('Devis');
     await userEvent.click(within(pane).getByRole('button', { name: /^Envoyer/ }));
     await waitFor(() => expect(composeState.sends).toHaveLength(1));
-    expect(JSON.parse(localStorage.getItem('plimail.compose.recents') ?? '[]')).toEqual([
+    expect(JSON.parse(localStorage.getItem(`plimail.recipients.${fx.me.id}`) ?? '[]')).toEqual([
       { email: 'claire@atelier.test', name: 'Claire' },
     ]);
   });

@@ -27,7 +27,13 @@ export const a: Shape<typeof fr> = {
 
   notice: {
     expired: 'La sessione è scaduta. Accedi di nuovo per riprendere da dove avevi lasciato.',
+    expiredDraft:
+      'La sessione è scaduta. Il testo che il server non aveva ricevuto resta in questo browser: accedi di nuovo per ritrovarlo. Viene eliminato dopo 7 giorni, o se qualcun altro accede da qui.',
+    expiredLost:
+      'La sessione è scaduta. Il testo che stavi scrivendo è perso: il server non lo aveva ricevuto e non poteva essere conservato in questo browser. Accedi di nuovo.',
     lockedOut: 'Troppi codici PIN errati: la sessione è stata chiusa. Accedi di nuovo.',
+    lockedOutDraft:
+      'Troppi codici PIN errati: la sessione è stata chiusa e il testo che il server non aveva ricevuto è stato eliminato. Accedi di nuovo.',
     pinForgotten: 'Accedi di nuovo, poi scegli un nuovo codice PIN.',
     reset:
       'Password modificata. Accedi con quella nuova. Passkey, browser attendibili, app e token API sono stati disconnessi: aggiungi di nuovo le passkey in Impostazioni > Sicurezza.',
@@ -40,6 +46,12 @@ export const a: Shape<typeof fr> = {
   signOutWaiting: {
     title: 'Uscita non completata',
     body: 'Il server non ha risposto: la tua sessione è ancora aperta. Verrà chiusa appena torna la rete. Tieni aperta questa pagina fino ad allora, soprattutto se il computer non è tuo.',
+  },
+
+  leave: {
+    title: 'Un messaggio non è salvato',
+    body: 'Il server non lo ha ancora ricevuto. Se esci ora, va perso.',
+    go: 'Esci comunque',
   },
 
   second: {

@@ -7,6 +7,7 @@ import { type ReactNode, Suspense, useCallback, useEffect, useState } from 'reac
 import { NOTICES, type Notice } from '../screens/auth/session.ts';
 import { api } from './api.ts';
 import { SignOutWaiting } from './lazy.ts';
+import { leave } from './leave.ts';
 import { unfinishedSignOut, useMark, useRetry } from './unfinished.ts';
 
 function read(value: string | null): { notice: Notice; pushEndpoint?: string } {
@@ -33,10 +34,7 @@ export function SignOutGuard({ children }: { children: ReactNode }) {
   }, [mark]);
   useEffect(() => {
     if (waiting || held === null) return;
-    queryClient.clear();
-    void router
-      .navigate({ to: '/login', search: { notice: held }, replace: true })
-      .finally(() => setHeld(null));
+    void leave(router, queryClient, { notice: held, unsaved: 'drop' }).finally(() => setHeld(null));
   }, [waiting, held, queryClient, router]);
 
   const attempt = useCallback(async (signal: AbortSignal) => {

@@ -16,7 +16,7 @@ import { IconKey, IconPhone } from './icons.tsx';
 import { NewPinStep } from './NewPin.tsx';
 import { createLoginRequest, type LoginRequest, PhoneSignIn } from './PhoneSignIn.tsx';
 import { getAssertion, passkeysSupported } from './passkey.ts';
-import { useFinishSignIn, usePasskeyStatus, useRegistrationStatus } from './queries.ts';
+import { useDeadSession, useFinishSignIn, usePasskeyStatus, useRegistrationStatus } from './queries.ts';
 import { type Challenge, SecondFactor } from './SecondFactor.tsx';
 import type { LoginSearch } from './session.ts';
 import { a } from './strings.ts';
@@ -26,6 +26,7 @@ export function LoginPage({ search }: { search: LoginSearch }) {
   const [error, setError] = useState<string | null>(null);
   const [phone, setPhone] = useState<LoginRequest | null>(null);
   const [newPin, setNewPin] = useState(false);
+  useDeadSession();
   const finish = useFinishSignIn();
   const done = () => void finish(search.redirect);
   // After "Code oublié ?": a sign-in with a credential lets the user choose a new PIN without the old one.

@@ -132,6 +132,12 @@ export async function hydrate(qc: QueryClient, kv: KV, userId: string): Promise<
   return n;
 }
 
+/** When the newest of `userId`'s stored answers was fetched; 0 when there is none. */
+export async function newestCopy(kv: KV, userId: string): Promise<number> {
+  const all = await kv.getAll<StoredQuery>('queries');
+  return Math.max(0, ...all.filter((e) => e.userId === userId).map((e) => e.updatedAt));
+}
+
 /** The saved page's HTML, null when none is saved. */
 async function savedRender(kv: KV, id: string): Promise<string | null> {
   for (const theme of ['dark', 'light'] as const) {
@@ -146,15 +152,22 @@ async function savedRender(kv: KV, id: string): Promise<string | null> {
  * service worker answers the render route from them when the network is gone). One at a time, only online,
  * only what is not saved yet.
  */
-async function saveRenders(qc: QueryClient, kv: KV, userId: string, ids: string[]) {
+async function saveRenders(
+  qc: QueryClient,
+  kv: KV,
+  userId: string,
+  ids: string[],
+  /** False once the user is gone: nothing is written after the wipe. */
+  alive: () => boolean,
+) {
   for (const id of ids) {
-    if (offline()) return;
+    if (offline() || !alive()) return;
     try {
       // Saved by an earlier visit: a message does not change, so there is nothing to fetch for it again.
       const saved = await savedRender(kv, id);
       if (saved) {
         // Its pictures may have been lost with the network the last time: only the missing ones are fetched.
-        await keepInlineImages(saved);
+        await keepInlineImages(saved, undefined, alive);
         continue;
       }
       const body = await qc.fetchQuery({
@@ -179,16 +192,17 @@ async function saveRenders(qc: QueryClient, kv: KV, userId: string, ids: string[
         params: { id },
         query: { theme, ...INLINE_IMAGES },
       });
+      if (!alive()) return;
       if (typeof html !== 'string') continue;
       const stored: StoredRender = { html, csp: RENDER_BODY_CSP, userId, savedAt: Date.now() };
       await kv.put('renders', key, stored);
-      await keepInlineImages(html);
+      await keepInlineImages(html, undefined, alive);
     } catch {
       // A body the server cannot give now is simply not available offline; reading it online still works.
     }
   }
   // The size bound holds as soon as pictures are added, not only at the next prune.
-  await pruneInlineImages(kv);
+  if (alive()) await pruneInlineImages(kv);
 }
 
 /** How long after a list arrives its newest messages are saved for offline reading. */
@@ -199,6 +213,8 @@ export function startPersistence(qc: QueryClient, kv: KV, userId: string): () =>
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
   const warmed = new Set<string>();
   let writes = 0;
+  let stopped = false;
+  const alive = () => !stopped;
 
   const prune = async () => {
     const entries = (await kv.getAll<StoredQuery>('queries')).filter((e) => e.userId === userId);
@@ -226,12 +242,13 @@ export function startPersistence(qc: QueryClient, kv: KV, userId: string): () =>
         void kv
           .put('queries', key, stored)
           .then(async () => {
+            if (stopped) return;
             if (++writes % 20 === 0) await prune();
             if (query.queryKey[0] === 'mail.listMessages' && !warmed.has(key) && canServeOffline()) {
               warmed.add(key);
               // Not while the screen is still loading: this is for a later offline moment, not for now.
               await new Promise((resolve) => setTimeout(resolve, WARM_DELAY_MS));
-              await saveRenders(qc, kv, userId, recentIds(stored.data));
+              await saveRenders(qc, kv, userId, recentIds(stored.data), alive);
             }
           })
           .catch(() => undefined);
@@ -252,6 +269,7 @@ export function startPersistence(qc: QueryClient, kv: KV, userId: string): () =>
     }
   });
   return () => {
+    stopped = true;
     unsubscribe();
     for (const t of timers.values()) clearTimeout(t);
   };

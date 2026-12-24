@@ -1,4 +1,5 @@
 import { QueryClient } from '@tanstack/react-query';
+import { HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { bodyKey } from '../app/bodyRequest.ts';
 import { flatList } from '../mocks/mailFixtures.ts';
@@ -18,7 +19,7 @@ import {
   trimmed,
   WARM_DELAY_MS,
 } from './persist.ts';
-import { DB_NAME, DB_VERSION, memoryStore } from './store.ts';
+import { DB_NAME, DB_VERSION, memoryStore, wipeOffline } from './store.ts';
 
 const page = (ids: string[]) => ({ messages: ids.map((id) => ({ id })), total: ids.length });
 const listKey = (folder: string) => ['mail.listMessages', { folder, threaded: 'true' }];
@@ -158,6 +159,39 @@ describe('saving the newest messages for offline reading', () => {
     expect(list.length).toBeGreaterThan(0);
     expect(await callsAfterList(memoryStore(), WARM_DELAY_MS - 1_000)).toEqual([]);
     expect((await callsAfterList(memoryStore(), WARM_DELAY_MS + 1_000)).length).toBeGreaterThan(0);
+  });
+
+  it('writes nothing once the user is gone, not even what was on its way', async () => {
+    Object.defineProperty(navigator, 'serviceWorker', { value: { controller: {} }, configurable: true });
+    const kv = memoryStore();
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    const qc = new QueryClient();
+    const stop = startPersistence(qc, kv, 'u1');
+    qc.setQueryData(key, data);
+    // The first page is asked for when the user leaves: its answer comes after the wipe.
+    let asked = () => {};
+    const rendering = new Promise<void>((resolve) => {
+      asked = resolve;
+    });
+    let answer = () => {};
+    server.use(
+      http.get('*/api/mail/messages/:id/render', async () => {
+        asked();
+        await new Promise<void>((resolve) => {
+          answer = resolve;
+        });
+        return HttpResponse.html('<p>privé</p>');
+      }),
+    );
+    await vi.advanceTimersByTimeAsync(WARM_DELAY_MS + 1_000);
+    vi.useRealTimers();
+    await rendering;
+    stop();
+    await wipeOffline(kv);
+    answer();
+    await new Promise((r) => setTimeout(r, 300));
+    expect(await kv.keys('renders')).toEqual([]);
+    expect(await kv.keys('queries')).toEqual([]);
   });
 
   it('asks nothing for a message it saved on an earlier visit', async () => {

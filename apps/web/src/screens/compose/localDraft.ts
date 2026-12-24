@@ -14,6 +14,8 @@ export type LocalEntry = {
   draft: ComposeDraft;
   /** When it was written (ms). */
   at: number;
+  /** The server has all of it. Absent: it may not, and whoever ends the session must not drop it unsaid. */
+  saved?: true;
   /** Files too large to keep in the browser: their names, to be attached again. */
   missingFiles?: string[];
 };
@@ -27,7 +29,7 @@ export function composeUser(queryClient: QueryClient): string | undefined {
 }
 
 /** Keeps `draft`; a blank one that was never saved leaves nothing. False when the browser refused it. */
-export function keepLocal(user: string, id: string, draft: ComposeDraft): boolean {
+export function keepLocal(user: string, id: string, draft: ComposeDraft, saved = false): boolean {
   const key = keyOf(user, id);
   inMemory.delete(key);
   if (draft.encrypt) {
@@ -43,7 +45,7 @@ export function keepLocal(user: string, id: string, draft: ComposeDraft): boolea
   } catch {
     return false;
   }
-  const entry: LocalEntry = { draft, at: Date.now() };
+  const entry: LocalEntry = { draft, at: Date.now(), ...(saved ? { saved: true as const } : {}) };
   try {
     localStorage.setItem(key, JSON.stringify(entry));
     return true;
@@ -54,6 +56,7 @@ export function keepLocal(user: string, id: string, draft: ComposeDraft): boolea
     const light: LocalEntry = {
       draft: { ...draft, attachments: [], pointer: null },
       at: entry.at,
+      ...(saved ? { saved: true as const } : {}),
       missingFiles: draft.attachments.map((a) => a.filename),
     };
     try {

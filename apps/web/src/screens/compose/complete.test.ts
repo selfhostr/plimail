@@ -16,7 +16,7 @@ import {
 import { parseMailto, textToParagraphs } from './mailto.ts';
 import { cleanPastedHtml } from './paste.ts';
 import { mergeSuggestions } from './Recipients.tsx';
-import { forgetRecents, matchRecents, RECENTS_MAX, readRecents, rememberRecipients } from './recents.ts';
+import { matchRecents, RECENTS_MAX, readRecents, rememberRecipients } from './recents.ts';
 import type { Body, Message } from './reply.ts';
 import { pictureSource, restoreImageSources, savedDraftOf } from './savedDraft.ts';
 import { signatureHasImage, signatureOf, signatureText } from './signature.ts';
@@ -51,27 +51,33 @@ describe('mailto links', () => {
 });
 
 describe('recent recipients', () => {
-  afterEach(() => forgetRecents());
+  afterEach(() => localStorage.clear());
 
   it('puts the last sent first, without duplicates, at most 30', () => {
-    rememberRecipients([{ email: 'a@x.test', name: 'A' }]);
-    rememberRecipients([
+    rememberRecipients('u1', [{ email: 'a@x.test', name: 'A' }]);
+    rememberRecipients('u1', [
       { email: 'B@x.test', name: null },
       { email: 'A@x.test', name: 'Anne' },
     ]);
-    expect(readRecents()).toEqual([
+    expect(readRecents('u1')).toEqual([
       { email: 'B@x.test', name: null },
       { email: 'A@x.test', name: 'Anne' },
     ]);
-    rememberRecipients(Array.from({ length: 40 }, (_, i) => ({ email: `p${i}@x.test`, name: null })));
-    expect(readRecents()).toHaveLength(RECENTS_MAX);
+    rememberRecipients(
+      'u1',
+      Array.from({ length: 40 }, (_, i) => ({ email: `p${i}@x.test`, name: null })),
+    );
+    expect(readRecents('u1')).toHaveLength(RECENTS_MAX);
+    // The next user of this browser is not offered them.
+    expect(readRecents('u2')).toEqual([]);
+    expect(readRecents(undefined)).toEqual([]);
   });
 
   it('survives garbage in storage', () => {
-    localStorage.setItem('plimail.compose.recents', '{nope');
-    expect(readRecents()).toEqual([]);
-    localStorage.setItem('plimail.compose.recents', JSON.stringify([{ email: 1 }, { email: 'ok@x.test' }]));
-    expect(readRecents()).toEqual([{ email: 'ok@x.test', name: null }]);
+    localStorage.setItem('plimail.recipients.u1', '{nope');
+    expect(readRecents('u1')).toEqual([]);
+    localStorage.setItem('plimail.recipients.u1', JSON.stringify([{ email: 1 }, { email: 'ok@x.test' }]));
+    expect(readRecents('u1')).toEqual([{ email: 'ok@x.test', name: null }]);
   });
 
   it('matches on a word of the name or anywhere in the address', () => {

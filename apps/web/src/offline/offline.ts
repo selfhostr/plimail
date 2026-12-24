@@ -4,15 +4,18 @@ import { ApiError, route } from '@plimail/client';
 import type { QueryClient } from '@tanstack/react-query';
 import { useEffect, useSyncExternalStore } from 'react';
 import { api } from '../app/api.ts';
-import { hydrate, startPersistence } from './persist.ts';
+import { forgetOthers, LAST_USER } from '../app/storedKeys.ts';
+import { hydrate, newestCopy, startPersistence } from './persist.ts';
 import { createFlagQueue, type FlagQueue, type QueuedFlag } from './queue.ts';
 import { type KV, offlineStore, wipeOffline } from './store.ts';
 import { ot } from './strings.ts';
 
-/** Remembered so that an app opened offline knows whose copy to show before `auth.me` can answer. */
-const LAST_USER = 'plimail-offline-user';
+/** A session unused for this long is dead (the server's own limit): its copy is not opened any more, network or not. */
+export const COPY_MAX_AGE_MS = 7 * 86_400_000;
 
 let queue: FlagQueue | null = null;
+/** Whose copy this page is writing, and how to stop it. */
+let running: { user: string; stop: () => void } | null = null;
 
 export function flagQueue(kv: KV = offlineStore()): FlagQueue {
   queue ??= createFlagQueue(kv);
@@ -22,13 +25,15 @@ export function flagQueue(kv: KV = offlineStore()): FlagQueue {
 /** For tests. */
 export function resetOffline() {
   queue = null;
+  running?.stop();
+  running = null;
 }
 
 export function isOffline(): boolean {
   return typeof navigator !== 'undefined' && navigator.onLine === false;
 }
 
-function lastUser(): string | null {
+export function lastUser(): string | null {
   try {
     return localStorage.getItem(LAST_USER);
   } catch {
@@ -45,21 +50,43 @@ export function knownUser(): boolean {
 export async function prepareOffline(qc: QueryClient, kv: KV = offlineStore()) {
   const user = lastUser();
   if (!user || !isOffline()) return;
+  // Not wiped here: without a network nobody can say that the session ended.
+  const newest = await newestCopy(kv, user).catch(() => 0);
+  if (Date.now() - newest > COPY_MAX_AGE_MS) return;
   await hydrate(qc, kv, user).catch(() => 0);
   await flagQueue(kv)
     .load(user)
     .catch(() => undefined);
 }
 
-/** Forgets the stored copy and the queue: the session is dead, or someone else signed in. */
-export async function forgetOffline(kv: KV = offlineStore()) {
+/** The longest a browser whose store does not answer may hold back a sign-out. */
+const WIPE_MS = 3_000;
+
+/**
+ * Forgets the stored copy and the queue of `user`: the session is dead, or someone else signed in. When the browser
+ * already remembers someone else (another tab signed them in), their copy stays.
+ */
+export async function forgetOffline(user: string | null = lastUser(), kv: KV = offlineStore()) {
+  const now = lastUser();
+  const stays = user !== null && now !== user ? now : null;
+  if (running && running.user !== stays) {
+    running.stop();
+    running = null;
+  }
+  const wipe = stays
+    ? wipeOffline(kv, stays)
+    : Promise.all([
+        flagQueue(kv)
+          .clear()
+          .catch(() => undefined),
+        wipeOffline(kv),
+      ]);
+  await Promise.race([wipe, new Promise((resolve) => setTimeout(resolve, WIPE_MS))]);
+  // Last: the other tabs watch it (app/leave.ts), and a page closed half way starts again at its next load.
+  if (stays) return;
   try {
     localStorage.removeItem(LAST_USER);
   } catch {}
-  await flagQueue(kv)
-    .clear()
-    .catch(() => undefined);
-  await wipeOffline(kv);
 }
 
 export async function sendFlag(item: QueuedFlag) {
@@ -100,7 +127,9 @@ export function useOfflineMode(qc: QueryClient, userId: string | undefined, kv: 
     let cancelled = false;
     void (async () => {
       const previous = lastUser();
-      if (previous && previous !== userId) await forgetOffline(kv);
+      const changed = previous !== null && previous !== userId;
+      if (changed) await forgetOffline(previous, kv);
+      forgetOthers(userId, changed);
       try {
         localStorage.setItem(LAST_USER, userId);
       } catch {}
@@ -109,6 +138,7 @@ export function useOfflineMode(qc: QueryClient, userId: string | undefined, kv: 
         .catch(() => undefined);
       if (cancelled) return;
       stop = startPersistence(qc, kv, userId);
+      running = { user: userId, stop };
       if (!isOffline()) void replay(qc, kv);
     })();
     const onOnline = () => void replay(qc, kv);

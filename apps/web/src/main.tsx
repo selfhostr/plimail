@@ -10,9 +10,10 @@ import { load, ReadingPane } from './app/lazy.ts';
 import { installPageErrors } from './app/pageErrors.ts';
 import { restoring } from './app/restoring.ts';
 import { makeRouter, preloadScreens } from './app/router.tsx';
+import { forgetSignedOut } from './app/storedKeys.ts';
 import { initLanguage } from './i18n/core.ts';
 import { LanguageRoot } from './i18n/react.tsx';
-import { prepareOffline } from './offline/offline.ts';
+import { knownUser, prepareOffline } from './offline/offline.ts';
 import { ErrorBoundary } from './pages/ErrorBoundary.tsx';
 import { listenEarlyPaletteKey } from './palette/openState.ts';
 import { recheckReload, registerAppWorker, setReloadGuard, workerWanted } from './pwa/register.ts';
@@ -23,7 +24,11 @@ async function main() {
   installPageErrors();
   // The calls of the first screen leave now, beside the language and the first draw (see earlyStart.ts).
   const queryClient = createQueryClient();
-  if (import.meta.env.MODE !== 'mock') startEarlyQueries(queryClient);
+  if (import.meta.env.MODE !== 'mock') {
+    // Nobody is signed in here: what waited too long for its author goes.
+    if (!knownUser()) forgetSignedOut();
+    startEarlyQueries(queryClient);
+  }
   // Before anything is drawn: the first screen is in the language of the browser, not French then redrawn.
   await initLanguage();
   installInputModality();

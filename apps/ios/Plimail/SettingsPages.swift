@@ -7,7 +7,7 @@ import UIKit
 // the lock and the PGP keys. docs/design/mobile/Settings.dc.html.
 
 /// A grouped page of the settings: the canvas, a title in the bar, rows in cards.
-private struct SettingsPage<Content: View>: View {
+struct SettingsPage<Content: View>: View {
     let title: String
     @ViewBuilder let content: Content
 

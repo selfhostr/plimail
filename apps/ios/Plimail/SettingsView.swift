@@ -15,6 +15,19 @@ struct SettingsView: View {
     @State private var confirmingSignOut = false
     @State private var connectingComputer = false
     @State private var groupingFailure: String?
+    @State private var recovery: Recovery = .unread
+
+    /// The recovery address beside its row; no row on a server without one.
+    private enum Recovery: Equatable {
+        case unread, absent
+        case known(RecoveryEmail)
+
+        var value: String? {
+            guard case .known(let address) = self else { return nil }
+            if address.pending != nil { return RecoveryEmailText.pendingShort.text }
+            return address.active == nil ? RecoveryEmailText.noneShort.text : nil
+        }
+    }
 
     var body: some View {
         ScrollView {
@@ -103,6 +116,14 @@ struct SettingsView: View {
                         SettingsRow(symbol: "key", title: String(localized: "Clés PGP"), value: nil)
                     }
                     .accessibilityIdentifier("pgpRow")
+                }
+                if recovery != .absent {
+                    group(RecoveryEmailText.security.text) {
+                        NavigationLink { RecoveryEmailView() } label: {
+                            SettingsRow(symbol: "lifepreserver", title: RecoveryEmailText.title.text, value: recovery.value)
+                        }
+                        .accessibilityIdentifier("recoveryRow")
+                    }
                 }
                 Button {
                     confirmingSignOut = true
@@ -234,6 +255,13 @@ struct SettingsView: View {
         if let loaded = try? await store.client.accountDetails() { details = loaded }
     }
 
+    /// Not `try?`: it would take a server without the route for one that did not answer.
+    private func loadRecovery() async {
+        do {
+            recovery = try await store.client.recoveryEmail().map(Recovery.known) ?? .absent
+        } catch {}
+    }
+
     private func load() async {
         let store = self.store
         let model = self.model
@@ -241,6 +269,7 @@ struct SettingsView: View {
             sessions = sample.sessions
             return
         }
+        await loadRecovery()
         // The accounts keep what this phone has when the server does not answer; the devices are read anyway.
         if store.accounts.isEmpty { try? await store.loadAccounts() }
         if let loaded = try? await store.client.accountDetails() { details = loaded }

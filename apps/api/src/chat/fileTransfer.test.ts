@@ -9,7 +9,11 @@ async function started(memory: number, people: number, each: number): Promise<nu
   const slots = uploadSlots(memory);
   const got = Array.from({ length: people }, () => 0);
   for (let p = 0; p < people; p++) {
-    for (let i = 0; i < each; i++) void slots.acquire(`u${p}`, { weight: FILE }).then((r) => r && (got[p] = (got[p] ?? 0) + 1));
+    for (let i = 0; i < each; i++) {
+      void slots.acquire(`u${p}`, { weight: FILE }).then((release) => {
+        if (release) got[p] = (got[p] ?? 0) + 1;
+      });
+    }
   }
   await new Promise((r) => setImmediate(r));
   return got;

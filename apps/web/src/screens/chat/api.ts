@@ -297,7 +297,15 @@ export function patchMessage(
   });
 }
 
-export type UploadError = 'too_large' | 'type' | 'limit' | 'full' | 'rate' | 'busy' | 'conversation' | 'other';
+export type UploadError =
+  | 'too_large'
+  | 'type'
+  | 'limit'
+  | 'full'
+  | 'rate'
+  | 'busy'
+  | 'conversation'
+  | 'other';
 
 /** A file that could not be uploaded: `kind` says why, for the text shown to the user. */
 export class UploadFailure extends Error {

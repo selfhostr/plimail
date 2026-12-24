@@ -1156,7 +1156,8 @@ An invitation or an imported file is an object someone else wrote (`apps/api/src
   each VEVENT, `DISPLAY` and `AUDIO` only.
 - **File name.** A UID that is no plain file name (`[A-Za-z0-9@._-]`, 150 characters) is replaced by its hash in the
   URL of the object, as in an import.
-- **Junk.** An invitation in the Junk folder lists, changes and withdraws nothing. One in Trash still counts as a
+- **Junk.** An invitation in the Junk folder (by its role, its name or the account's settings) lists, changes and
+  withdraws nothing; it is answered only from its own card. One in Trash still counts as a
   revision the user has seen.
 
 ## calendar.importIcs

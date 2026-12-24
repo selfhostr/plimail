@@ -190,6 +190,26 @@ describe('iMIP sender checks', () => {
     expect(invitations({ mail: [mailRow(), forged], myEmails: ME, nowMs: NOW })).toHaveLength(1);
   });
 
+  it('a mail in Junk neither lists, changes nor withdraws a meeting; one in the bin still does', () => {
+    const forged = (over: Partial<MailInviteRow>) => mailRow({ message_id: 'j1', ...over });
+    const change = { ical: revision(REQUEST, 7) };
+    const withdraw = { ical: cancel(7), method: 'CANCEL' };
+    for (const where of [{ special_use: '\\Junk' }, { special_use: null, junk: true }]) {
+      for (const what of [change, withdraw]) {
+        const list = invitations({ mail: [mailRow(), forged({ ...what, ...where })], myEmails: ME, nowMs: NOW });
+        expect(list).toMatchObject([{ sequence: 0, messageIds: [mailRow().message_id] }]);
+      }
+      // Arrived first, it does not decide who organizes the meeting either.
+      const early = { date: '2026-11-01T09:00:00Z', from_email: SPOOF, ...where };
+      const own = REQUEST.replaceAll('carla@partner.example.com', SPOOF);
+      const list = invitations({ mail: [forged({ ...early, ical: own }), mailRow()], myEmails: ME, nowMs: NOW });
+      expect(list).toMatchObject([{ organizer: { email: 'carla@partner.example.com' } }]);
+      expect(invitations({ mail: [forged(where)], myEmails: ME, nowMs: NOW })).toEqual([]);
+    }
+    const binned = forged({ ...withdraw, special_use: '\\Trash' });
+    expect(invitations({ mail: [mailRow(), binned], myEmails: ME, nowMs: NOW })).toEqual([]);
+  });
+
   it('a sender who names themselves the organizer does not take the UID of an invitation received before', () => {
     const own = (ics: string) => ics.replaceAll('carla@partner.example.com', SPOOF);
     const later = { date: '2026-11-12T09:00:00Z' };

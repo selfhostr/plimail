@@ -388,7 +388,8 @@ describe('what the sender of an invitation wrote beside it', () => {
     const account = await mailAccount(kit);
     await kit.pg.db
       .insertInto('folders')
-      .values({ account_id: account, name: 'Junk', path: 'Junk', delimiter: '/', special_use: '\\Junk' })
+      // No role: the server only gives it its name.
+      .values({ account_id: account, name: 'Junk', path: 'Junk', delimiter: '/', special_use: null })
       .execute();
     const real = await mailed(kit, account, 'REQUEST', meeting);
     const withdraw = await mailed(kit, account, 'CANCEL', { ...meeting, sequence: 4 });

@@ -46,6 +46,12 @@ export type InviteDescription = {
 export const INVITE_LOOKBACK_DAYS = 120;
 /** A fetch that failed is not tried again for this long, so a polling tab does not hammer IMAP. */
 export const RETRY_AFTER_MS = 10 * 60 * 1000;
+/**
+ * Whether the folder `f` of the message `m` is the junk of the account `a`: chosen in its settings, by its role, or by
+ * its name (the rule of apps/api mail/store.ts, `SPAM_RULE`).
+ */
+export const JUNK_FOLDER = sql<boolean>`coalesce(m.folder = a.folder_mappings->>'spam' OR f.special_use = '\\Junk'
+  OR lower(f.name) ~ '(spam|junk|bulk|indesiderata|spamverdacht|courrier ind|posta indesiderata)', false)`;
 /** Failed fetches remembered at most (a message id and a time each); the oldest goes first. */
 export const FAILED_FETCHES_MAX = 10_000;
 
@@ -301,6 +307,7 @@ export class MailInvites {
         'a.name as account_name',
         'f.special_use',
       ])
+      .select(JUNK_FOLDER.as('junk'))
       .where('a.user_id', '=', userId)
       .where('a.enabled', '=', true)
       .where('m.is_deleted', '=', false)

@@ -11,6 +11,7 @@ import {
   invitations,
   inviteKey,
   itipObjects,
+  JUNK_FOLDER,
   type MailKind,
   mergeInvite,
   nextOccurrence,
@@ -28,7 +29,6 @@ import { calendarRuntime } from './runtime.ts';
 import { type CalendarForWrite, loadCalendar } from './store.ts';
 import type { EventWrites, MailOpts, MailResult } from './writes.ts';
 
-const JUNK = /^\\?(?:junk|spam)$/i;
 const RECENT_ANSWERS_MS = 7 * 86400000;
 const MAX_CONFLICT_CHECKS = 30;
 
@@ -77,8 +77,7 @@ export class InvitationService {
   async #sources(userId: string): Promise<InvitationSources> {
     const { db } = this.#deps;
     const rt = calendarRuntime(this.#deps);
-    // What the server filed as junk says nothing of a meeting: it neither withdraws, changes nor lists one.
-    const mail = (await rt.mailInvites.invitationMail(userId)).filter((m) => !JUNK.test(m.special_use ?? ''));
+    const mail = await rt.mailInvites.invitationMail(userId);
     // The rows carry the `uid` column the query selected, which the package's row type leaves out.
     const mailUids = [
       ...new Set(mail.map((r) => (r as { uid?: string | null }).uid).filter((u): u is string => !!u)),
@@ -323,7 +322,7 @@ export class InvitationService {
           join.onRef('f.account_id', '=', 'm.account_id').onRef('f.path', '=', 'm.folder'),
         )
         .select(['i.ical'])
-        .where(sql<boolean>`lower(coalesce(f.special_use, '')) NOT IN ('\\junk', 'junk', '\\spam', 'spam')`)
+        .where((eb) => eb.not(JUNK_FOLDER))
         .where('a.user_id', '=', userId)
         .where('i.uid', '=', uid)
         .where('i.sequence', '<', ev.sequence)

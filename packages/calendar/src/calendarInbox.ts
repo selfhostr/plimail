@@ -17,6 +17,8 @@ export type MailInviteRow = {
   account_email?: string | null;
   account_name?: string | null;
   special_use?: string | null;
+  /** The folder is the account's junk, by its role or its name (mailInvites.ts): a server may give it no role. */
+  junk?: boolean | null;
   date?: Date | string | null;
   /** The message's From, matched against ORGANIZER, and what the receiving server says of it. */
   from_email?: string | null;
@@ -77,15 +79,15 @@ export type Invitation = {
   calendarIcal: string | null;
 };
 
-const HIDDEN_FOLDERS = new Set(['trash', 'junk', 'spam']);
-const hiddenFolder = (row: { special_use?: string | null }): number =>
-  HIDDEN_FOLDERS.has(
-    String(row.special_use || '')
-      .replaceAll('\\', '')
-      .toLowerCase(),
-  )
-    ? 1
-    : 0;
+const roleOfFolder = (row: { special_use?: string | null }): string =>
+  String(row.special_use || '')
+    .replaceAll('\\', '')
+    .toLowerCase();
+/** What the server filed as junk says nothing of a meeting: it neither lists, changes nor withdraws one. */
+const inJunk = (row: Pick<MailInviteRow, 'special_use' | 'junk'>): boolean =>
+  row.junk === true || roleOfFolder(row) === 'junk' || roleOfFolder(row) === 'spam';
+/** The bin: the user saw that mail, so it still counts as a revision, and is not shown. */
+const hiddenFolder = (row: { special_use?: string | null }): number => (roleOfFolder(row) === 'trash' ? 1 : 0);
 
 export const inviteKey = (uid: string, recurrenceId: string | null | undefined): string =>
   `${uid}\n${recurrenceId || ''}`;
@@ -207,6 +209,7 @@ export function invitations({
   const mine = new Set(myEmails.map((e) => e.toLowerCase()));
   const groups = new Map<string, Group>();
   for (const row of mail) {
+    if (inJunk(row) && row.message_id !== chosen) continue;
     const obj = parsed(row.ical, myEmails);
     const method = obj?.method || String(row.method || '').toUpperCase();
     if (!obj || (method !== 'REQUEST' && method !== 'CANCEL')) continue;

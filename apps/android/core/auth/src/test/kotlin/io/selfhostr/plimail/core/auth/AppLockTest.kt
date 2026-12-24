@@ -137,7 +137,7 @@ class AppLockTest {
         val lock = lock()
         lock.onForeground()
         mock.enqueueJson(401, """{"error":"Incorrect PIN"}""")
-        assertEquals(UnlockResult.WrongPin, lock.unlock("0000"))
+        assertEquals(UnlockResult.WrongPin(4), lock.unlock("0000"))
         assertTrue(lock.locked.value)
         assertTrue(sessions.state.value is AuthState.SignedIn)
 

@@ -2,6 +2,8 @@ package io.selfhostr.plimail.core.auth
 
 import io.selfhostr.plimail.api.endpoints.AuthApi
 import io.selfhostr.plimail.core.testing.MockServer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -25,6 +27,9 @@ class AppLockOfflineTest {
     private class Disk {
         var writesLeft = Int.MAX_VALUE
 
+        /** No room: a write is refused, a file can still be deleted. */
+        var full = false
+
         /** The records written to say that a check starts: the guesses someone could learn from. */
         var checks = 0
 
@@ -39,8 +44,14 @@ class AppLockOfflineTest {
         override fun read() = kept.read()
         override fun write(record: PinRecord): Boolean {
             disk.writing()
+            if (disk.full) return false
             if (record.checking) disk.checks++
             return kept.write(record)
+        }
+
+        override fun erase() {
+            disk.writing()
+            kept.record = PinRecord()
         }
     }
     private val memoryPrefs = InMemoryLockPrefs()
@@ -70,6 +81,7 @@ class AppLockOfflineTest {
         }
     }
     private val cipher = SoftwareCipher()
+    private val biometricKeys = InMemoryBiometricKeys()
     private val clock = TestClock()
     private val mock = MockServer(token = "plmd_t")
 
@@ -98,7 +110,7 @@ class AppLockOfflineTest {
     private fun start() {
         disk.writesLeft = Int.MAX_VALUE
         sessions = SessionRepository(sessionStore, mock.current, clock)
-        lock = AppLock(prefs, sessions, mock.api<AuthApi>(), clock, Uptime { clock.now }, InMemoryBiometricKeys(), PinVault(pinStore, cipher, rounds = 1_000))
+        lock = AppLock(prefs, sessions, mock.api<AuthApi>(), clock, Uptime { clock.now }, biometricKeys, PinVault(pinStore, cipher, rounds = 1_000))
         lock.serverMillis = 300
         lock.serverAloneMillis = 700
         sessions.restore()
@@ -181,6 +193,7 @@ class AppLockOfflineTest {
             { json(401, """{"error":"login required"}""") },
             { json(500, """{"error":"Internal server error"}""") },
             { html(503) },
+            { json(404, """{"error":"Not found"}""") },
             { MockResponse().setResponseCode(302).setHeader("Location", "http://portal.invalid/") },
         )
         for ((i, answer) in nobody.withIndex()) {
@@ -210,7 +223,7 @@ class AppLockOfflineTest {
         known()
         unlockAnswer = { refused }
         // The PIN changed on the web: the old one is refused, and no longer opens without the server.
-        assertEquals(UnlockResult.WrongPin, lock.unlock("1234"))
+        assertEquals(UnlockResult.WrongPin(3), lock.unlock("1234"))
         until("the old verifier is gone") { pinStore.read().sealed == null }
         noServer()
         assertEquals(UnlockResult.Network, lock.unlock("1234"))
@@ -224,7 +237,8 @@ class AppLockOfflineTest {
     fun `airplane mode after the server's refusals gives no five more tries`() = runBlocking {
         known()
         unlockAnswer = { refused }
-        repeat(4) { assertEquals(UnlockResult.WrongPin, lock.unlock("0000")) }
+        // The lower of the two counts: the server's says 3, then the phone's.
+        for (left in listOf(3, 3, 2, 1)) assertEquals(UnlockResult.WrongPin(left), lock.unlock("0000"))
         noServer()
         // Neither the phone's clock nor the server's 15 minutes give any back.
         clock.advanceMinutes(60 * 24)
@@ -449,9 +463,106 @@ class AppLockOfflineTest {
         assertFalse(signedIn)
     }
 
+    @Test
+    fun `four tries without the server and one with it are five`() = runBlocking {
+        known()
+        noServer()
+        repeat(4) { lock.unlock("0000") }
+        unlockAnswer = { json(401, """{"error":"Incorrect PIN","attemptsLeft":4}""") }
+        assertEquals(UnlockResult.SignedOut, lock.unlock("0000"))
+        assertFalse(signedIn)
+        assertEquals(PinRecord(), pinStore.read())
+    }
+
+    @Test
+    fun `the right fifth try, on a disk then full, does not sign out at the next start`() = runBlocking {
+        known()
+        noServer()
+        repeat(4) { lock.unlock("0000") }
+        val vault = PinVault(pinStore, cipher, rounds = 1_000)
+        assertEquals(5, vault.begin("d1"))
+        assertEquals(PinCheck.Right, vault.check("d1", "1234"))
+        disk.full = true
+        vault.accepted("d1")
+        start()
+        assertTrue(signedIn)
+        assertEquals(PinRecord(), pinStore.read())
+        // Nor does a try that could not be noted count, or tell anything.
+        assertEquals(UnlockResult.Failed, lock.unlock("1234"))
+        assertEquals(0, tries)
+    }
+
+    @Test
+    fun `an answer that comes after the sign-out leaves nothing of the PIN`() = runBlocking {
+        unlockAnswer = { json(200, """{"ok":true}""").setHeadersDelay(400, TimeUnit.MILLISECONDS) }
+        val unlocking = async(Dispatchers.Default) { lock.unlock("1234") }
+        until("asked") { tries == 1 }
+        lock.signedOut()
+        assertEquals(UnlockResult.SignedOut, unlocking.await())
+        delay(200)
+        assertEquals(PinRecord(), pinStore.read())
+        assertNull(memoryPrefs.pinLength)
+    }
+
+    @Test
+    fun `a PIN change whose answer is lost leaves no old verifier, one that did not happen keeps it`() = runBlocking {
+        known()
+        others = { json(403, """{"error":"Current PIN is incorrect"}""") }
+        runCatching { lock.setPin("5678", "1111") }
+        assertTrue(pinStore.read().sealed != null)
+        // The PIN this phone knows, refused: it is not the one any more.
+        runCatching { lock.setPin("5678", "1234") }
+        assertNull(pinStore.read().sealed)
+
+        known()
+        others = { MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST) }
+        assertEquals(PinError.Network, (runCatching { lock.setPin("5678", "1234") }.exceptionOrNull() as PinException).error)
+        assertNull(pinStore.read().sealed)
+        noServer()
+        // Neither PIN can be judged here: nothing counts, nothing is erased.
+        repeat(6) { assertEquals(UnlockResult.Network, lock.unlock("5678")) }
+        assertTrue(signedIn)
+    }
+
+    @Test
+    fun `settings read before the PIN was set do not undo it`() = runBlocking {
+        memoryPrefs.clear()
+        start()
+        others = { r ->
+            if (r.path == "/api/auth/me") {
+                json(
+                    200,
+                    """{"user":{"id":"u1","username":"noe","displayName":null,"avatar":null,"isAdmin":false,"totpEnabled":false,
+                       "hasPassword":true,"hasLockPin":false,"lockPinLength":null,"locked":false}}""",
+                ).setHeadersDelay(500, TimeUnit.MILLISECONDS)
+            } else {
+                json(200, """{"ok":true}""")
+            }
+        }
+        val syncing = async(Dispatchers.Default) { lock.sync() }
+        until("asked") { mock.server.requestCount > 0 }
+        lock.setPin("1234", null)
+        syncing.await()
+        assertTrue(lock.settings.value.hasPin)
+    }
+
+    @Test
+    fun `a Keystore that does not answer for now does not turn the biometric unlock off, a new finger does`() {
+        lock.setBiometric(true)
+        biometricKeys.busy = true
+        assertNull(lock.biometricRequest())
+        assertTrue(lock.settings.value.biometric)
+        biometricKeys.busy = false
+        assertTrue(lock.biometricRequest() is BiometricRequest.Strong)
+        biometricKeys.invalidate()
+        assertNull(lock.biometricRequest())
+        assertFalse(lock.settings.value.biometric)
+    }
+
     /** Signed in and locked again, as at the start of a test. */
     private fun reset() {
         disk.writesLeft = Int.MAX_VALUE
+        disk.full = false
         memorySession.write(StoredSession(mock.server.url("/").toString(), "plmd_t", "d1", "noe"))
         pinStore.kept.record = PinRecord()
         memoryPrefs.clear()

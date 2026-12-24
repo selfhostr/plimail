@@ -21,17 +21,20 @@ import javax.crypto.spec.GCMParameterSpec
 fun KeystoreSessionStore(context: Context): SessionStore =
     SealedSessionStore(SharedPreferencesSessionBlob(context), KeystoreSessionCipher("plimail.session.key"))
 
-private class SharedPreferencesSessionBlob(context: Context) : SessionBlob {
-    private val prefs = context.getSharedPreferences("plimail.session", Context.MODE_PRIVATE)
+private class SharedPreferencesSessionBlob(private val context: Context) : SessionBlob {
+    // Asked for each time: [remove] may delete the file.
+    private val prefs get() = context.getSharedPreferences(NAME, Context.MODE_PRIVATE)
 
     override fun get(): String? = prefs.getString(KEY, null)
 
     // Committed, not applied: a refreshed token must be on disk before the old one stops being sent.
     override fun put(value: String) = prefs.edit(commit = true) { putString(KEY, value) }
 
-    override fun remove() = prefs.edit(commit = true) { remove(KEY) }
+    // Gone even from a full disk: the session must never outlive its lock.
+    override fun remove() = context.wipePreferences(NAME)
 
     private companion object {
+        const val NAME = "plimail.session"
         const val KEY = "session"
     }
 }
@@ -64,8 +67,13 @@ internal class KeystoreSessionCipher(private val alias: String) : SessionCipher 
 
     /** The key; on reading, a missing key is not made (a new one could not open the old blob anyway). */
     private fun key(create: Boolean): SecretKey? {
-        val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-        (keyStore.getKey(alias, null) as? SecretKey)?.let { return it }
+        // Up to Android 11, a Keystore that does not answer says « no such key » too: asked again before it is
+        // believed, since a key lost signs out, and a new one made in its place would lose it for good.
+        repeat(LOOKS) { look ->
+            if (look > 0) Thread.sleep(LOOK_AGAIN_MS)
+            val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+            (keyStore.getKey(alias, null) as? SecretKey)?.let { return it }
+        }
         if (!create) return null
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
         generator.init(
@@ -82,5 +90,7 @@ internal class KeystoreSessionCipher(private val alias: String) : SessionCipher 
         const val ANDROID_KEYSTORE = "AndroidKeyStore"
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val IV_SIZE = 12
+        const val LOOKS = 3
+        const val LOOK_AGAIN_MS = 100L
     }
 }

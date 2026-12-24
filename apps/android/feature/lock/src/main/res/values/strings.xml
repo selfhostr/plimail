@@ -15,8 +15,8 @@
     <string name="lock_error_wrong">Code PIN incorrect. Après 5 erreurs, Plimail vous déconnecte.</string>
     <string name="lock_error_network">Le serveur ne répond pas, et ce téléphone ne peut pas vérifier votre code PIN sans lui. Vérifiez votre connexion.</string>
     <!-- From 4 down to 2; the last one has its own sentence. -->
-    <string name="lock_error_wrong_offline">Code PIN incorrect. Encore %d essais avant que Plimail vous déconnecte et efface les mails de ce téléphone.</string>
-    <string name="lock_error_wrong_offline_last">Code PIN incorrect. Dernier essai avant que Plimail vous déconnecte et efface les mails de ce téléphone.</string>
+    <string name="lock_error_wrong_left">Code PIN incorrect. Encore %d essais avant que Plimail vous déconnecte et efface les mails de ce téléphone.</string>
+    <string name="lock_error_wrong_last">Code PIN incorrect. Dernier essai avant que Plimail vous déconnecte et efface les mails de ce téléphone.</string>
     <string name="lock_error_failed">Le déverrouillage a échoué. Réessayez.</string>
     <string name="lock_biometric_title">Déverrouiller Plimail</string>
     <string name="lock_biometric_negative">Utiliser le code PIN</string>

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -77,6 +78,8 @@ class MainActivity : FragmentActivity() {
     @Inject
     lateinit var decorations: io.selfhostr.plimail.core.designsystem.DecorationSource
 
+    private lateinit var cover: LockCover
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -94,6 +97,8 @@ class MainActivity : FragmentActivity() {
         // first frame, then followed (a PIN set or removed, the lock showing).
         secureWindow(appLock.secureNow())
         lifecycleScope.launch { appLock.secure.collect(::secureWindow) }
+        cover = LockCover(findViewById(android.R.id.content))
+        lifecycleScope.launch { appLock.locked.collect { if (!it) cover.unlocked() } }
         setContent {
             val mode by appearance.mode.collectAsStateWithLifecycle()
             PlimailTheme(dark = mode.isDark(isSystemInDarkTheme())) {
@@ -104,9 +109,15 @@ class MainActivity : FragmentActivity() {
                 SideEffect { window.setBackgroundDrawable(ColorDrawable(canvas.toArgb())) }
                 val signedIn by app.auth.collectAsStateWithLifecycle()
                 val account = (signedIn as? AuthState.SignedIn)?.session?.let { "${it.serverUrl}|${it.deviceId}|${it.username}" }
-                ProvideDecorations(decorations, account) { PlimailApp(undo) }
+                ProvideDecorations(decorations, account) { PlimailApp(undo, cover::lockShown) }
             }
         }
+    }
+
+    /** The lock was decided just before (ProcessLifecycleOwner's start); no frame was drawn since. */
+    override fun onResume() {
+        super.onResume()
+        if (::cover.isInitialized) cover.resumed(appLock.locked.value)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -147,7 +158,7 @@ class MainActivity : FragmentActivity() {
  * (not the lock), which is then hidden from accessibility services and the focus.
  */
 @Composable
-private fun PlimailApp(undo: UndoCenter, app: AppViewModel = hiltViewModel()) {
+private fun PlimailApp(undo: UndoCenter, onLockShown: (Boolean) -> Unit, app: AppViewModel = hiltViewModel()) {
     val locked by app.locked.collectAsStateWithLifecycle()
     val auth by app.auth.collectAsStateWithLifecycle()
     val online by app.online.collectAsStateWithLifecycle()
@@ -178,7 +189,13 @@ private fun PlimailApp(undo: UndoCenter, app: AppViewModel = hiltViewModel()) {
     val offline = !online && auth is AuthState.SignedIn
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().then(hidden)) {
-            LockGate(showLock, onLockedBack = { activity?.moveTaskToBack(true) }, lock = { LockRoute() }) {
+            LockGate(showLock, onLockedBack = { activity?.moveTaskToBack(true) }, lock = {
+                DisposableEffect(Unit) {
+                    onLockShown(true)
+                    onDispose { onLockShown(false) }
+                }
+                LockRoute()
+            }) {
                 Column(Modifier.fillMaxSize()) {
                     if (offline) OfflineBanner()
                     // Under the banner, the screens start below it: it took the status bar.

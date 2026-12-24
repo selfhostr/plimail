@@ -64,8 +64,9 @@ class InMemoryLockPrefs : LockPrefs {
     }
 }
 
-class SharedPreferencesLockPrefs(context: Context) : LockPrefs {
-    private val prefs = context.getSharedPreferences("plimail.lock", Context.MODE_PRIVATE)
+class SharedPreferencesLockPrefs(private val context: Context) : LockPrefs {
+    // Asked for each time: [clear] may delete the file.
+    private val prefs get() = context.getSharedPreferences("plimail.lock", Context.MODE_PRIVATE)
 
     override var hasPin: Boolean
         get() = prefs.getBoolean("hasPin", false)
@@ -97,5 +98,5 @@ class SharedPreferencesLockPrefs(context: Context) : LockPrefs {
         get() = prefs.getBoolean("signingOut", false)
         set(v) = prefs.edit(commit = true) { putBoolean("signingOut", v) }
 
-    override fun clear() = prefs.edit(commit = true) { clear() }
+    override fun clear() = context.wipePreferences("plimail.lock")
 }

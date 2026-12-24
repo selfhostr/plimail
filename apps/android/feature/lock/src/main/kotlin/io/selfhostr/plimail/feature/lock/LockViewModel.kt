@@ -29,7 +29,7 @@ data class LockUiState(
     val entered: Int = 0,
     val busy: Boolean = false,
     val error: LockError? = null,
-    /** With [LockError.WrongPinOffline]: the tries left before the phone signs out and erases its mail. */
+    /** After a wrong PIN: the tries left before the phone signs out and erases its mail; 0 when not known. */
     val triesLeft: Int = 0,
     val biometric: Boolean = false,
     val signingOut: Boolean = false,
@@ -103,10 +103,14 @@ class LockViewModel @Inject constructor(
             _state.update {
                 it.copy(
                     busy = false,
-                    triesLeft = (result as? UnlockResult.WrongPinOffline)?.triesLeft ?: 0,
+                    triesLeft = when (result) {
+                        is UnlockResult.WrongPin -> result.triesLeft
+                        is UnlockResult.WrongPinOffline -> result.triesLeft
+                        else -> 0
+                    },
                     entered = 0,
                     error = when (result) {
-                        UnlockResult.WrongPin -> LockError.WrongPin
+                        is UnlockResult.WrongPin -> LockError.WrongPin
                         is UnlockResult.WrongPinOffline -> LockError.WrongPinOffline
                         UnlockResult.Network -> LockError.Network
                         UnlockResult.Failed -> LockError.Failed

@@ -462,6 +462,77 @@ describe('iMIP sender checks', () => {
       ]);
     });
 
+    describe('the organizer invites, and an assistant goes on from their own address', () => {
+      const naming = (ics: string, who = DESK) =>
+        ics.replace('ORGANIZER;CN=', `ORGANIZER;SENT-BY="mailto:${who}";CN=`);
+      const vouched = { sender_verified: true, sender_failed: false };
+      const named = mailRow({ message_id: 'b1', ical: naming(REQUEST, 'Desk@Partner.example.com') });
+      const update = desk('d2', { ical: moved(1), ...later, ...vouched });
+      const withdraw = desk('d3', { ical: cancel(2), method: 'CANCEL', ...latest, ...vouched });
+      const stays = [{ sequence: 0, start: DAY3, verified: true, messageIds: ['b1'] }];
+
+      it('counts when the organizer named them in their own invitation, and the server vouches for them', () => {
+        for (const calendar of [[], [copy]]) {
+          expect(listed({ mail: [named, update], calendar })).toMatchObject([
+            { source: 'mail', sequence: 1, start: DAY4, verified: false, messageIds: ['d2', 'b1'] },
+          ]);
+          expect(listed({ mail: [named, update, withdraw], calendar })).toEqual([]);
+          expect(listed({ mail: [named, withdraw], calendar })).toEqual([]);
+        }
+      });
+
+      it('does not count when the server says nothing of them, or reports a failure, or it is Junk', () => {
+        for (const verdict of [
+          { sender_verified: null },
+          { sender_verified: false, sender_failed: false },
+          { sender_verified: false, sender_failed: true },
+          { junk: true },
+        ]) {
+          const mail = [named, { ...update, ...verdict }, { ...withdraw, ...verdict }];
+          for (const calendar of [[], [copy]]) expect(listed({ mail, calendar })).toMatchObject(stays);
+        }
+      });
+
+      it('does not count for being named by the new mail, or for writing from the same domain', () => {
+        const plain = mailRow({ message_id: 'b1' });
+        const own = [
+          { ...update, ical: naming(moved(1)) },
+          { ...withdraw, ical: naming(cancel(2)) },
+        ];
+        for (const calendar of [[], [copy]]) {
+          expect(listed({ mail: [plain, ...own], calendar })).toMatchObject(stays);
+          // Another colleague than the one named, naming themselves.
+          const other = 'intern@partner.example.com';
+          const theirs = [
+            { ...update, from_email: other, ical: naming(moved(1), other) },
+            { ...withdraw, from_email: other, ical: naming(cancel(2), other) },
+          ];
+          expect(listed({ mail: [named, ...theirs], calendar })).toMatchObject(stays);
+        }
+        // Nor does an assistant hand it on.
+        const handed = { ...update, ical: naming(moved(1), SPOOF) };
+        const eve = spoofed({ ical: cancel(9), method: 'CANCEL', ...latest, ...vouched });
+        expect(listed({ mail: [named, handed, eve] })).toMatchObject([{ sequence: 1, start: DAY4 }]);
+      });
+
+      it('stops counting once the organizer no longer names them, and never overrides a newer word of theirs', () => {
+        const again = mailRow({ message_id: 'b2', ical: revision(REQUEST, 3), ...latest });
+        const after = { ...withdraw, ical: cancel(4) };
+        expect(listed({ mail: [named, update, again, after] })).toMatchObject([
+          { sequence: 3, start: DAY3, verified: true },
+        ]);
+        const kept = { ...again, ical: naming(revision(REQUEST, 3)) };
+        expect(listed({ mail: [named, update, kept] })).toMatchObject([{ sequence: 3, start: DAY3 }]);
+      });
+
+      it('takes no name from a copy in the calendar alone: nothing says who wrote it', () => {
+        const calendar = [{ ...copy, ical: naming(copy.ical) }];
+        expect(listed({ mail: [update, withdraw], calendar })).toMatchObject([
+          { source: 'calendar', start: DAY3 },
+        ]);
+      });
+    });
+
     it('goes on with the next organizer only once the first one withdrew it', () => {
       const carl = 'carl@other.example';
       const theirs = (over: Partial<MailInviteRow> = {}) =>

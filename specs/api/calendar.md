@@ -859,13 +859,17 @@ meetings and meetings with the user not invited are dropped.
 
 <a id="sender-checks"></a>Sender checks (RFC 5546 3.2, RFC 6047 3): a mail speaks for the ORGANIZER of a meeting (`verified`) only when its
 From is the ORGANIZER's address and the server that received it does not report a failure for it (`senderState` of
-[mail-sender-verified.md](mail-sender-verified.md#three-states) is not `failed`; `unknown`: the From alone counts). A Sender header and a `SENT-BY` are written by whoever sends the mail: they never count.
+[mail-sender-verified.md](mail-sender-verified.md#three-states) is not `failed`; `unknown`: the From alone counts). A Sender header and a `SENT-BY` are written by whoever sends the mail: they never make it `verified`.
 
 - Only a mail of the same ORGANIZER (the calendar copy's, else that of the invitation that arrived first) revises or
   cancels a meeting already known: a verified one, or, when no verified mail speaks of the meeting, one with the same From
   (case ignored) as the invitation that arrived first and no failure reported. That is an assistant writing from their own
   address, a shared calendar or a service; the entry stays `verified: false`. For a calendar copy, that invitation counts
   only when it arrived before the answer the user gave by mail: nothing else says who brought the copy.
+- Beside the organizer's own mails, those of the assistant they name count too (the entry is then `verified: false`): the
+  From is the `SENT-BY` of the ORGANIZER in the organizer's own newest invitation, and the receiving server vouches for it
+  (`senderState` is `verified`, not `unknown`). The `SENT-BY` of the new mail, or of a calendar copy alone, names nobody.
+  Writing from the organizer's domain is not enough: a colleague or a pupil who was invited too knows the UID.
 - Any other mail changes nothing in the list, whatever its server says of it: its own card
   ([calendar.getMessageInvitation](#calendargetmessageinvitation)) shows it, and the person decides (`messageId` of
   [calendar.replyInvitation](#calendarreplyinvitation)). Mail in Junk never counts.

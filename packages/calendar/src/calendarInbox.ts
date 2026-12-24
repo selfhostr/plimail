@@ -221,8 +221,26 @@ function fromAnsweredSender(mails: MailEntry[], answer: InviteReplyRow | undefin
 }
 
 /**
+ * What the assistant of the organizer mails from their own address. Who that is, only the organizer says: the SENT-BY of
+ * their own newest request (`own`), never the one of the mail itself, which its author writes. And only when the server
+ * vouches for the sender: one it says nothing of could be anybody who read that name in the invitation.
+ */
+function fromAssistant(mails: MailEntry[], own: MailEntry[]): MailEntry[] {
+  const request = own.filter((m) => m.method === 'REQUEST').sort(newerMail)[0];
+  const assistant = request?.ev.organizerSentBy;
+  if (!assistant) return [];
+  return mails.filter(
+    (m) =>
+      !own.includes(m) &&
+      mailedBy(m.row, assistant) &&
+      senderState(m.row.sender_verified, m.row.sender_failed) === 'verified',
+  );
+}
+
+/**
  * The mails about a meeting that count, newest first. `known` says who organizes it: only a mail with the same ORGANIZER
- * is about it. Those from the organizer when there are any, else those of the sender who brought the invitation.
+ * is about it. Those from the organizer and the assistant they name when there are any, else those of the sender who
+ * brought the invitation.
  */
 function countedMails(
   received: MailEntry[],
@@ -233,7 +251,11 @@ function countedMails(
   const same = received.filter((m) => !known || sameOrganizer(m.ev, known.ev));
   const own = same.filter((m) => fromOrganizer(m.row, m.ev));
   const inCalendar = known !== undefined && 'calendar_id' in known.row;
-  const counted = own.length ? own : inCalendar ? fromAnsweredSender(same, answer) : fromFirstSender(same);
+  const counted = own.length
+    ? [...own, ...fromAssistant(same, own)]
+    : inCalendar
+      ? fromAnsweredSender(same, answer)
+      : fromFirstSender(same);
   // The mail the person answers from counts too: beside the organizer's own, else for itself alone.
   const named = same.filter((m) => m.row.message_id === chosen && !counted.includes(m));
   const mails = named.length && !own.length ? named : [...counted, ...named];

@@ -334,6 +334,26 @@ describe('calendar.getMessageInvitation', () => {
     expect(await list()).toEqual([]);
   });
 
+  it('answers the update of the assistant the organizer named, for its new time, without naming a mail', async () => {
+    kit = await createKit();
+    const account = await mailAccount(kit);
+    const desk = 'desk@example.org';
+    const verdict = { sender_verified: true, sender_failed: false };
+    const start = async () =>
+      (await json(await kit.call('GET', '/api/calendar/invitations'))).invitations[0].start;
+    await mailed(kit, account, 'REQUEST', { ...meeting, sentBy: desk });
+    const moved = { ...meeting, sequence: 1, start: '20990304T090000Z', end: '20990304T100000Z' };
+    await mailed(kit, account, 'REQUEST', { ...moved, sequence: 2 }, 'intern@example.org', verdict);
+    await mailed(kit, account, 'REQUEST', moved, desk);
+    expect(await start()).toBe('2099-03-01T09:00:00.000Z');
+    await mailed(kit, account, 'REQUEST', moved, desk, verdict);
+    expect(await start()).toBe('2099-03-04T09:00:00.000Z');
+    const res = await kit.call('POST', '/api/calendar/invitations/reply', { uid: 'm1', status: 'ACCEPTED' });
+    expect(res.status).toBe(200);
+    expect(kit.deps.calendar.sent.map((m) => m.to)).toEqual([['boss@example.org']]);
+    expect(kit.deps.calendar.sent[0]?.icalEvent.content).toContain('20990304T090000Z');
+  });
+
   it('mails nobody when ORGANIZER is a list of addresses', async () => {
     kit = await createKit();
     const account = await mailAccount(kit);

@@ -167,6 +167,8 @@ public enum CallNotice: Equatable, Sendable {
     case screenShareFailed
     /// The call says connected and carries nothing, and two repairs did not mend it: the screen offers « Rejoindre ».
     case stuck
+    /// The phone's screen was being shared when the call was joined again: the sharing did not come along.
+    case screenShareStopped
 
     public var text: String {
         switch self {
@@ -179,6 +181,7 @@ public enum CallNotice: Equatable, Sendable {
         case .cameraUnavailable: "Ce serveur ne permet pas encore la caméra dans les salons."
         case .cameraFailed: "La caméra ne démarre pas."
         case .screenShareFailed: "Le partage d'écran ne démarre pas."
+        case .screenShareStopped: "Le partage d'écran s'est arrêté pendant la reconnexion. Relancez-le si besoin."
         case .stuck: "L'appel semble bloqué : rien ne passe. Rejoignez le salon pour le relancer."
         }
     }
@@ -368,6 +371,11 @@ public final class RoomCallController {
     private let isOnline: @MainActor () -> Bool
     private let serverSaysMuted: @MainActor () -> Bool
     private var cameraListInFlight = false
+    /// A rejoin is under way, from the end of the old connection to the moment the new one is told what the user wants. Until
+    /// then the buttons only change that wish: `state.micEnabled`, `state.deafened`, `rejoinCamera`.
+    private var rejoining = false
+    private var rejoinCamera = false
+    private var inBackground = false
     private var stuck = StuckCallDetector()
     private var video = VideoWatchdog()
     private var healthTask: Task<Void, Never>?
@@ -474,57 +482,80 @@ public final class RoomCallController {
         state = next
         stuck = StuckCallDetector()
         video = VideoWatchdog()
-        await connectRoom(roomId, attempt: mine, kept: nil)
-    }
-
-    /// What a rejoin keeps of what the user wanted.
-    private struct Kept {
-        var micOpen: Bool
-        var camera: Bool
+        await connectRoom(roomId, attempt: mine, isRejoin: false)
     }
 
     /// Enters the same room again with a new connection, when the call says connected and carries nothing (or from the
     /// notice's button). Keeps what the user has: the microphone open or closed (a closed one is never opened), the sound
     /// off, the camera, the volumes, the screen being watched; the audio session is not touched, so the route stays. Shown as
-    /// « Reconnexion » until it is back. `byUser`: the repairs start over.
+    /// « Reconnexion » until it is back; the buttons go on working meanwhile. A sharing of the phone's own screen ends with the
+    /// old connection, and the user is told. `byUser`: the repairs start over.
+    ///
+    /// Does nothing without a live connection: a leave, a join or another rejoin under way has already taken the media, and
+    /// wins (the state still says connected while the old media closes).
     public func rejoin(byUser: Bool = true) async {
-        guard state.isActive, state.phase != .joining, let roomId = state.roomId else { return }
-        if byUser { stuck.reset() }
-        let kept = Kept(micOpen: state.micEnabled, camera: state.cameraEnabled || state.cameraBusy)
-        let backgroundCamera = cameraBeforeBackground
+        guard !rejoining, media != nil, let roomId = state.roomId else { return }
+        guard state.phase == .connected || (byUser && state.phase == .reconnecting) else { return }
+        if byUser { stuck.reset() } else if state.interrupted { return }
+        // The last wish counts, also when the media has not answered it yet.
+        var micOpen = micPending ?? state.micEnabled
+        if micOpen, state.deafened || state.interrupted {
+            if state.deafened { micBeforeDeafen = true }
+            if state.interrupted { micBeforeInterruption = true }
+            micOpen = false
+        }
+        let camera = cameraWanted || cameraBeforeBackground
+        let shared = state.isSharingOwnScreen
         attempt += 1
         let mine = attempt
-        await stopMedia()
-        guard mine == attempt else { return }
+        let old = detachMedia()
+        rejoining = true
+        rejoinCamera = camera
+        micOperations = 0
+        micPending = nil
+        cameraOperations = 0
+        cameraGraceUntil = now().addingTimeInterval(Self.reconnectGrace)
+        video = VideoWatchdog()
         var next = state
         next.phase = .reconnecting
         if next.notice == .stuck { next.notice = nil }
-        // Nothing of the old connection is there any more: the new one publishes again what is asked, below.
+        if shared { next.notice = .screenShareStopped }
+        next.micEnabled = micOpen
+        next.cameraEnabled = false
+        next.cameraBusy = camera && !inBackground
+        next.screenShareAvailable = false
+        for i in next.peers.indices where next.peers[i].isLocal {
+            next.peers[i].isSharingScreen = false
+            next.peers[i].hasCamera = false
+        }
+        state = next
+        await old?.disconnect()
+        guard mine == attempt else { return }
+        await connectRoom(roomId, attempt: mine, isRejoin: true)
+    }
+
+    /// The call is over because it could not be joined.
+    private func couldNotJoin(_ reason: CallEndReason) {
+        rejoining = false
+        rejoinCamera = false
+        var next = state
+        next.peers = []
+        next.watching = nil
         next.micEnabled = false
         next.cameraEnabled = false
         next.cameraBusy = false
-        next.screenShareAvailable = false
-        micOperations = 0
-        micPending = nil
-        micChangedAt = now()
-        cameraRequest += 1
-        cameraOperations = 0
-        cameraWanted = false
-        cameraBeforeBackground = backgroundCamera
-        cameraGraceUntil = now().addingTimeInterval(Self.reconnectGrace)
-        video = VideoWatchdog()
+        next.phase = .ended(reason)
         state = next
-        await connectRoom(roomId, attempt: mine, kept: kept)
     }
 
     /// Asks for a grant, makes the media, connects, and applies what the user wants: shared by a join and a rejoin.
-    private func connectRoom(_ roomId: String, attempt mine: Int, kept: Kept?) async {
+    private func connectRoom(_ roomId: String, attempt mine: Int, isRejoin: Bool) async {
         let granted: ChatRoomJoin
         do {
             granted = try await join(roomId)
         } catch {
             guard mine == attempt else { return }
-            state.phase = .ended(CallEndReason.forJoin(error))
+            couldNotJoin(CallEndReason.forJoin(error))
             return
         }
         guard mine == attempt else { return }
@@ -544,20 +575,23 @@ public final class RoomCallController {
         } catch {
             guard mine == attempt else { return }
             await stopMedia()
-            state.phase = .ended(.unreachable)
+            guard mine == attempt else { return }
+            couldNotJoin(.unreachable)
             return
         }
         guard mine == attempt else {
             await media.disconnect()
             return
         }
-        if state.phase == .joining || (kept != nil && state.phase == .reconnecting) { state.phase = .connected }
+        if state.phase == .joining || (isRejoin && state.phase == .reconnecting) { state.phase = .connected }
         // A new connection: the readings, and what was received on the old one, start from zero.
         stuck.connected(at: Int(now().timeIntervalSince1970 * 1000))
         state.screenShareAvailable = media.canShareScreen
         for (identity, volume) in state.volumes { media.setVolume(volume, identity: identity) }
         startHealthWatch(attempt: mine)
-        guard let kept else {
+        // From here on the buttons act on the new media.
+        rejoining = false
+        guard isRejoin else {
             await openMicrophone(attempt: mine)
             return
         }
@@ -567,8 +601,18 @@ public final class RoomCallController {
             announce(true)
         }
         if let watched = state.watching { media.setWatching(identity: watched, true) }
-        if kept.micOpen { await setMic(true, attempt: mine) }
-        if kept.camera, mine == attempt, state.isActive, state.phase == .connected { await openCamera(media: media) }
+        let camera = rejoinCamera
+        rejoinCamera = false
+        if camera, inBackground {
+            // iOS films nothing there: the camera comes back with the app.
+            cameraBeforeBackground = true
+            state.cameraBusy = false
+        }
+        let request = cameraRequest
+        micChangedAt = now()
+        if state.micEnabled { await setMic(true, attempt: mine) }
+        // Turned off, or the app left the screen, while the microphone was opening: another number.
+        if camera, !inBackground, isCurrent(mine, request) { await openCamera(media: media) }
     }
 
     /// Leaves the room (the user's choice, a sign-out): the state goes back to idle.
@@ -614,7 +658,12 @@ public final class RoomCallController {
 
     public func dismissNotice() { state.notice = nil }
 
-    private func stopMedia() async {
+    private func stopMedia() async { await detachMedia()?.disconnect() }
+
+    /// Takes the media away from the call at once; what is returned is still to be disconnected.
+    private func detachMedia() -> (any CallMedia)? {
+        rejoining = false
+        rejoinCamera = false
         dropDeafenAnnouncement()
         healthTask?.cancel()
         healthTask = nil
@@ -628,14 +677,14 @@ public final class RoomCallController {
         eventsTask = nil
         let old = media
         media = nil
-        await old?.disconnect()
+        return old
     }
 
     // MARK: The microphone and the sound
 
     private func openMicrophone(attempt mine: Int) async {
         let allowed = await askMicrophone()
-        guard mine == attempt, state.isActive, media != nil else { return }
+        guard mine == attempt, state.isActive, media != nil || rejoining else { return }
         guard allowed else {
             state.micDenied = true
             state.micEnabled = false
@@ -650,7 +699,7 @@ public final class RoomCallController {
     /// is not allowed to leave the microphone open: it is closed again and remembered for when that ends.
     @discardableResult
     private func setMic(_ on: Bool, attempt mine: Int) async -> Bool {
-        guard let media else { return false }
+        guard media != nil || rejoining else { return false }
         // Deafened, or the phone has the audio: the microphone is not even opened, and comes back with the sound.
         if on, state.deafened || state.interrupted {
             if state.deafened { micBeforeDeafen = true }
@@ -658,6 +707,12 @@ public final class RoomCallController {
             state.micEnabled = false
             return false
         }
+        if rejoining {
+            // The new connection opens it, or not, once it is there.
+            state.micEnabled = on
+            return true
+        }
+        guard let media else { return false }
         micOperations += 1
         // What the call wants of the microphone from now on, before the media has answered: a failed noise change must not
         // put back a microphone this is closing.
@@ -693,7 +748,7 @@ public final class RoomCallController {
     /// The microphone button. After a refusal it asks again (iOS answers at once with what the user chose in Réglages);
     /// while deafened it does nothing.
     public func toggleMicrophone() async {
-        guard state.isActive, !state.deafened, !state.interrupted, media != nil else { return }
+        guard state.isActive, !state.deafened, !state.interrupted, media != nil || rejoining else { return }
         let mine = attempt
         if state.micDenied || (!state.micEnabled && state.notice == .micFailed) {
             await openMicrophone(attempt: mine)
@@ -752,11 +807,11 @@ public final class RoomCallController {
 
     /// Silences everyone for the user and closes their microphone; coming back reopens it if it was open.
     public func toggleDeafened() async {
-        guard state.isActive, let media else { return }
+        guard state.isActive, media != nil || rejoining else { return }
         let mine = attempt
         let deafen = !state.deafened
         state.deafened = deafen
-        media.setDeafened(deafen)
+        media?.setDeafened(deafen)
         announce(deafen)
         if deafen {
             micBeforeDeafen = state.micEnabled || micBeforeInterruption
@@ -764,7 +819,7 @@ public final class RoomCallController {
             if state.micEnabled {
                 state.micEnabled = false
                 micChangedAt = now()
-                try? await media.setMicrophone(enabled: false)
+                try? await media?.setMicrophone(enabled: false)
             }
         } else if micBeforeDeafen, !state.micDenied {
             micBeforeDeafen = false
@@ -818,15 +873,18 @@ public final class RoomCallController {
         // Read again after the wait: the state may have moved while the statistics were being read.
         let steady = state.phase == .connected && !state.interrupted && micOperations == 0 && !state.cameraBusy
         let reading = steady ? health : nil
-        let micOpen = reading.map {
-            $0.micPublished && state.micEnabled && !state.deafened && !state.interrupted && state.me?.isMuted == false
+        let micOpen = state.micEnabled && !state.deafened
+        let cameraOn = state.cameraEnabled
+        // Open here and not known to the media yet (just published, no statistics): no sign, and not a microphone that was closed.
+        let known = reading.map {
+            (!micOpen || ($0.micPublished && state.me?.isMuted == false)) && (!cameraOn || $0.cameraPublished)
         } ?? false
-        let cameraOn = (reading?.cameraPublished ?? false) && state.cameraEnabled
         let verdict = stuck.check(
             StuckCallDetector.Reading(
-                eligible: reading != nil, micOpen: micOpen, micSent: reading?.micSent ?? 0, cameraOn: cameraOn,
+                eligible: known, micOpen: micOpen, micSent: reading?.micSent ?? 0, cameraOn: cameraOn,
                 cameraSent: reading?.cameraSent ?? 0, remoteTracks: reading?.remoteMics ?? 0,
-                remoteReceived: reading?.remoteReceived ?? 0, serverMuted: serverSaysMuted()),
+                remoteReceived: reading?.remoteReceived ?? 0, serverMuted: serverSaysMuted(),
+                sharing: state.isSharingOwnScreen),
             now: ms)
         switch verdict {
         case .none: break
@@ -834,20 +892,32 @@ public final class RoomCallController {
             // Our own packets flow again, or nothing of ours is left to send: the notice has nothing left to say.
             if state.notice == .stuck { state.notice = nil }
         case .repair:
-            // On its own task: this one is ended by the rejoin, and a cancelled task would cancel the new join with it.
-            Task { [weak self] in await self?.rejoin(byUser: false) }
+            // On its own task: this one is ended by the rejoin, and a cancelled task would cancel the new join with it. The user may
+            // leave or enter another room before it runs: that wins.
+            Task { [weak self] in
+                guard let self, mine == self.attempt else { return }
+                await self.rejoin(byUser: false)
+            }
             return
         case .giveUp:
             state.notice = .stuck
         }
         if stuck.wantsCameraList { readCameraList(attempt: mine, startedAt: ms) }
         guard let reading else { return }
+        // Nobody looks at a picture while the app is in the background, and iOS may refuse to decode it there.
+        guard !inBackground else {
+            video = VideoWatchdog()
+            return
+        }
+        var frozen: [String] = []
         for sample in reading.videos {
-            if case .resubscribe = video.check(sample, now: ms) {
-                await media.resubscribeVideo(key: sample.key)
-            }
+            if case .resubscribe = video.check(sample, now: ms) { frozen.append(sample.key) }
         }
         video.retain(Set(reading.videos.map(\.key)))
+        guard !frozen.isEmpty else { return }
+        await withTaskGroup(of: Void.self) { group in
+            for key in frozen { group.addTask { await media.resubscribeVideo(key: key) } }
+        }
     }
 
     /// Asks for the room list itself (`readRooms`) to see whether the server shows the user's camera: no event brings it when
@@ -855,13 +925,18 @@ public final class RoomCallController {
     private func readCameraList(attempt mine: Int, startedAt: Int) {
         guard let readRooms, !cameraListInFlight else { return }
         cameraListInFlight = true
+        stuck.cameraListAsked(at: startedAt)
         Task { [weak self] in
             let rooms = try? await readRooms()
             guard let self else { return }
             self.cameraListInFlight = false
-            guard mine == self.attempt, self.state.isActive, let roomId = self.state.roomId, let who = self.state.me?.identity,
+            guard mine == self.attempt, self.state.isActive else { return }
+            guard let roomId = self.state.roomId, let who = self.state.me?.identity,
                 let person = rooms?.first(where: { $0.id == roomId })?.participants.first(where: { $0.identity == who })
-            else { return }
+            else {
+                self.stuck.cameraListFailed()
+                return
+            }
             self.stuck.cameraListRead(off: !person.camera, startedAt: startedAt)
         }
     }
@@ -935,6 +1010,11 @@ public final class RoomCallController {
     /// The camera button. Off to on: asks the permission (iOS answers at once once it was chosen), then starts the capture;
     /// on to off, or a tap while it starts: stops the capture. Independent of the microphone and of deafening.
     public func toggleCamera() async {
+        if rejoining {
+            rejoinCamera.toggle()
+            state.cameraBusy = rejoinCamera
+            return
+        }
         guard state.isActive, let media else { return }
         if state.cameraEnabled || state.cameraBusy {
             // Closing is always allowed, in a network cut too.
@@ -1059,7 +1139,8 @@ public final class RoomCallController {
     /// The app went to the background: iOS stops the camera there, so it is stopped here too and the others see the avatar.
     /// The audio goes on. Only a camera that was on is remembered, for `appCameToFront`.
     public func appWentToBackground() async {
-        guard state.isActive, let media else { return }
+        inBackground = true
+        guard state.isActive, !rejoining, let media else { return }
         guard state.cameraEnabled || state.cameraBusy else { return }
         cameraBeforeBackground = true
         await closeCamera(media: media)
@@ -1067,6 +1148,7 @@ public final class RoomCallController {
 
     /// The app is back: a camera that was on in this same call comes back, and nothing else is opened.
     public func appCameToFront() async {
+        inBackground = false
         guard cameraBeforeBackground else { return }
         cameraBeforeBackground = false
         guard state.isActive, state.phase == .connected, let media, !state.cameraEnabled else { return }
@@ -1082,7 +1164,7 @@ public final class RoomCallController {
     private static func isCameraNotice(_ notice: CallNotice) -> Bool {
         switch notice {
         case .cameraDenied, .cameraNotFound, .cameraUnavailable, .cameraFailed: true
-        case .micDenied, .micFailed, .interrupted, .screenShareFailed, .stuck: false
+        case .micDenied, .micFailed, .interrupted, .screenShareFailed, .screenShareStopped, .stuck: false
         }
     }
 
@@ -1097,6 +1179,8 @@ public final class RoomCallController {
     public func interruptionBegan() async {
         guard state.isActive, !state.interrupted else { return }
         state.interrupted = true
+        // It takes the place of a notice about a stuck call: judged anew afterwards, not left unsaid.
+        stuck.startCountOver()
         state.notice = .interrupted
         micBeforeInterruption = state.micEnabled || micBeforeInterruption
         if state.micEnabled {
@@ -1108,7 +1192,7 @@ public final class RoomCallController {
 
     /// The audio is back (the app has put its audio session back): the microphone reopens if it was open.
     public func interruptionEnded() async {
-        guard state.isActive, state.interrupted, media != nil else { return }
+        guard state.isActive, state.interrupted, media != nil || rejoining else { return }
         let mine = attempt
         state.interrupted = false
         if state.notice == .interrupted { state.notice = nil }
@@ -1155,13 +1239,16 @@ public final class RoomCallController {
                 }
             }
             // A screen that stopped is no longer watched.
-            if let watching = state.watching, !state.peers.contains(where: { $0.identity == watching && $0.isSharingScreen }) {
+            // Not while the call is joined again: the new connection learns who shares little by little.
+            if !rejoining, let watching = state.watching, !state.peers.contains(where: { $0.identity == watching && $0.isSharingScreen }) {
                 state.watching = nil
             }
         case .reconnecting:
             if state.phase == .connected { state.phase = .reconnecting }
         case .reconnected:
             if state.phase == .reconnecting { state.phase = .connected }
+            // Its counters may start again, and the server's list is late.
+            stuck.connected(at: Int(now().timeIntervalSince1970 * 1000))
             // A new connection is a new participant for the server: it hears of the sound again.
             if state.deafened || deafenUnsure { announce(state.deafened) }
             cameraGraceUntil = now().addingTimeInterval(Self.reconnectGrace)
@@ -1176,6 +1263,8 @@ public final class RoomCallController {
             }
             attempt += 1
             let mine = attempt
+            rejoining = false
+            rejoinCamera = false
             dropDeafenAnnouncement()
             healthTask?.cancel()
             healthTask = nil

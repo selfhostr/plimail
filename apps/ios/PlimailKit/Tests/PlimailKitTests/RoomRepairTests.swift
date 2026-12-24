@@ -90,6 +90,26 @@ import Testing
         dog.retain([])
         #expect(dog.check(sample("a|camera", rendered: 0, packets: 1_000), now: 100_000) == .none, "forgotten: counted from the first reading again")
     }
+
+    @Test func aPictureBeingSubscribedAgainKeepsItsTries() {
+        // After each repair there is no track for a second and no statistics for another: a sample that is not watched.
+        var dog = VideoWatchdog()
+        var acted: [Int] = []
+        for t in 0...120 {
+            let since = acted.last.map { t - $0 } ?? 100
+            let s = since <= 2 ? sample(watched: false, rendered: 0, packets: 0) : sample(rendered: 0, packets: UInt64(t) * 20)
+            if case .resubscribe = dog.check(s, now: t * 1000) { acted.append(t) }
+            dog.retain(["u2|camera"])
+        }
+        #expect(acted.count == VideoWatchdog.maxTries, "\(acted)")
+    }
+
+    @Test func aReadingAfterTheAppWasSuspendedProvesNothing() {
+        var dog = VideoWatchdog()
+        _ = dog.check(sample(rendered: 50, packets: 100), now: 0)
+        #expect(dog.check(sample(rendered: 50, packets: 900), now: 60_000) == .none)
+        #expect(dog.check(sample(rendered: 75, packets: 920), now: 61_000) == .none)
+    }
 }
 
 @Suite struct StuckCallDetectorTests {
@@ -343,6 +363,83 @@ import Testing
         #expect(at == 20, "ten seconds from the first reading after the pause")
     }
 
+    @Test func aSuspendedAppIsNotAStuckCall() {
+        var d = StuckCallDetector()
+        d.connected(at: 0)
+        for t in 0...5 { _ = d.check(reading(micOpen: true, sent: UInt64(t) * 3), now: t * 1000) }
+        // The app slept for a minute: the first counter read is the old one, then the packets go on.
+        #expect(d.check(reading(micOpen: true, sent: 15), now: 65_000) != .repair)
+        #expect(d.check(reading(micOpen: true, sent: 18), now: 66_000) == .clear)
+        // Nothing of ours open: the same.
+        var closed = StuckCallDetector()
+        closed.connected(at: 0)
+        for t in 0...5 { _ = closed.check(reading(remote: 1), now: t * 1000) }
+        #expect(closed.check(reading(remote: 1), now: 65_000) != .repair)
+        // The clock set back does not stop the watch.
+        var back = StuckCallDetector()
+        back.connected(at: 1_000_000)
+        _ = back.check(reading(micOpen: true, sent: 1), now: 1_001_000)
+        var repairs = 0
+        for t in 0...12 where back.check(reading(micOpen: true, sent: 1), now: t * 1000) == .repair { repairs += 1 }
+        #expect(repairs == 1)
+    }
+
+    @Test func aCameraThatSendsHidesNoStuckMicrophoneAndDoesNotTakeItsNoticeAway() {
+        var d = StuckCallDetector()
+        d.connected(at: 0)
+        var log: [V] = []
+        for t in 0...60 {
+            let v = d.check(reading(micOpen: true, sent: 100, cameraOn: true, cameraSent: UInt64(t) * 30), now: t * 1000)
+            if v == .repair { d.connected(at: t * 1000) }
+            if v == .repair || v == .giveUp { log.append(v) }
+            if log.last == .giveUp { #expect(v != .clear) }
+        }
+        #expect(log == [.repair, .repair, .giveUp])
+        #expect(d.check(reading(micOpen: true, sent: 101, cameraOn: true, cameraSent: 9_000), now: 61_000) == .clear)
+    }
+
+    @Test func aStuckCameraBesideAMicrophoneThatSendsIsRepairedTwiceThenTold() {
+        var d = StuckCallDetector()
+        d.connected(at: 0)
+        var log: [V] = []
+        var reads = 0
+        for t in 0...600 {
+            let v = d.check(reading(micOpen: true, sent: UInt64(t) * 3, cameraOn: true, cameraSent: 0), now: t * 1000)
+            if v == .repair { d.connected(at: t * 1000) }
+            if v == .repair || v == .giveUp { log.append(v) }
+            if d.wantsCameraList {
+                reads += 1
+                d.cameraListAsked(at: t * 1000)
+                d.cameraListRead(off: true, startedAt: t * 1000)
+            }
+        }
+        #expect(log == [.repair, .repair, .giveUp], "the microphone's packets do not start the camera's count over")
+        #expect(reads == 6, "and the list is left alone once the user was told")
+    }
+
+    @Test func aListThatCannotBeReadIsNotAskedForEverySecond() {
+        var d = StuckCallDetector()
+        d.connected(at: 0)
+        var reads: [Int] = []
+        for t in 0...100 {
+            _ = d.check(reading(cameraOn: true), now: t * 1000)
+            if d.wantsCameraList {
+                reads.append(t)
+                d.cameraListAsked(at: t * 1000)
+                d.cameraListFailed()
+            }
+        }
+        #expect(reads == [10, 40, 70, 100])
+    }
+
+    @Test func aPhoneThatSharesItsScreenIsNotRejoinedForTheSilenceOfOthers() {
+        var d = StuckCallDetector()
+        let found = run(&d, to: 60) { _ in
+            R(eligible: true, micOpen: false, micSent: 0, remoteTracks: 1, remoteReceived: 0, serverMuted: false, sharing: true)
+        }
+        #expect(found.isEmpty)
+    }
+
     @Test func aRejoinByHandStartsTheCountOver() {
         var d = StuckCallDetector()
         d.connected(at: 0)
@@ -464,8 +561,6 @@ import Testing
         }
         let media = FakeCallMedia()
         let box = Box()
-        let calls = Box()
-        _ = calls
         let controller = RoomCallController(
             makeMedia: { media }, join: { _ in
                 box.joins += 1
@@ -478,7 +573,7 @@ import Testing
         let rejoining = Task { await controller.rejoin() }
         await settle()
         #expect(controller.state.phase == .reconnecting && controller.state.isActive)
-        #expect(!controller.state.micEnabled, "nothing is shown open while the new connection is not there")
+        #expect(controller.state.micEnabled, "the button shows what the user wants, as in any reconnection")
         gate.open()
         await rejoining.value
         #expect(controller.state.phase == .connected && controller.state.micEnabled)
@@ -640,6 +735,252 @@ import Testing
         #expect(connects(media) == 1)
     }
 
+    // MARK: Races
+
+    /// A call whose second join (the rejoin) waits for `gate`.
+    private func heldRejoin(
+        _ gate: DeafenGate, before: (RoomCallController) async -> Void = { _ in }
+    ) async -> (RoomCallController, FakeCallMedia, Box, Task<Void, Never>) {
+        let joins = Box()
+        let (controller, media, box) = await started(join: { _ in
+            joins.joins += 1
+            if joins.joins == 2 { await gate.wait() }
+            return ChatRoomJoin(url: "wss://rtc.example.org", token: "tok", identity: "me")
+        })
+        await before(controller)
+        let task = Task { await controller.rejoin(byUser: false) }
+        await settle()
+        #expect(controller.state.phase == .reconnecting)
+        return (controller, media, box, task)
+    }
+
+    private func after(_ media: FakeCallMedia, _ mark: Int) -> [String] { Array(media.calls.dropFirst(mark)) }
+
+    @Test func leavingWinsOverARepairDecidedMeanwhile() async {
+        let (controller, media, box) = await started()
+        let gate = DeafenGate()
+        media.disconnectGate = { await gate.wait() }
+        let leaving = Task { await controller.leave() }
+        await settle()
+        // The old connection is still closing, and the state still says connected.
+        await controller.rejoin(byUser: false)
+        await controller.rejoin()
+        gate.open()
+        await leaving.value
+        #expect(controller.state.phase == .idle && box.joins == 1)
+    }
+
+    @Test func enteringAnotherRoomWinsOverARepairDecidedMeanwhile() async {
+        let (controller, media, box) = await started()
+        let gate = DeafenGate()
+        media.disconnectGate = { await gate.wait() }
+        let entering = Task { await controller.start(roomId: "r2", roomName: "Atelier") }
+        await settle()
+        await controller.rejoin(byUser: false)
+        gate.open()
+        await entering.value
+        #expect(controller.state.roomId == "r2" && controller.state.phase == .connected && box.joins == 2)
+    }
+
+    @Test func leavingOrEnteringAnotherRoomDuringARejoinWins() async {
+        let gate = DeafenGate()
+        let (controller, media, _, task) = await heldRejoin(gate)
+        await controller.leave()
+        gate.open()
+        await task.value
+        #expect(controller.state.phase == .idle && connects(media) == 1)
+        let second = DeafenGate()
+        let (other, otherMedia, _, otherTask) = await heldRejoin(second)
+        await other.start(roomId: "r2", roomName: "Atelier")
+        second.open()
+        await otherTask.value
+        #expect(other.state.roomId == "r2" && other.state.phase == .connected && connects(otherMedia) == 2)
+    }
+
+    @Test func twoRejoinsAtOnceAreOne() async {
+        let gate = DeafenGate()
+        let (controller, media, box, task) = await heldRejoin(gate)
+        await controller.rejoin()
+        await controller.rejoin(byUser: false)
+        gate.open()
+        await task.value
+        #expect(connects(media) == 2 && box.joins == 2)
+    }
+
+    @Test func aMicrophoneClosedDuringTheRejoinIsNotOpened() async {
+        let gate = DeafenGate()
+        let (controller, media, _, task) = await heldRejoin(gate)
+        let mark = media.calls.count
+        await controller.toggleMicrophone()
+        #expect(!controller.state.micEnabled)
+        gate.open()
+        await task.value
+        #expect(!controller.state.micEnabled && !after(media, mark).contains("mic true"))
+    }
+
+    @Test func aMicrophoneBeingClosedWhenTheRejoinStartsStaysClosed() async {
+        let (controller, media, _) = await started()
+        let gate = DeafenGate()
+        media.micOffGate = { await gate.wait() }
+        let closing = Task { await controller.toggleMicrophone() }
+        await settle()
+        let mark = media.calls.count
+        await controller.rejoin()
+        gate.open()
+        await closing.value
+        #expect(!controller.state.micEnabled && !after(media, mark).contains("mic true"))
+    }
+
+    @Test func aCameraBeingClosedOrClosedDuringTheRejoinStaysClosed() async {
+        let (controller, media, _) = await started()
+        await controller.toggleCamera()
+        let gate = DeafenGate()
+        media.cameraOffGate = { await gate.wait() }
+        let closing = Task { await controller.toggleCamera() }
+        await settle()
+        let mark = media.calls.count
+        await controller.rejoin()
+        gate.open()
+        await closing.value
+        #expect(!controller.state.cameraEnabled && !controller.state.cameraBusy)
+        #expect(!after(media, mark).contains("camera true front"))
+
+        let held = DeafenGate()
+        let (other, otherMedia, _, task) = await heldRejoin(held) { await $0.toggleCamera() }
+        #expect(other.state.cameraBusy, "shown on its way, not off")
+        let otherMark = otherMedia.calls.count
+        await other.toggleCamera()
+        #expect(!other.state.cameraBusy)
+        held.open()
+        await task.value
+        #expect(!other.state.cameraEnabled && !after(otherMedia, otherMark).contains("camera true front"))
+    }
+
+    @Test func aCameraIsNotOpenedInTheBackgroundAndComesBackWithTheApp() async {
+        let gate = DeafenGate()
+        let (controller, media, _, task) = await heldRejoin(gate) { await $0.toggleCamera() }
+        let mark = media.calls.count
+        await controller.appWentToBackground()
+        gate.open()
+        await task.value
+        #expect(!after(media, mark).contains("camera true front") && !controller.state.cameraBusy)
+        await controller.appCameToFront()
+        #expect(controller.state.cameraEnabled)
+    }
+
+    @Test func aPhoneCallDuringTheRejoinIsFollowed() async {
+        let gate = DeafenGate()
+        let (controller, media, _, task) = await heldRejoin(gate)
+        let mark = media.calls.count
+        await controller.interruptionBegan()
+        gate.open()
+        await task.value
+        #expect(controller.state.interrupted && !controller.state.micEnabled && !after(media, mark).contains("mic true"))
+        await controller.interruptionEnded()
+        #expect(controller.state.micEnabled)
+        // Begun and over before the new connection: nothing stays stuck on « interrompu ».
+        let second = DeafenGate()
+        let (other, _, _, otherTask) = await heldRejoin(second)
+        await other.interruptionBegan()
+        await other.interruptionEnded()
+        #expect(!other.state.interrupted && other.state.notice == nil)
+        second.open()
+        await otherTask.value
+        #expect(other.state.micEnabled)
+    }
+
+    @Test func theSoundTurnedOffDuringTheRejoinIsOffAfterIt() async {
+        let gate = DeafenGate()
+        let (controller, media, box, task) = await heldRejoin(gate)
+        let mark = media.calls.count
+        await controller.toggleDeafened()
+        gate.open()
+        await task.value
+        await settle()
+        #expect(controller.state.deafened && !controller.state.micEnabled)
+        #expect(after(media, mark).contains("deafened true") && !after(media, mark).contains("mic true"))
+        #expect(box.presence.last == true)
+        await controller.toggleDeafened()
+        #expect(controller.state.micEnabled)
+    }
+
+    @Test func theSharingOfThePhonesScreenDoesNotSurviveAndTheUserIsTold() async {
+        let (controller, media, _) = await started()
+        var sharing = me
+        sharing.isSharingScreen = true
+        media.send(.peers([sharing, camille]))
+        await settle()
+        #expect(controller.state.isSharingOwnScreen)
+        await controller.rejoin(byUser: false)
+        #expect(!controller.state.isSharingOwnScreen && controller.state.notice == .screenShareStopped)
+    }
+
+    @Test func aRejoinRefusedLeavesNothingOnScreenButTheReason() async {
+        let tries = Box()
+        let (controller, _, _) = await started(join: { _ in
+            tries.joins += 1
+            if tries.joins > 1 { throw ChatAPIError(status: 429, code: "rate_limited") }
+            return ChatRoomJoin(url: "wss://rtc.example.org", token: "tok", identity: "me")
+        })
+        await controller.toggleCamera()
+        await controller.rejoin()
+        #expect(controller.state.phase == .ended(.rateLimited) && controller.state.peers.isEmpty)
+        #expect(!controller.state.micEnabled && !controller.state.cameraBusy && !controller.state.cameraEnabled)
+        // There is nothing to join again any more.
+        await controller.rejoin()
+        #expect(controller.state.phase == .ended(.rateLimited))
+    }
+
+    @Test func statisticsThatComeLateAfterARepairDoNotStartTheCountOver() async {
+        let (controller, media, box) = await started()
+        var since = 0
+        var seen = 1
+        for _ in 0..<120 {
+            if connects(media) != seen {
+                seen = connects(media)
+                since = 0
+            }
+            since += 1
+            // The first two seconds of each connection: published, no statistics yet.
+            var h = health(sent: 0)
+            if since <= 2 { h.micPublished = false }
+            await tick(controller, box, health: h, media: media)
+        }
+        #expect(connects(media) == 3 && controller.state.notice == .stuck, "two repairs, then the truth")
+    }
+
+    @Test func aCallStillStuckAfterAPhoneCallIsToldAboutAgain() async {
+        let (controller, media, box) = await started()
+        for _ in 0..<60 { await tick(controller, box, health: health(sent: 100), media: media) }
+        #expect(controller.state.notice == .stuck)
+        await controller.interruptionBegan()
+        await controller.interruptionEnded()
+        #expect(controller.state.notice == nil)
+        for _ in 0..<60 { await tick(controller, box, health: health(sent: 100), media: media) }
+        #expect(controller.state.notice == .stuck)
+    }
+
+    @Test func aRoomListThatFailsIsNotAskedForEverySecond() async {
+        let media = FakeCallMedia()
+        let box = Box()
+        let controller = RoomCallController(
+            makeMedia: { media }, join: { _ in ChatRoomJoin(url: "wss://rtc.example.org", token: "tok", identity: "me") },
+            askMicrophone: { true },
+            readRooms: {
+                box.listReads += 1
+                throw ChatAPIError(status: 500, code: "internal")
+            })
+        controller.healthPeriod = nil
+        controller.now = { box.date }
+        await controller.start(roomId: "r1", roomName: "Cafe")
+        media.send(.peers([me, camille]))
+        await settle()
+        await controller.toggleMicrophone()
+        await controller.toggleCamera()
+        for _ in 0..<60 { await tick(controller, box, health: health(sent: 0, camera: 0), media: media) }
+        #expect(box.listReads == 2 && connects(media) == 1)
+    }
+
     // MARK: Never judged
 
     @Test func notDuringAPhoneCallAReconnectionOrWithoutANetwork() async {
@@ -723,6 +1064,20 @@ import Testing
             await tick(controller, box, health: health(sent: n * 3, videos: videos), media: media)
         }
         #expect(media.calls.filter { $0.hasPrefix("resubscribe") }.isEmpty)
+    }
+
+    @Test func picturesAreLeftAloneInTheBackground() async {
+        let (controller, media, box) = await started()
+        await controller.appWentToBackground()
+        for t in 0..<30 {
+            await tick(controller, box, health: health(sent: UInt64(t) * 3, videos: [video(packets: UInt64(t) * 20)]), media: media)
+        }
+        #expect(!media.calls.contains("resubscribe u2|camera"))
+        await controller.appCameToFront()
+        for t in 30..<35 {
+            await tick(controller, box, health: health(sent: UInt64(t) * 3, videos: [video(packets: UInt64(t) * 20)]), media: media)
+        }
+        #expect(media.calls.contains("resubscribe u2|camera"))
     }
 
     @Test func aPictureThatShowsFramesIsNotTouched() async {

@@ -79,7 +79,10 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
     let tracks = CallScreenTracks()
     /// The frame counters on the remote pictures, by track; and the tracks whose statistics are switched on (once each).
     private var frameCounters: [ObjectIdentifier: (counter: FrameCounter, track: VideoTrack)] = [:]
-    private var statsOn: Set<ObjectIdentifier> = []
+    private var statsOn: [ObjectIdentifier: WeakTrack] = [:]
+
+    /// Held weakly: a track that is gone gives its address, and so its identifier, to a later one.
+    private struct WeakTrack { weak var track: Track? }
 
     /// Makes WebRTC's own audio session code register its observers (the audio device module is created on first use) and
     /// keep out of the session, before the app activates it: WebRTC's observers are then registered before the app's own, so after
@@ -421,8 +424,22 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
     /// Switches the track's statistics on (once); they are read from `Track.statistics` the next second.
     private func readStatistics(of track: Track) {
         let id = ObjectIdentifier(track)
-        let first = lock.withLock { statsOn.insert(id).inserted }
-        if first { Task { await track.set(reportStatistics: true) } }
+        let first = lock.withLock { () -> Bool in
+            if statsOn[id]?.track === track { return false }
+            statsOn = statsOn.filter { $0.value.track != nil }
+            statsOn[id] = WeakTrack(track: track)
+            return true
+        }
+        guard first else { return }
+        // Not once the room is closing: the SDK has stopped these timers before it closes the connection they read.
+        Task {
+            if self.livekit.connectionState == .connected {
+                await track.set(reportStatistics: true)
+            } else {
+                // Asked again at the next reading, if there is one.
+                self.lock.withLock { _ = self.statsOn.removeValue(forKey: id) }
+            }
+        }
     }
 
     private func counter(for track: VideoTrack) -> FrameCounter {
@@ -447,32 +464,39 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
             let identity = remote.identity?.stringValue ?? ""
             for publication in remote.videoTracks {
                 let isScreen = publication.source == .screenShareVideo
-                guard isScreen || publication.source == .camera,
-                    let subscribed = publication as? RemoteTrackPublication, let track = subscribed.track as? VideoTrack
-                else { continue }
+                guard isScreen || publication.source == .camera else { continue }
+                let key = "\(identity)|\(isScreen ? "screen" : "camera")"
+                // No track or no statistics yet (just subscribed, or subscribed again): not judged, but still there, so that the
+                // tries already made for this picture are not forgotten.
+                let unread = CallVideoSample(key: key, watched: false, rendered: 0, packets: 0)
+                guard let subscribed = publication as? RemoteTrackPublication, let track = subscribed.track as? VideoTrack else {
+                    videos.append(unread)
+                    continue
+                }
                 liveVideos.insert(ObjectIdentifier(track))
                 let frames = counter(for: track)
                 readStatistics(of: track)
-                // No statistics yet: no sign, the picture is not judged.
-                guard let packets = track.statistics?.inboundRtpStream.first?.packetsReceived else { continue }
+                guard let packets = track.statistics?.inboundRtpStream.first?.packetsReceived else {
+                    videos.append(unread)
+                    continue
+                }
                 remoteReceived += packets
                 // Someone's camera counts as open only when it is asked down (a paused one sends nothing, and is no fault).
                 if !isScreen, subscribed.isSubscribed, !subscribed.isMuted, subscribed.isEnabled { remoteCameras += 1 }
                 let asked = isScreen ? screens.contains(identity) : cameras.contains(identity)
                 let watched = asked && subscribed.isSubscribed && !subscribed.isMuted && subscribed.isEnabled
                 videos.append(
-                    CallVideoSample(
-                        key: "\(identity)|\(isScreen ? "screen" : "camera")", watched: watched, rendered: frames.count,
-                        packets: packets))
+                    CallVideoSample(key: key, watched: watched, rendered: frames.count, packets: packets))
             }
-            for publication in remote.audioTracks where publication.source == .microphone && remoteMics < Self.remoteMicsRead {
-                guard let subscribed = publication as? RemoteTrackPublication, subscribed.isSubscribed, !subscribed.isMuted,
-                    let track = subscribed.track
+            for publication in remote.audioTracks where publication.source == .microphone {
+                guard let subscribed = publication as? RemoteTrackPublication, subscribed.isSubscribed, let track = subscribed.track
                 else { continue }
-                readStatistics(of: track)
+                let open = !subscribed.isMuted && remoteMics < Self.remoteMicsRead
+                if open { readStatistics(of: track) }
+                // What someone sent before they closed their microphone was received all the same.
                 guard let packets = track.statistics?.inboundRtpStream.first?.packetsReceived else { continue }
-                remoteMics += 1
                 remoteReceived += packets
+                if open { remoteMics += 1 }
             }
         }
         // The counters of pictures that are gone are let go.
@@ -481,15 +505,17 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
             entry.track.remove(videoRenderer: entry.counter)
             lock.withLock { _ = frameCounters.removeValue(forKey: id) }
         }
+        // For our own tracks, statistics that were read and list no outbound stream mean nothing sent, not « unknown »: behind an
+        // offer that was never answered the SDK sends no other, and the track never gets a stream.
         var micPublished = false
         var micSent: UInt64 = 0
         if let publication = livekit.localParticipant.audioTracks.first(where: { $0.source == .microphone }),
             !publication.isMuted, let track = publication.track
         {
             readStatistics(of: track)
-            if let sent = track.statistics?.outboundRtpStream.first?.packetsSent {
+            if let statistics = track.statistics {
                 micPublished = true
-                micSent = sent
+                micSent = statistics.outboundRtpStream.reduce(0) { $0 + ($1.packetsSent ?? 0) }
             }
         }
         // The own camera, with the packets of all its layers. With dynacast the server may stop a video nobody watches: its
@@ -500,9 +526,9 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
             !publication.isMuted, let track = publication.track
         {
             readStatistics(of: track)
-            var layers = track.statistics?.outboundRtpStream ?? []
-            for extra in track.simulcastStatistics.values { layers += extra.outboundRtpStream }
-            if !layers.isEmpty {
+            if let statistics = track.statistics {
+                var layers = statistics.outboundRtpStream
+                for extra in track.simulcastStatistics.values { layers += extra.outboundRtpStream }
                 cameraPublished = true
                 cameraSent = layers.reduce(0) { $0 + ($1.packetsSent ?? 0) }
             }
@@ -510,6 +536,19 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
         return CallMediaHealth(
             micPublished: micPublished, micSent: micSent, remoteMics: remoteMics + remoteCameras, remoteReceived: remoteReceived,
             videos: videos, cameraPublished: cameraPublished, cameraSent: cameraSent)
+    }
+
+    /// The time the server gets between the two requests: closer together it may take them for no change at all, and the picture
+    /// that was let go here would never come back (same wait as on Android).
+    private static let resubscribeGap = Duration.milliseconds(700)
+
+    /// Takes the frame counters off, at the end of the call.
+    private func dropCounters() {
+        let all = lock.withLock { () -> [(counter: FrameCounter, track: VideoTrack)] in
+            defer { frameCounters = [:] }
+            return Array(frameCounters.values)
+        }
+        for entry in all { entry.track.remove(videoRenderer: entry.counter) }
     }
 
     func resubscribeVideo(key: String) async {
@@ -520,6 +559,7 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
             for publication in remote.videoTracks where publication.source == source {
                 guard let subscribed = publication as? RemoteTrackPublication else { continue }
                 try? await subscribed.set(subscribed: false)
+                try? await Task.sleep(for: Self.resubscribeGap)
                 try? await subscribed.set(subscribed: true)
             }
         }
@@ -536,6 +576,7 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
         _ = try? await flipInProgress()?.value
         // Leaving, or being removed, ends the sharing too: the red pill must not stay behind a call that is over.
         if BroadcastManager.shared.isBroadcasting { BroadcastManager.shared.requestStop() }
+        dropCounters()
         await livekit.disconnect()
         lock.withLock { continuation }?.yield(.disconnected(.requested))
         lock.withLock { continuation }?.finish()

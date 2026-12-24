@@ -47,7 +47,7 @@ final class CallCenter {
             noiseReduction: UserDefaults.standard.object(forKey: Self.noiseReductionKey) as? Bool ?? true,
             makeMedia: { [weak self] in
                 let next = Self.makeEngine()
-                self?.media = next
+                self?.adopt(next)
                 return next
             },
             join: { [weak self] id in
@@ -92,6 +92,13 @@ final class CallCenter {
                 }
             }
         }
+    }
+
+    /// The media of the call that starts, or of the one that is joined again: the tiles are on screen already then, and do not say
+    /// it a second time, so the new media is told whose picture is looked at.
+    private func adopt(_ next: any CallMedia) {
+        media = next
+        (next as? CallCameraProviding)?.setVisibleCameras(Set(seenBy.keys))
     }
 
     /// The media: LiveKit, or a stand-in for the UI tests (`-callFakeMedia`).
@@ -257,6 +264,8 @@ final class CallCenter {
 
     private var savedVolumes: [String: Double] = [:]
     private var savedNoiseReduction = true
+    /// While the call reconnects no sound runs, and iOS would suspend an app in the background in the middle of it.
+    @ObservationIgnored private var reconnectTime: BackgroundTime?
 
     private func sync() {
         let next = controller.state
@@ -269,6 +278,12 @@ final class CallCenter {
             UserDefaults.standard.set(next.noiseReduction, forKey: Self.noiseReductionKey)
         }
         state = next
+        if next.phase == .reconnecting {
+            if reconnectTime == nil { reconnectTime = BackgroundTime("callReconnect") }
+        } else {
+            reconnectTime?.end()
+            reconnectTime = nil
+        }
         // The screen being watched stopped, or the call is over: the viewer closes.
         if next.watching == nil { showsViewer = false }
         if !next.isActive {

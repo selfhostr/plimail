@@ -606,6 +606,7 @@ struct CallBar: View {
         case .joining: return String(localized: "Connexion…")
         case .reconnecting: return String(localized: "Reconnexion…")
         default:
+            if state.notice == .stuck { return String(localized: "Appel bloqué") }
             if state.deafened { return String(localized: "Son coupé") }
             return state.micEnabled ? String(localized: "Micro ouvert") : String(localized: "Micro coupé")
         }

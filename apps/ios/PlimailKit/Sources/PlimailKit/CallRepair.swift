@@ -26,7 +26,8 @@ public struct CallVideoSample: Equatable, Sendable {
 
 /// What the media statistics say, read once a second. nil from the media: no sign yet, nothing is judged.
 public struct CallMediaHealth: Equatable, Sendable {
-    /// The own microphone is published, not muted, with statistics.
+    /// The own microphone is published, not muted, and its statistics were read (even when they list nothing sent: a negotiation
+    /// that is stuck has no outbound stream at all).
     public var micPublished: Bool
     /// Packets the own microphone has sent. A silent microphone still sends (Opus DTX keeps a packet going out every few hundred ms).
     public var micSent: UInt64
@@ -35,7 +36,7 @@ public struct CallMediaHealth: Equatable, Sendable {
     public var remoteMics: Int
     public var remoteReceived: UInt64
     public var videos: [CallVideoSample]
-    /// The own camera is published, not muted, with statistics; and the packets it has sent (all its layers).
+    /// The own camera is published, not muted, and its statistics were read; and the packets it has sent (all its layers).
     public var cameraPublished: Bool
     public var cameraSent: UInt64
 
@@ -79,6 +80,7 @@ public struct VideoWatchdog: Sendable {
         var packetsAtStall: UInt64 = 0
         var tries = 0
         var notBefore = 0
+        var readAt = 0
     }
 
     private var entries: [String: Entry] = [:]
@@ -93,8 +95,10 @@ public struct VideoWatchdog: Sendable {
             entry.rendered = nil
             return .none
         }
-        guard let seen = entry.rendered else {
-            // The first reading of a watched picture.
+        let late = now < entry.readAt || now - entry.readAt > StuckCallDetector.lateMs
+        entry.readAt = now
+        guard let seen = entry.rendered, !late else {
+            // The first reading of a watched picture, or one after the app was suspended.
             entry.rendered = sample.rendered
             entry.stallSince = now
             entry.packetsAtStall = sample.packets
@@ -143,19 +147,21 @@ public struct VideoWatchdog: Sendable {
 ///  2. Others' silence proves nothing once anything was received on this connection, from anyone. Only with nothing of ours
 ///     open, at least one other microphone or camera open, and NOTHING ever received since the connection was made: one single
 ///     silent rejoin for the whole call, never a second, never a notice.
-///  3. A notice about a stuck call leaves when our own packets grow again, when nothing of ours is open any more (the user
-///     closed what we failed to send), and on leaving. Receiving something never removes it: in this fault the others are heard.
-///     Closing also starts the count of repairs and the « gave up » state from zero, so that opening again is judged anew.
+///  3. A notice about a stuck call leaves when the packets of what it is about (microphone or camera, not the other one) grow
+///     again, when the user closes that, and on leaving. Receiving something never removes it: in this fault the others are heard.
+///     Closing or opening something starts the count of repairs and the « gave up » state from zero: it is judged anew.
 ///  4. A new connection starts from zero (`connected(at:)`): counters, windows and what was received are forgotten.
-/// After `maxRepairs` repairs of our own sending in a row the verdict is `giveUp`, once. Growing packets start the count over.
+///  5. A reading that comes late (`lateMs`: the app was suspended) starts every wait again.
+/// After `maxRepairs` repairs of our own sending in a row the verdict is `giveUp`, once. Its packets growing start the count over.
 public struct StuckCallDetector: Sendable {
     public struct Reading: Equatable, Sendable {
         /// Connected, the media up, a network, no phone call, no change in flight, not rejoining.
         public var eligible: Bool
-        /// The call says the microphone is open (not muted, not deafened, not interrupted) and the media has it published.
+        /// The microphone is open as the user has it (not muted, not deafened). A reading that cannot tell yet what it sends (just
+        /// published, no statistics) is not `eligible`: it must not pass for a microphone the user closed.
         public var micOpen: Bool
         public var micSent: UInt64
-        /// The call says the camera is on (not busy) and the media has it published.
+        /// The camera is on as the user has it (not busy), with the same condition.
         public var cameraOn: Bool
         public var cameraSent: UInt64
         /// Other people's open microphones and cameras read, and the packets received on them.
@@ -163,10 +169,12 @@ public struct StuckCallDetector: Sendable {
         public var remoteReceived: UInt64
         /// The server's list says this person is muted.
         public var serverMuted: Bool
+        /// The phone's screen is being shared.
+        public var sharing: Bool
 
         public init(
             eligible: Bool, micOpen: Bool, micSent: UInt64, cameraOn: Bool = false, cameraSent: UInt64 = 0, remoteTracks: Int,
-            remoteReceived: UInt64, serverMuted: Bool
+            remoteReceived: UInt64, serverMuted: Bool, sharing: Bool = false
         ) {
             self.eligible = eligible
             self.micOpen = micOpen
@@ -176,12 +184,13 @@ public struct StuckCallDetector: Sendable {
             self.remoteTracks = remoteTracks
             self.remoteReceived = remoteReceived
             self.serverMuted = serverMuted
+            self.sharing = sharing
         }
     }
 
     public enum Verdict: Equatable, Sendable {
         case none
-        /// Our own packets grow, or nothing of ours is open: a notice about a stuck call can go.
+        /// What the notice was about sends again or was closed, or nothing of ours is open: a notice about a stuck call can go.
         case clear
         case repair
         case giveUp
@@ -195,27 +204,39 @@ public struct StuckCallDetector: Sendable {
     public static let cameraReadGapMs = 3_000
     public static let cameraPairMs = 30_000
 
+    /// A reading this late says nothing about the time in between (the app was suspended, the clock was set).
+    public static let lateMs = 4_000
+
+    private enum Sign { case mic, camera }
+
     private var baseline = false
+    private var lastCheck: Int?
     private var micStart: Int?
     private var cameraStart: Int?
     private var cameraOffRun = 0
     private var cameraOnAt: Int?
     private var lastCameraRead = 0
+    private var lastCameraAsk = 0
     private var nextCameraPair = 0
     private var silentStart: Int?
     private var lastMic: UInt64 = 0
     private var lastCamera: UInt64 = 0
+    /// What the user had open at the last reading, kept through a rejoin: a difference is the user's doing.
+    private var micWas: Bool?
+    private var cameraWas: Bool?
     private var receivedEver = false
     private var connectedAt = 0
     private var repairs = 0
     private var gaveUp = false
+    /// What the repairs being counted (and the notice) are about: only its own recovery, or closing it, ends them.
+    private var blamed: Sign?
     private var silentRepairDone = false
 
     /// The number of the repair of our own sending just asked for (1 or 2).
     public var attempt: Int { repairs }
 
-    /// The camera is on, has sent nothing for `stuckMs`, and the server's list should be read now (the call reads it and reports
-    /// with `cameraListRead`). Set by `check`.
+    /// The camera is on, has sent nothing for `stuckMs`, and the server's list should be read now (the call says so with
+    /// `cameraListAsked`, then `cameraListRead` or `cameraListFailed`). Set by `check`.
     public private(set) var wantsCameraList = false
 
     public init() {}
@@ -235,87 +256,112 @@ public struct StuckCallDetector: Sendable {
         clearWindows()
         receivedEver = false
         connectedAt = now
+        lastCheck = nil
     }
 
     public mutating func check(_ r: Reading, now: Int) -> Verdict {
+        let late = lastCheck.map { now < $0 || now - $0 > Self.lateMs } ?? false
+        if let last = lastCheck, now < last {
+            // The clock went back: what was dated by it is dated again.
+            connectedAt = min(connectedAt, now)
+            nextCameraPair = min(nextCameraPair, now + Self.cameraPairMs)
+        }
+        lastCheck = now
         guard r.eligible else {
             clearWindows()
             return .none
         }
+        var clear = false
+        if micWas.map({ $0 != r.micOpen }) == true || cameraWas.map({ $0 != r.cameraOn }) == true {
+            // The user closed or opened something: what follows is judged anew. The notice goes with what it was about.
+            repairs = 0
+            gaveUp = false
+            if (blamed == .mic && !r.micOpen) || (blamed == .camera && !r.cameraOn) {
+                blamed = nil
+                clear = true
+            }
+        }
+        micWas = r.micOpen
+        cameraWas = r.cameraOn
         let first = !baseline
-        let micGrew = r.micOpen && r.micSent > lastMic
-        let cameraGrew = r.cameraOn && r.cameraSent > lastCamera
+        let micGrew = !first && r.micOpen && r.micSent > lastMic
+        let cameraGrew = !first && r.cameraOn && r.cameraSent > lastCamera
         baseline = true
         lastMic = r.micSent
         lastCamera = r.cameraSent
         if r.remoteReceived > 0 { receivedEver = true }
         wantsCameraList = false
-        if !r.micOpen { micStart = nil }
+        if late {
+            // Every wait starts again from here.
+            micStart = nil
+            cameraStart = nil
+            silentStart = nil
+            cameraOffRun = 0
+        }
+        if !r.micOpen { micStart = nil } else if micGrew || micStart == nil { micStart = now }
         if !r.cameraOn {
             cameraStart = nil
             cameraOnAt = nil
             cameraOffRun = 0
-        } else if cameraOnAt == nil {
+        } else {
             // Turned on (or the first reading): the list is read from now on, not before.
-            cameraOnAt = now
-            cameraOffRun = 0
+            if cameraOnAt == nil { cameraOnAt = now }
+            if cameraGrew || cameraStart == nil { cameraStart = now }
+            if cameraGrew { cameraOffRun = 0 }
         }
-        if first {
-            if r.micOpen { micStart = now }
-            if r.cameraOn { cameraStart = now }
-            silentStart = !r.micOpen && !r.cameraOn ? now : nil
-            if !r.micOpen, !r.cameraOn { forgetCount() }
-            return .none
-        }
-        if r.micOpen, micGrew { micStart = now }
-        if r.cameraOn, cameraGrew { cameraStart = now }
-        if micGrew || cameraGrew {
+        if (micGrew && blamed == .mic) || (cameraGrew && blamed == .camera) {
+            blamed = nil
             repairs = 0
             gaveUp = false
-            return .clear
+            clear = true
         }
         if !r.micOpen, !r.cameraOn {
-            // Nothing of ours is open (the user closed what we failed to send): the count of repairs starts over, so that opening
-            // again is judged anew. Our sending proves nothing, and others' silence only once, from the very start.
-            forgetCount()
-            guard !silentRepairDone, !receivedEver, r.remoteTracks > 0 else {
+            // Nothing of ours is open: our sending proves nothing, and others' silence only once, from the very start. Not while
+            // the phone shares its screen: that is sending, and a rejoin would end it.
+            guard !silentRepairDone, !receivedEver, !r.sharing, r.remoteTracks > 0 else {
                 silentStart = nil
                 return .clear
             }
             let start = silentStart ?? now
             silentStart = start
-            if now - start < Self.stuckMs { return .none }
+            if now - start < Self.stuckMs { return clear ? .clear : .none }
             silentRepairDone = true
             clearWindows()
             return .repair
         }
         silentStart = nil
-        if r.micOpen, micStart == nil { micStart = now }
-        if r.cameraOn, cameraStart == nil { cameraStart = now }
+        let quiet: Verdict = clear || (blamed == nil && (micGrew || cameraGrew)) ? .clear : .none
         let settled = now - connectedAt >= Self.settleMs
         let micNeed = r.serverMuted && settled ? Self.confirmedMs : Self.stuckMs
-        let micStuck = r.micOpen && micStart.map { now - $0 >= micNeed } == true
-        let cameraSilent = r.cameraOn && cameraStart.map { now - $0 >= Self.stuckMs } == true
+        let micStuck = micStart.map { now - $0 >= micNeed } == true
+        let cameraSilent = cameraStart.map { now - $0 >= Self.stuckMs } == true
         let cameraStuck = cameraSilent && cameraOffRun >= Self.cameraOffReads
-        if cameraSilent, cameraOffRun < Self.cameraOffReads {
+        if cameraSilent, !gaveUp, cameraOffRun < Self.cameraOffReads {
             // The first read of a pair once every `cameraPairMs`; the second at least `cameraReadGapMs` after the first.
-            wantsCameraList = cameraOffRun == 0 ? now >= nextCameraPair : now - lastCameraRead >= Self.cameraReadGapMs
+            wantsCameraList =
+                cameraOffRun == 0 ? now >= nextCameraPair : now - max(lastCameraRead, lastCameraAsk) >= Self.cameraReadGapMs
         }
-        guard micStuck || cameraStuck else { return .none }
+        guard micStuck || cameraStuck else { return quiet }
         clearWindows()
         if repairs >= Self.maxRepairs {
-            if gaveUp { return .none }
+            if gaveUp { return quiet }
             gaveUp = true
+            blamed = micStuck ? .mic : .camera
             return .giveUp
         }
         repairs += 1
+        blamed = micStuck ? .mic : .camera
         return .repair
     }
 
-    private mutating func forgetCount() {
-        repairs = 0
-        gaveUp = false
+    /// The call asks for the server's list now: whatever becomes of the request, it is not asked again at the next reading.
+    public mutating func cameraListAsked(at now: Int) {
+        lastCameraAsk = now
+        if cameraOffRun == 0 { nextCameraPair = now + Self.cameraPairMs }
     }
+
+    /// The list could not be read, or does not know the user: the pair is over, the next one is not before `cameraPairMs`.
+    public mutating func cameraListFailed() { cameraOffRun = 0 }
 
     /// The call read the server's list (`startedAt`: when the read began) and found the camera off here (`off`) or not. Reads
     /// that began before the camera was turned on, or less than `cameraReadGapMs` after the one that counted, do not count.
@@ -336,11 +382,18 @@ public struct StuckCallDetector: Sendable {
         }
     }
 
+    /// Something outside the readings happened to what we send (a phone call closed the microphone): the count starts over, so
+    /// that a call still stuck afterwards is repaired, or told about, again.
+    public mutating func startCountOver() {
+        repairs = 0
+        gaveUp = false
+        blamed = nil
+    }
+
     /// The user rejoined by hand: all starts over.
     public mutating func reset() {
         clearWindows()
-        repairs = 0
-        gaveUp = false
+        startCountOver()
         silentRepairDone = false
     }
 }

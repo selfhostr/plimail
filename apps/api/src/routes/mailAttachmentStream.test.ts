@@ -442,7 +442,8 @@ describe('mail.getAttachmentsZip', () => {
     expect(res.headers.get('content-security-policy')).toBe("sandbox; default-src 'none'; base-uri 'none'");
     const zip = Buffer.from(await bytes(res));
     expect(res.headers.get('content-length')).toBe(String(zip.length));
-    for (const part of [pdf, note, 'a.pdf', 'a (2).pdf']) expect(zip.includes(Buffer.from(part as string))).toBe(true);
+    for (const part of [pdf, note, 'a.pdf', 'a (2).pdf'])
+      expect(zip.includes(Buffer.from(part as string))).toBe(true);
     // A download given up half way leaves nothing behind.
     await (await get(url)).body?.cancel();
     const last = await get(url);

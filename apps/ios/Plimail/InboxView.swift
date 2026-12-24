@@ -100,7 +100,8 @@ struct InboxView: View {
     @State private var loaded = false
     @State private var failed = false
     @State private var showingMailboxes = false
-    @State private var showingAI = false
+    /// UI tests: `-openAssistant` opens the conversation, which no button leads to for now.
+    @State private var showingAI = ProcessInfo.processInfo.arguments.contains("-openAssistant")
     @State private var showingContacts = false
     @State private var searching = false
     @State private var searchFilter = SearchFilter.all

@@ -871,6 +871,8 @@ var captive = '';
 var sessionEnded = false;
 const freshRecovery = () => ({ server: 'new', email: null, pending: null, calls: [] });
 var recovery = freshRecovery();
+var aiMode = false;
+var aiContexts = [];
 const portalLog = { hits: 0, withCredentials: 0, hosts: [] };
 const device = {
   id: 'd0000000-0000-4000-8000-000000000001',
@@ -981,6 +983,10 @@ const mockServer = createServer(async (req, res) => {
     for (const socket of liveSockets) socket.end(Buffer.concat([Buffer.from([0x88, reason.length + 2, 0x03, 0xf0]), reason]));
     return send(res, 200, { sessionEnded });
   }
+  if (route === 'GET /__mock/ai') {
+    if (url.searchParams.get('on') === '1') aiMode = true;
+    return send(res, 200, { contexts: aiContexts });
+  }
   if (route === 'GET /__mock/recovery') {
     if (url.searchParams.get('server')) recovery.server = url.searchParams.get('server');
     if (url.searchParams.get('confirm') === '1' && recovery.pending) Object.assign(recovery, { email: recovery.pending, pending: null });
@@ -1023,6 +1029,8 @@ const mockServer = createServer(async (req, res) => {
     captive = '';
     sessionEnded = false;
     recovery = freshRecovery();
+    aiMode = false;
+    aiContexts = [];
     portalLog.hits = 0;
     portalLog.withCredentials = 0;
     portalLog.hosts = [];
@@ -1273,6 +1281,28 @@ const mockServer = createServer(async (req, res) => {
     return send(res, 200, {
       user: { ...user, hasPassword: true, hasLockPin: true, lockPinLength: 4, locked: false },
     });
+  }
+  // The assistant (specs/api/ai.md), once `GET /__mock/ai?on=1`: "compare" wants other mails, an `ask`, then, once allowed, a
+  // search and a mail read; anything else is a sentence. `GET /__mock/ai` gives the contexts received.
+  if (aiMode && route === 'GET /api/ai/settings')
+    return send(res, 200, { enabled: true, source: 'instance', instance: { provider: 'mistral', label: 'Mistral', model: 'm', local: false },
+      provider: null, model: null, baseUrl: null, hasKey: false, translateTo: 'fr', providers: [] });
+  if (aiMode && route === 'POST /api/ai/chat') {
+    const { messages: asked, context } = await readJson(req);
+    aiContexts.push(context);
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    const say = (event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    const compares = /compare/i.test(asked.at(-1).content);
+    if (compares && context.otherMails) {
+      say('search', { query: 'from:marc devis' });
+      say('read', { message: { id: 'm-1', accountId: 'a', folder: 'INBOX', subject: 'Devis de Marc' } });
+      say('read', { calendar: { from: '2026-12-14', to: '2026-12-18' } });
+      say('read', { later: 'a kind this app does not know' });
+    }
+    say('delta', { text: !compares ? 'Bonjour.' : context.otherMails ? 'Le devis de Marc est moins cher.' : 'Il me manque les autres devis.' });
+    if (compares && !context.otherMails) say('ask', { searches: ['from:marc devis'], inbox: 'unread' });
+    say('done', {});
+    return res.end();
   }
   // The recovery address (specs/api/auth.md): `GET /__mock/recovery` sets the server (`server=old` never says what waits for its
   // link, `absent` has no such route), `confirm=1` opens the mailed link.

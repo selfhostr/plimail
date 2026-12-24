@@ -27,6 +27,9 @@ struct AIView: View {
     @State private var turns: [AiChatTurn] = []
     @State private var found: [AiFoundMail] = []
     @State private var searches: [String] = []
+    /// What the assistant read for the last answer, each once, and what it asks to look up.
+    @State private var reads: [AiRead] = []
+    @State private var ask: AiAsk?
     @State private var draft = ""
     @State private var searching = true
     @State private var running = false
@@ -47,11 +50,8 @@ struct AIView: View {
                         ForEach(Array(turns.enumerated()), id: \.offset) { index, turn in
                             bubble(turn).id(index)
                         }
-                        ForEach(searches, id: \.self) { query in
-                            Label("Recherche : \(query)", systemImage: "magnifyingglass")
-                                .plimailFont(13)
-                                .foregroundStyle(Color.ink2)
-                        }
+                        if !searches.isEmpty || !reads.isEmpty { lookedUp }
+                        if let ask, !running { question(ask) }
                         if !found.isEmpty { foundList }
                         if let failure {
                             Text(failure)
@@ -65,6 +65,7 @@ struct AIView: View {
                 }
                 .onChange(of: turns.last?.content) { proxy.scrollTo("end") }
                 .onChange(of: found) { proxy.scrollTo("end") }
+                .onChange(of: ask) { proxy.scrollTo("end") }
             }
             RowDivider()
             composer
@@ -92,6 +93,46 @@ struct AIView: View {
             .padding(.vertical, 9)
             .background(mine ? Color.primaryFill : Color.surface2, in: RoundedRectangle(cornerRadius: 14))
             .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
+    }
+
+    /// What was searched and read for the last answer.
+    private var lookedUp: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(Array(searches.enumerated()), id: \.offset) { _, query in
+                Label(AiLookupText.searched(query).text, systemImage: "magnifyingglass")
+            }
+            ForEach(reads, id: \.self) { read in Label(read.text(days: Self.days), systemImage: read.symbol) }
+        }
+        .plimailFont(13)
+        .foregroundStyle(Color.ink2)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(AiLookupText.reads.text)
+        .accessibilityIdentifier("aiLookedUp")
+    }
+
+    /// The assistant wanted to look at other mails: the user says whether it may, for this question only.
+    private func question(_ ask: AiAsk) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(ask.text.text)
+                .plimailFont(14)
+                .foregroundStyle(Color.ink2)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("aiAsk")
+            Button { allowOtherMails() } label: {
+                Label(AiLookupText.allow.text, systemImage: "magnifyingglass")
+            }
+            .buttonStyle(SecondaryButtonStyle())
+            .accessibilityIdentifier("aiAllow")
+        }
+    }
+
+    /// « 12 déc. », « 12 – 18 déc. ».
+    private static func days(_ from: String, _ to: String) -> String {
+        let day = Date.ISO8601FormatStyle(timeZone: .current).year().month().day()
+        guard let first = try? day.parse(from), let last = try? day.parse(to), first <= last else { return from }
+        let style = Date.FormatStyle(date: .omitted, time: .omitted, locale: Locale(identifier: "fr"))
+        if first == last { return first.formatted(style.day().month(.abbreviated)) }
+        return (first..<last).formatted(Date.IntervalFormatStyle(locale: Locale(identifier: "fr")).day().month(.abbreviated))
     }
 
     private var foundList: some View {
@@ -159,6 +200,8 @@ struct AIView: View {
         turns = []
         found = []
         searches = []
+        reads = []
+        ask = nil
         failure = nil
         running = false
     }
@@ -167,10 +210,24 @@ struct AIView: View {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !running else { return }
         draft = ""
+        turns.append(AiChatTurn(role: .user, content: text))
+        run(otherMails: false)
+    }
+
+    /// The last question again, other mails allowed this time.
+    private func allowOtherMails() {
+        guard !running else { return }
+        if turns.last?.role == .assistant { turns.removeLast() }
+        guard turns.last?.role == .user else { return }
+        run(otherMails: true)
+    }
+
+    private func run(otherMails: Bool) {
         failure = nil
         found = []
         searches = []
-        turns.append(AiChatTurn(role: .user, content: text))
+        reads = []
+        ask = nil
         let sent = turns
         turns.append(AiChatTurn(role: .assistant, content: ""))
         running = true
@@ -179,11 +236,13 @@ struct AIView: View {
         task = Task {
             defer { running = false }
             do {
-                for try await event in client.aiChat(turns: sent, search: search) {
+                for try await event in client.aiChat(turns: sent, search: search, otherMails: otherMails) {
                     switch event {
                     case .delta(let piece): turns[turns.count - 1].content += piece
                     case .search(let query): searches.append(query)
                     case .found(let list): found = list
+                    case .read(let read): if !reads.contains(read) { reads.append(read) }
+                    case .ask(let wanted): ask = wanted
                     case .result: break
                     }
                 }

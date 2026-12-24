@@ -144,6 +144,12 @@ enum MockServerControl {
     /// The live updates are closed with 1008 « Unauthorized »; `meAnswers`: `auth.me` still answers the user.
     static func endSession(meAnswers: Bool = false) -> Bool { call(meAnswers ? "end-session?me=ok" : "end-session") }
 
+    /// The assistant is on, on the instance's account.
+    static func enableAssistant() -> Bool { call("ai?on=1") }
+
+    /// The `context` of every question asked to the assistant, oldest first.
+    static func assistantContexts() -> [[String: Any]] { get("ai")?["contexts"] as? [[String: Any]] ?? [] }
+
     /// The recovery address: `old` (never says what waits for its link), `absent` (no such route) or `new`.
     static func setRecoveryServer(_ server: String) -> Bool { call("recovery?server=\(server)") }
 

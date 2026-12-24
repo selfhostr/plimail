@@ -105,6 +105,10 @@ public enum AiStreamEvent: Sendable {
     case search(String)
     /// Search mode: the messages found.
     case found([AiFoundMail])
+    /// What the model read by itself: a mail, a look into the calendar.
+    case read(AiRead)
+    /// What it wanted to look up in other mails, for the user to allow.
+    case ask(AiAsk)
     /// `ai.run`: the final result.
     case result(AiRunResult)
 }
@@ -116,6 +120,14 @@ public struct AiFailure: Error, Sendable, Equatable {
     public var message: String?
     public var retryAfter: Int?
 
+    /// `90` is `1:30`, and `3690` `1:01:30`: a daily limit can be hours away.
+    static func countdown(_ seconds: Int) -> String {
+        let two = { (n: Int) in String(format: "%02d", n) }
+        let minutes = max(0, seconds) / 60
+        let start = minutes < 60 ? "\(minutes)" : "\(minutes / 60):\(two(minutes % 60))"
+        return "\(start):\(two(max(0, seconds) % 60))"
+    }
+
     /// The sentence to show.
     public var text: String {
         switch code {
@@ -123,7 +135,7 @@ public struct AiFailure: Error, Sendable, Equatable {
         case "ai_not_configured": return "L'assistant n'est pas configuré. Terminez sa configuration dans les réglages."
         case "ai_quota":
             if let retryAfter {
-                return "Le quota de l'assistant est atteint. Réessayez dans \(retryAfter / 60):\(String(format: "%02d", retryAfter % 60))."
+                return "Le quota de l'assistant est atteint. Réessayez dans \(Self.countdown(retryAfter))."
             }
             return "Le quota de l'assistant est atteint."
         case "ai_unreachable": return "Le fournisseur de l'IA ne répond pas."
@@ -175,18 +187,24 @@ extension PlimailClient {
     }
 
     /// A conversation (`ai.chat`): the whole of it so far, the last turn being the user's. With a `messageId`
-    /// the server reads that mail; with `search` the model may search the user's mail.
-    public func aiChat(turns: [AiChatTurn], messageId: String? = nil, search: Bool = false)
+    /// the server reads that mail; `search` says whether the model may search the user's mail (false: the user turned it off,
+    /// and the model gets no tool; nil: not said). `otherMails`: the user allowed, for this question, what an `.ask` named.
+    public func aiChat(turns: [AiChatTurn], messageId: String? = nil, search: Bool? = nil, otherMails: Bool = false)
         -> AsyncThrowingStream<AiStreamEvent, Error>
     {
+        aiStream(
+            path: "chat", body: Self.aiChatBody(turns: turns, messageId: messageId, search: search, otherMails: otherMails),
+            accept: "text/event-stream")
+    }
+
+    static func aiChatBody(turns: [AiChatTurn], messageId: String?, search: Bool?, otherMails: Bool) -> [String: Any] {
         let messages = turns.suffix(30).map { ["role": $0.role.rawValue, "content": String($0.content.prefix(20_000))] }
         var context: [String: Any] = ["draft": NSNull(), "replyTo": NSNull()]
-        if let messageId {
-            context["message"] = ["messageId": messageId]
-        } else if search {
-            context["search"] = true
-        }
-        return aiStream(path: "chat", body: ["messages": messages, "context": context], accept: "text/event-stream")
+        if let messageId { context["message"] = ["messageId": messageId] }
+        // The search mode goes without a mail.
+        if let search, messageId == nil || !search { context["search"] = search }
+        if otherMails { context["otherMails"] = true }
+        return ["messages": messages, "context": context]
     }
 
     // MARK: Plumbing
@@ -281,6 +299,10 @@ extension PlimailClient {
                             if let query = json["query"] as? String { continuation.yield(.search(query)) }
                         case "found":
                             continuation.yield(.found(Self.aiFound(json)))
+                        case "read":
+                            if let read = AiRead.parse(json) { continuation.yield(.read(read)) }
+                        case "ask":
+                            if let ask = AiAsk.parse(json) { continuation.yield(.ask(ask)) }
                         case "result":
                             guard let result = Self.aiResult(json) else {
                                 throw AiFailure(code: "ai_provider_error", message: nil)

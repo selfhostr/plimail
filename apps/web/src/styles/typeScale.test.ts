@@ -27,8 +27,8 @@ const GLYPHS: Record<string, string[]> = {
   'screens/chat/reply/Reply.module.css': ['9px'],
   // The initials on the tiles of a voice room, sized to the avatar (88, 64 and 36 px).
   'rooms/Rooms.module.css': ['36px', '26px', '15px'],
-  // The unread count in a badge and the GIF label drawn in a button: sized to their box, not read as text.
-  'shell/Rail.module.css': ['10px'],
+  // The initial in the avatar of the rail, then the unread count in a badge: sized to their box, not read as text.
+  'shell/Rail.module.css': ['16px', '10px'],
   // The heading of an open post, a notch above the largest text size.
   'screens/chat/Chat.module.css': ['10px', '22px'],
   // The initials in the enlarged photo of a person, sized to the photo (300 px).

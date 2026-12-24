@@ -56,7 +56,6 @@ export function Rail({ app }: { app: AppId }) {
     label: t.profile,
     className: s.profile,
     avatarClass: s.avatar,
-    color: user?.avatarColor,
     userId: user?.id,
     open: menuOpen,
     onOpenChange: setMenuOpen,

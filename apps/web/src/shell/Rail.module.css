@@ -55,7 +55,10 @@
   height: 30px;
   border-radius: var(--radius-round);
   background: var(--c-line-strong);
-  font-size: var(--fs-md);
+  /* The avatar sits in a button, which does not inherit the app's font. */
+  font-family: var(--font-ui);
+  font-size: 16px;
+  line-height: 1;
   font-weight: var(--fw-semibold);
 }
 

@@ -14,7 +14,6 @@ import {
   MenuTrigger,
   Popover,
 } from 'react-aria-components';
-import { avatarStyle } from '../avatarStyle.ts';
 import { useSignOut } from '../screens/auth/queries.ts';
 import { Frame } from '../screens/chat/decorations/Decoration.tsx';
 import p from '../screens/mail/Popover.module.css';
@@ -45,7 +44,6 @@ export function ProfileMenu({
   avatarClass,
   avatar,
   userId,
-  color,
   panel,
   panelClass,
   open,
@@ -59,8 +57,6 @@ export function ProfileMenu({
   avatar?: ReactNode;
   /** Whose avatar it is: the decoration they wear is drawn around it, in the Messagerie only (with the chat photo). */
   userId?: string | undefined;
-  /** The colour of the avatar when it is the initial (`avatarColor` of the user). */
-  color?: number | undefined;
   /** The whole popover, in place of the plain menu: a user in an organisation has their profile in it (chat/ProfileMenuPanel.tsx). */
   panel?: (close: () => void) => ReactNode;
   panelClass?: string | undefined;
@@ -87,7 +83,7 @@ export function ProfileMenu({
               {avatar}
             </span>
           ) : (
-            <span aria-hidden="true" className={avatarClass} title={name} style={avatarStyle(color)}>
+            <span aria-hidden="true" className={avatarClass} title={name}>
               {name.charAt(0).toUpperCase()}
             </span>
           )}

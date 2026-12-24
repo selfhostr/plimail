@@ -126,6 +126,18 @@ export type ChatAttention = 'active' | 'foreground';
  */
 export const WS_STALE_MS = 75_000;
 
+/**
+ * What may wait for one socket that does not read (a stalled network, a stopped client). Past it the socket is cut:
+ * the client connects again and reads what it missed over REST, as after any reconnection.
+ */
+export const WS_MAX_UNSENT_BYTES = 1024 * 1024;
+
+/**
+ * Frames one socket may send in a window, whatever they hold. A client sends a ping every 25 to 30 s, an activity when
+ * the page changes and a typing signal every few seconds.
+ */
+export const WS_FRAME_LIMIT = { max: 100, windowMs: 10_000 };
+
 /** The path and the query of a request target as sent. It never throws, whatever the client wrote. */
 function targetOf(req: IncomingMessage): { path: string; query: URLSearchParams } {
   const target = req.url ?? '/';
@@ -138,9 +150,18 @@ function targetOf(req: IncomingMessage): { path: string; query: URLSearchParams 
 /** A session that ended (`sessionId`), or every session of a user but one (`userId`, `exceptSessionId`). */
 export type SessionEnd = { sessionId: string } | { userId: string; exceptSessionId?: string };
 
+/** An end as a socket still being accepted reads it, with the reason to close it for. */
+type LateEnd = { end: SessionEnd; reason: Refusal };
+const endsSession = (end: SessionEnd, sessionId: string, userId: string): boolean =>
+  'sessionId' in end
+    ? end.sessionId === sessionId
+    : end.userId === userId && end.exceptSessionId !== sessionId;
+
 export class WsHub {
   readonly wss: WebSocketServer;
   private readonly clients = new Set<Client>();
+  /** The sockets being accepted: what ended since each one began, its session read before that being no longer true. */
+  private readonly accepting = new Set<LateEnd[]>();
   private readonly opts: WsHubOptions;
   private readonly allowedOrigin: string | null;
   private readonly coalescer: FolderCountsCoalescer;
@@ -187,10 +208,14 @@ export class WsHub {
         return;
       }
       this.wss.handleUpgrade(req, socket, head, (ws) => {
-        this.accept(ws, req).catch((err: unknown) => {
-          this.opts.log.error({ err }, 'websocket upgrade failed');
-          ws.terminate();
-        });
+        const ends: LateEnd[] = [];
+        this.accepting.add(ends);
+        this.accept(ws, req, ends)
+          .catch((err: unknown) => {
+            this.opts.log.error({ err }, 'websocket upgrade failed');
+            ws.terminate();
+          })
+          .finally(() => this.accepting.delete(ends));
       });
     });
     if (!this.recheckTimer) {
@@ -268,6 +293,18 @@ export class WsHub {
     });
   }
 
+  /** The only way a frame leaves: a socket whose client stopped reading is cut instead of piling frames up here. */
+  private write(ws: WebSocket, userId: string, frame: string): boolean {
+    if (ws.readyState !== ws.OPEN) return false;
+    if (ws.bufferedAmount > WS_MAX_UNSENT_BYTES) {
+      this.opts.log.warn({ userId, unsent: ws.bufferedAmount }, 'websocket cut: its client reads nothing');
+      ws.terminate();
+      return false;
+    }
+    ws.send(frame);
+    return true;
+  }
+
   /** Sends one event to every open socket of the user (every tab, every device). */
   send(userId: string, event: WsServerEvent): void {
     try {
@@ -277,7 +314,7 @@ export class WsHub {
     }
     const frame = JSON.stringify(event);
     for (const c of this.clients) {
-      if (c.userId === userId && c.ws.readyState === c.ws.OPEN) c.ws.send(frame);
+      if (c.userId === userId) this.write(c.ws, userId, frame);
     }
   }
 
@@ -297,9 +334,8 @@ export class WsHub {
     const event: WsServerEvent = { type: 'push', id: randomUUID(), payload };
     const frame = JSON.stringify(event);
     for (const c of this.clients) {
-      if (c.userId !== userId || !c.notify || c.ws.readyState !== c.ws.OPEN) continue;
-      c.ws.send(frame);
-      sessions.add(c.sessionId);
+      if (c.userId !== userId || !c.notify) continue;
+      if (this.write(c.ws, userId, frame)) sessions.add(c.sessionId);
     }
     return sessions.size;
   }
@@ -364,7 +400,8 @@ export class WsHub {
     return () => this.endListeners.delete(listener);
   }
 
-  private ended(end: SessionEnd): void {
+  private ended(end: SessionEnd, reason: Refusal): void {
+    for (const ends of this.accepting) ends.push({ end, reason });
     for (const listener of this.endListeners) {
       try {
         listener(end);
@@ -376,7 +413,7 @@ export class WsHub {
 
   /** Logout (`Unauthorized`) or lock (`Locked`): the sockets of one session, on the next tick. */
   closeSession(sessionId: string, reason: 'Unauthorized' | 'Locked'): void {
-    this.ended({ sessionId });
+    this.ended({ sessionId }, reason);
     setImmediate(() => {
       for (const c of this.clients) if (c.sessionId === sessionId) c.ws.close(WsCloseCode.policy, reason);
     });
@@ -384,7 +421,7 @@ export class WsHub {
 
   /** All sessions of a user ended (password change, reset): their sockets, except `exceptSessionId`'s. */
   closeUser(userId: string, exceptSessionId?: string): void {
-    this.ended({ userId, exceptSessionId });
+    this.ended({ userId, exceptSessionId }, WsCloseReason.unauthorized);
     setImmediate(() => {
       for (const c of this.clients) {
         if (c.userId === userId && c.sessionId !== exceptSessionId) {
@@ -408,7 +445,7 @@ export class WsHub {
     timer.unref?.();
   }
 
-  private async accept(ws: WebSocket, req: IncomingMessage): Promise<void> {
+  private async accept(ws: WebSocket, req: IncomingMessage, ends: readonly LateEnd[]): Promise<void> {
     const { log } = this.opts;
     // Transport errors can come while the session is looked up; never let one crash the process.
     ws.on('error', (err) => {
@@ -457,6 +494,13 @@ export class WsHub {
       ws.close(WsCloseCode.policy, refusal ?? WsCloseReason.unauthorized);
       return;
     }
+    // Ended or locked while it was looked up: what was read above is no longer true. Nothing is awaited from here on, so
+    // a later end finds the socket among `clients`.
+    for (const { end, reason } of ends) {
+      if (!endsSession(end, sessionId, userId)) continue;
+      ws.close(WsCloseCode.policy, reason);
+      return;
+    }
 
     // `?uid=`: the user the page shows. Another user's session (switched meanwhile in another tab) is refused.
     const expected = targetOf(req).query.get('uid');
@@ -493,14 +537,34 @@ export class WsHub {
       this.clients.delete(client);
       if (!this.isOnline(userId)) this.presenceChanged(userId, false);
     });
-    ws.send(JSON.stringify({ type: 'connected' }));
+    this.write(ws, userId, JSON.stringify({ type: 'connected' }));
+    let windowEnds = 0;
+    let frames = 0;
+    /** Counts a frame of any kind; false once the socket sent too many of them (it is then closing). */
+    const counted = (): boolean => {
+      if (ws.readyState !== ws.OPEN) return false;
+      const at = Date.now();
+      if (at >= windowEnds) {
+        windowEnds = at + WS_FRAME_LIMIT.windowMs;
+        frames = 0;
+      }
+      frames += 1;
+      if (frames <= WS_FRAME_LIMIT.max) return true;
+      log.warn({ userId }, 'websocket closed: too many frames');
+      ws.close(WsCloseCode.policy, WsCloseReason.tooManyFrames);
+      return false;
+    };
+    // The frames of the protocol itself, which the library answers alone.
+    ws.on('ping', counted);
+    ws.on('pong', counted);
     // Attached only now, so frames sent during the lookup or to a refused socket are never parsed.
     ws.on('message', (raw, isBinary) => {
+      if (!counted()) return;
       client.seenAt = Date.now();
       if (isBinary) return;
       try {
         const msg = JSON.parse(raw.toString()) as { type?: unknown } | null;
-        if (msg?.type === 'ping') ws.send(JSON.stringify({ type: 'pong' }));
+        if (msg?.type === 'ping') this.write(ws, userId, JSON.stringify({ type: 'pong' }));
         else if (msg?.type === 'activity') {
           // In memory, per socket: no answer and no database write (specs/ws.md#activity).
           const parsed = WsActivity.safeParse(msg);

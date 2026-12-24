@@ -94,6 +94,105 @@ extension MailCache {
         FileManager.default.fileExists(atPath: attachmentURL(messageId, part).path)
     }
 
+    // MARK: What is not asked for again
+
+    /// Empty files next to the attachments: what did not fit, or was too big for the network of the time, is not asked for
+    /// at every pass. They live in the message's own folder, so they go with it.
+
+    /// An attachment that was left out (no room, or taken out for a newer one).
+    public func skipAttachment(messageId: String, part: String, date: Date?) {
+        write(encoded: Data(), to: marker(messageId, Self.key(part) + ".skip"), protection: .unlessOpen, modified: date)
+    }
+
+    public func isSkipped(messageId: String, part: String) -> Bool {
+        FileManager.default.fileExists(atPath: marker(messageId, Self.key(part) + ".skip").path)
+    }
+
+    /// The server said this message is not for downloading ahead (`X-Prefetch: never`).
+    public func skipMessage(id: String, date: Date?) {
+        write(encoded: Data(), to: marker(id, "message.skip"), protection: .unlessOpen, modified: date)
+    }
+
+    public func isMessageSkipped(id: String) -> Bool {
+        FileManager.default.fileExists(atPath: marker(id, "message.skip").path)
+    }
+
+    /// Every attachment this network wants was seen to (kept, left out, or too big for it): the next pass need not read the
+    /// message again. Done on an unmetered network counts for a metered one, not the other way round.
+    public func markAttachmentsDone(id: String, metered: Bool, date: Date?) {
+        write(encoded: Data(), to: marker(id, metered ? "done-metered" : "done"), protection: .unlessOpen, modified: date)
+    }
+
+    public func attachmentsDone(id: String, metered: Bool) -> Bool {
+        let manager = FileManager.default
+        return manager.fileExists(atPath: marker(id, "done").path)
+            || (metered && manager.fileExists(atPath: marker(id, "done-metered").path))
+    }
+
+    private func marker(_ messageId: String, _ name: String) -> URL {
+        file("attachments").appendingPathComponent(Self.key(messageId), isDirectory: true)
+            .appendingPathComponent(name, isDirectory: false)
+    }
+
+    /// Room for `bytes` more under `limit`, decided before downloading: when the cache is full, attachments of OLDER
+    /// messages than `date` go (the oldest first) and are marked left out, so that they are not downloaded again.
+    /// False, with nothing removed, when even that would not make room.
+    public func makeRoom(for bytes: Int, newerThan date: Date?, limit: Int) -> Bool {
+        let used = usage()
+        guard used + bytes > limit else { return true }
+        let candidates = Self.files(under: file("attachments"))
+            .filter { $0.url.pathExtension == "bin" && $0.date < (date ?? .distantFuture) }
+            .sorted { $0.date < $1.date }
+        var freed = 0
+        var chosen: [Item] = []
+        for item in candidates where used - freed + bytes > limit {
+            chosen.append(item)
+            freed += item.size
+        }
+        guard used - freed + bytes <= limit else { return false }
+        for item in chosen {
+            remove(item.url)
+            write(
+                encoded: Data(), to: item.url.deletingPathExtension().appendingPathExtension("skip"), protection: .unlessOpen,
+                modified: item.date)
+        }
+        return true
+    }
+
+    // MARK: Search without a server
+
+    /// The search of the kept mail, for when the server does not answer: sender, subject and text, every word of the query
+    /// in at least one of them. Newest first. `accountId` and `folder` narrow it as the server's search would.
+    public func searchKept(_ text: String, accountId: String? = nil, folder: String? = nil, limit: Int = 50) -> [MessageSummary] {
+        let words = text.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
+        guard !words.isEmpty else { return [] }
+        var found: [(MessageSummary, Date)] = []
+        var seen = Set<String>()
+        let sources = keptFolders().flatMap { (try? FileManager.default.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil)) ?? [] }
+            + ((try? FileManager.default.contentsOfDirectory(at: file("bodies"), includingPropertiesForKeys: nil)) ?? [])
+        for url in sources where url.pathExtension == "json" && url.lastPathComponent != "index.json" {
+            guard let opened = Self.read(OpenedMessage.self, from: url), seen.insert(opened.detail.id).inserted else { continue }
+            let detail = opened.detail
+            if let accountId, detail.accountId != accountId { continue }
+            if let folder, detail.folder != folder { continue }
+            let haystack = [
+                detail.subject, detail.from?.name, detail.from?.email, opened.body.plainText,
+            ].compactMap { $0?.lowercased() }.joined(separator: "\n")
+            guard words.allSatisfy({ haystack.contains($0) }) else { continue }
+            let summary = MessageSummary(
+                id: detail.id, accountId: detail.accountId, subject: detail.subject, fromName: detail.from?.name,
+                fromEmail: detail.from?.email, date: detail.date, snippet: Self.snippet(opened.body), isRead: detail.isRead,
+                isStarred: detail.isStarred, hasAttachments: !(opened.body.attachments.isEmpty), to: detail.to,
+                labels: detail.labels, replyMarks: detail.replyMarks, folder: detail.folder)
+            found.append((summary, detail.date ?? .distantPast))
+        }
+        return found.sorted { $0.1 > $1.1 }.prefix(limit).map(\.0)
+    }
+
+    private static func snippet(_ body: MessageBody) -> String? {
+        body.plainText.map { String($0.prefix(140)).replacingOccurrences(of: "\n", with: " ") }
+    }
+
     // MARK: Size
 
     /// The bytes the cache takes on disk.
@@ -106,7 +205,7 @@ extension MailCache {
         for folder in keptFolders() {
             messages += ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).count
         }
-        let attachments = Self.files(under: file("attachments")).count
+        let attachments = Self.files(under: file("attachments")).filter { $0.url.pathExtension == "bin" }.count
         return KeptTotals(messages: messages, attachments: attachments, bytes: usage())
     }
 
@@ -118,7 +217,7 @@ extension MailCache {
         let start = total
         guard total > limit else { return 0 }
         let tiers = [
-            Self.files(under: file("attachments")),
+            Self.files(under: file("attachments")).filter { $0.url.pathExtension == "bin" },
             keptFolders().flatMap { Self.files(under: $0) },
             Self.files(under: file("bodies")).filter { $0.url.lastPathComponent != "index.json" },
         ]

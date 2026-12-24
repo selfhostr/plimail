@@ -38,6 +38,8 @@ private final class FakeSource: OfflineSource, @unchecked Sendable {
     var fetchedAttachments: [String] = []
     var calls: [String] = []
     var onBody: (() async -> Void)?
+    /// The calls that answer "session refused" (a `401` in JSON): `accounts`, `body`, `attachment`.
+    var refuses: Set<String> = []
     private let lock = NSLock()
 
     init(_ rows: [MessageSummary]) { self.rows = rows }
@@ -45,7 +47,8 @@ private final class FakeSource: OfflineSource, @unchecked Sendable {
     private func note(_ call: String) { lock.withLock { calls.append(call) } }
 
     func accounts() async throws -> [MailAccount] {
-        [MailAccount(id: "a", name: "A", email: "me@example.org", color: "#000000")]
+        if refuses.contains("accounts") { throw PlimailError.unauthorized(nil) }
+        return [MailAccount(id: "a", name: "A", email: "me@example.org", color: "#000000")]
     }
     func mailboxes(accountId: String) async throws -> [Mailbox] {
         [Mailbox(id: "i", accountId: "a", path: "INBOX", name: "INBOX", role: .inbox),
@@ -66,6 +69,7 @@ private final class FakeSource: OfflineSource, @unchecked Sendable {
         note("body \(messageId)")
         lock.withLock { fetchedBodies.append(messageId) }
         await onBody?()
+        if refuses.contains("body") { throw PlimailError.unauthorized(nil) }
         return answers[messageId] ?? .body(bodies[messageId] ?? MessageBody(html: "<p>\(messageId)</p>", text: messageId))
     }
     func body(messageId: String) async throws -> MessageBody {
@@ -356,9 +360,8 @@ private final class BodyTransport: ClientTransport, @unchecked Sendable {
         transport.prefetchHeader = "later"
         #expect(try await client.prefetchBody(messageId: "c1a20001-3b4c-4d5e-9f6a-7b8c9d0e1f2a") == .later)
         transport.prefetchHeader = nil
-        guard case .body = try await client.prefetchBody(messageId: "c1a20001-3b4c-4d5e-9f6a-7b8c9d0e1f2a") else {
-            Issue.record("a plain 204 is an empty body"); return
-        }
+        // A plain 204 is not a mail: nothing is kept from it.
+        #expect(try await client.prefetchBody(messageId: "c1a20001-3b4c-4d5e-9f6a-7b8c9d0e1f2a") == .unusable)
     }
 
     @Test func tooManyRequestsAndUnavailableMeanBusy() async throws {
@@ -368,5 +371,218 @@ private final class BodyTransport: ClientTransport, @unchecked Sendable {
             transport.status = status
             #expect(try await client.prefetchBody(messageId: "c1a20001-3b4c-4d5e-9f6a-7b8c9d0e1f2a") == .busy)
         }
+    }
+}
+
+// MARK: Review of 2026-12-24
+
+@Suite struct OfflineLimits {
+    /// 500 MB, shrunk to 1 MB with 400 KB attachments: the cache fills at the third.
+    private func small() -> OfflinePolicy {
+        var policy = OfflinePolicy()
+        policy.totalBytes = 1_000_000
+        return policy
+    }
+
+    @Test func pastTheLimitWhatDoesNotFitIsDecidedBeforeAndNeverAskedAgain() async {
+        let dir = root()
+        defer { MailCache.purge(root: dir) }
+        let rows = (1...5).map { row("m\($0)", ago: Double($0), files: true) }
+        let source = FakeSource(rows)
+        for item in rows {
+            source.bodies[item.id] = MessageBody(html: "x", text: "x", attachments: [pass(400_000)])
+            source.attachmentData["\(item.id)/2"] = Data(repeating: 1, count: 400_000)
+        }
+        let cache = MailCache(root: dir, serverURL: server, userId: "u")
+        _ = await keeper(source, cache, policy: small()).run(conditions: OfflineConditions(), now: now)
+        #expect(await cache.usage() <= 1_000_000)
+        // Newest first: the newest are there, the oldest were left out without a download.
+        let first = await cache.hasAttachment(messageId: "m1", part: "2")
+        let second = await cache.hasAttachment(messageId: "m2", part: "2")
+        #expect(first && second)
+        #expect(!(await cache.hasAttachment(messageId: "m5", part: "2")))
+        let asked = source.fetchedAttachments.count
+        #expect(asked <= 3, "\(asked) downloaded: it decides before downloading")
+        // The next passes (every five minutes) ask for nothing more: no download in a loop.
+        for _ in 0..<3 { _ = await keeper(source, cache, policy: small()).run(conditions: OfflineConditions(), now: now) }
+        #expect(source.fetchedAttachments.count == asked)
+        #expect(await cache.usage() <= 1_000_000)
+    }
+
+    @Test func aNewerAttachmentTakesTheRoomOfAnOlderOneForGood() async {
+        let dir = root()
+        defer { MailCache.purge(root: dir) }
+        let source = FakeSource([row("old1", ago: 5, files: true), row("old2", ago: 4, files: true)])
+        for id in ["old1", "old2", "new"] {
+            source.bodies[id] = MessageBody(html: "x", text: "x", attachments: [pass(450_000)])
+            source.attachmentData["\(id)/2"] = Data(repeating: 1, count: 450_000)
+        }
+        let cache = MailCache(root: dir, serverURL: server, userId: "u")
+        _ = await keeper(source, cache, policy: small()).run(conditions: OfflineConditions(), now: now)
+        source.rows = [row("new", ago: 0.1, files: true), row("old1", ago: 5, files: true), row("old2", ago: 4, files: true)]
+        _ = await keeper(source, cache, policy: small()).run(conditions: OfflineConditions(), now: now)
+        #expect(await cache.hasAttachment(messageId: "new", part: "2"))
+        #expect(!(await cache.hasAttachment(messageId: "old1", part: "2")))
+        let asked = source.fetchedAttachments.count
+        _ = await keeper(source, cache, policy: small()).run(conditions: OfflineConditions(), now: now)
+        #expect(source.fetchedAttachments.count == asked, "the one that gave way is not downloaded again")
+        #expect(await cache.usage() <= 1_000_000)
+    }
+
+    @Test func aNeverAnswerIsNotAskedAgainAndAnUnknownOneKeepsNothing() async {
+        let dir = root()
+        defer { MailCache.purge(root: dir) }
+        let source = FakeSource([row("never", ago: 1), row("odd", ago: 2), row("fine", ago: 3)])
+        source.answers["never"] = .never
+        source.answers["odd"] = .unusable
+        let cache = MailCache(root: dir, serverURL: server, userId: "u")
+        _ = await keeper(source, cache).run(conditions: OfflineConditions(), now: now)
+        let never = await cache.message(id: "never")
+        let odd = await cache.message(id: "odd")
+        #expect(never == nil && odd == nil)
+        #expect(await cache.message(id: "fine") != nil)
+        _ = await keeper(source, cache).run(conditions: OfflineConditions(), now: now)
+        #expect(source.fetchedBodies.filter { $0 == "never" }.count == 1, "never is not asked again")
+        #expect(source.fetchedBodies.filter { $0 == "odd" }.count == 2, "an unknown answer is tried at the next pass")
+    }
+
+    @Test func anAnswerTheClientDoesNotKnowIsNotAnEmptyMail() async throws {
+        let transport = BodyTransport()
+        let client = PlimailClient(serverURL: server, store: InMemoryCredentialStore(), transport: transport)
+        _ = try await client.login(username: FixtureTransport.username, password: FixtureTransport.password)
+        _ = try await client.verifyTOTP(code: FixtureTransport.totpCode)
+        let id = "c1a20001-3b4c-4d5e-9f6a-7b8c9d0e1f2a"
+        transport.status = 204
+        transport.prefetchHeader = nil
+        #expect(try await client.prefetchBody(messageId: id) == .unusable)
+        transport.prefetchHeader = "something-new"
+        #expect(try await client.prefetchBody(messageId: id) == .unusable)
+        transport.prefetchHeader = "never"
+        #expect(try await client.prefetchBody(messageId: id) == .never)
+    }
+
+    @Test func aMessageWithoutAttachmentsOrAlreadyDoneIsNotLookedAtAgain() async {
+        let dir = root()
+        defer { MailCache.purge(root: dir) }
+        let source = FakeSource([row("plain", ago: 1), row("files", ago: 2, files: true)])
+        source.bodies["files"] = MessageBody(html: "x", text: "x", attachments: [pass()])
+        let cache = MailCache(root: dir, serverURL: server, userId: "u")
+        _ = await keeper(source, cache).run(conditions: OfflineConditions(), now: now)
+        #expect(await cache.attachmentsDone(id: "files", metered: false))
+        let before = source.calls.count
+        _ = await keeper(source, cache).run(conditions: OfflineConditions(), now: now)
+        #expect(!source.calls.dropFirst(before).contains { !$0.hasPrefix("page") }, "nothing asked of a message already complete")
+    }
+
+    @Test func doneOnAMeteredNetworkDoesNotCountForAnUnmeteredOne() async {
+        let dir = root()
+        defer { MailCache.purge(root: dir) }
+        let source = FakeSource([row("big", ago: 1, files: true)])
+        source.bodies["big"] = MessageBody(html: "x", text: "x", attachments: [pass(10_000_000)])
+        source.attachmentData["big/2"] = Data(repeating: 1, count: 10_000_000)
+        let cache = MailCache(root: dir, serverURL: server, userId: "u")
+        _ = await keeper(source, cache).run(conditions: OfflineConditions(metered: true), now: now)
+        #expect(!(await cache.hasAttachment(messageId: "big", part: "2")))
+        _ = await keeper(source, cache).run(conditions: OfflineConditions(metered: true), now: now)
+        #expect(source.fetchedAttachments.isEmpty)
+        _ = await keeper(source, cache).run(conditions: OfflineConditions(metered: false), now: now)
+        #expect(await cache.hasAttachment(messageId: "big", part: "2"), "the 10 MB file comes on an unmetered network")
+    }
+
+    @Test func savingModeDoesNotMarkAMessageDone() async {
+        let dir = root()
+        defer { MailCache.purge(root: dir) }
+        let source = FakeSource([row("m", ago: 1, files: true)])
+        source.bodies["m"] = MessageBody(html: "x", text: "x", attachments: [pass()])
+        let cache = MailCache(root: dir, serverURL: server, userId: "u")
+        _ = await keeper(source, cache).run(conditions: OfflineConditions(saving: true), now: now)
+        #expect(!(await cache.attachmentsDone(id: "m", metered: false)))
+        _ = await keeper(source, cache).run(conditions: OfflineConditions(), now: now)
+        #expect(await cache.hasAttachment(messageId: "m", part: "2"))
+    }
+}
+
+@Suite struct OfflineRefusedSession {
+    @Test func aRefusedTokenInABackgroundPassErasesTheKeptMailAtOnce() async {
+        let dir = root()
+        defer { MailCache.purge(root: dir) }
+        let source = FakeSource([row("m1", ago: 1), row("m2", ago: 2)])
+        let cache = MailCache(root: dir, serverURL: server, userId: "u")
+        _ = await keeper(source, cache).run(conditions: OfflineConditions(), now: now)
+        #expect(await cache.message(id: "m1") != nil)
+        source.rows = [row("m3", ago: 1)]
+        source.refuses = ["body"]
+        let report = await keeper(source, cache).run(conditions: OfflineConditions(), now: now)
+        #expect(report.stopped == .refused)
+        #expect(!FileManager.default.fileExists(atPath: dir.path), "nothing is left, without the app being opened")
+    }
+
+    @Test func aRefusedAccountListErasesToo() async {
+        let dir = root()
+        defer { MailCache.purge(root: dir) }
+        let source = FakeSource([row("m1", ago: 1)])
+        let cache = MailCache(root: dir, serverURL: server, userId: "u")
+        _ = await keeper(source, cache).run(conditions: OfflineConditions(), now: now)
+        source.refuses = ["accounts"]
+        let report = await keeper(source, cache).run(conditions: OfflineConditions(), now: now)
+        #expect(report.stopped == .refused)
+        #expect(!FileManager.default.fileExists(atPath: dir.path))
+    }
+
+    @Test func aServerThatIsDownDoesNotEraseAnything() async {
+        let dir = root()
+        defer { MailCache.purge(root: dir) }
+        let source = FakeSource([row("m1", ago: 1)])
+        let cache = MailCache(root: dir, serverURL: server, userId: "u")
+        _ = await keeper(source, cache).run(conditions: OfflineConditions(), now: now)
+        source.answers["m1"] = .busy
+        source.rows = [row("m1", ago: 1), row("m2", ago: 2)]
+        _ = await keeper(source, cache).run(conditions: OfflineConditions(), now: now)
+        #expect(await cache.message(id: "m1") != nil)
+    }
+}
+
+@Suite struct OfflineSearch {
+    @Test func senderSubjectAndTextOfTheKeptMailAreSearchedWithoutAServer() async {
+        let dir = root()
+        defer { MailCache.purge(root: dir) }
+        let cache = MailCache(root: dir, serverURL: server, userId: "u")
+        func detail(_ id: String, subject: String, from: String, ago: Double) -> MessageDetail {
+            MessageDetail(
+                id: id, accountId: "a", accountEmail: "me@example.org", folder: "INBOX", subject: subject,
+                from: MailAddress(name: from, email: "\(from.lowercased())@example.org"), to: [], date: day(ago), isRead: false)
+        }
+        await cache.keep(detail("a", subject: "Votre billet Zurich", from: "Swiss", ago: 1), body: MessageBody(html: nil, text: "Porte B12, siège 14C"), folder: "INBOX", starred: false)
+        await cache.keep(detail("b", subject: "Facture", from: "Garage", ago: 2), body: MessageBody(html: "<p>Pneus d'hiver</p>", text: nil), folder: "INBOX", starred: false)
+        await cache.keep(detail("c", subject: "Rappel", from: "Dentiste", ago: 3), body: MessageBody(html: nil, text: "rendez-vous mardi"), folder: "INBOX", starred: true)
+        #expect(await cache.searchKept("zurich").map(\.id) == ["a"], "the subject")
+        #expect(await cache.searchKept("garage").map(\.id) == ["b"], "the sender")
+        #expect(await cache.searchKept("siège 14c").map(\.id) == ["a"], "the text, every word")
+        #expect(await cache.searchKept("pneus").map(\.id) == ["b"], "the text of an HTML body")
+        #expect(await cache.searchKept("example.org").count == 3, "the sender's address, newest first")
+        #expect(await cache.searchKept("example.org").map(\.id) == ["a", "b", "c"])
+        #expect(await cache.searchKept("introuvable").isEmpty)
+        #expect(await cache.searchKept("zurich", accountId: "other").isEmpty)
+        #expect(await cache.searchKept("zurich", folder: "Trash").isEmpty)
+    }
+}
+
+@Suite struct TemporaryCopies {
+    @Test func signingOutRemovesOnlyPlimailsCopies() throws {
+        let dir = root()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let manager = FileManager.default
+        for name in ["attachments/m/2", "chat-files/x", "decrypted/y"] {
+            try manager.createDirectory(at: dir.appending(path: name), withIntermediateDirectories: true)
+            try Data([1]).write(to: dir.appending(path: name + "/f.pdf"))
+        }
+        try Data([2]).write(to: dir.appending(path: "other-app-file.txt"))
+        try manager.createDirectory(at: dir.appending(path: "voice"), withIntermediateDirectories: true)
+        AttachmentFile.removeCopies(in: dir)
+        #expect(!manager.fileExists(atPath: dir.appending(path: "attachments").path))
+        #expect(!manager.fileExists(atPath: dir.appending(path: "chat-files").path))
+        #expect(!manager.fileExists(atPath: dir.appending(path: "decrypted").path))
+        #expect(manager.fileExists(atPath: dir.appending(path: "other-app-file.txt").path))
+        #expect(manager.fileExists(atPath: dir.appending(path: "voice").path))
     }
 }

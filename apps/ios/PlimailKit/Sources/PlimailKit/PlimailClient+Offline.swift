@@ -28,7 +28,9 @@ extension PlimailClient {
                 switch response.headerFields[HTTPField.Name("X-Prefetch")!]?.lowercased() {
                 case "later": return .later
                 case "repair": return .repair
-                default: return .body(MessageBody(html: nil, text: nil))
+                case "never": return .never
+                // Nothing known: an empty body is not a mail. Nothing is kept.
+                default: return .unusable
                 }
             case 429, 503: return .busy
             case 401: throw PlimailError.unauthorized(nil)

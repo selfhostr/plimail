@@ -120,18 +120,12 @@ extension PlimailClient {
         return text.addingPercentEncoding(withAllowedCharacters: allowed) ?? text
     }
 
-    /// `type`: what the mail says the part is. A web page where the part is not one is a captive Wi-Fi's, never kept or opened
-    /// as the file.
-    public func attachment(messageId: String, part: String, type declaredType: String? = nil, maxBytes: Int = 100 << 20) async throws -> Data {
+    public func attachment(messageId: String, part: String, maxBytes: Int = 100 << 20) async throws -> Data {
         try await signedIn {
             switch try await client.mailGetAttachment(path: .init(id: messageId, part: part)) {
             case .ok(let ok):
                 do {
-                    let data = try await Data(collecting: try ok.body.binary, upTo: maxBytes)
-                    if Self.looksLikeHtml(data), !(declaredType?.lowercased().contains("html") ?? false) {
-                        throw URLError(.badServerResponse)
-                    }
-                    return data
+                    return try await Data(collecting: try ok.body.binary, upTo: maxBytes)
                 } catch {
                     // The runtime's error for a body past the limit is private: told by its name.
                     if String(describing: type(of: error)).contains("TooManyBytes") { throw FileFetchError.tooLarge }

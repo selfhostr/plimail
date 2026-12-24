@@ -867,7 +867,7 @@ struct ReadView: View {
         downloading = attachment.part
         defer { downloading = nil }
         do {
-            let data = try await store.client.attachment(messageId: current.id, part: attachment.part, type: attachment.type)
+            let data = try await store.client.attachment(messageId: current.id, part: attachment.part)
             guard !data.isEmpty else { throw URLError(.zeroByteResource) }
             return try AttachmentFile.write(
                 data, for: attachment, messageId: current.id, in: FileManager.default.temporaryDirectory)

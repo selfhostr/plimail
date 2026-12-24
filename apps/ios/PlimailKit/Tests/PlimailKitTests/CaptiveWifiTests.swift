@@ -26,8 +26,16 @@ private final class CaptiveTransport: ClientTransport, @unchecked Sendable {
     private let lock = NSLock()
     private var mode: Captive?
     func set(_ mode: Captive?) { lock.withLock { self.mode = mode } }
+    /// An attachment answer of its own (body, type, whether the server names it), for the one test that needs it.
+    var attachment: (HTTPBody, String, Bool)?
 
     func send(_ request: HTTPRequest, body: HTTPBody?, baseURL: URL, operationID: String) async throws -> (HTTPResponse, HTTPBody?) {
+        if let attachment, operationID == "mail_getAttachment" {
+            var response = HTTPResponse(status: .ok)
+            response.headerFields[.contentType] = attachment.1
+            if attachment.2 { response.headerFields[.contentDisposition] = "attachment; filename=\"rapport.html\"" }
+            return (response, attachment.0)
+        }
         guard let mode = lock.withLock({ self.mode }) else {
             return try await inner.send(request, body: body, baseURL: baseURL, operationID: operationID)
         }
@@ -113,13 +121,15 @@ private final class CaptiveTransport: ClientTransport, @unchecked Sendable {
         await #expect(throws: PlimailError.self) { _ = try await client.currentUser() }
     }
 
-    @Test func anHtmlFileIsNotKeptForAnAttachmentThatIsNot() async throws {
+    /// A real HTML attachment, declared as anything, still opens: the server names it, a portal does not.
+    @Test func aRealHtmlAttachmentStillOpensWhateverItIsDeclaredAs() async throws {
         let (client, transport, _) = try await signedIn()
-        transport.set(.html200)
-        // An attachment that is itself an HTML file is another matter: asked for as such it is what it is.
-        await #expect(throws: (any Error).self) {
-            _ = try await client.attachment(messageId: message, part: "2", type: "application/pdf")
-        }
+        transport.set(nil)
+        transport.attachment = (HTTPBody("<html><body>rapport</body></html>"), "application/octet-stream", true)
+        let data = try await client.attachment(messageId: message, part: "2")
+        #expect(String(decoding: data, as: UTF8.self).contains("rapport"))
+        transport.attachment = (HTTPBody("<html><body>portal</body></html>"), "application/octet-stream", false)
+        await #expect(throws: (any Error).self) { _ = try await client.attachment(messageId: message, part: "2") }
     }
 }
 

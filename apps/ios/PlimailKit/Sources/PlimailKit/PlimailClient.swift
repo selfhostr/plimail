@@ -14,6 +14,8 @@ public final class PlimailClient: Sendable {
     let client: Client
     let refreshGate = RefreshGate()
     let transport: any ClientTransport
+    /// The session this client made for itself (none over a test transport): it keeps its delegate until it is invalidated.
+    private let ownSession: URLSession?
 
     /// Over the network (URLSession).
     public convenience init(serverURL: URL, store: any CredentialStore) {
@@ -28,7 +30,9 @@ public final class PlimailClient: Sendable {
     private init(serverURL: URL, store: any CredentialStore, optionalTransport transport: (any ClientTransport)?) {
         self.serverURL = serverURL
         self.store = store
-        let transport = transport ?? URLSessionTransport(configuration: .init(session: Self.urlSession(), httpBodyProcessingMode: .buffered))
+        let session = transport == nil ? Self.urlSession() : nil
+        ownSession = session
+        let transport = transport ?? URLSessionTransport(configuration: .init(session: session!, httpBodyProcessingMode: .buffered))
         self.transport = transport
         client = Client(
             serverURL: serverURL,
@@ -41,14 +45,20 @@ public final class PlimailClient: Sendable {
         )
     }
 
+    deinit { ownSession?.finishTasksAndInvalidate() }
+
     /// No shared cookie jar: the session cookie lives in the `CredentialStore` only.
     static func urlSession() -> URLSession {
+        URLSession(configuration: urlSessionConfiguration(), delegate: NoForeignRedirects(), delegateQueue: nil)
+    }
+
+    static func urlSessionConfiguration() -> URLSessionConfiguration {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpShouldSetCookies = false
         configuration.httpCookieAcceptPolicy = .never
         configuration.httpCookieStorage = nil
         configuration.timeoutIntervalForRequest = 30
-        return URLSession(configuration: configuration, delegate: NoForeignRedirects(), delegateQueue: nil)
+        return configuration
     }
 
     public var hasCredential: Bool { store.load() != nil }

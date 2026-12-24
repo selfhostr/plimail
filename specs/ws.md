@@ -203,6 +203,10 @@ Source: `backend/src/services/imapManager.js:8234-8247`, `frontend/src/utils/cou
 Fields are always present unless marked optional. Ids (`accountId`, message `id`, scheduled `id`) are
 Postgres UUIDs as strings.
 
+A client can be older than the server (a tab left open during an update). It ignores an event whose `type` it does not
+know. An event of a known `type` that holds an unknown value in a closed list (`kind`, `code`, `status`) is applied:
+what it is about is read again. The web client does so in production only; in development and tests it refuses it.
+
 ### connected
 
 `{ "type": "connected" }`

@@ -36,7 +36,7 @@ import { useScrollView } from './scrollView.ts';
 import { tc } from './strings.ts';
 import { ToLatest } from './ToLatest.tsx';
 import { useAutoGrow } from './useAutoGrow.ts';
-import { statusClass, WebhookCard } from './WebhookCard.tsx';
+import { knownStatus, statusClass, WebhookCard } from './WebhookCard.tsx';
 
 const when = (iso: string) =>
   formatDate(iso, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -200,7 +200,7 @@ function Mark(props: { mark: PostMark }) {
 /** One row: the heading with its status dot, « Auteur : texte » in grey, the replies and the hour. */
 function PostRow(props: { post: ChatPostSummary; onOpen: () => void }) {
   const p = props.post;
-  const status = p.status ?? null;
+  const status = knownStatus(p.status);
   const { mark, title } = postMark(nameOf(p), status);
   // The preview line says who wrote it; a deleted post has none.
   const preview = p.deleted ? '' : p.preview ? `${p.authorName} : ${p.preview}` : p.authorName;
@@ -402,7 +402,7 @@ function PostView(props: {
   const post = view.data?.post;
   const title = view.data?.heading ?? post?.title ?? tc.posts.noTitle;
   const replies = view.data?.replies ?? [];
-  const status = post?.card?.status ?? null;
+  const status = knownStatus(post?.card?.status);
   const named = postMark(title, status);
   const liveReplies = replies.filter((r) => !r.deletedAt).length;
   // The focus goes to the heading once the post is there, so a screen reader starts reading at it.

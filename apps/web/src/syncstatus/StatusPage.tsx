@@ -15,6 +15,7 @@ import {
   agoLabel,
   backfillPercent,
   type Cause,
+  causeOf,
   folderCheck,
   folderStatusOf,
   modeLabel,
@@ -219,7 +220,7 @@ function AccountCard({ account, health, status, statusAvailable, backfill, focus
               <li key={`${e.at}-${e.code}`}>
                 <span className={s.when}>{dateTime(e.at)}</span>
                 <span>
-                  {ts.causes[e.code].title} <span className={s.raw}>({e.error})</span>
+                  {causeOf(e.code).title} <span className={s.raw}>({e.error})</span>
                 </span>
               </li>
             ))}

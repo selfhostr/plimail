@@ -54,7 +54,7 @@ const reasonCause: Record<SyncErrorReason, CauseId> = {
 
 /** The French sentence of a reason of `sync_status`; null for no reason. Never the server's text. */
 export function reasonText(reason: SyncErrorReason | null | undefined): string | null {
-  return reason ? ts.reasons[reason] : null;
+  return (reason && ts.reasons[reason]) || null;
 }
 
 function time(at: Date): string {

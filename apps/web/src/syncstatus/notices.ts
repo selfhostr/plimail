@@ -131,13 +131,21 @@ function serverNotice(n: ServerNotice): Notice {
     const said = n.ref?.startsWith('ask:') ? ts.notices.shareAsk : ts.notices.shareMoved;
     return { ...base, level: 'info', title: said(n.title, n.detail ?? ''), detail: null, href: '/calendar' };
   }
-  return {
-    ...base,
-    level: n.kind === 'rule_failed' ? 'error' : 'warn',
-    title: n.kind === 'rule_failed' ? ts.notices.ruleFailed(n.title) : ts.notices.aiQuota,
-    detail: n.kind === 'rule_failed' ? n.detail : [n.title, n.detail].filter(Boolean).join(' · '),
-    href: n.kind === 'rule_failed' ? '/settings/rules' : '/settings/ai',
-  };
+  if (n.kind === 'rule_failed') {
+    return {
+      ...base,
+      level: 'error',
+      title: ts.notices.ruleFailed(n.title),
+      detail: n.detail,
+      href: '/settings/rules',
+    };
+  }
+  const said = [n.title, n.detail].filter(Boolean).join(' · ');
+  if (n.kind === 'ai_quota') {
+    return { ...base, level: 'warn', title: ts.notices.aiQuota, detail: said, href: '/settings/ai' };
+  }
+  // A kind a later server added, in a tab older than it: said plainly, with the server's words and no link.
+  return { ...base, level: 'info', title: ts.notices.unknown, detail: said || null, href: null };
 }
 
 /** Current conditions first (they are still true), then the rest newest first. */

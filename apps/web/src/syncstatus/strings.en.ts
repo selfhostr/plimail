@@ -180,6 +180,7 @@ export const ts: Shape<typeof fr> = {
       still_acting: 'Your access changed: check what still acts for you',
     } as Record<string, string>,
     aiQuota: 'AI assistant quota reached',
+    unknown: 'New notification',
     update: (version: string) => `Plimail ${version} is available`,
     updateHint: (current: string) => `Installed version: ${current}.`,
     open: 'View',

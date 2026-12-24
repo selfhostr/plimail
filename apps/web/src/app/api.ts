@@ -14,7 +14,10 @@ import { reportCallError } from '../screens/auth/session.ts';
 import { pushedStale } from './push.ts';
 
 const client = createClient({
-  onResponseMismatch: import.meta.env.PROD ? 'report' : 'throw',
+  // Read at each call: laterServer.test.tsx runs the screens as the shipped app does.
+  get onResponseMismatch() {
+    return import.meta.env.PROD ? ('report' as const) : ('throw' as const);
+  },
   onMismatch: (err) => console.error(err.message, err.issues),
 });
 

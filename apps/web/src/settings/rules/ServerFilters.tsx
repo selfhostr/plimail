@@ -100,11 +100,11 @@ function OtherScript({ accountId, name }: { accountId: string; name: string }) {
 }
 
 function ruleLabel(r: SieveRuleT): string {
-  return rt.filterSummary(rt.filterFields[r.field], r.contains);
+  return rt.filterSummary(rt.filterFields[r.field] ?? r.field, r.contains);
 }
 
 function actionLabel(r: SieveRuleT): string {
-  const base = rt.filterActions[r.action];
+  const base = rt.filterActions[r.action] ?? r.action;
   if (r.action === 'move') return `${base} : ${r.folder ?? ''}`;
   if (r.action === 'redirect') return `${base} : ${r.address ?? ''}`;
   return base;

@@ -183,6 +183,7 @@ export const ts = defineStrings('syncstatus.strings.ts', {
       still_acting: 'Votre accès a changé : vérifiez ce qui agit encore pour vous',
     } as Record<string, string>,
     aiQuota: "Quota de l'assistant IA atteint",
+    unknown: 'Nouvelle notification',
     update: (version: string) => `Plimail ${version} est disponible`,
     updateHint: (current: string) => `Version installée : ${current}.`,
     open: 'Voir',

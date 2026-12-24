@@ -183,6 +183,7 @@ export const ts: Shape<typeof fr> = {
       still_acting: 'L’accesso è cambiato: controlla cosa agisce ancora per te',
     } as Record<string, string>,
     aiQuota: "Quota dell'assistente IA raggiunta",
+    unknown: 'Nuova notifica',
     update: (version: string) => `Plimail ${version} è disponibile`,
     updateHint: (current: string) => `Versione installata: ${current}.`,
     open: 'Visualizza',

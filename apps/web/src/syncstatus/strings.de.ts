@@ -185,6 +185,7 @@ export const ts: Shape<typeof fr> = {
       still_acting: 'Der Zugang hat sich geändert: Bitte prüfen, was noch in Ihrem Namen handelt',
     } as Record<string, string>,
     aiQuota: 'Kontingent des KI-Assistenten erreicht',
+    unknown: 'Neue Benachrichtigung',
     update: (version: string) => `Plimail ${version} ist verfügbar`,
     updateHint: (current: string) => `Installierte Version: ${current}.`,
     open: 'Ansehen',

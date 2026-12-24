@@ -26,6 +26,9 @@ Kinds:
   proved the address; `ask:<id>`, somebody else proved it and whether the first one still holds it could not be told. The
   client words it in one line.
 
+A client that does not know a `kind` (an open tab older than the server) still lists the notification: a neutral title,
+the server's `title` and `detail`, no link.
+
 Storage: `user_notifications` (migration `0013_user_notifications`, a new table the old backend ignores).
 Kept 30 days and at most 200 per user (expired ones are deleted before a new one is added, the oldest past
 200 after it, and neither is ever listed).

@@ -117,6 +117,7 @@ internal class FakeRoomEngine : RoomEngine {
 
     /** Only the microphone's packets are held back; the camera's leave. */
     var micStuck = false
+    var camStuck = false
     var sent = 0L
     var camSent = 0L
 
@@ -138,7 +139,7 @@ internal class FakeRoomEngine : RoomEngine {
         if (healthFails) return null
         if (!stuck) {
             if (sending && !micStuck) sent += 50
-            if (filming) camSent += 30
+            if (filming && !camStuck) camSent += 30
         }
         if (othersOpen > 0 && !remoteSilent) received += 80
         return EngineHealth(micPublished = published, micSent = sent, camPublished = filming, camSent = camSent, othersOpen = othersOpen, received = received)

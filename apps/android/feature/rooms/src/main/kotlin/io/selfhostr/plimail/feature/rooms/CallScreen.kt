@@ -319,7 +319,7 @@ private fun Notice(notice: CallNotice, actions: CallActions) {
     ) {
         Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
             Text(stringResource(notice.message), style = TextStyle(fontSize = 14.sp), color = colors.inkBody)
-            if (notice == CallNotice.Stuck) {
+            if (notice.stuck) {
                 Text(
                     stringResource(R.string.rooms_rejoin),
                     style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),

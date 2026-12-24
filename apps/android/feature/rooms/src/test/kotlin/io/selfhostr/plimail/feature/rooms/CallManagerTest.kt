@@ -1234,7 +1234,7 @@ class CallManagerTest {
         r.engine.stuck = true
         stuckFor(120)
         assertEquals(3, r.engines.size)
-        assertEquals(CallNotice.Stuck, r.manager.state.value.notice)
+        assertEquals(CallNotice.StuckMic, r.manager.state.value.notice)
         assertEquals(CallPhase.Connected, r.manager.state.value.phase)
         stuckFor(300)
         assertEquals(3, r.engines.size)
@@ -1325,10 +1325,10 @@ class CallManagerTest {
         r.configure = { it.stuck = true }
         r.engine.stuck = true
         stuckFor(120)
-        assertEquals(CallNotice.Stuck, r.manager.state.value.notice)
+        assertEquals(CallNotice.StuckMic, r.manager.state.value.notice)
         r.engine.othersOpen = 1
         stuckFor(120)
-        assertEquals(CallNotice.Stuck, r.manager.state.value.notice)
+        assertEquals(CallNotice.StuckMic, r.manager.state.value.notice)
         r.engine.stuck = false
         stuckFor(5)
         assertNull(r.manager.state.value.notice)
@@ -1340,7 +1340,7 @@ class CallManagerTest {
         r.configure = { it.stuck = true }
         r.engine.stuck = true
         stuckFor(120)
-        assertEquals(CallNotice.Stuck, r.manager.state.value.notice)
+        assertEquals(CallNotice.StuckMic, r.manager.state.value.notice)
         r.manager.toggleMic()
         stuckFor(5)
         assertNull(r.manager.state.value.notice)
@@ -1353,14 +1353,14 @@ class CallManagerTest {
         r.engine.stuck = true
         stuckFor(120)
         assertEquals(3, r.engines.size)
-        assertEquals(CallNotice.Stuck, r.manager.state.value.notice)
+        assertEquals(CallNotice.StuckMic, r.manager.state.value.notice)
         r.manager.toggleMic()
         stuckFor(5)
         assertNull(r.manager.state.value.notice)
         r.manager.toggleMic()
         stuckFor(120)
         assertEquals(5, r.engines.size)
-        assertEquals(CallNotice.Stuck, r.manager.state.value.notice)
+        assertEquals(CallNotice.StuckMic, r.manager.state.value.notice)
     }
 
     @Test
@@ -1623,6 +1623,117 @@ class CallManagerTest {
     }
 
     @Test
+    fun `a phone call that begins and ends while the new engine connects gives the microphone back`() = runTest(StandardTestDispatcher()) {
+        for (closes in listOf(false, true)) {
+            val r = joined()
+            val connecting = CompletableDeferred<Unit>()
+            r.configure = { it.connectGate = connecting }
+            r.manager.rejoin()
+            runCurrent()
+            r.engine.emit(EngineEvent.AudioFocus(lost = true))
+            runCurrent()
+            assertTrue(r.manager.state.value.micMuted)
+            r.engine.emit(EngineEvent.AudioFocus(lost = false))
+            runCurrent()
+            if (closes) r.manager.toggleMic()
+            finish(connecting)
+            assertEquals(closes, r.manager.state.value.micMuted)
+            assertEquals(!closes, r.engine.sending)
+        }
+    }
+
+    @Test
+    fun `a phone call heard by an engine that could not connect, over before the next one, gives the microphone back`() = runTest(StandardTestDispatcher()) {
+        for (closes in listOf(false, true)) {
+            val r = joined()
+            val connecting = CompletableDeferred<Unit>()
+            r.configure = {
+                it.connectGate = connecting
+                it.connectError = IOException("held back")
+            }
+            r.manager.rejoin()
+            runCurrent()
+            r.engine.emit(EngineEvent.AudioFocus(lost = true))
+            runCurrent()
+            // Opened in spite of the phone call, then closed: the user's own wish.
+            if (closes) repeat(2) { r.manager.toggleMic() }
+            r.configure = {}
+            finish(connecting)
+            stuckFor(2)
+            assertEquals(3, r.engines.size)
+            assertEquals(CallPhase.Connected, r.manager.state.value.phase)
+            assertEquals(closes, r.manager.state.value.micMuted)
+            assertEquals(!closes, r.engine.sending)
+            // And the call is watched again.
+            if (!closes) {
+                r.engine.stuck = true
+                stuckFor(14)
+                assertEquals(4, r.engines.size)
+            }
+        }
+    }
+
+    @Test
+    fun `a phone call that begins and ends while LiveKit reconnects gives the microphone back`() = runTest(StandardTestDispatcher()) {
+        for (closes in listOf(false, true)) {
+            val r = joined()
+            r.engine.drop()
+            runCurrent()
+            r.engine.emit(EngineEvent.AudioFocus(lost = true))
+            runCurrent()
+            r.engine.emit(EngineEvent.AudioFocus(lost = false))
+            runCurrent()
+            // The engine is down and still has the microphone closed: what it says meanwhile is not the user's wish.
+            r.engine.snapshotLocal()
+            runCurrent()
+            assertFalse(r.manager.state.value.micMuted)
+            if (closes) r.manager.toggleMic()
+            runCurrent()
+            r.engine.emit(EngineEvent.State(true))
+            r.engine.snapshotLocal()
+            runCurrent()
+            assertEquals(closes, r.manager.state.value.micMuted)
+            assertEquals(!closes, r.engine.sending)
+        }
+    }
+
+    @Test
+    fun `a microphone opened during a phone call stays open when the call is joined again`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        r.engine.emit(EngineEvent.AudioFocus(lost = true))
+        runCurrent()
+        r.manager.toggleMic()
+        val connecting = CompletableDeferred<Unit>()
+        r.configure = {
+            it.connectGate = connecting
+            it.taken = true
+        }
+        r.manager.rejoin()
+        runCurrent()
+        r.engine.emit(EngineEvent.AudioFocus(lost = true))
+        runCurrent()
+        finish(connecting)
+        assertFalse(r.manager.state.value.micMuted)
+        assertTrue(r.engine.sending)
+    }
+
+    @Test
+    fun `the notice names the camera when the microphone passes`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        r.api.rooms = ok(RoomsResponse(listOf(ChatRoom("r1", "Atelier", canJoin = true, participants = listOf(ChatRoomParticipant("u1", name = "Moi", camera = false))))))
+        r.configure = { it.camStuck = true }
+        r.engine.camStuck = true
+        cameraOn(r)
+        stuckFor(200)
+        assertEquals(3, r.engines.size)
+        assertEquals(CallNotice.StuckCamera, r.manager.state.value.notice)
+        assertTrue(r.engine.sending)
+        r.manager.toggleCamera(true)
+        stuckFor(3)
+        assertNull(r.manager.state.value.notice)
+    }
+
+    @Test
     fun `an answer of the old engine that never comes does not hold the new one back`() = runTest(StandardTestDispatcher()) {
         val r = joined()
         val held = CompletableDeferred<Unit>()
@@ -1652,10 +1763,10 @@ class CallManagerTest {
         stuckFor(120)
         assertEquals(3, r.engines.size)
         assertTrue(r.engine.filming)
-        assertEquals(CallNotice.Stuck, r.manager.state.value.notice)
+        assertEquals(CallNotice.StuckMic, r.manager.state.value.notice)
         stuckFor(300)
         assertEquals(3, r.engines.size)
-        assertEquals(CallNotice.Stuck, r.manager.state.value.notice)
+        assertEquals(CallNotice.StuckMic, r.manager.state.value.notice)
     }
 
     @Test
@@ -1664,10 +1775,10 @@ class CallManagerTest {
         r.configure = { it.stuck = true }
         r.engine.stuck = true
         stuckFor(120)
-        assertEquals(CallNotice.Stuck, r.manager.state.value.notice)
+        assertEquals(CallNotice.StuckMic, r.manager.state.value.notice)
         r.engine.healthFails = true
         stuckFor(5)
-        assertEquals(CallNotice.Stuck, r.manager.state.value.notice)
+        assertEquals(CallNotice.StuckMic, r.manager.state.value.notice)
         r.engine.healthFails = false
         stuckFor(120)
         assertEquals(3, r.engines.size)
@@ -1677,7 +1788,7 @@ class CallManagerTest {
         r.online.value = true
         stuckFor(120)
         assertEquals(3, r.engines.size)
-        assertEquals(CallNotice.Stuck, r.manager.state.value.notice)
+        assertEquals(CallNotice.StuckMic, r.manager.state.value.notice)
     }
 
     @Test
@@ -1695,7 +1806,7 @@ class CallManagerTest {
         r.engine.stuck = true
         stuckFor(200)
         assertEquals(3, r.engines.size)
-        assertEquals(CallNotice.Stuck, r.manager.state.value.notice)
+        assertEquals(CallNotice.StuckMic, r.manager.state.value.notice)
     }
 
     @Test

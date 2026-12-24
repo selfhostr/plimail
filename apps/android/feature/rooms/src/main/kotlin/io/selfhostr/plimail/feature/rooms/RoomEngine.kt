@@ -50,8 +50,10 @@ enum class CallNotice {
     /** The phone's screen was being shared when the call was joined again: the sharing did not come along. */
     ShareStopped,
 
-    /** Connected, and nothing passes (the call was repaired twice): the notice offers to rejoin. */
-    Stuck,
+    /** Connected, and the microphone or the camera does not pass (the call was repaired twice): the notice offers to rejoin. */
+    StuckMic, StuckCamera;
+
+    val stuck: Boolean get() = this == StuckMic || this == StuckCamera
 }
 
 /**

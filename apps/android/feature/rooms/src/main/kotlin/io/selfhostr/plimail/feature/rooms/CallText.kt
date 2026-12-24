@@ -41,7 +41,8 @@ internal val CallNotice.message: Int
         CallNotice.CameraFailed -> R.string.rooms_notice_camera_failed
         CallNotice.CameraUnsupported -> R.string.rooms_notice_camera_unsupported
         CallNotice.ShareStopped -> R.string.rooms_notice_share_stopped
-        CallNotice.Stuck -> R.string.rooms_notice_stuck
+        CallNotice.StuckMic -> R.string.rooms_notice_stuck_mic
+        CallNotice.StuckCamera -> R.string.rooms_notice_stuck_camera
     }
 
 @get:StringRes

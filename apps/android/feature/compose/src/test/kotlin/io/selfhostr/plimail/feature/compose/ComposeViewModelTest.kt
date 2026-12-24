@@ -9,6 +9,7 @@ import io.selfhostr.plimail.core.testing.MockServer
 import io.selfhostr.plimail.core.ui.share.ShareStore
 import io.selfhostr.plimail.core.ui.share.SharedFile
 import io.selfhostr.plimail.core.ui.share.SharedItem
+import kotlinx.coroutines.cancel
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
@@ -31,7 +32,6 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
-import kotlinx.coroutines.cancel
 import java.util.concurrent.CopyOnWriteArrayList
 
 private const val ACCOUNTS = """[{"id":"a1","name":"Perso","sender_name":"Noé","email_address":"noe@exemple.ch","color":"#7da9ff",

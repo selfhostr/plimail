@@ -3,7 +3,7 @@
 import { decrypt, encrypt } from '@plimail/core';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { PgAccountStore } from '../accounts/pgStore.ts';
-import { BUILTIN_APPS, type BuiltinApps } from '../oauth/builtin.ts';
+import { BUILTIN_APPS, type BuiltinApps, isShipped } from '../oauth/builtin.ts';
 import {
   fakeIdp,
   type IdpAnswer,
@@ -21,6 +21,8 @@ import { STARTS_PER_MINUTE } from './oauth.ts';
 const KEY = TEST_ENCRYPTION_KEY;
 const APP_ID = 'dummy-builtin-ms-id';
 const APPS: BuiltinApps = { google: BUILTIN_APPS.google, microsoft: { clientId: APP_ID } };
+/** A build without its Microsoft app. */
+const NO_APP: BuiltinApps = { google: BUILTIN_APPS.google, microsoft: { clientId: 'REPLACE_WITH_ID' } };
 const TOKEN_URL = 'https://login.microsoftonline.com/consumers/oauth2/v2.0/token';
 const PATH = '/api/oauth/microsoft/device';
 const ownApp = (tenantId: string) =>
@@ -460,8 +462,13 @@ describe('who may use it', () => {
     expect((await (await ctx.as(bob)).start()).status).toBe(200);
   });
 
-  it('is not offered with the placeholder of the source tree, nor in a shadow run', async () => {
-    for (const ctx of [build({ builtin: BUILTIN_APPS }), build({ env: { OAUTH_REFRESH_DISABLED: '1' } })]) {
+  it('the release ships its Microsoft app, with no secret', () => {
+    expect(isShipped(BUILTIN_APPS.microsoft, 'microsoft')).toBe(true);
+    expect(BUILTIN_APPS.microsoft).toEqual({ clientId: expect.stringMatching(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/) });
+  });
+
+  it('is not offered in a build with a placeholder, nor in a shadow run', async () => {
+    for (const ctx of [build({ builtin: NO_APP }), build({ env: { OAUTH_REFRESH_DISABLED: '1' } })]) {
       const r = await (await ctx.as(ann)).call('POST', PATH, {});
       expect(r.status).toBe(409);
       expect(r.json.code).toBe('not_configured');
@@ -634,8 +641,8 @@ describe('what the first screen is told to show (accounts.autodiscover)', () => 
     ]);
   });
 
-  it('until the release ships its app, a personal account needs one of the instance that takes it', async () => {
-    const builtin = BUILTIN_APPS;
+  it('in a build without its app, a personal account needs one of the instance that takes it', async () => {
+    const builtin = NO_APP;
     expect(await ask(build({ builtin }), 'a@outlook.com')).toEqual(['unavailable', false, 'personal']);
     expect(await ask(build({ builtin, config: ownApp('common') }), 'a@outlook.com')).toEqual([
       'redirect',

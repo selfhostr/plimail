@@ -79,7 +79,10 @@ export function Avatar({
   // neither leaves the avatar's own box by more than a few pixels (Decoration.module.css).
   if (decoration && (!small || bleed !== undefined)) {
     return (
+      // Its own key: an avatar that loses its decoration is another element, with nothing left of an animation.
       <span
+        key="decorated"
+        data-decoration-zone=""
         className={cx(
           s.avatar,
           decorationRoot,

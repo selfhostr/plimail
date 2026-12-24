@@ -29,10 +29,10 @@ export const CHAT_DECORATIONS = [
 export const ChatDecorationId = z.enum(CHAT_DECORATIONS);
 export type ChatDecorationId = z.infer<typeof ChatDecorationId>;
 
-/** The file name of an image: `<id>.webp` (480 px) or `<id>-small.webp` (the lists). */
+/** The file name of an image: `<id>.webp` (480 px) or `<id>-small.webp` (the lists); `<id>-anim[-small].webp`, the same animated. */
 export const ChatDecorationFile = z
   .string()
-  .regex(new RegExp(`^(?:${CHAT_DECORATIONS.join('|')})(?:-small)?\\.webp$`));
+  .regex(new RegExp(`^(?:${CHAT_DECORATIONS.join('|')})(?:-anim)?(?:-small)?\\.webp$`));
 
 /**
  * What a server offers (`ChatFeatures.decorations`): the decorations whose two images are on the server, and the
@@ -42,6 +42,8 @@ export const ChatDecorationFile = z
 export const ChatDecorationsFeature = z.object({
   version: z.string(),
   available: z.array(ChatDecorationId),
+  /** Those of `available` whose two animated images are on the server too (`<id>-anim[-small].webp`). Absent: none. */
+  animated: z.array(ChatDecorationId).optional(),
 });
 export type ChatDecorationsFeature = z.infer<typeof ChatDecorationsFeature>;
 

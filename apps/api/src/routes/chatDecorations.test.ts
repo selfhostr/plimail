@@ -263,6 +263,10 @@ describe("decorations: the images are the server's files", () => {
       '..%2Fsecret.webp',
       'or.png',
       'or-big.webp',
+      'or-small-anim.webp',
+      'or-anim-big.webp',
+      'nope-anim.webp',
+      '..%2For-anim.webp',
       'nope.webp',
       '%2e%2e%2f%2e%2e%2fetc%2fpasswd',
       'or.webp%00',
@@ -275,6 +279,73 @@ describe("decorations: the images are the server's files", () => {
     const anon = await w.app.request('/api/chat/decorations/images/or.webp');
     expect(anon.status).toBe(401);
   });
+
+  it(
+    'serves the optional animated images, says which decorations have them, and changes the version with them',
+    sandbox(async (own) => {
+      const w = await world();
+      const [a] = (await w.org('DecoM', 1)) as [string];
+      const file = (name: string, content: string | Uint8Array = name) =>
+        writeFileSync(join(own, name), content);
+      const feature = async () => {
+        setDecorationsDir(own);
+        return (await w.ok(a, 'GET', '/api/chat/me')).features.decorations;
+      };
+      const image = (name: string) => w.call(a, 'GET', `/api/chat/decorations/images/${name}`);
+      for (const id of ['cuivre', 'or', 'cosmos']) {
+        file(`${id}.webp`);
+        file(`${id}-small.webp`);
+      }
+      // None: chat.me says what it always said, to the letter.
+      const still = await feature();
+      expect(Object.keys(still).sort()).toEqual(['available', 'version']);
+      expect((await image('or-anim.webp')).status).toBe(404);
+
+      // One of the two only, or one over 2 MB: not animated, and still available.
+      file('cuivre-anim.webp');
+      file('cosmos-anim.webp', new Uint8Array(2 * 1024 * 1024 + 1));
+      file('cosmos-anim-small.webp');
+      expect(await feature()).toEqual(still);
+      expect((await image('cuivre-anim.webp')).status).toBe(404);
+      expect((await image('cosmos-anim.webp')).status).toBe(404);
+      expect((await image('cuivre.webp')).status).toBe(200);
+
+      file('or-anim.webp');
+      file('or-anim-small.webp');
+      const moving = await feature();
+      expect(moving).toMatchObject({ available: ['cuivre', 'or', 'cosmos'], animated: ['or'] });
+      expect(moving.version).not.toBe(still.version);
+      for (const name of ['or-anim.webp', 'or-anim-small.webp']) {
+        const res = await image(name);
+        expect(res.status, name).toBe(200);
+        expect(await res.text()).toBe(name);
+        const plain = await image('or.webp');
+        for (const h of [
+          'content-type',
+          'cache-control',
+          'x-content-type-options',
+          'content-security-policy',
+          'cross-origin-resource-policy',
+        ])
+          expect(res.headers.get(h), h).toBe(plain.headers.get(h));
+        const etag = res.headers.get('etag') ?? '';
+        const again = await w.call(a, 'GET', `/api/chat/decorations/images/${name}`, undefined, {
+          'if-none-match': etag,
+        });
+        expect(again.status).toBe(304);
+      }
+      // Another animated image is another version; the same access rule as the still ones.
+      file('or-anim-small.webp', 'another drawing');
+      expect((await feature()).version).not.toBe(moving.version);
+      const lone = await user('lone');
+      expect((await w.call(lone, 'GET', '/api/chat/decorations/images/or-anim.webp')).status).toBe(404);
+      expect((await w.app.request('/api/chat/decorations/images/or-anim.webp')).status).toBe(401);
+      // The still image goes: the animated one goes with it.
+      rmSync(join(own, 'or.webp'));
+      expect((await feature()).animated).toBeUndefined();
+      expect((await image('or-anim.webp')).status).toBe(404);
+    }),
+  );
 
   it(
     'drops a decoration with a missing file everywhere, and the whole feature without the folder',

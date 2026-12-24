@@ -183,6 +183,7 @@ export function PeoplePicker(
               tabIndex={-1}
               aria-selected={i === active}
               className={cx(s.suggestRow, i === active && s.suggestActive)}
+              data-decoration-zone=""
               onMouseEnter={() => setActive(i)}
               onMouseDown={(e) => {
                 e.preventDefault();

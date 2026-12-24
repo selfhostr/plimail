@@ -5,6 +5,7 @@ import { route } from '@plimail/client';
 import { CHAT_DECORATIONS, type ChatDecorationId } from '@plimail/contract';
 import { bypass, HttpResponse } from 'msw';
 import { chatState } from './chat.ts';
+import { MOVING_STILL, movingPicture } from './decorationMoving.ts';
 import * as fx from './fixtures.ts';
 import { body, fail, mockRoute } from './settings/route.ts';
 
@@ -44,10 +45,17 @@ export function resetDecorations() {
 /** The decoration a member wears, as the member lists say it. */
 export const decorationOf = (userId: string): ChatDecorationId | null => worn.get(userId) ?? null;
 
+/** `localStorage['plimail.mock.decoAnim']` is `1`: a server with the animated images of every decoration. */
+const moving = () => globalThis.localStorage?.getItem('plimail.mock.decoAnim') === '1';
+
 /** What chat.me says: every decoration, unless `localStorage['plimail.mock.decorationsOff']` is `1` (a server with none). */
 export function decorationsFeature() {
   if (globalThis.localStorage?.getItem('plimail.mock.decorationsOff') === '1') return null;
-  return { version: 'mock', available: [...CHAT_DECORATIONS] };
+  return {
+    version: 'mock',
+    available: [...CHAT_DECORATIONS],
+    ...(moving() && { animated: [...CHAT_DECORATIONS] }),
+  };
 }
 
 /** A ring in the colour of the decoration, drawn by code: the real images are the server's files, not the repo's. */
@@ -67,7 +75,7 @@ const notFound = () => fail(404, 'Not found', { code: 'chat_not_found' });
 export const chatDecorationsHandlers = [
   mockRoute(route('chat.decorationImage'), async ({ params }) => {
     const file = String(params.file);
-    const id = file.replace(/(?:-small)?\.webp$/, '') as ChatDecorationId;
+    const id = file.replace(/(?:-anim)?(?:-small)?\.webp$/, '') as ChatDecorationId;
     if (chatState.off() || !decorationsFeature() || !CHAT_DECORATIONS.includes(id)) return notFound();
     // The screenshots are taken with the real images, put next to the build by hand (`public/deco-real`, never in git).
     if (globalThis.localStorage?.getItem('plimail.mock.decoReal') === '1') {
@@ -75,7 +83,13 @@ export const chatDecorationsHandlers = [
       if (real.ok && real.headers.get('content-type')?.startsWith('image/'))
         return new HttpResponse(await real.arrayBuffer(), { headers: { 'Content-Type': 'image/webp' } });
     }
-    return new HttpResponse(picture(id), { headers: { 'Content-Type': 'image/svg+xml' } });
+    if (file.includes('-anim')) {
+      if (!moving()) return notFound();
+      return new HttpResponse(movingPicture(), { headers: { 'Content-Type': 'image/webp' } });
+    }
+    return new HttpResponse(moving() ? MOVING_STILL : picture(id), {
+      headers: { 'Content-Type': 'image/svg+xml' },
+    });
   }),
   mockRoute(route('chat.decorationDirectory'), () => {
     if (chatState.off() || !decorationsFeature()) return notFound();

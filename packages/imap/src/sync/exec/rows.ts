@@ -1,6 +1,12 @@
 // Turns what a header FETCH returned into a `messages` row, the way the old engine filled it.
 
-import { type Addr, evidenceOf, parseHeadersOnly, type SenderEvidence } from '@plimail/mime';
+import {
+  type Addr,
+  boundHeaderBlock,
+  evidenceOf,
+  parseHeadersOnly,
+  type SenderEvidence,
+} from '@plimail/mime';
 import type {
   FetchMessageObject,
   FetchQueryObject,
@@ -128,7 +134,8 @@ export function flagsOf(msg: Pick<FetchMessageObject, 'flags'>): string[] {
 /** From a FETCH that returned the header block. */
 export function rowFromHeaders(msg: FetchMessageObject, labelStore: boolean): MessageRow {
   if (!msg.headers) throw new Error(`FETCH returned no header block for UID ${msg.uid}`);
-  const h = parseHeadersOnly(msg.headers);
+  const headers = boundHeaderBlock(msg.headers);
+  const h = parseHeadersOnly(headers);
   const from = h.from[0];
   const fromEmail = from?.email ?? '';
   const flags = flagsOf(msg);
@@ -149,15 +156,15 @@ export function rowFromHeaders(msg: FetchMessageObject, labelStore: boolean): Me
     isRead: flags.includes('\\Seen'),
     isStarred: flags.includes('\\Flagged'),
     hasAttachments: detectAttachments(msg.bodyStructure),
-    isBulk: detectBulk(msg.headers),
-    headerCategory: headerCategory(headerFields(msg.headers)),
+    isBulk: detectBulk(headers),
+    headerCategory: headerCategory(headerFields(headers)),
     listUnsubscribe: text(h.listUnsubscribe),
     listUnsubscribePost: text(h.listUnsubscribePost),
     providerMsgid: labelStore ? (msg.emailId ?? null) : null,
     providerThreadId: labelStore ? (msg.threadId ?? null) : null,
     ...sender(msg, fromEmail),
-    deliveryAddresses: deliveryAddresses(msg.headers),
-    senderEvidence: evidenceOf(msg.headers, h),
+    deliveryAddresses: deliveryAddresses(headers),
+    senderEvidence: evidenceOf(headers, h),
   };
 }
 

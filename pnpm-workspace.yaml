@@ -6,3 +6,5 @@ packages:
   - lab/soak
 allowBuilds:
   protobufjs: false
+patchedDependencies:
+  imapflow@2.12.2: patches/imapflow@2.12.2.patch

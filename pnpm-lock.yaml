@@ -181,6 +181,9 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  imapflow@2.12.2: 2c78648d2b692ce754b8fbd70ab4dab3097e877e2620edf519bb3f031163a9eb
+
 importers:
 
   .:
@@ -548,7 +551,7 @@ importers:
         version: link:../contract
       imapflow:
         specifier: ^2.12.2
-        version: 2.12.2
+        version: 2.12.2(patch_hash=2c78648d2b692ce754b8fbd70ab4dab3097e877e2620edf519bb3f031163a9eb)
       pg:
         specifier: ^8.23.1
         version: 8.23.1
@@ -601,7 +604,7 @@ importers:
         version: link:../../packages/contract
       imapflow:
         specifier: ^2.12.2
-        version: 2.12.2
+        version: 2.12.2(patch_hash=2c78648d2b692ce754b8fbd70ab4dab3097e877e2620edf519bb3f031163a9eb)
       parse5:
         specifier: ^8.1.1
         version: 8.1.1
@@ -657,7 +660,7 @@ importers:
     dependencies:
       imapflow:
         specifier: ^2.12.2
-        version: 2.12.2
+        version: 2.12.2(patch_hash=2c78648d2b692ce754b8fbd70ab4dab3097e877e2620edf519bb3f031163a9eb)
       pg:
         specifier: ^8.23.1
         version: 8.23.1
@@ -694,7 +697,7 @@ importers:
         version: link:../../packages/imap
       imapflow:
         specifier: ^2.12.2
-        version: 2.12.2
+        version: 2.12.2(patch_hash=2c78648d2b692ce754b8fbd70ab4dab3097e877e2620edf519bb3f031163a9eb)
       pg:
         specifier: ^8.23.1
         version: 8.23.1
@@ -868,7 +871,7 @@ importers:
         version: 12.0.0
       imapflow:
         specifier: ^2.12.2
-        version: 2.12.2
+        version: 2.12.2(patch_hash=2c78648d2b692ce754b8fbd70ab4dab3097e877e2620edf519bb3f031163a9eb)
       kysely:
         specifier: ^0.29.9
         version: 0.29.9
@@ -5330,7 +5333,7 @@ snapshots:
     dependencies:
       safer-buffer: 2.1.2
 
-  imapflow@2.12.2:
+  imapflow@2.12.2(patch_hash=2c78648d2b692ce754b8fbd70ab4dab3097e877e2620edf519bb3f031163a9eb):
     dependencies:
       '@zone-eu/mailsplit': 5.4.31
       encoding-japanese: 2.5.0

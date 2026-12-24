@@ -1,3 +1,4 @@
+export { boundHeaderBlock } from './bound.ts';
 export {
   c1ToWindows1252,
   decodeUndeclared,

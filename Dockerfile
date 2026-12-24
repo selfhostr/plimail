@@ -13,8 +13,9 @@ WORKDIR /repo
 # Dependencies: keyed on the lockfile alone (pnpm fetch), then linked offline once the package.json files exist.
 FROM base AS deps
 COPY pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY patches patches
 RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store pnpm fetch
-COPY --parents package.json pnpm-lock.yaml pnpm-workspace.yaml apps/*/package.json packages/*/package.json ./
+COPY --parents package.json pnpm-lock.yaml pnpm-workspace.yaml patches apps/*/package.json packages/*/package.json ./
 RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store pnpm install --offline --frozen-lockfile
 
 # tsdown inlines every dependency into dist/, so the runtime needs no node_modules at all. The SBOM scans this

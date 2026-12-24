@@ -8,6 +8,7 @@ import io.selfhostr.plimail.api.endpoints.AccountsApi
 import io.selfhostr.plimail.api.endpoints.AuthApi
 import io.selfhostr.plimail.api.models.AuthUpdateRecoveryEmailRequest
 import io.selfhostr.plimail.core.network.ApiException
+import io.selfhostr.plimail.core.network.isSwitchedOff
 import io.selfhostr.plimail.core.network.bodyOrThrow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -58,7 +59,7 @@ internal fun Throwable.toRecoveryError(): RecoveryError {
         code == "wrong_password" -> RecoveryError.WrongPassword
         code == "reauth_required" -> RecoveryError.ReauthRequired
         code == "no_password" -> RecoveryError.NoPassword
-        code == "smtp_disabled" || status == 503 -> RecoveryError.SmtpDisabled
+        isSwitchedOff -> RecoveryError.SmtpDisabled
         // The password's own budget has a code; the budget of links (5 an hour) has none.
         code == "rate_limited" -> RecoveryError.RateLimited
         status == 429 -> RecoveryError.TooManyLinks

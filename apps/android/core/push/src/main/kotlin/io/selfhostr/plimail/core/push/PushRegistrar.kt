@@ -5,6 +5,7 @@ import java.time.Clock
 import java.time.Instant
 import io.selfhostr.plimail.api.endpoints.PushApi
 import io.selfhostr.plimail.core.network.ApiException
+import io.selfhostr.plimail.core.network.isSwitchedOff
 import io.selfhostr.plimail.core.network.CurrentServer
 import io.selfhostr.plimail.core.network.bodyOrThrow
 import kotlinx.coroutines.CancellationException
@@ -320,7 +321,7 @@ class PushRegistrar @Inject constructor(
         } catch (e: Exception) {
             // The relay endpoint is useless without the instance; the previous one (if any) is left as it was.
             if (onRelay.token != state.registration?.relayToken) bestEffort { relay.unregister(relayUrl, onRelay.token, token) }
-            if (e is ApiException && e.status == 503) throw PushNotConfiguredException()
+            if (e is ApiException && e.isSwitchedOff) throw PushNotConfiguredException()
             throw e
         }
         val old = state.registration

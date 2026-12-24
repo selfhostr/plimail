@@ -75,6 +75,8 @@ class DeviceTokenRefresher @Inject constructor(
             } catch (e: ApiException) {
                 // Any other 401 is not the API's word on this token (a Wi-Fi login page, a proxy).
                 if (e.status == 401 && e.payload.isInvalidToken) {
+                    // Left meanwhile (a second try): the app ends the session when it is opened again.
+                    if (!screen.now) return@withLock RefreshOutcome.Failed
                     if (sessions.session == session) sessions.signOut()
                     return@withLock RefreshOutcome.SignedOut
                 }

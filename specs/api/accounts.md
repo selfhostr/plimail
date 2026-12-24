@@ -217,7 +217,8 @@ rely on the same rule. This is why `PUT` refuses a change of the connection with
 
 Applied on `POST` and `PUT` when a host or port is present. The policy comes from system settings
 `allow_private_hosts`, `allow_nonstandard_ports` and `allow_insecure_tls` (cached 30 s, invalidated when an
-admin changes them; admin API is out of this spec).
+admin changes them; admin API is out of this spec). Turning off `allow_insecure_tls` or `allow_private_hosts` closes
+and opens again the IMAP sessions the setting may have allowed (`accounts/policyChange.ts`), in the background.
 
 - Host: literal and DNS check. Refused when it is `localhost` (also `.local`, `.localhost`, `.internal`,
   with or without a trailing dot), a private or reserved IPv4 or IPv6 literal (including inet_aton shapes

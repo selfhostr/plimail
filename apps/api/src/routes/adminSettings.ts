@@ -5,6 +5,7 @@ import { adminRoutes } from '@plimail/contract';
 import { encrypt } from '@plimail/core';
 import { isSmtpDisabledError } from '@plimail/smtp';
 import { validateHost } from '../accounts/hosts.ts';
+import { reopenAfterPolicyChange } from '../accounts/policyChange.ts';
 import { type StoredSystemEmail, SystemEmailNotConfigured } from '../auth/mailer.ts';
 import { readSetting } from '../auth/settings.ts';
 import type { Api, RouteOptions } from '../route.ts';
@@ -106,6 +107,7 @@ export function registerAdminSettingsRoutes(api: Api): void {
         if (typeof b[key] !== 'string' || !allowed.includes(b[key])) throw new Refused(message);
         await upsert(key, b[key]);
       };
+      const policyBefore = await deps.mailAccounts.policy.get();
       // Each key is saved on its own, in this order: a refused key keeps the earlier ones (spec).
       try {
         await flag('registration_open');
@@ -147,6 +149,11 @@ export function registerAdminSettingsRoutes(api: Api): void {
       } finally {
         // Sign-in limits are read from the table at each request; the connection policy is cached.
         deps.mailAccounts.policy.invalidate();
+        // In the background: it logs in to every mail server concerned.
+        void deps.mailAccounts.policy
+          .get()
+          .then((after) => reopenAfterPolicyChange(deps, policyBefore, after))
+          .catch((err) => deps.log.warn({ err }, 'connection settings not read again'));
       }
       deps.log.info({ admin: c.get('session').data.username, keys: Object.keys(b) }, 'admin settings saved');
       return c.json({ ok: true as const });

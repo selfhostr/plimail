@@ -1,3 +1,4 @@
+import { isSwitchedOff } from '@plimail/client';
 import { codeOf, statusOf } from './errors.ts';
 import { sec } from './strings.ts';
 
@@ -10,7 +11,7 @@ export function recoveryError(err: unknown): string {
   if (code === 'wrong_password') return e.wrong_password;
   if (code === 'reauth_required') return e.reauth_required;
   if (code === 'no_password') return e.no_password;
-  if (code === 'smtp_disabled' || status === 503) return e.smtp_disabled;
+  if (isSwitchedOff(err)) return e.smtp_disabled;
   // The password's own budget has a code; the budget of links (5 an hour) has none.
   if (code === 'rate_limited') return e.rate_limited;
   if (status === 429) return e.too_many_links;

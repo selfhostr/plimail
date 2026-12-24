@@ -51,6 +51,42 @@ export class ApiError extends Error {
   }
 }
 
+/** `503 server_busy`: every place of the user is taken by slow requests; nothing is off or refused. */
+const isBusy = (body: unknown): boolean => (body as { code?: unknown } | null)?.code === 'server_busy';
+
+/** A `503` that says a function is off on this server (sending, calendar writes, push), not that it is busy. */
+export const isSwitchedOff = (err: unknown): boolean =>
+  err instanceof ApiError && err.status === 503 && !isBusy(err.body);
+
+export const isServerBusy = (err: unknown): boolean => err instanceof ApiError && isBusy(err.body);
+
+/** A read answered `server_busy` is sent again by itself, this many times. */
+const BUSY_RETRIES = 2;
+const BUSY_WAIT_S = { default: 5, max: 15 };
+
+/** Seconds from `Retry-After`, a little spread so that the requests of one page do not come back together. */
+function busyWaitMs(res: Response): number {
+  const asked = Number(res.headers.get('retry-after') ?? Number.NaN);
+  const s = asked > 0 ? Math.min(asked, BUSY_WAIT_S.max) : BUSY_WAIT_S.default;
+  return s * 1000 * (1 + Math.random() * 0.4);
+}
+
+/** Resolves after `ms`; rejects like an aborted fetch when the signal fires. */
+function pause(ms: number, signal: AbortSignal | undefined): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const stop = () => {
+      clearTimeout(timer);
+      reject(signal?.reason);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', stop);
+      resolve();
+    }, ms);
+    if (signal?.aborted) stop();
+    else signal?.addEventListener('abort', stop, { once: true });
+  });
+}
+
 /** 401: the session is gone; the app goes back to sign-in. */
 export class SessionExpiredError extends ApiError {
   override name = 'SessionExpiredError';
@@ -137,7 +173,12 @@ export function createClient(options: ClientOptions = {}): Client {
   const baseUrl = options.baseUrl ?? '';
   const doFetch = options.fetch ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
 
-  async function call(route: RouteContract, input?: CallInput<RouteContract>, init?: CallInit) {
+  async function call(
+    route: RouteContract,
+    input?: CallInput<RouteContract>,
+    init?: CallInit,
+    attempt = 0,
+  ): Promise<unknown> {
     const { params, query, body } = (input ?? {}) as {
       params?: Record<string, unknown>;
       query?: Record<string, unknown>;
@@ -167,6 +208,10 @@ export function createClient(options: ClientOptions = {}): Client {
 
     if (res.status === 401) throw new SessionExpiredError(route.id, res.status, data);
     if (res.status === 423) throw new LockedError(route.id, res.status, data);
+    if (route.method === 'GET' && res.status === 503 && isBusy(data) && attempt < BUSY_RETRIES) {
+      await pause(busyWaitMs(res), init?.signal);
+      return call(route, input, init, attempt + 1);
+    }
     if (!res.ok) throw new ApiError(route.id, res.status, data);
 
     const parsed = schema

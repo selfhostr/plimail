@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events';
 import type pg from 'pg';
 import { describe, expect, it } from 'vitest';
+import { ServerBusyError } from './budget.ts';
 import { asUser, CONNECT_TIMEOUT_MS, createPool, poolOptions, shareConnections } from './db.ts';
 import { createLogger } from './logger.ts';
 
@@ -126,5 +127,55 @@ describe('shareConnections', () => {
     const clients = await later;
     expect(free()).toBe(4);
     for (const c of clients ?? []) c.release();
+  });
+
+  it('a request that finds no place in time is told the server is busy, once, however many queries it had', async () => {
+    const { pool, free } = fakePool(10);
+    const shared = shareConnections(pool, 10, 20);
+    const held = await Promise.all(
+      Array.from({ length: 3 }, () => {
+        let end = () => {};
+        const open = new Promise<void>((r) => {
+          end = r;
+        });
+        const done = asUser('u', async () => {
+          const c = await shared.connect();
+          await open;
+          c.release();
+        });
+        return { end: () => end(), done };
+      }),
+    );
+    let told = 0;
+    const work = asUser(
+      'u',
+      () => Promise.allSettled([shared.connect(), shared.connect()]),
+      () => told++,
+    );
+    for (const r of await work) expect(r).toMatchObject({ reason: expect.any(ServerBusyError) });
+    await asUser(
+      'other',
+      async () => (await shared.connect()).release(),
+      () => told++,
+    );
+    expect(told).toBe(1);
+    for (const h of held) h.end();
+    await Promise.all(held.map((h) => h.done));
+    expect(free()).toBe(10);
+  });
+
+  it('a full pool is busy too, a database that is down stays an error', async () => {
+    const failing = (message: string) =>
+      shareConnections(
+        {
+          connect: async () => Promise.reject(new Error(message)),
+          end: async () => {},
+          options: {} as never,
+        },
+        10,
+      );
+    const err = (message: string) => asUser('u', () => failing(message).connect()).catch((e) => e);
+    expect(await err('timeout exceeded when trying to connect')).toBeInstanceOf(ServerBusyError);
+    expect(await err('connect ECONNREFUSED')).not.toBeInstanceOf(ServerBusyError);
   });
 });

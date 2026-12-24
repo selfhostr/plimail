@@ -1,7 +1,14 @@
 // Scheduled sends (`mailSend.listScheduled`): what will leave, when, and what went wrong. Each one can be
 // sent now (with the server's undo window) or cancelled (restorable for ten minutes); a paused one can also leave at
 // its date, or at another one when that is past.
-import { ApiError, type CallResult, NetworkError, type RouteById, route } from '@plimail/client';
+import {
+  ApiError,
+  type CallResult,
+  isSwitchedOff,
+  NetworkError,
+  type RouteById,
+  route,
+} from '@plimail/client';
 import { Button, EmptyState, Skeleton } from '@plimail/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useState } from 'react';
@@ -25,7 +32,7 @@ function errorText(err: unknown): string {
   if (err instanceof NetworkError) return t.messages.errors.network;
   if (err instanceof ApiError && err.status === 400) return t.scheduled.errors.date;
   if (err instanceof ApiError && err.status === 409) return t.scheduled.errors.state;
-  if (err instanceof ApiError && err.status === 503) return t.scheduled.errors.smtpOff;
+  if (isSwitchedOff(err)) return t.scheduled.errors.smtpOff;
   if (err instanceof ApiError && err.status === 404) return t.scheduled.errors.gone;
   return t.scheduled.errors.generic;
 }

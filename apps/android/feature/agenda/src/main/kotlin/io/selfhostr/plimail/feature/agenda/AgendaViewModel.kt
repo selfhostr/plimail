@@ -14,6 +14,7 @@ import io.selfhostr.plimail.api.models.Occurrence
 import io.selfhostr.plimail.api.models.UpdateEventBody
 import io.selfhostr.plimail.api.models.UpdateEventBodyRecurrence
 import io.selfhostr.plimail.core.network.ApiException
+import io.selfhostr.plimail.core.network.isSwitchedOff
 import io.selfhostr.plimail.core.network.Patch
 import io.selfhostr.plimail.core.network.bodyOrThrow
 import kotlinx.coroutines.CancellationException
@@ -502,7 +503,7 @@ class AgendaViewModel @Inject constructor(
     private fun writeError(e: Exception): AgendaError = when {
         e is IOException -> AgendaError.Network
         e !is ApiException -> AgendaError.Save
-        e.status == 503 -> AgendaError.WritesOff
+        e.isSwitchedOff -> AgendaError.WritesOff
         e.status == 409 -> AgendaError.Conflict
         e.status == 403 && e.payload?.code == "read_only" -> AgendaError.ReadOnly
         else -> AgendaError.Save

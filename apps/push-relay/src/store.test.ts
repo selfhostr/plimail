@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+  CHUNK,
   DEFAULT_REGISTRATION_TTL_MS,
   MAX_REGISTRATIONS_PER_DEVICE,
   type Registration,
@@ -37,8 +38,8 @@ describe('registration growth', () => {
     store.sawInstanceKey('k1', T0);
     store.touch(pushed.token, T0 + 200 * DAY);
     expect(reg('device-again-012345678', 'k1', T0 + 200 * DAY).token).toBe(again.token);
-    expect(store.deleteExpired(T0 + DEFAULT_REGISTRATION_TTL_MS - DAY, DEFAULT_REGISTRATION_TTL_MS)).toBe(0);
-    expect(store.deleteExpired(T0 + DEFAULT_REGISTRATION_TTL_MS + DAY, DEFAULT_REGISTRATION_TTL_MS)).toBe(1);
+    expect(store.expire(T0 + DEFAULT_REGISTRATION_TTL_MS - DAY, DEFAULT_REGISTRATION_TTL_MS)).toBe(0);
+    expect(store.expire(T0 + DEFAULT_REGISTRATION_TTL_MS + DAY, DEFAULT_REGISTRATION_TTL_MS)).toBe(1);
     expect(store.get(idle.token)).toBeNull();
     expect(store.get(pushed.token)).not.toBeNull();
     expect(store.get(again.token)).not.toBeNull();
@@ -47,7 +48,7 @@ describe('registration growth', () => {
   it('writes the last use at most once a day', () => {
     const r = reg('device-touch-012345678', 'k1', T0);
     store.touch(r.token, T0 + DAY / 2); // ignored: less than a day after the last write
-    expect(store.deleteExpired(T0 + 10 * DAY + 1, 10 * DAY)).toBe(1);
+    expect(store.expire(T0 + 10 * DAY + 1, 10 * DAY)).toBe(1);
   });
 
   it(`keeps at most ${MAX_REGISTRATIONS_PER_DEVICE} per device, dropping the least recently used`, () => {
@@ -87,8 +88,8 @@ describe('a relay filled with made-up registrations', () => {
     store.delivered(reached, T0);
     store.sawInstanceKey('instance', T0);
     const at = T0 + UNKNOWN_KEY_TTL_MS;
-    expect(store.deleteExpired(at - DAY, DEFAULT_REGISTRATION_TTL_MS)).toBe(0);
-    expect(store.deleteExpired(at + DAY, DEFAULT_REGISTRATION_TTL_MS)).toBe(1);
+    expect(store.expire(at - DAY, DEFAULT_REGISTRATION_TTL_MS)).toBe(0);
+    expect(store.expire(at + DAY, DEFAULT_REGISTRATION_TTL_MS)).toBe(1);
     expect(store.get(fake)).toBeNull();
     expect(store.get(reached)).not.toBeNull();
     expect(store.get(quiet)).not.toBeNull();
@@ -120,6 +121,13 @@ describe('a relay filled with made-up registrations', () => {
     expect(store.get(reached)).not.toBeNull();
     // Down to what is no flood any more: one instance's phones that got no push yet stay.
     expect(store.count()).toBe(4);
+  });
+
+  it('expires many a few at a time', () => {
+    for (let i = 0; i < CHUNK + 5; i++) tokenOf(`device-fake-${i}-0123456`, `made-up-${i}`, T0);
+    const at = T0 + UNKNOWN_KEY_TTL_MS + DAY;
+    expect([1, 2, 3].map(() => store.expire(at, DEFAULT_REGISTRATION_TTL_MS))).toEqual([CHUNK, 5, 0]);
+    expect(store.count()).toBe(0);
   });
 
   it('has no room to make among phones that got a push', () => {
@@ -163,6 +171,7 @@ describe('the file of another version', () => {
 
     const now = new RegistrationStore(path);
     expect(now.count()).toBe(1);
+    while (now.catchUp(T0));
     const added = now.register(input('device-added-012345678', 'k2'), T0) as Registration;
     expect(now.makeRoom(1)).toBe(1); // the new one, never the old one
     expect(now.get(added.token)).toBeNull();
@@ -178,7 +187,8 @@ describe('the file of another version', () => {
 
     const again = new RegistrationStore(path);
     expect(again.count()).toBe(2);
-    expect(again.deleteExpired(T0 + UNKNOWN_KEY_TTL_MS + DAY, DEFAULT_REGISTRATION_TTL_MS)).toBe(0);
+    while (again.catchUp(T0));
+    expect(again.expire(T0 + UNKNOWN_KEY_TTL_MS + DAY, DEFAULT_REGISTRATION_TTL_MS)).toBe(0);
     expect(again.get('before')).not.toBeNull();
     expect(again.get('during')).not.toBeNull();
     again.close();

@@ -166,6 +166,7 @@ describe('registration bounds', () => {
     const second = await register(full, { deviceToken: `${FCM_TOKEN}x` });
     expect(second.res.status).toBe(503);
     expect(logs.at(-1)?.msg).toBe('registration refused, relay full');
+    await new Promise((r) => setTimeout(r, 100)); // the first sweep, a few short steps
     now += 2 * 3_600_000; // past the TTL and the sweep interval
     const third = await register(full, { deviceToken: `${FCM_TOKEN}x` });
     expect(third.res.status).toBe(201);
@@ -192,7 +193,7 @@ describe('registration bounds', () => {
     expect((await push(full, late.json.token)).status).toBe(201);
     expect(store.get(real.json.token)).not.toBeNull();
     expect(store.count()).toBe(4);
-    expect(logs.at(-1)?.msg).toBe('relay full, registrations that never got a push deleted');
+    expect(logs.at(-1)?.msg).toBe('relay full, deleting registrations that never got a push');
   });
 
   it('counts the new devices of an IPv6 /48 together, and lets the known ones register again', async () => {
@@ -226,7 +227,7 @@ describe('registration bounds', () => {
     const { json } = await register(app);
     expect((await push(app, json.token)).status).toBe(201);
     now += 270 * 86_400_000 - 1000;
-    expect(store.deleteExpired(now, 270 * 86_400_000)).toBe(0);
+    expect(store.expire(now, 270 * 86_400_000)).toBe(0);
   });
 });
 

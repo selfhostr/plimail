@@ -78,6 +78,8 @@ const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
 /** Expired registrations are swept at most this often, on the next registration. */
 const SWEEP_EVERY_MS = 3_600_000;
+const SWEEP_PAUSE_MS = 50;
+const CATCH_UP_PAUSE_MS = 5;
 
 /** Lines about refused requests, per client address and minute: anyone can cause them. */
 const REFUSAL_LINES_PER_MINUTE = 20;
@@ -111,8 +113,20 @@ export function createRelay(deps: RelayDeps): Hono {
   function sweep(t: number) {
     if (t - sweptAt < SWEEP_EVERY_MS) return;
     sweptAt = t;
-    const n = deps.store.deleteExpired(t, ttlMs);
-    if (n > 0) log('info', 'expired registrations deleted', { count: n });
+    let deleted = 0;
+    // A few at a time: the pushes go between two steps.
+    const step = () => {
+      try {
+        if (deps.store.catchUp(t)) return void setTimeout(step, CATCH_UP_PAUSE_MS).unref();
+        const n = deps.store.expire(t, ttlMs);
+        deleted += n;
+        if (n > 0) return void setTimeout(step, SWEEP_PAUSE_MS).unref();
+      } catch (err) {
+        log('error', 'expired registrations not deleted', { reason: (err as Error).message });
+      }
+      if (deleted > 0) log('info', 'expired registrations deleted', { count: deleted });
+    };
+    step();
   }
 
   let filling = 0;
@@ -173,10 +187,7 @@ export function createRelay(deps: RelayDeps): Hono {
       const freed = deps.store.makeRoom(maxRegistrations);
       if (freed > 0) {
         if (fullLines.take('freed'))
-          log('error', 'relay full, registrations that never got a push deleted', {
-            count: freed,
-            max: maxRegistrations,
-          });
+          log('error', 'relay full, deleting registrations that never got a push', { max: maxRegistrations });
         reg = deps.store.register(input, t, maxRegistrations);
       }
     }

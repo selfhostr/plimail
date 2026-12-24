@@ -10,7 +10,7 @@ Takes Web Push (RFC 8030/8291/8292, aes128gcm) for the native apps and forwards 
   - 10 a minute per IPv4 address or IPv6 /64, and 120 new devices a minute per IPv6 /48;
   - at most 32 instances per device token (a new one drops the device's least recently used);
   - a TTL (`RELAY_REGISTRATION_TTL_DAYS`, default 270: deleted when no push was delivered and the app did not register again for that long), 60 days when no push was ever delivered and no allowed instance uses the server key;
-  - a total cap (`RELAY_MAX_REGISTRATIONS`, default 1000000). A full relay deletes the oldest registrations that never got a push, those whose server key no allowed instance uses first, and answers 503 only when there are none. A phone that got a push never gives way. The log says `relay filling up` at 50 and 80 %.
+  - a total cap (`RELAY_MAX_REGISTRATIONS`, default 1000000). A full relay deletes, a few at a time, the oldest registrations that never got a push, those whose server key no allowed instance uses first, and answers 503 only when there are none. A phone that got a push never gives way. The log says `relay filling up` at 50 and 80 %.
 - Pushes: 600 a minute per instance. Past half of it each device keeps an equal share, so one user's devices cannot take it all.
 - The SQLite file can be opened by the previous version: new tables are added, the existing ones do not change.
 - Logs carry 12-character hashes, never a device token, endpoint token or payload.

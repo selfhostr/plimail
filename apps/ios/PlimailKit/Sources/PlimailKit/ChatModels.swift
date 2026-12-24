@@ -306,7 +306,7 @@ public struct ChatAttachment: Codable, Equatable, Sendable, Identifiable {
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
-        filename = try c.decode(String.self, forKey: .filename)
+        filename = FileNames.shown(try c.decode(String.self, forKey: .filename))
         contentType = try c.decode(String.self, forKey: .contentType)
         size = try c.decode(Int.self, forKey: .size)
         width = try c.decodeIfPresent(Int.self, forKey: .width)

@@ -211,6 +211,26 @@ describe('security: password', () => {
     await user.type(within(d).getByLabelText('Confirmer le nouveau mot de passe'), 'un-nouveau-mdp');
     await user.click(within(d).getByRole('button', { name: 'Changer le mot de passe' }));
     expect(await screen.findByText('Mot de passe changé.')).toBeTruthy();
+    // The passkeys still open the account: they are shown, and go only if the person says so.
+    const keys = await screen.findByRole('alertdialog', { name: "Retirer aussi vos clés d'accès ?" });
+    expect(within(keys).getByText('Portable')).toBeTruthy();
+    expect(within(keys).getByText('Clé USB')).toBeTruthy();
+    expect(security.passkeys).toHaveLength(2);
+    await user.click(within(keys).getByRole('button', { name: 'Retirer toutes les clés' }));
+    await waitFor(() => expect(nestedDialog()).toBeNull());
+    expect(security.passkeys).toEqual([]);
+  });
+
+  it('asks nothing about passkeys after a password change when there is none', async () => {
+    security.passkeys = [];
+    const user = await open();
+    await user.click(screen.getByRole('button', { name: 'Changer' }));
+    const d = await dialog('Changer le mot de passe');
+    await user.type(within(d).getByLabelText('Mot de passe actuel'), PASSWORD);
+    await user.type(within(d).getByLabelText('Nouveau mot de passe'), 'un-nouveau-mdp');
+    await user.type(within(d).getByLabelText('Confirmer le nouveau mot de passe'), 'un-nouveau-mdp');
+    await user.click(within(d).getByRole('button', { name: 'Changer le mot de passe' }));
+    expect(await screen.findByText('Mot de passe changé.')).toBeTruthy();
     expect(nestedDialog()).toBeNull();
   });
 

@@ -77,7 +77,7 @@ export const ad: Shape<typeof fr> = {
     }),
     logout: (name: string) => ({
       title: `${name} abmelden?`,
-      body: 'Alle Sitzungen auf allen Geräten werden beendet. Eine erneute Anmeldung ist nötig.',
+      body: 'Alle Sitzungen auf allen Geräten werden beendet. Passkeys und API-Token werden entfernt. Eine erneute Anmeldung mit dem Passwort ist nötig.',
       action: 'Abmelden',
     }),
     remove: (name: string) => ({

@@ -7,6 +7,7 @@ import type { Database } from '@plimail/core';
 import { PushStore } from '@plimail/push';
 import { smtpDisabled } from '@plimail/smtp';
 import { sql } from 'kysely';
+import { notifyAccessEnded, removePasskeys } from '../auth/accessEnded.ts';
 import { BcryptBusyError } from '../auth/bcryptPool.ts';
 import { moveDeviceEpoch } from '../auth/deviceTokens.ts';
 import { logAuthEvent } from '../auth/events.ts';
@@ -1171,6 +1172,7 @@ export function registerAuthRoutes(api: Api): void {
       // An API token an intruder made must not outlive the password change that answers the compromise
       // (as on a reset or an admin password set). A token cannot call this route, so none is in use here.
       await trx.deleteFrom('api_tokens').where('user_id', '=', userId).execute();
+      // The passkeys stay: whoever changes the password here knew it. The web shows them and offers to remove them.
       // A recovery address still waiting for its link may be an intruder's: the new password voids it.
       await dropPendingRecoveryEmail(trx, userId);
       const epoch = await bumpSessionEpoch(trx, userId);
@@ -1237,7 +1239,7 @@ export function registerAuthRoutes(api: Api): void {
         const id = row.user_id;
         const user = await trx
           .selectFrom('users')
-          .select('username')
+          .select(['username', 'recovery_email'])
           .where('id', '=', id)
           .forUpdate()
           .executeTakeFirst();
@@ -1248,9 +1250,17 @@ export function registerAuthRoutes(api: Api): void {
           ? await trx.deleteFrom('user_identities').where('user_id', '=', id).returning('id').execute()
           : [];
         await trx.deleteFrom('api_tokens').where('user_id', '=', id).execute();
+        // Nor a passkey: whoever had the old password may have added one, and it asks for no password.
+        const passkeys = await removePasskeys(trx, id);
         await dropPendingRecoveryEmail(trx, id);
         await bumpSessionEpoch(trx, id);
-        return { id, username: user?.username ?? null, unlinked: unlinked.length };
+        return {
+          id,
+          username: user?.username ?? null,
+          recoveryEmail: user?.recovery_email ?? null,
+          unlinked: unlinked.length,
+          passkeys,
+        };
       });
       if (!reset) return c.json({ error: 'Invalid or expired reset link' }, 400);
       await deps.sessions.destroyUser(reset.id);
@@ -1263,6 +1273,7 @@ export function registerAuthRoutes(api: Api): void {
           success: true,
         });
       }
+      notifyAccessEnded(c, { ...reset, why: 'reset' });
       budget.release();
       return c.json({ ok: true as const });
     } catch (err) {

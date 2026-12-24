@@ -124,6 +124,62 @@ async function strangers(app: App, username: string, n = 4) {
   }
 }
 
+describe('every way in ends', () => {
+  it('with a password reset, and the person is told', async () => {
+    const { app, deps } = build();
+    const id = await addUser('alice', { recovery_email: 'alice@example.com' });
+    const browser = await signedIn(app, 'alice');
+    const phone = new Client(app);
+    phone.bearer = (await phone.device('alice')).body.token;
+    expect((await phone.req('GET', '/api/auth/me')).status).toBe(200);
+    await addWaysIn(id);
+    await sql`INSERT INTO password_reset_tokens (user_id, token_hash, expires_at)
+      VALUES (${id}, ${sha256('tok')}, NOW() + interval '1 hour')`.execute(db);
+
+    const r = await new Client(app).post('/api/auth/reset-password', {
+      token: 'tok',
+      password: 'new-password-1',
+    });
+    expect(r.status).toBe(200);
+    expect(await count('passkeys', id)).toBe(0);
+    expect(await count('trusted_devices', id)).toBe(0);
+    expect((await browser.req('GET', '/api/auth/me')).status).toBe(401);
+    expect((await phone.req('GET', '/api/auth/me')).status).toBe(401);
+    expect(deps.auth.mailer.sent).toHaveLength(1);
+    expect(deps.auth.mailer.sent[0]).toMatchObject({ to: 'alice@example.com' });
+    expect(deps.auth.mailer.sent[0]?.text).toMatch(/passkeys/);
+  });
+
+  it.each([
+    ['signing the person out everywhere', 'sessions/revoke', {}],
+    ['setting a new password', 'password', { password: 'new-password-1' }],
+  ])('with an administrator %s', async (_, path, body) => {
+    const { app, deps } = build();
+    const id = await addUser('alice', { recovery_email: 'alice@example.com' });
+    await addUser('root', { is_admin: true });
+    await addWaysIn(id);
+    const admin = await signedIn(app, 'root');
+    expect((await admin.post(`/api/admin/users/${id}/${path}`, body)).status).toBe(200);
+    expect(await count('passkeys', id)).toBe(0);
+    expect(await count('trusted_devices', id)).toBe(0);
+    expect(deps.auth.mailer.sent.map((m) => m.to)).toEqual(['alice@example.com']);
+  });
+
+  it('but the passkeys stay when the person changes a password they know', async () => {
+    const { app } = build();
+    const id = await addUser('alice');
+    await addWaysIn(id);
+    const c = await signedIn(app, 'alice');
+    const r = await c.post('/api/auth/password', {
+      currentPassword: PASSWORD,
+      newPassword: 'new-password-1',
+    });
+    expect(r.status).toBe(200);
+    expect(await count('passkeys', id)).toBe(1);
+    expect(await count('trusted_devices', id)).toBe(0);
+  });
+});
+
 describe('the lock PIN', () => {
   const guess = (c: Client, currentPin: string) => c.req('DELETE', '/api/auth/lock-pin', { currentPin });
 

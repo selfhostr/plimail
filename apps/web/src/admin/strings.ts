@@ -77,7 +77,7 @@ export const ad = defineStrings('admin.strings.ad', {
     }),
     logout: (name: string) => ({
       title: `Déconnecter ${name} ?`,
-      body: 'Toutes ses sessions sont fermées, sur tous ses appareils. Il devra se reconnecter.',
+      body: "Toutes ses sessions sont fermées, sur tous ses appareils. Ses clés d'accès et ses jetons d'API sont retirés. Il devra se reconnecter avec son mot de passe.",
       action: 'Déconnecter',
     }),
     remove: (name: string) => ({

@@ -29,9 +29,15 @@ export const a: Shape<typeof fr> = {
     expired: 'Die Sitzung ist abgelaufen. Erneut anmelden, um dort weiterzumachen, wo es aufgehört hat.',
     lockedOut: 'Zu viele falsche PIN-Codes: Die Sitzung wurde beendet. Bitte erneut anmelden.',
     pinForgotten: 'Erneut anmelden und danach einen neuen PIN-Code wählen.',
-    reset: 'Passwort geändert. Mit dem neuen Passwort anmelden.',
+    reset:
+      'Passwort geändert. Mit dem neuen Passwort anmelden. Passkeys, vertrauenswürdige Browser, Apps und API-Token wurden abgemeldet: Passkeys unter Einstellungen > Sicherheit erneut hinzufügen.',
     signedOut: 'Abgemeldet.',
     sso: 'Single Sign-on ist auf diesem Server nicht verfügbar.',
+  },
+
+  signOutWaiting: {
+    title: 'Abmeldung noch nicht abgeschlossen',
+    body: 'Der Server hat nicht geantwortet: Die Sitzung ist dort noch offen. Sie wird beendet, sobald das Netzwerk wieder da ist. Diese Seite bis dahin geöffnet lassen, vor allem an einem fremden Computer.',
   },
 
   second: {

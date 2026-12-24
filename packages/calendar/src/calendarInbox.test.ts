@@ -421,6 +421,27 @@ describe('iMIP sender checks', () => {
     expect(both).toMatchObject([{ verified: true, sequence: 0, messageIds: [mailRow().message_id] }]);
   });
 
+  it('an invitation whose ORGANIZER is not exactly one address is none: there is nobody to answer', () => {
+    for (const bad of [
+      'a@x.example,b@y.example',
+      'a@x.example;b@y.example',
+      'HR <a@x.example>',
+      'a@x',
+      'a b@x.example',
+    ]) {
+      const ical = REQUEST.replace('mailto:carla@partner.example.com\r\n', `mailto:${bad}\r\n`);
+      expect(ical).not.toBe(REQUEST);
+      expect(itipObjects(ical).events[0]?.organizer).toEqual({ email: null, name: 'Carla Diaz' });
+      const sources = { mail: [mailRow({ ical, from_email: bad })], myEmails: ME, nowMs: NOW };
+      expect(invitations(sources)).toEqual([]);
+      expect(invitationOf(sources, UID, null, mailRow().message_id)).toBeUndefined();
+    }
+    // A calendar server that writes a path there still has its invitation listed.
+    const path = copy.ical.replace('mailto:carla@partner.example.com\r\n', '/principals/carla/\r\n');
+    const list = invitations({ calendar: [{ ...copy, ical: path }], myEmails: ME, nowMs: NOW });
+    expect(list).toMatchObject([{ organizer: { email: '/principals/carla/' } }]);
+  });
+
   it('a REPLY speaks only for the attendee who sent it', () => {
     const reply = REQUEST.replace('METHOD:REQUEST', 'METHOD:REPLY').replace(
       'PARTSTAT=NEEDS-ACTION',

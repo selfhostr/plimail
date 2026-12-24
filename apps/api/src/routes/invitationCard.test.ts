@@ -271,6 +271,19 @@ describe('calendar.getMessageInvitation', () => {
     expect(kit.deps.calendar.sent.map((m) => m.to)).toEqual([['boss@example.org']]);
   });
 
+  it('mails nobody when ORGANIZER is a list of addresses', async () => {
+    kit = await createKit();
+    const account = await mailAccount(kit);
+    const list = 'a@x.example,b@y.example';
+    const id = await mailed(kit, account, 'REQUEST', { ...meeting, organizer: list }, 'a@x.example');
+    expect((await card(id)).invitation).toMatchObject({ organizer: { email: null }, verified: false });
+    for (const messageId of [undefined, id]) {
+      const body = { uid: 'm1', status: 'DECLINED', messageId };
+      expect((await kit.call('POST', '/api/calendar/invitations/reply', body)).status).toBe(404);
+    }
+    expect(kit.deps.calendar.sent).toEqual([]);
+  });
+
   it('a second organizer with the same UID: the answer never goes to the first', async () => {
     kit = await createKit();
     const account = await mailAccount(kit);

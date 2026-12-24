@@ -1149,7 +1149,8 @@ weekdays.
 An invitation or an imported file is an object someone else wrote (`apps/api/src/calendar/received.ts`, `mailer.ts`):
 
 - **Recipients.** An ORGANIZER or ATTENDEE that is not exactly one address (a list, a name with an address) is never
-  mailed: it counts as refused (`502` for an answer). One mail goes to 200 guests at most.
+  mailed: it counts as refused. An invitation whose ORGANIZER is such a text has `organizer.email` null and is not open
+  (`404 gone`). One mail goes to 200 guests at most.
 - **Guests of an imported file.** Each gets `X-PLIMAIL-IMPORTED=1` on its ATTENDEE and is never mailed by Plimail: no
   update, no cancellation, even when the file names the user as organizer. Guests the user adds afterwards are.
   `Occurrence.guestsImported` (optional) says so, and the delete dialog of the web too.

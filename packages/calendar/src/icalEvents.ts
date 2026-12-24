@@ -1339,6 +1339,19 @@ export const emailOf = (prop: Property | null | undefined): string =>
     .trim()
     .toLowerCase();
 
+/** Exactly one mail address: no list, no display name, nothing a mailer would split into several recipients. */
+const ONE_ADDRESS = /^[^\s@<>",;:()[\]\\]+@[^\s@<>",;:()[\]\\]+\.[^\s@<>",;:()[\]\\]+$/;
+export const isOneAddress = (text: string): boolean => text.length <= 254 && ONE_ADDRESS.test(text);
+
+/**
+ * The ORGANIZER of an object someone else wrote: null for a mail address that is not exactly one, which nobody can answer
+ * to. A value that is no mail address at all (some calendar servers write a path) is kept as it is.
+ */
+function organizerEmail(prop: Property): string | null {
+  const email = emailOf(prop);
+  return email && (!email.includes('@') || isOneAddress(email)) ? email : null;
+}
+
 function cnOf(prop: Property): string | null {
   const cn = prop.getParameter('cn');
   return typeof cn === 'string' && cn ? cn : null;
@@ -2414,9 +2427,7 @@ export function itipObjects(
         sequence: Number(vevent.getFirstPropertyValue('sequence')) || 0,
         stamp: stampOf(vevent),
         cancelled: text(vevent, 'status') === 'CANCELLED',
-        organizer: organizerProp
-          ? { email: emailOf(organizerProp) || null, name: cnOf(organizerProp) }
-          : null,
+        organizer: organizerProp ? { email: organizerEmail(organizerProp), name: cnOf(organizerProp) } : null,
         attendees: vevent
           .getAllProperties('attendee')
           .filter((p) => emailOf(p))

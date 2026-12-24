@@ -552,6 +552,7 @@ export const part2: Pick<
     errors: {
       timeout:
         'Die Suche hat zu lange gedauert. Schränken Sie die Anfrage ein (ein Absender, ein Datum) und versuchen Sie es erneut.',
+      busy: 'Der Server ist ausgelastet. Versuchen Sie es gleich noch einmal.',
       tooMany: 'Zu viele Suchen hintereinander. Versuchen Sie es gleich noch einmal.',
       tooLong: 'Die Anfrage ist zu lang (höchstens 500 Zeichen).',
       network: 'Der Server antwortet nicht. Nichts wurde geändert.',

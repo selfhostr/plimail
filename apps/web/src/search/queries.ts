@@ -1,9 +1,16 @@
 // Mail search on `search.messages` (specs/api/mail-read.md#searchmessages). Results are cached under the
 // `mail.listMessages` key so that the mail actions' optimistic changes and refetch reach them as they reach
 // any other list.
-import { ApiError, type CallResult, NetworkError, type RouteById, route } from '@plimail/client';
+import {
+  ApiError,
+  type CallResult,
+  isServerBusy,
+  NetworkError,
+  type RouteById,
+  route,
+} from '@plimail/client';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { api } from '../app/api.ts';
+import { api, retryReads } from '../app/api.ts';
 import type { ListPage, Row } from '../screens/mail/cache.ts';
 import type { Scope } from '../screens/mail/queries.ts';
 import { t } from '../strings.ts';
@@ -76,7 +83,7 @@ export function useSearchResults(q: string, scope: Scope, acc = '', inTrash = fa
       last.messages.length >= SEARCH_PAGE ? pages.reduce((n, p) => n + p.messages.length, 0) : undefined,
     enabled: q.length > 0,
     // A 4xx is an answer; a timeout (503) is retried by hand with the button, not in a loop.
-    retry: (count, err) => !(err instanceof ApiError && err.status < 600) && count < 2,
+    retry: retryReads((err) => err instanceof ApiError),
   });
 }
 
@@ -98,11 +105,12 @@ export function useCategoriesInUse(accountId: string): boolean {
   return Object.entries(totals).some(([category, n]) => category !== 'primary' && n > 0);
 }
 
-/** What to tell the user when a search fails. The 503 is the server giving up on a slow query. */
+/** What to tell the user when a search fails. A 503 is the server giving up on a slow query, or too busy to try. */
 export function searchErrorText(err: unknown): string {
   const e = t.search.errors;
   if (err instanceof NetworkError) return e.network;
   if (err instanceof ApiError) {
+    if (isServerBusy(err)) return e.busy;
     if (err.status === 503) return e.timeout;
     if (err.status === 429) return e.tooMany;
     if (err.status === 400) return e.tooLong;

@@ -5,7 +5,7 @@ import { Button, EmptyState, Skeleton } from '@plimail/ui';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
-import { api, useAccounts } from '../../../app/api.ts';
+import { api, retryReads, useAccounts } from '../../../app/api.ts';
 import { t } from '../../../strings.ts';
 import { AttachmentPreview } from '../AttachmentPreviewLazy.tsx';
 import { type Attachment, attachmentUrl, previewKind } from '../attachmentFiles.ts';
@@ -51,7 +51,7 @@ function useAttachments(accountId: string, kind: Kind) {
         { signal },
       ),
     initialPageParam: 0,
-    retry: (count, err) => !(err instanceof ApiError && err.status < 500) && count < 2,
+    retry: retryReads((err) => err instanceof ApiError && err.status < 500),
     getNextPageParam: (last, pages) => {
       const loaded = pages.reduce((n, p) => n + p.attachments.length, 0);
       return last.attachments.length > 0 && loaded < last.total ? loaded : undefined;

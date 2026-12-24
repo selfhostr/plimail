@@ -2,7 +2,7 @@
 import { ApiError, route } from '@plimail/client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
-import { api } from '../app/api.ts';
+import { api, retryReads } from '../app/api.ts';
 import { pushedStale, usePushUp } from '../app/push.ts';
 import { type AccountSyncStatus, syncStatusRoute } from './routes.ts';
 
@@ -42,7 +42,7 @@ export function useSyncStatus(intervalMs = 60_000) {
     queryKey: [syncStatusRoute.id],
     queryFn: ({ signal }) => api.call(syncStatusRoute, {}, { signal }),
     refetchInterval: (q) => (isMissing(q.state.error) ? false : every),
-    retry: (count, err) => !isMissing(err) && count < 2,
+    retry: retryReads(isMissing),
   });
   const byAccount: Record<string, AccountSyncStatus> = {};
   for (const a of query.data?.accounts ?? []) byAccount[a.accountId] = a;

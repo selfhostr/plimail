@@ -535,6 +535,7 @@ export const part2: Pick<
     },
     errors: {
       timeout: 'The search took too long. Narrow the query (a sender, a date) and try again.',
+      busy: 'The server is busy. Try again in a moment.',
       tooMany: 'Too many searches in a row. Try again in a moment.',
       tooLong: 'The query is too long (500 characters at most).',
       network: 'The server is not responding. Nothing was changed.',

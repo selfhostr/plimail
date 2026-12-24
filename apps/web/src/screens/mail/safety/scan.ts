@@ -5,7 +5,7 @@
 import { route } from '@plimail/client';
 import type { AttachmentScan } from '@plimail/contract';
 import { useQuery } from '@tanstack/react-query';
-import { api } from '../../../app/api.ts';
+import { api, retryReads } from '../../../app/api.ts';
 import type { AttachmentRisk } from './routes.ts';
 
 export type { AttachmentScan };
@@ -22,7 +22,7 @@ export function useAttachmentScan(messageId: string | undefined, enabled = true)
     // A message's attachments never change; a part not read this time is read again on the next opening.
     staleTime: 10 * 60_000,
     gcTime: 2 * 60_000,
-    retry: 1,
+    retry: retryReads(undefined, 1),
   });
 }
 

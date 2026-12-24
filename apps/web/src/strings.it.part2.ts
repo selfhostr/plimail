@@ -550,6 +550,7 @@ export const part2: Pick<
     },
     errors: {
       timeout: 'La ricerca ha impiegato troppo tempo. Restringi la query (un mittente, una data) e riprova.',
+      busy: 'Il server è occupato. Riprova tra un attimo.',
       tooMany: 'Troppe ricerche di seguito. Riprova tra un attimo.',
       tooLong: 'La query è troppo lunga (al massimo 500 caratteri).',
       network: 'Il server non risponde. Non è stato modificato nulla.',

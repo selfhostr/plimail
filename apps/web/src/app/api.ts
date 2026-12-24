@@ -40,6 +40,16 @@ function forgetLostChat(err: unknown, query: Query<unknown, unknown>) {
   if (err instanceof ApiError && err.status === 404) query.setState({ ...query.state, data: undefined });
 }
 
+/**
+ * The `retry` of a query: `times` more, except when the answer is final: the screen's own rule (`isAnswer`), or a busy
+ * server, which the client already asked three times (packages/client). Every screen with a rule of its own takes it
+ * from here: one that forgets the busy server asks nine times.
+ */
+export const retryReads =
+  (isAnswer: (err: unknown) => boolean = () => false, times = 2) =>
+  (count: number, err: unknown): boolean =>
+    count < times && !isServerBusy(err) && !isAnswer(err);
+
 export function createQueryClient() {
   return new QueryClient({
     queryCache: new QueryCache({ onError: forgetLostChat }),
@@ -47,10 +57,8 @@ export function createQueryClient() {
       queries: {
         staleTime: 30_000,
         refetchOnWindowFocus: false,
-        // A dead or locked session does not come back by retrying; a busy server was already asked again (client).
-        retry: (count, err) =>
-          !(err instanceof SessionExpiredError || err instanceof LockedError || isServerBusy(err)) &&
-          count < 2,
+        // A dead or locked session does not come back by retrying.
+        retry: retryReads((err) => err instanceof SessionExpiredError || err instanceof LockedError),
       },
     },
   });

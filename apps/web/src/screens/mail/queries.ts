@@ -8,7 +8,7 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
-import { type Account, api, type Folder, preferencesQuery } from '../../app/api.ts';
+import { type Account, api, type Folder, preferencesQuery, retryReads } from '../../app/api.ts';
 import { INLINE_IMAGES } from '../../app/bodyRequest.ts';
 import { isPushUp, pushedStale } from '../../app/push.ts';
 import { flagQueue, isOffline } from '../../offline/offline.ts';
@@ -157,8 +157,7 @@ export function threadQuery(threadId: string, unified: boolean) {
 }
 
 /** A 404 is an answer: the message is gone. */
-const retryUnlessGone = (count: number, err: unknown) =>
-  !(err instanceof ApiError && err.status < 500) && count < 2;
+const retryUnlessGone = retryReads((err) => err instanceof ApiError && err.status < 500);
 
 export function messageQuery(id: string) {
   return {

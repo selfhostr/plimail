@@ -4,7 +4,7 @@ import { route } from '@plimail/client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useId, useState } from 'react';
 import { Button as AriaButton, Dialog, DialogTrigger, Heading, Link, Popover } from 'react-aria-components';
-import { api, useAccounts, useMe, useUnreadCounts } from '../app/api.ts';
+import { api, retryReads, useAccounts, useMe, useUnreadCounts } from '../app/api.ts';
 import { pushedStale, usePushUp } from '../app/push.ts';
 import { agoLabel } from './health.ts';
 import { useLocalNotices } from './noticeState.ts';
@@ -82,7 +82,7 @@ export function useNotices() {
     // `notification` events refetch it; without the push it is read every 5 minutes.
     staleTime: pushedStale,
     refetchInterval: (q) => (isMissing(q.state.error) || pushUp ? false : 300_000),
-    retry: (count, err) => !isMissing(err) && count < 2,
+    retry: retryReads(isMissing),
   });
   const [local, setLocal] = useLocalNotices(me?.id);
   const notices = buildNotices({

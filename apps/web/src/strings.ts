@@ -893,6 +893,7 @@ export const t = defineStrings('shell', {
     errors: {
       timeout:
         'La recherche a pris trop de temps. Précisez la requête (un expéditeur, une date) et réessayez.',
+      busy: 'Le serveur est occupé. Réessayez dans un instant.',
       tooMany: 'Trop de recherches à la suite. Réessayez dans un instant.',
       tooLong: 'La requête est trop longue (500 caractères au plus).',
       network: "Le serveur ne répond pas. Rien n'a été modifié.",

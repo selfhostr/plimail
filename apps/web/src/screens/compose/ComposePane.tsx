@@ -8,7 +8,7 @@ import { type DragEvent, type ReactNode, useEffect, useId, useRef, useState } fr
 import { Button, Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import { type Identity, identitiesOf, identityOption } from '../../accounts/identities.ts';
 import { replyIdentity } from '../../accounts/reply.ts';
-import { type Account, api, useAccounts } from '../../app/api.ts';
+import { type Account, api, retryReads, useAccounts } from '../../app/api.ts';
 import { bodyFullKey, bodyKey, INLINE_IMAGES } from '../../app/bodyRequest.ts';
 import { plainMessage } from '../../app/plain/plain.ts';
 import { formatDate } from '../../i18n/core.ts';
@@ -196,7 +196,7 @@ function ComposeLoader({ session }: { session: ComposeSession }) {
     enabled: wantsQuote,
     gcTime: 0,
     staleTime: 0,
-    retry: 1,
+    retry: retryReads(undefined, 1),
   });
   // A forwarded conversation quotes every mail of it, and attaches their files: each one is read here, under the
   // same keys as the reading pane, so the ones it has already loaded do not load again.
@@ -223,7 +223,7 @@ function ComposeLoader({ session }: { session: ComposeSession }) {
     enabled: isDraft && needsMessage && body.isSuccess && body.data?.pgp !== 'encrypted',
     gcTime: 0,
     staleTime: 0,
-    retry: 1,
+    retry: retryReads(undefined, 1),
   });
   const title = isDraft
     ? t.composer.titleNew

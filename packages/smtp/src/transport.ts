@@ -15,6 +15,15 @@ export const SEND_BUDGET_MS = 45_000;
  * server that stalls after the greeting, holding the send, the scheduled sender and the graceful stop.
  */
 export const SOCKET_IDLE_TIMEOUT_MS = 60_000;
+/**
+ * One whole SMTP session, whatever the server says meanwhile: the idle timeout above starts again at every byte,
+ * so an answer that never ends would hold the send, and everything that waits for it, for weeks. A slow honest
+ * server has minutes before the body; the body has the time a line of 40 KB/s needs. Never more than the
+ * scheduled sender keeps a claim (CLAIM_CAP_MS, 15 minutes).
+ */
+export const SESSION_BASE_MS = 3 * 60_000;
+export const SESSION_BYTES_PER_MS = 40;
+export const SESSION_MAX_MS = 14 * 60_000;
 export const BUSY_RETRY_DELAYS_MS = [3_000, 8_000] as const;
 export const BUSY_JITTER_MS = 1_000;
 
@@ -111,7 +120,46 @@ export type FailoverOptions = {
   onRetry?: (info: { reason: 'busy' | 'failover'; waitMs: number; error: string }) => void;
   /** The socket idle timeout, SOCKET_IDLE_TIMEOUT_MS unless set (tests). */
   socketTimeoutMs?: number;
+  /** The time of one whole session, sessionMs(mail) unless set (tests). */
+  sessionTimeoutMs?: number;
 };
+
+const partBytes = (v: unknown): number => {
+  if (typeof v === 'string' || Buffer.isBuffer(v)) return v.length;
+  if (v && typeof v === 'object' && 'content' in v) return partBytes(v.content);
+  return 0;
+};
+
+/** What a built message holds in memory: its texts and attachments. */
+export function mailBytes(mail: Mail.Options): number {
+  const parts = [mail.raw, mail.text, mail.html, mail.icalEvent, ...(mail.attachments ?? [])];
+  return [...parts, ...(mail.alternatives ?? [])].reduce((n: number, p) => n + partBytes(p), 0);
+}
+
+/** The time one session gets for this message (base64 adds a third to what is sent). */
+export const sessionMs = (mail: Mail.Options): number =>
+  Math.min(SESSION_MAX_MS, SESSION_BASE_MS + Math.ceil((mailBytes(mail) * 1.37) / SESSION_BYTES_PER_MS));
+
+/** Rejects at the deadline; the signal makes nodemailer close the connection, whatever phase it is in. */
+async function withinSession<T>(ms: number, send: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const stop = new AbortController();
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(
+        Object.assign(new Error(`SMTP session not over after ${Math.round(ms / 1000)}s`), {
+          code: 'ETIMEDOUT',
+        }),
+      );
+      stop.abort();
+    }, ms);
+  });
+  try {
+    return await Promise.race([send(stop.signal), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -154,7 +202,9 @@ export async function sendWithRetry(
         socketTimeout: opts.socketTimeoutMs ?? SOCKET_IDLE_TIMEOUT_MS,
       });
       try {
-        return await transport.sendMail(mail);
+        return await withinSession(opts.sessionTimeoutMs ?? sessionMs(mail), (signal) =>
+          transport.sendMail({ ...mail, signal }),
+        );
       } catch (err) {
         last = asStaged(err);
         last.smtpStage = { ...tracker.stage };

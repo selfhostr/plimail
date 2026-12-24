@@ -165,17 +165,26 @@ async function saveSentCopy(
   log: Log,
 ): Promise<Partial<SendResult>> {
   const { mailbox, bookkeeping } = deps;
-  const folder = await bookkeeping.sentFolder(d.accountId);
+  // The later looks keep these, not the message with its attachments.
+  const { accountId } = d;
+  const folder = await bookkeeping.sentFolder(accountId);
   if (!folder) return {};
   const found = { sentFolder: folder, messageId: d.built.messageId };
   const sync = (ms: number) =>
     later(ms, () =>
-      mailbox.syncFolder(d.accountId, folder).catch((err) => log.warn({ err }, 'sent sync failed')),
+      mailbox.syncFolder(accountId, folder).catch((err) => log.warn({ err }, 'sent sync failed')),
     );
 
   if (d.serverAutoSaves) {
     for (const ms of AUTO_SAVE_SYNC_MS) sync(ms);
-    lookUpAutoSaved(d, deps, folder, log, later, 0);
+    lookUpAutoSaved(
+      { accountId, messageId: d.built.messageId, sentMeta: d.sentMeta },
+      deps,
+      folder,
+      log,
+      later,
+      0,
+    );
     return found;
   }
   // Exactly once: APPEND is not idempotent, so it is never retried.
@@ -203,7 +212,7 @@ async function saveSentCopy(
 
 /** The server stores the copy: write its row (Bcc included) once a search by Message-ID finds it. */
 function lookUpAutoSaved(
-  d: Delivery,
+  sent: { accountId: string; messageId: string; sentMeta: SentRowMeta },
   deps: DeliverDeps,
   folder: string,
   log: Log,
@@ -214,12 +223,13 @@ function lookUpAutoSaved(
   if (ms === undefined) return;
   later(ms, async () => {
     try {
-      const uid = await deps.mailbox.findUidByMessageId(d.accountId, folder, d.built.messageId);
-      if (uid !== null) return await deps.bookkeeping.writeSentRow(d.accountId, folder, uid, d.sentMeta);
+      const uid = await deps.mailbox.findUidByMessageId(sent.accountId, folder, sent.messageId);
+      if (uid !== null)
+        return await deps.bookkeeping.writeSentRow(sent.accountId, folder, uid, sent.sentMeta);
     } catch (err) {
       log.warn({ err }, 'sent lookup failed');
     }
-    lookUpAutoSaved(d, deps, folder, log, later, step + 1);
+    lookUpAutoSaved(sent, deps, folder, log, later, step + 1);
   });
 }
 

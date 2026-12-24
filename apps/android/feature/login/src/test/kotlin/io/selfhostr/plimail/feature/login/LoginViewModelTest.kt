@@ -2,9 +2,11 @@ package io.selfhostr.plimail.feature.login
 
 import app.cash.turbine.test
 import io.selfhostr.plimail.api.endpoints.AuthApi
+import io.selfhostr.plimail.core.auth.AppLock
 import io.selfhostr.plimail.core.auth.AuthState
 import io.selfhostr.plimail.core.auth.DeviceName
 import io.selfhostr.plimail.core.auth.DeviceSignIn
+import io.selfhostr.plimail.core.auth.InMemoryLockPrefs
 import io.selfhostr.plimail.core.auth.InMemorySessionStore
 import io.selfhostr.plimail.core.auth.SessionRepository
 import io.selfhostr.plimail.core.auth.SignInError
@@ -14,6 +16,7 @@ import io.selfhostr.plimail.core.testing.MockServer
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.RegisterExtension
@@ -28,7 +31,8 @@ class LoginViewModelTest {
     private val current = CurrentServer()
     private val retrofit = io.selfhostr.plimail.core.network.PlimailHttp.let { it.retrofit(it.client(current)) }
     private val sessions = SessionRepository(InMemorySessionStore(), current)
-    private val vm = LoginViewModel(DeviceSignIn(retrofit.create(AuthApi::class.java), current, sessions), DeviceName { "Pixel 8" }, sessions)
+    private val lock = AppLock(InMemoryLockPrefs(), sessions, retrofit.create(AuthApi::class.java), java.time.Clock.systemUTC())
+    private val vm = LoginViewModel(DeviceSignIn(retrofit.create(AuthApi::class.java), current, sessions), DeviceName { "Pixel 8" }, sessions, lock)
     private val address = mock.server.url("/").toString()
 
     @AfterEach
@@ -143,6 +147,8 @@ class LoginViewModelTest {
         vm.state.test {
             var s = awaitItem()
             while (s.loading || (s.step as? LoginStep.Enrollment)?.setup == null) s = awaitItem()
+            // The secret, then the codes: out of screenshots and of the recents.
+            assertTrue(lock.secureNow())
             assertEquals("JBSWY3DPEHPK3PXP", (s.step as LoginStep.Enrollment).setup?.secret)
 
             vm.submitEnrollment()
@@ -168,8 +174,10 @@ class LoginViewModelTest {
             assertTrue(sessions.state.value !is AuthState.SignedIn)
             vm.onCodesNoted(true)
             awaitItem()
+            assertTrue(lock.secureNow())
             vm.finishEnrollment()
             assertEquals(LoginStep.Done, awaitItem().step)
+            assertFalse(lock.secureNow())
         }
         assertTrue(sessions.state.value is AuthState.SignedIn)
     }
@@ -191,6 +199,7 @@ class LoginViewModelTest {
             val back = awaitItem()
             assertEquals(LoginStep.Credentials, back.step)
             assertEquals(SignInError.TimedOut, back.error)
+            assertFalse(lock.secureNow())
         }
     }
 }

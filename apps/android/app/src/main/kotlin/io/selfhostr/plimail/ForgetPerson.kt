@@ -9,6 +9,7 @@ import io.selfhostr.plimail.core.auth.AuthState
 import io.selfhostr.plimail.core.auth.shareOwner
 import io.selfhostr.plimail.core.designsystem.DecorationSource
 import io.selfhostr.plimail.core.push.PushRegistrar
+import io.selfhostr.plimail.core.ui.SecretClipboard
 import io.selfhostr.plimail.core.ui.UndoCenter
 import io.selfhostr.plimail.feature.agenda.AgendaOpenRequests
 import io.selfhostr.plimail.feature.agenda.AgendaViewStore
@@ -19,7 +20,6 @@ import io.selfhostr.plimail.feature.compose.RecipientCache
 import io.selfhostr.plimail.feature.maillist.RecentSearches
 import io.selfhostr.plimail.feature.maillist.data.FaviconCache
 import io.selfhostr.plimail.feature.maillist.data.MailRepository
-import io.selfhostr.plimail.feature.settings.SignInClipboard
 import io.selfhostr.plimail.feature.widgets.AgendaWidgets
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -53,7 +53,7 @@ class ForgetPerson @Inject constructor(
     private val decorations: DecorationSource,
     private val favicons: FaviconCache,
     private val undo: UndoCenter,
-    private val clipboard: SignInClipboard,
+    private val clipboard: SecretClipboard,
 ) {
     /** Follows the session for the whole app. Called once by the application, on the main thread, before any screen. */
     fun follow(auth: StateFlow<AuthState>, scope: CoroutineScope) {
@@ -90,7 +90,7 @@ class ForgetPerson @Inject constructor(
         }
         step("searches") { searches.save(emptyList()) }
         step("recipients") { recipients.clear() }
-        step("clipboard") { clipboard.forgetCode() }
+        step("clipboard") { clipboard.forget() }
         withContext(Dispatchers.IO) {
             step("reminders") { reminders.forget() }
             step("notifications") { cancelNotifications() }

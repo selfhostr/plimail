@@ -38,6 +38,9 @@ interface LockPrefs {
     /** The user asked to sign out: written first, so that a process killed on the way finishes it at its next start. */
     var signingOut: Boolean
 
+    /** The server has said, since the sign-in, whether there is a PIN and after how long to lock. */
+    var known: Boolean
+
     fun clear()
 }
 
@@ -51,6 +54,7 @@ class InMemoryLockPrefs : LockPrefs {
     override var backgroundUptime: Long? = null
     override var locked = false
     override var signingOut = false
+    override var known = false
     override fun clear() {
         hasPin = false
         autoLockMinutes = 0
@@ -61,6 +65,7 @@ class InMemoryLockPrefs : LockPrefs {
         backgroundUptime = null
         locked = false
         signingOut = false
+        known = false
     }
 }
 
@@ -97,6 +102,9 @@ class SharedPreferencesLockPrefs(private val context: Context) : LockPrefs {
     override var signingOut: Boolean
         get() = prefs.getBoolean("signingOut", false)
         set(v) = prefs.edit(commit = true) { putBoolean("signingOut", v) }
+    override var known: Boolean
+        get() = prefs.getBoolean("known", false)
+        set(v) = prefs.edit { putBoolean("known", v) }
 
     override fun clear() = context.wipePreferences("plimail.lock")
 }

@@ -322,6 +322,7 @@ internal class ChatThreadViewModel @Inject constructor(
     private var webhooksRead = false
     private var nextKey = 1L
     private val uploads = HashMap<Long, Job>()
+    private val reacting = HashMap<String, Reacting>()
     private var draftBeforeEdit = ""
 
     // The open conversation on the socket (see [follow]): only while its screen is on the front.
@@ -540,7 +541,8 @@ internal class ChatThreadViewModel @Inject constructor(
                 direct = !c.isTeam,
                 kindResolved = true,
                 peerId = peer?.id,
-                title = if (it.title.isBlank()) c.name else it.title,
+                // The server's name of the conversation, over the one the way in gave: that one may be old, or not its own.
+                title = c.name.ifBlank { it.title },
                 people = if (peer != null) it.people + (peer.id to peer) else it.people,
             )
         }
@@ -1263,18 +1265,30 @@ internal class ChatThreadViewModel @Inject constructor(
     fun toggleReaction(messageId: String, emoji: String) {
         val message = _state.value.messages.firstOrNull { it.id == messageId } ?: return
         val on = message.reactions.firstOrNull { it.emoji == emoji }?.me != true
-        val before = message.reactions
-        setReactions(messageId, applyReaction(before, emoji, on))
-        viewModelScope.launch {
-            try {
-                setReactions(messageId, repository.react(id, messageId, emoji, on))
+        val r = reacting[messageId]?.takeIf { it.job?.isActive == true } ?: Reacting(message.reactions).also { reacting[messageId] = it }
+        setReactions(messageId, applyReaction(message.reactions, emoji, on))
+        val tap = ++r.taps
+        val previous = r.job
+        // In the order of the taps, so that the server ends with the last one; an answer to an earlier tap shows nothing.
+        r.job = viewModelScope.launch {
+            previous?.join()
+            val refused = try {
+                r.known = repository.react(id, messageId, emoji, on)
+                null
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                setReactions(messageId, before)
-                _state.update { it.copy(notice = e.toChatError(ChatError.React)) }
+                e
             }
+            if (r.taps == tap) setReactions(messageId, r.known)
+            if (refused != null) _state.update { it.copy(notice = refused.toChatError(ChatError.React)) }
         }
+    }
+
+    /** The taps on a message's reactions still on their way: what the server last said of them, and the last request. */
+    private class Reacting(var known: List<ChatReaction>) {
+        var taps = 0
+        var job: Job? = null
     }
 
     private fun setReactions(messageId: String, reactions: List<ChatReaction>) =

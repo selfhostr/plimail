@@ -17,9 +17,13 @@
         android:networkSecurityConfig="@xml/network_security_config"
         android:supportsRtl="true"
         android:theme="@style/Theme.Plimail">
+        <!-- No affinity: until Android 10, an app that declared this one's (by default its package name) could have its own
+             screen in Plimail's task, in front after a tap on the icon. The task of a running MainActivity is still found, by
+             its component. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:taskAffinity=""
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

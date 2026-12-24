@@ -42,7 +42,8 @@ import io.selfhostr.plimail.feature.compose.Recipient
 import io.selfhostr.plimail.feature.maillist.PrefsRecentSearches
 import io.selfhostr.plimail.feature.maillist.data.FaviconCache
 import io.selfhostr.plimail.feature.maillist.data.MailRepository
-import io.selfhostr.plimail.feature.settings.SignInClipboard
+import io.selfhostr.plimail.core.ui.SecretClipboard
+import io.selfhostr.plimail.core.ui.secretClip
 import io.selfhostr.plimail.feature.widgets.AgendaSnapshot
 import io.selfhostr.plimail.feature.widgets.AgendaWidgetStore
 import io.selfhostr.plimail.feature.widgets.WidgetEvent
@@ -92,7 +93,7 @@ class ForgetPersonTest {
         AppLock(InMemoryLockPrefs(), sessions, mock.api<AuthApi>(), Clock.systemUTC()),
         MailRepository(mock.api(), mock.api(), mock.api(), storage, TestNetwork(), ConversationGrouping(InMemoryConversationGroupingPrefs(), mock.api(), mock.api())),
         PushRegistrar(mock.api(), mock.api(), PushRelayClient(), pushStore, fcm, mock.current, PushAppInfo("0", "fr-CH")),
-        reminders, agenda, requests, recipients, searches, RecentChats(), decorations, FaviconCache(mock.api()), undo, SignInClipboard(context),
+        reminders, agenda, requests, recipients, searches, RecentChats(), decorations, FaviconCache(mock.api()), undo, SecretClipboard(context),
     )
     private val notifications = context.getSystemService(NotificationManager::class.java)
 
@@ -184,7 +185,7 @@ class ForgetPersonTest {
     @Test
     fun `the sign-in code leaves the clipboard, another text stays`() = runBlocking {
         val clipboard = context.getSystemService(ClipboardManager::class.java)
-        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Plimail sign-in code", "ABCD"))
+        clipboard.setPrimaryClip(secretClip("ABCD"))
         forget.forget()
         assertFalse(clipboard.hasPrimaryClip())
         clipboard.setPrimaryClip(android.content.ClipData.newPlainText("x", "mine"))

@@ -2,7 +2,6 @@ package io.selfhostr.plimail.feature.login
 
 import androidx.annotation.StringRes
 import android.content.ActivityNotFoundException
-import android.content.ClipData
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -85,6 +84,8 @@ import io.selfhostr.plimail.core.designsystem.PrimaryButton
 import io.selfhostr.plimail.core.designsystem.RoundIconButton
 import io.selfhostr.plimail.core.designsystem.SecondaryButton
 import io.selfhostr.plimail.core.designsystem.Space
+import io.selfhostr.plimail.core.ui.RECOVERY_CODES
+import io.selfhostr.plimail.core.ui.secretClip
 
 /** What the sign-in screen can do; the ViewModel in the app, no-ops in screenshot tests. */
 interface LoginActions {
@@ -354,7 +355,7 @@ private fun ColumnScope.Enrollment(state: LoginUiState, step: LoginStep.Enrollme
                     style = TextStyle(fontSize = FontSize.xl, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Medium),
                     color = PlimailTheme.colors.ink,
                 )
-                TextButton(onClick = { scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("secret", setup.secret))) } }) {
+                TextButton(onClick = { scope.launch { clipboard.setClipEntry(ClipEntry(secretClip(setup.secret))) } }) {
                     Text(stringResource(R.string.enroll_copy_secret))
                 }
             }
@@ -417,7 +418,7 @@ private fun ColumnScope.RecoveryCodes(state: LoginUiState, step: LoginStep.Recov
         Row(horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
             SecondaryButton(
                 stringResource(R.string.codes_copy),
-                onClick = { scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("recovery codes", text))) } },
+                onClick = { scope.launch { clipboard.setClipEntry(ClipEntry(secretClip(text, RECOVERY_CODES))) } },
                 modifier = Modifier.weight(1f),
             )
             SecondaryButton(

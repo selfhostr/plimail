@@ -3,7 +3,11 @@ package io.selfhostr.plimail.feature.chat
 import androidx.lifecycle.SavedStateHandle
 import io.selfhostr.plimail.core.testing.MainDispatcherExtension
 import io.selfhostr.plimail.core.testing.MockServer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -409,8 +413,9 @@ class ChatThreadViewModelTest {
         routes.on(messages, 200, page(message("m9", 9, OMAR, "Omar", "Salut", reactions = """[{"emoji":"👍","count":1,"me":false}]""")))
         val add = "PUT /api/chat/conversations/$TEAM/messages/m9/reactions/%F0%9F%91%8D"
         val remove = "DELETE /api/chat/conversations/$TEAM/messages/m9/reactions/%F0%9F%91%8D"
-        routes.on(add, 200, """{"reactions":[{"emoji":"👍","count":2,"me":true}]}""")
-        routes.on(remove, 200, """{"reactions":[{"emoji":"👍","count":1,"me":false}]}""")
+        // Others reacted meanwhile, so an answer is not the optimistic count; the first one takes its time.
+        routes.on(add, 200, """{"reactions":[{"emoji":"👍","count":3,"me":true}]}""", lateMs = 300)
+        routes.on(remove, 200, """{"reactions":[{"emoji":"👍","count":4,"me":false}]}""")
         val vm = vm()
         vm.sync()
         vm.state.until { !it.loading }
@@ -418,13 +423,17 @@ class ChatThreadViewModelTest {
         vm.toggleReaction("m9", "👍")
         // Before the answer: the optimistic count.
         assertEquals(listOf(ChatReaction("👍", 2, true)), vm.state.value.messages.single().reactions)
-        routes.awaitCalls(add)
-        vm.state.until { !it.messages.single().reactions.single().let { r -> r.count != 2 || !r.me } }
-
+        // At once, before the first answer: it must not come back over the second tap.
         vm.toggleReaction("m9", "👍")
-        routes.awaitCalls(remove)
-        val s = vm.state.until { it.messages.single().reactions.single().let { r -> r.count == 1 && !r.me } }
+        assertEquals(listOf(ChatReaction("👍", 1, false)), vm.state.value.messages.single().reactions)
+        val seen = mutableListOf<ChatReaction>()
+        val watch = launch(Dispatchers.Unconfined) { vm.state.collect { seen += it.messages.single().reactions.single() } }
+        val s = vm.state.until { it.messages.single().reactions.single().count == 4 }
         assertNull(s.notice)
+        withContext(Dispatchers.Default) { delay(500) }
+        watch.cancel()
+        assertEquals(listOf(ChatReaction("👍", 1, false), ChatReaction("👍", 4, false)), seen.distinct())
+        assertEquals(1, routes.calls(add).size)
     }
 
     @Test

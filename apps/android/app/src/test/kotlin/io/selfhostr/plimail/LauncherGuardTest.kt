@@ -1,6 +1,7 @@
 package io.selfhostr.plimail
 
 import android.app.Application
+import android.content.ComponentName
 import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
 import io.selfhostr.plimail.core.ui.OwnEntry
@@ -29,5 +30,13 @@ class LauncherGuardTest {
         assertFalse(isRedundantLauncherStart(false, Intent(Intent.ACTION_MAIN)))
         assertFalse(isRedundantLauncherStart(false, null))
         assertFalse(isRedundantLauncherStart(false, OwnEntry.intent(ApplicationProvider.getApplicationContext())))
+    }
+
+    @Test
+    fun `MainActivity shares its task with no other app`() {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        for (name in listOf(MainActivity::class.java.name, OwnEntry.NAME)) {
+            assertTrue(context.packageManager.getActivityInfo(ComponentName(context, name), 0).taskAffinity.isNullOrEmpty())
+        }
     }
 }

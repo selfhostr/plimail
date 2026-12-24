@@ -4,6 +4,8 @@ import android.app.Activity
 import android.appwidget.AppWidgetManager
 import android.content.Intent
 import android.os.Bundle
+import android.view.WindowManager
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -62,11 +64,18 @@ import androidx.compose.ui.graphics.Color as ComposeColor
 class AgendaWidgetConfigureActivity : ComponentActivity() {
     private var config by mutableStateOf(WidgetConfig())
 
+    /** Resumed with the app unlocked. */
+    private var open by mutableStateOf(false)
+
+    private val deps by lazy { EntryPointAccessors.fromApplication(applicationContext, AgendaWidgetEntryPoint::class.java) }
+    private val lock get() = deps.appLock()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        val appWidgetId = intent?.extras?.getInt(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
-            ?: AppWidgetManager.INVALID_APPWIDGET_ID
+        // Any app can open this screen: until Android 12, an extra of a class this one does not have makes any reading throw.
+        val appWidgetId = runCatching { intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID) }
+            .getOrDefault(AppWidgetManager.INVALID_APPWIDGET_ID)
         val result = Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
         // Backed out: the widget is not added (or, edited, keeps its configuration).
         setResult(Activity.RESULT_CANCELED, result)
@@ -74,13 +83,15 @@ class AgendaWidgetConfigureActivity : ComponentActivity() {
             finish()
             return
         }
+        // As MainActivity: out of screenshots and of the recents with a PIN.
+        if (lock.secureNow()) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         val store = AgendaWidgetStore(this)
         val known = store.snapshot()?.calendars
         config = WidgetConfig.of(store.filter(appWidgetId), known, loading = known == null)
         readCalendars(known)
         setContent {
             PlimailTheme(dark = isSystemInDarkTheme()) {
-                AgendaWidgetConfigScreen(
+                if (open) AgendaWidgetConfigScreen(
                     config,
                     onChange = { config = it },
                     onCancel = { finish() },
@@ -97,9 +108,23 @@ class AgendaWidgetConfigureActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * The accounts and the calendars show only with the app unlocked. The lock is decided when the app comes to the front,
+     * this screen included (ProcessLifecycleOwner's start), so just before here, at each return.
+     */
+    override fun onResume() {
+        super.onResume()
+        if (isFinishing) return
+        if (lock.locked.value) {
+            Toast.makeText(this, R.string.widget_config_locked, Toast.LENGTH_LONG).show()
+            finish()
+        } else {
+            open = true
+        }
+    }
+
     /** The calendars as the server has them now; those last read while it cannot be reached. */
     private fun readCalendars(known: List<WidgetCalendar>?) {
-        val deps = EntryPointAccessors.fromApplication(applicationContext, AgendaWidgetEntryPoint::class.java)
         if (deps.sessions().state.value !is AuthState.SignedIn) {
             config = config.copy(loading = false)
             return

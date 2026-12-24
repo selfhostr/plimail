@@ -333,10 +333,11 @@ class AppLockOfflineTest {
     @Test
     fun `a late yes does not open an app its user left`() = runBlocking {
         known()
-        unlockAnswer = { late(json(200, """{"ok":true}""")) }
+        // Late enough for a slow machine too: the phone decides at 300 ms.
+        unlockAnswer = { json(200, """{"ok":true}""").setHeadersDelay(1_500, TimeUnit.MILLISECONDS) }
         lock.unlock("5678")
         lock.onBackground()
-        delay(900)
+        delay(1_700)
         assertTrue(lock.locked.value)
     }
 
@@ -497,7 +498,8 @@ class AppLockOfflineTest {
         // The fifth is being judged (the server is slow) when the finger opens.
         unlockAnswer = { mute }
         val fifth = async(Dispatchers.Default) { lock.unlock("0000") }
-        until("noted") { pinStore.read().checking }
+        // The fourth left its mark too: the fifth is counted, then checked.
+        until("noted") { pinStore.read().let { it.tries == 5 && it.checking } }
         assertTrue(lock.unlockWithBiometric((lock.biometricRequest() as BiometricRequest.Strong).cipher))
         fifth.await()
         assertTrue(signedIn)

@@ -111,6 +111,16 @@ class ChatLot4ThreadTest {
     }
 
     @Test
+    fun `the name of the way in gives way to the server's`() = runTest {
+        open()
+        routes.on("GET /api/chat/conversations", 200, """{"conversations":[{"id":"$TEAM","kind":"team","name":"annonces","unread":0,"mentioned":false,"lastReadSeq":"0"}]}""")
+        val vm = vm(kind = "")
+        assertEquals("support", vm.state.value.title)
+        vm.sync()
+        assertEquals("annonces", vm.state.until { it.kindResolved }.title)
+    }
+
+    @Test
     fun `cancelling an edit gives the draft back and sends nothing`() = runTest {
         val vm = open()
         vm.sync()

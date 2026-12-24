@@ -855,6 +855,11 @@ const pairings = new Map();
 let unlockFailures = 0;
 // The UI test's network cut (`GET /__mock/offline`, then `/__mock/online`): every other request loses its connection.
 let offline = false;
+// `GET /__mock/slow?ms=8000`: every API answer comes that long after the request (a server that takes its time).
+var slowMs = 0;
+// `GET /__mock/silent?on=1`: a server that accepts the connection and never answers (a Wi-Fi that is connected and
+// answers nothing).
+var silent = false;
 const device = {
   id: 'd0000000-0000-4000-8000-000000000001',
   name: 'iPhone',
@@ -943,6 +948,14 @@ const mockServer = createServer(async (req, res) => {
   // What the app told the WebSocket: `{ sockets, last, count, activity }` (every `activity` frame, oldest first).
   if (route === 'GET /__mock/ws-activity')
     return send(res, 200, { sockets: chat.ws.sockets, last: chat.ws.activity.at(-1) ?? null, count: chat.ws.activity.length, activity: chat.ws.activity });
+  if (route === 'GET /__mock/slow') {
+    slowMs = Number(url.searchParams.get('ms') ?? 0);
+    return send(res, 200, { slowMs });
+  }
+  if (route === 'GET /__mock/silent') {
+    silent = url.searchParams.get('on') === '1';
+    return send(res, 200, { silent });
+  }
   if (route === 'GET /__mock/offline' || route === 'GET /__mock/online') {
     offline = route.endsWith('offline');
     return send(res, 200, { offline });
@@ -959,6 +972,8 @@ const mockServer = createServer(async (req, res) => {
     pairings.clear();
     unlockFailures = 0;
     offline = false;
+    slowMs = 0;
+    silent = false;
     return send(res, 200, { reset: true });
   }
   // What the agenda's bell has to show: `?invitations=N` keeps the first N, `?reminders=M` replaces the reminders due
@@ -1041,6 +1056,8 @@ const mockServer = createServer(async (req, res) => {
     return send(res, 200, { ok: true });
   }
   if (offline) return req.socket.destroy();
+  if (silent) return;
+  if (slowMs > 0) await new Promise((done) => setTimeout(done, slowMs));
   if (req.method !== 'GET' && !req.headers['x-requested-with']) {
     return send(res, 403, { error: 'Missing required X-Requested-With header' });
   }
@@ -2020,6 +2037,7 @@ mockServer.on('upgrade', (req, socket) => {
   const url = new URL(req.url, 'http://localhost');
   const authorized = /(?:^|;\s*)connect\.sid=/.test(req.headers.cookie ?? '') || /^Bearer plmd_/.test(req.headers.authorization ?? '');
   const key = req.headers['sec-websocket-key'];
+  if (silent) return;
   if (offline || url.pathname !== '/ws' || !key) return socket.destroy();
   if (!authorized) {
     socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');

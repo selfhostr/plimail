@@ -12,6 +12,12 @@ enum MockServerControl {
     /// imported or muted does not reach the next one. Every test class calls it in `setUp`.
     static func reset() -> Bool { call("reset") }
 
+    /// A server that accepts the connection and never answers (`true`), or answers again.
+    static func setSilent(_ silent: Bool) -> Bool { call("silent?on=\(silent ? 1 : 0)") }
+
+    /// Every API answer comes `ms` milliseconds late (0: at once).
+    static func setSlow(ms: Int) -> Bool { call("slow?ms=\(ms)") }
+
     /// Cuts (`false`) or restores the network: every request but these switches loses its connection.
     static func setOnline(_ online: Bool) -> Bool { call(online ? "online" : "offline") }
 

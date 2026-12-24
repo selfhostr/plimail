@@ -41,8 +41,8 @@ data class SettingsUiState(
     val canAddAccount: Boolean = ADD_ACCOUNT_FROM_PHONE,
 )
 
-/** Accounts are added on the web until it is decided for both phones; the screens behind the row are ready. */
-internal const val ADD_ACCOUNT_FROM_PHONE = false
+/** Whether « Ajouter un compte » shows in the settings (false: accounts are added on the web only). */
+internal const val ADD_ACCOUNT_FROM_PHONE = true
 
 /** Réglages (iOS SettingsView): the accounts, the values of the rows, and sign-out. */
 @HiltViewModel

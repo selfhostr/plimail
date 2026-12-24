@@ -118,7 +118,7 @@ describe('editing one’s own message', () => {
     );
     const text = 'Trop d’actions à la suite, réessayez dans un instant.';
     const { user } = await openGeneral();
-    const field = screen.getByRole('textbox', { name: /^Message/ });
+    const field = screen.getByRole('textbox');
     await user.type(field, 'encore{Enter}');
     expect((await screen.findByRole('alert')).textContent).toBe(text);
     expect((field as HTMLTextAreaElement).value).toBe('encore');

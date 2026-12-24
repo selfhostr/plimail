@@ -333,11 +333,9 @@ function FileSpace() {
         <span className={s.pick}>
           <Select
             aria-label={g.fileSpace}
-            value={String(now)}
-            options={choices.map((n) => ({ value: String(n), label: g.gigabytes(formatNumber(n)) }))}
-            onChange={(v) => {
-              if (Number(v) !== now) save.mutate(Number(v));
-            }}
+            value={now}
+            options={choices.map((n) => ({ value: n, label: g.gigabytes(formatNumber(n)) }))}
+            onChange={(n) => save.mutate(n)}
           />
         </span>
       </Row>

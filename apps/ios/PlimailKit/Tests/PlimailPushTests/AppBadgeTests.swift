@@ -64,3 +64,52 @@ import Testing
         #expect(AppBadge.value(mail: nil, chat: nil, lastMail: 0, lastChat: 2, markedRead: 1) == 2)
     }
 }
+
+@Suite struct BadgeMemoryTests {
+    private func defaults() -> UserDefaults {
+        let name = "badge-memory-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defaults.removePersistentDomain(forName: name)
+        return defaults
+    }
+
+    @Test func nothingWrittenIsUnknownNotZero() {
+        #expect(BadgeMemory(defaults()).value == nil)
+        #expect(BadgeMemory(nil).value == nil)
+    }
+
+    @Test func theExtensionsValueIsWhatTheAppReadsAfterwards() {
+        let shared = defaults()
+        BadgeMemory(shared).write(3)
+        // The extension raises it while the app is closed.
+        BadgeMemory(shared).write(7)
+        #expect(BadgeMemory(shared).value == 7)
+        #expect(AppBadge.value(mail: 4, chat: nil, current: BadgeMemory(shared).value) == 7)
+    }
+
+    @Test func signingOutWritesZeroAndNegativesStayAtZero() {
+        let shared = defaults()
+        BadgeMemory(shared).write(5)
+        BadgeMemory(shared).write(0)
+        #expect(BadgeMemory(shared).value == 0)
+        BadgeMemory(shared).write(-2)
+        #expect(BadgeMemory(shared).value == 0)
+    }
+
+    @Test func firstOpeningAfterTheUpdateKnowsNothingOfTheIcon() {
+        // Mail unreadable, nothing remembered: the icon stays; a read mail cannot lower an unknown number.
+        #expect(AppBadge.value(mail: nil, chat: 4, current: nil) == nil)
+        #expect(AppBadge.value(mail: nil, chat: nil, current: nil, markedRead: 1) == nil)
+        // Mail read fresh: the sum does not need the old value.
+        #expect(AppBadge.value(mail: 3, chat: 4, current: nil) == 7)
+        #expect(AppBadge.value(mail: 3, chat: nil, current: nil) == 3)
+    }
+
+    @Test func markedReadLowersTheRememberedNumber() {
+        #expect(AppBadge.value(mail: nil, chat: nil, current: 5, markedRead: 1) == 4)
+    }
+
+    @Test func mailAndChatAreAdded() {
+        #expect(AppBadge.value(mail: 3, chat: 4, current: 99) == 7)
+    }
+}

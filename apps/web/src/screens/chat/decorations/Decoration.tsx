@@ -74,7 +74,11 @@ export function Frame({
   const id = useDecorationOf({ userId });
   if (!id || size < FRAME_MIN_SIZE) return children;
   return (
-    <span className={d.frame} style={photo === undefined ? undefined : ({ '--p': photo } as CSSProperties)}>
+    <span
+      className={d.frame}
+      data-decoration-zone=""
+      style={photo === undefined ? undefined : ({ '--p': photo } as CSSProperties)}
+    >
       {children}
       <Decoration id={id} big={(size * (photo ?? 0.75)) / 0.41 >= BIG_FROM} />
     </span>

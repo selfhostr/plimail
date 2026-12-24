@@ -51085,7 +51085,7 @@
       },
       "ChatDecorationFile": {
         "type": "string",
-        "pattern": "^(?:cuivre|argent|or|emeraude|amethyste|diamant|ocean|foudre|inferno|phenix|cyber|samourai|faucheuse|cosmos|mythique)(?:-small)?\\.webp$"
+        "pattern": "^(?:cuivre|argent|or|emeraude|amethyste|diamant|ocean|foudre|inferno|phenix|cyber|samourai|faucheuse|cosmos|mythique)(?:-anim)?(?:-small)?\\.webp$"
       },
       "ChatDecorationId": {
         "type": "string",
@@ -51195,6 +51195,12 @@
                 "type": "string"
               },
               "available": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ChatDecorationId"
+                }
+              },
+              "animated": {
                 "type": "array",
                 "items": {
                   "$ref": "#/components/schemas/ChatDecorationId"

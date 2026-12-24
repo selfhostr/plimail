@@ -25,6 +25,12 @@ tables).
   republishing them): `<id>.webp` (480 px, transparent) and `<id>-small.webp` (about 128 px), in the folder
   `PLIMAIL_DECORATIONS_DIR` (default `/data/decorations`). The hole for the photo has a radius of 480 / 4.9 pixels, so
   the image is drawn 2.29 times the size of the avatar, centred on it, and overflows around.
+- **Animated images, optional.** Two more files of the same folder, `<id>-anim.webp` (400 px) and
+  `<id>-anim-small.webp` (160 px): animated transparent WebP files, at most 2 MB each, one turn of which begins and ends
+  on the still image. A turn is as long as the file says, each decoration its own (the clients read it in the file, or let
+  the turn end). The swap may be 100 ms off: a turn that holds the still image about that long at both ends hides it. A decoration with both is listed in `features.decorations.animated` of `chat.me`; with one or none
+  it is a still one, and with no animated decoration at all the field is absent (an app that does not know it sees no
+  difference). They count in the version of the images.
 - **Availability.** A decoration exists for the server only when both its files are there (a regular file, not empty,
   at most 2 MB; the folder is read again every 30 seconds). Without it the decoration cannot be worn
   (`404 decorations_unavailable`), is not sent as `decoration` of a member, is not in the directory and its image is a
@@ -64,8 +70,8 @@ Every route below needs a session (`401` otherwise), and the writes need `X-Requ
 
 ## chat.decorationImage
 
-`GET /api/chat/decorations/images/:file`, `file` being `<id>.webp` or `<id>-small.webp` for one of the fifteen ids (else
-`400`). Needs a session and an organisation (`404 chat_not_found` otherwise); `404 decorations_unavailable` when the
+`GET /api/chat/decorations/images/:file`, `file` being `<id>.webp`, `<id>-small.webp`, `<id>-anim.webp` or
+`<id>-anim-small.webp` for one of the fifteen ids (else `400`). Needs a session and an organisation (`404 chat_not_found` otherwise); `404 decorations_unavailable` when the
 server has no such image. 200 `image/webp` with `ETag`, `Cache-Control: private, max-age=31536000, immutable` (the `v`
 of the URL, from `chat.me` `features.decorations.version`, changes when a file does), `X-Content-Type-Options: nosniff`
 and the photo's other headers; `If-None-Match` naming the ETag answers `304`.
@@ -88,6 +94,16 @@ fifteen. 200 `{ "decoration": id | null }`; everyone who may know of the caller 
 picker follows who takes and frees a decoration). `409 { "error", "code": "decoration_taken", "takenBy": { "userId" } | null }`:
 someone else wears it; `takenBy` is that person when the caller may know of them (an external person otherwise gets
 null), and the caller keeps the decoration they wore. The client says « <name> just took it. »
+
+## Animation in the web client
+
+- The animated image takes the place of the still one while the pointer is over the photo, its row, the header of its
+  message, its call tile or its cell of the picker, or while the keyboard focus is there. On leaving, the turn under way
+  ends, then the still image is back. A touch is not a hover.
+- One turn plays by itself when the card of a person or the large photo opens, and when a decoration is chosen.
+- It is downloaded at the first hover, never before, then kept by the browser's cache: the small one for an avatar under
+  64 px, the large one from there. It is swapped in once loaded and decoded.
+- `prefers-reduced-motion: reduce`: nothing moves and nothing is downloaded.
 
 ## WebSocket
 

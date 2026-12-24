@@ -476,7 +476,7 @@ function Conversation({
                             <AuthorAvatar name={g.authorName} userId={g.messages[0]?.authorId ?? undefined} />
                           )}
                           <div className={s.groupBody}>
-                            <div className={s.groupHead}>
+                            <div className={s.groupHead} data-decoration-zone="">
                               {g.bot ? (
                                 <span className={s.author}>{g.authorName}</span>
                               ) : (

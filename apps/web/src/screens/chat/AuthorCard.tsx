@@ -1,19 +1,22 @@
 // The card that opens from an author's name or photo: the photo large with its decoration, the name and what they
 // show. A click on the photo of the card opens it very large.
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button, Dialog, DialogTrigger, Popover } from 'react-aria-components';
 import { Avatar } from './Avatar.tsx';
 import { type ChatMember, statusOfMember, useMember } from './api.ts';
 import s from './Chat.module.css';
+import { playOnce } from './decorations/animate.ts';
 import { tdc } from './decorations/moreStrings.ts';
 import { PhotoLightbox } from './decorations/PhotoLightbox.tsx';
 import { MarkedName } from './ExternalTag.tsx';
 import { tc } from './strings.ts';
 
 function Card({ name, member, onPhoto }: { name: string; member: ChatMember; onPhoto: () => void }) {
+  const photo = useRef<HTMLButtonElement>(null);
+  useEffect(() => playOnce(photo.current), []);
   return (
     <Dialog aria-label={name} className={s.authorCard}>
-      <Button className={s.authorPhoto} aria-label={tdc.photoOf(name)} onPress={onPhoto}>
+      <Button ref={photo} className={s.authorPhoto} aria-label={tdc.photoOf(name)} onPress={onPhoto}>
         <Avatar name={name} userId={member.id} bigDecoration />
       </Button>
       <span className={s.profileText}>

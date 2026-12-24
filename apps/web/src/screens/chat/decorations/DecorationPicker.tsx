@@ -11,6 +11,7 @@ import s from '../Chat.module.css';
 import { useDecorationsFeature } from '../me.ts';
 import { initials } from '../model.ts';
 import { nameOf } from '../PeoplePicker.tsx';
+import { playOnce } from './animate.ts';
 import { useTakenDecorations, useWearDecoration } from './api.ts';
 import { holeStyle } from './Decoration.tsx';
 import d from './Decorations.module.css';
@@ -89,8 +90,10 @@ export function DecorationPicker({
                   aria-disabled={lost || undefined}
                   aria-label={label}
                   className={d.cell}
-                  onClick={() => {
-                    if (!lost) choose(id);
+                  onClick={(e) => {
+                    if (lost) return;
+                    choose(id);
+                    playOnce(e.currentTarget);
                   }}
                 >
                   <span className={d.stage} aria-hidden="true" style={holeStyle(id)}>
@@ -117,6 +120,7 @@ export function DecorationPicker({
                       src={decorationUrl(id, true, feature?.version ?? '')}
                       alt=""
                       className={d.picture}
+                      data-decoration={id}
                       loading="lazy"
                       decoding="async"
                       draggable={false}

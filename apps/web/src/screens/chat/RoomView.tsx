@@ -229,6 +229,7 @@ const PersonTile = memo(function PersonTile({ tile, room, compact = false, onZoo
         tile.speaking && s.tileSpeaking,
       )}
       data-speaking={tile.speaking ? '' : undefined}
+      data-decoration-zone=""
     >
       <span className={s.tileAvatar}>
         {tile.camera ? (

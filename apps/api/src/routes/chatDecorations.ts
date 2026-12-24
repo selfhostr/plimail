@@ -31,8 +31,9 @@ export function registerChatDecorationRoutes(api: Api): void {
     const refused = await gate(c);
     if (refused) return refused;
     const small = params.file.endsWith('-small.webp');
-    const id = params.file.replace(/(?:-small)?\.webp$/, '') as ChatDecorationId;
-    const bytes = imageFile(id, small);
+    const anim = /-anim(?:-small)?\.webp$/.test(params.file);
+    const id = params.file.replace(/(?:-anim)?(?:-small)?\.webp$/, '') as ChatDecorationId;
+    const bytes = imageFile(id, small, anim);
     if (!bytes) return c.json(off(), 404);
     const etag = `"${createHash('sha256').update(bytes).digest('base64url').slice(0, 22)}"`;
     const headers = {

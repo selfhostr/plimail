@@ -45,6 +45,12 @@ class Routes(mock: MockServer) {
         return this
     }
 
+    /** Answers [body] to `METHOD /path` from now on, whatever was queued. */
+    fun replace(route: String, status: Int, body: String): Routes {
+        answers.remove(route)
+        return on(route, status, body)
+    }
+
     /** The next request to `METHOD /path`, skipping the others; fails after 5 s. */
     fun take(route: String): RecordedRequest {
         while (true) {

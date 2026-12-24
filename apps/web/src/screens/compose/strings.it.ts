@@ -41,7 +41,7 @@ export const tc: Shape<typeof fr> = {
   sendAnyway: 'Invia',
   scheduleAnyway: 'Programma',
   templates: 'Modelli',
-  noTemplates: 'Nessun modello. Creane in Impostazioni, Firme.',
+  noTemplates: 'Nessun modello. Creane in Impostazioni, Posta.',
   options: 'Opzioni del messaggio',
   optionsTitle: 'Opzioni',
   priorityTitle: 'Priorità',

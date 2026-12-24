@@ -5,7 +5,7 @@ import { generateKey } from 'openpgp';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { server } from '../../mocks/server.ts';
 import { pgpHandlers, resetPgpMocks } from '../../mocks/settings/pgp.ts';
-import { findNestedDialog } from '../../test/dialogs.ts';
+import { findNestedDialog, openManaged } from '../../test/dialogs.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 
 beforeEach(() => {
@@ -17,9 +17,7 @@ afterEach(() => vi.restoreAllMocks());
 async function open() {
   const user = userEvent.setup();
   await renderApp('/settings/security');
-  const advanced = await screen.findByRole('button', { name: 'Avancé' });
-  expect(screen.queryByRole('list', { name: 'Mes clés PGP' })).toBeNull();
-  await user.click(advanced);
+  await openManaged(user, 'Chiffrement des mails (PGP)', 'Ouvrir');
   await screen.findByRole('list', { name: 'Mes clés PGP' });
   return user;
 }

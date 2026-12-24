@@ -3,6 +3,7 @@ import type { adx as fr } from './extra.ts';
 
 export const adx: Shape<typeof fr> = {
   notConnected: 'Not connected',
+  developers: 'Developers',
 
   orgs: {
     orgs: 'Organisations',
@@ -52,6 +53,7 @@ export const adx: Shape<typeof fr> = {
     saved: 'Saved, now in use',
     key: 'API key',
     keyStored: 'Saved',
+    keyPaste: 'Paste the key',
     keySave: 'Save',
     keySaveLabel: 'Save the key',
     keyReplace: 'Replace',
@@ -89,9 +91,9 @@ export const adx: Shape<typeof fr> = {
   transcription: {
     title: 'Voice note transcription',
     service: 'Service',
-    shared: 'Same account as the assistant',
+    shared: 'Same as the assistant',
     environment: 'The one in the server’s configuration',
-    other: 'Another service',
+    other: 'Other',
     disabled: 'Off',
     address: 'Address',
     none: 'The assistant’s account does not transcribe. Choose another service.',
@@ -101,7 +103,7 @@ export const adx: Shape<typeof fr> = {
   chat: { title: 'Chat', linkPreviews: 'Link previews' },
   microsoft: {
     title: 'Microsoft 365',
-    guide: 'Microsoft’s guide',
+    guide: 'Guide',
     purpose: 'For work accounts',
     needsHttps: 'The address of Plimail has to be https',
     environment: 'Read from the server’s configuration',
@@ -109,18 +111,20 @@ export const adx: Shape<typeof fr> = {
     copy: 'Copy',
     copied: 'Copied',
     clientId: 'Application ID',
+    pasteId: 'Paste the ID',
     secret: 'Application secret',
     tenant: 'Directory ID',
     anyTenant: 'Any organization',
   },
   gif: {
-    key: 'Giphy key (GIF search)',
+    key: 'Giphy key (GIF)',
     environment: 'Read from the server’s configuration',
     none: 'Free on developers.giphy.com',
   },
   audit: {
     from: 'From',
     to: 'to',
+    columns: ['Event', 'Date', 'By', 'IP address'],
     download: 'Download',
     downloading: 'Preparing…',
     csv: 'CSV (spreadsheet)',

@@ -2,9 +2,8 @@
 import { defineStrings } from '../../i18n/core.ts';
 export const y = defineStrings('settings.system.strings.y', {
   diagTitle: 'Rapport de diagnostic',
-  diagInfo: 'Aucun mot de passe, adresse ni message n’y figure.',
-  diagMake: 'Générer le rapport',
-  diagRefresh: 'Générer à nouveau',
+  diagInfo: 'Sans mot de passe, adresse ni message.',
+  diagMake: 'Générer',
   diagCopy: 'Copier le rapport',
   diagCopied: 'Rapport copié.',
   diagCopyFailed: 'Le navigateur a refusé la copie : sélectionnez le texte et copiez-le à la main.',

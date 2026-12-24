@@ -29,7 +29,11 @@ export function BlockList() {
   const [removing, setRemoving] = useState<Entry | null>(null);
 
   return (
-    <Group title={rt.blocked} action={<TextButton onPress={() => setAdding(true)}>{rt.block}</TextButton>}>
+    <Group
+      title={rt.blocked}
+      bare
+      action={<TextButton onPress={() => setAdding(true)}>{rt.block}</TextButton>}
+    >
       {entries.isPending ? (
         <Loading />
       ) : entries.isError ? (

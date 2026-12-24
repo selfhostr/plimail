@@ -13,7 +13,7 @@ import {
   sieveState,
 } from '../../mocks/settings/rules.ts';
 import { setRuleSeed } from '../../screens/mail/actions/ruleSeed.ts';
-import { nestedDialog } from '../../test/dialogs.ts';
+import { nestedDialog, openManaged } from '../../test/dialogs.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 
 // This section's mock server answers before the app-wide one (which other screens share).
@@ -28,10 +28,13 @@ type User = ReturnType<typeof userEvent.setup>;
 async function open() {
   const user = userEvent.setup();
   await renderApp('/settings/rules');
-  const rules = await screen.findByRole('region', { name: 'Règles' });
+  const rules = await openManaged(user, 'Règles');
   await within(rules).findByText('Newsletters');
   return { user, rules };
 }
+
+/** The form is gone: what is left is the list it was opened from. */
+const formClosed = () => waitFor(() => expect(nestedDialog()?.querySelector('form')).toBeFalsy());
 
 async function menu(user: User, name: string, item: string) {
   await user.click(screen.getByRole('button', { name: `Plus d'actions : ${name}` }));
@@ -69,12 +72,16 @@ describe('Règles', () => {
 
   it('shows the empty and the error states', async () => {
     server.use(http.get('*/api/rules', () => HttpResponse.json([])));
-    await renderApp('/settings/rules');
+    const user = userEvent.setup();
+    const { unmount } = await renderApp('/settings/rules');
+    await openManaged(user, 'Règles');
     expect(
       (await screen.findByText(/Aucune règle pour l'instant/, undefined, { timeout: 8000 })).textContent,
     ).toBeTruthy();
     server.use(http.get('*/api/rules', () => HttpResponse.json({ error: 'x' }, { status: 500 })));
+    unmount();
     await renderApp('/settings/rules');
+    await openManaged(user, 'Règles');
     const alerts = await screen.findAllByText(/Impossible de charger cette section/, undefined, {
       timeout: 8000,
     });
@@ -119,7 +126,7 @@ describe('Règles', () => {
     await user.selectOptions(within(dialog).getByRole('combobox', { name: "Type de l'action 2" }), 'Suivre');
     await user.click(within(dialog).getByRole('checkbox', { name: /Arrêter les règles suivantes/ }));
     await user.click(within(dialog).getByRole('button', { name: 'Créer' }));
-    await waitFor(() => expect(nestedDialog()).toBeNull());
+    await formClosed();
     const created = rulesState().at(-1);
     expect(created).toMatchObject({
       name: 'Promos',
@@ -177,7 +184,7 @@ describe('Règles', () => {
     await waitFor(() => expect(within(folder).getByRole('option', { name: 'Archive' })).toBeTruthy());
     await user.selectOptions(folder, 'Archive');
     await user.click(within(dialog).getByRole('button', { name: 'Créer' }));
-    await waitFor(() => expect(nestedDialog()).toBeNull());
+    await formClosed();
     expect(rulesState().at(-1)).toMatchObject({
       account_id: fx.accounts[0]?.id,
       actions: [{ type: 'move', value: 'Archive' }],
@@ -215,7 +222,7 @@ describe('Règles', () => {
     await user.clear(value);
     await user.type(value, 'reçu');
     await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
-    await waitFor(() => expect(nestedDialog()).toBeNull());
+    await formClosed();
     expect(rulesState()[1]?.conditions).toEqual([{ field: 'subject', operator: 'contains', value: 'reçu' }]);
     expect(await within(rules).findByText(/Objet contient « reçu »/)).toBeTruthy();
   });
@@ -339,8 +346,9 @@ describe('Règles', () => {
 
 describe('Adresses bloquées', () => {
   async function openBlocked() {
-    const { user } = await open();
-    const group = await screen.findByRole('region', { name: 'Adresses bloquées' });
+    const user = userEvent.setup();
+    await renderApp('/settings/rules');
+    const group = await openManaged(user, 'Adresses bloquées');
     await within(group).findByText('spam@pub.example');
     return { user, group };
   }
@@ -356,7 +364,7 @@ describe('Adresses bloquées', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Bloquer une adresse' });
     await user.type(within(dialog).getByRole('textbox', { name: 'Adresse' }), 'Nouveau@Pub.example');
     await user.click(within(dialog).getByRole('button', { name: 'Bloquer' }));
-    await waitFor(() => expect(nestedDialog()).toBeNull());
+    await formClosed();
     expect(await within(group).findByText('nouveau@pub.example')).toBeTruthy();
     expect(blockedState().map((b) => b.email_address)).toEqual(['nouveau@pub.example', 'spam@pub.example']);
   });
@@ -389,7 +397,7 @@ describe('Adresses bloquées', () => {
 async function openServer(account?: string) {
   const user = userEvent.setup();
   await renderApp('/settings/rules');
-  const group = await screen.findByRole('region', { name: 'Filtres du serveur de mail' });
+  const group = await openManaged(user, 'Filtres du serveur de mail');
   const pick = await within(group).findByRole('combobox', { name: 'Compte des filtres du serveur' });
   if (account) await user.selectOptions(pick, account);
   return { user, group };
@@ -437,7 +445,7 @@ describe('Filtres du serveur (Sieve)', () => {
     await user.type(within(dialog).getByRole('textbox', { name: 'Contient' }), 'facture');
     await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Action' }), 'Marquer comme lu');
     await user.click(within(dialog).getByRole('button', { name: 'Ajouter' }));
-    await waitFor(() => expect(nestedDialog()).toBeNull());
+    await formClosed();
     expect(within(list).getByText('Objet contient « facture »')).toBeTruthy();
     expect(sieveSaves).toHaveLength(0);
 

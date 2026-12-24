@@ -28,7 +28,7 @@ export const tb: Shape<typeof fr> = {
   goThere: (channel: string) => `Go to #${channel}`,
   sendHere: 'Send here anyway',
   manage: 'Manage bots',
-  manageTitle: 'Organisation bots',
+  manageTitle: 'Chat bots',
   newBot: 'New bot',
   name: 'Name',
   prefixField: 'Command prefix',

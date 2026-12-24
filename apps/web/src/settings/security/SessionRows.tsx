@@ -15,7 +15,6 @@ import {
 } from '../kit/Kit.tsx';
 import { ago, k } from '../kit/strings.ts';
 import { statusOf } from './errors.ts';
-import css from './Security.module.css';
 import { sec } from './strings.ts';
 import { describeAgent } from './userAgent.ts';
 
@@ -144,17 +143,19 @@ export function SessionRows({ children }: { children?: ReactNode }) {
         </List>
       )}
       {children}
-      {(hasOthers || sessions.length > SHOWN) && (
-        <div className={css.actions}>
+      {hasOthers && (
+        <Row label={t.others}>
           {!all && sessions.length > SHOWN && (
             <TextButton onPress={() => setAll(true)}>{t.showAll(sessions.length)}</TextButton>
           )}
-          {hasOthers && (
-            <TextButton danger onPress={() => setDialog({ kind: 'others' })}>
-              {t.revokeOthers}
-            </TextButton>
-          )}
-        </div>
+          <TextButton
+            danger
+            aria-label={`${t.revokeAll} : ${t.others}`}
+            onPress={() => setDialog({ kind: 'others' })}
+          >
+            {t.revokeAll}
+          </TextButton>
+        </Row>
       )}
       {dialog?.kind === 'one' && <RevokeDialog session={dialog.session} onClose={close} />}
       {dialog?.kind === 'others' && <RevokeOthersDialog onClose={close} />}

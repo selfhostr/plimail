@@ -20,7 +20,6 @@ import {
   Note,
   Row,
   RowMenu,
-  Status,
   TextButton,
 } from '../kit/Kit.tsx';
 import { k } from '../kit/strings.ts';
@@ -145,7 +144,7 @@ export function PlimailRules() {
 
   return (
     <Group
-      wide
+      bare
       title={rt.rules}
       action={
         <span className={s.line}>
@@ -173,10 +172,7 @@ export function PlimailRules() {
               : rt.custom;
             return (
               <li key={row.id}>
-                <Row label={name} hint={hint}>
-                  <Status tone="muted" text>
-                    {accountName(row.account_id)}
-                  </Status>
+                <Row label={name} hint={`${hint} · ${accountName(row.account_id)}`}>
                   <Toggle
                     aria-label={rt.enable(name)}
                     checked={row.enabled}

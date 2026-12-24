@@ -48,7 +48,7 @@ export function AccessDenied({ why = ad.denied.body }: { why?: string }) {
 }
 
 /**
- * One page of the administration, in the settings window under its own title. The role comes from `auth.me`;
+ * One page of the administration, in the settings under its own title. The role comes from `auth.me`;
  * the server checks it again on every admin route, and a 403 from any of them (a demoted admin) shows « Accès
  * réservé » instead.
  */

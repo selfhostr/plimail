@@ -1,11 +1,12 @@
 import { defineStrings } from '../i18n/core.ts';
 import { readerStrings } from './readerStrings.ts';
 
-// The texts of OpenPGP: Réglages > Sécurité > PGP, the unlock prompt, the reader's badge and the composer's buttons.
+// The texts of OpenPGP: Réglages > Sécurité et données > PGP, the unlock prompt, the reader's badge and the composer's buttons.
 export const pgp = defineStrings('pgp.strings.pgp', {
   title: 'PGP',
   settings: {
     ownTitle: 'Mes clés de chiffrement (PGP)',
+    row: 'Chiffrement des mails (PGP)',
     ownInfo: 'Sans leur phrase de passe, personne ne peut lire vos mails chiffrés, vous non plus.',
     ownList: 'Mes clés PGP',
     ownEmpty: 'Aucune clé. Importez-en une ou générez une paire.',
@@ -123,7 +124,7 @@ export const pgp = defineStrings('pgp.strings.pgp', {
     submit: 'Créer la clé et continuer',
     wrong: 'Mot de passe incorrect.',
     noPassword:
-      'Votre compte n’a pas de mot de passe : créez votre clé dans Réglages, Sécurité, avec une phrase de passe.',
+      'Votre compte n’a pas de mot de passe : créez votre clé dans Réglages, Sécurité et données, avec une phrase de passe.',
     tooMany: 'Trop de tentatives. Réessayez dans un instant.',
     error: 'La clé n’a pas pu être créée. Le message n’a pas été envoyé.',
     cancelled: 'La clé n’a pas été créée : le message n’a pas été envoyé.',
@@ -142,9 +143,9 @@ export const pgp = defineStrings('pgp.strings.pgp', {
     copyNotDeleted:
       'La copie déjà enregistrée dans les brouillons n’a pas pu être supprimée. Elle le sera à l’envoi.',
     notScheduled: 'Un message signé ou chiffré ne peut pas être planifié : envoyez-le maintenant.',
-    noOwnKey: 'Aucune clé PGP pour cette adresse. Ajoutez-en une dans Réglages, Sécurité.',
+    noOwnKey: 'Aucune clé PGP pour cette adresse. Ajoutez-en une dans Réglages, Sécurité et données.',
     needKeys: (emails: string[]) =>
-      `Pas de clé publique pour ${emails.join(', ')}. Importez-les dans Réglages, Sécurité.`,
+      `Pas de clé publique pour ${emails.join(', ')}. Importez-les dans Réglages, Sécurité et données.`,
     checking: 'Recherche des clés…',
     lookupFailed: 'Impossible de chercher les clés. Réessayez dans un instant.',
     forwarded:

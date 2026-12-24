@@ -4,6 +4,7 @@ import type { rse as rseFr, rt as rtFr } from './strings.ts';
 export const rt: Shape<typeof rtFr> = {
   // Plimail rules
   rules: 'Rules',
+  automatic: 'Automatic sorting and reply',
   rulesList: 'Rules',
   newRule: 'New rule',
   runNow: 'Apply now',

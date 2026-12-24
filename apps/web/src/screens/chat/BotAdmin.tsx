@@ -9,10 +9,11 @@ import {
   ErrorText,
   Field,
   FormDialog,
-  Grid,
   Group,
+  Groups,
   List,
   Loading,
+  Note,
   PrimaryButton,
   Row,
   RowMenu,
@@ -42,8 +43,9 @@ function failure(err: unknown): string {
 function Token(props: { name: string; token: string; onDone: () => void }) {
   const [copied, setCopied] = useState(false);
   return (
-    <Group title={tb.tokenTitle(props.name)} hint={tb.tokenUse} wide>
+    <Group title={tb.tokenTitle(props.name)} wide>
       <div role="status" className={b.token}>
+        <p className={b.muted}>{tb.tokenUse}</p>
         <p className={b.muted}>{tb.tokenOnce}</p>
         <input className={b.secret} value={props.token} readOnly aria-label={tb.tokenSecret} />
         <div className={b.tokenActions}>
@@ -167,19 +169,17 @@ export function BotAdmin() {
   if (bots.isPending) return <Loading />;
 
   return (
-    <Grid>
+    <Groups>
       {token && <Token name={token.name} token={token.token} onDone={() => setToken(null)} />}
       <Group
         title={tb.manageTitle}
-        bare
-        hint={full ? tb.limit(CHAT_BOTS_PER_ORG) : undefined}
         action={
           <TextButton isDisabled={full || !bots.isSuccess} onPress={() => setCreating(true)}>
             {tb.newBot}
           </TextButton>
         }
-        wide
       >
+        {full && <Note>{tb.limit(CHAT_BOTS_PER_ORG)}</Note>}
         {setEnabled.error && <ErrorText>{failure(setEnabled.error)}</ErrorText>}
         {bots.isError ? (
           <ErrorText>{tb.failed}</ErrorText>
@@ -244,6 +244,6 @@ export function BotAdmin() {
           onClose={() => setAsking(null)}
         />
       )}
-    </Grid>
+    </Groups>
   );
 }

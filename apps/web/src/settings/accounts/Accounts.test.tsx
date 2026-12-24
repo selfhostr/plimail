@@ -17,7 +17,7 @@ import {
   oauthOffered,
   resetAccountsMocks,
 } from '../../mocks/settings/accounts.ts';
-import { nestedDialog } from '../../test/dialogs.ts';
+import { nestedDialog, settingsPage } from '../../test/dialogs.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 import { OAuthResultNotice } from './oauth.tsx';
 import { navigation, oauthStartHref } from './oauthParams.ts';
@@ -955,7 +955,7 @@ describe('add an account', () => {
         await fillAndDetect(user, 'marie@entreprise.test');
         expect(await screen.findByText(/Activez d’abord Microsoft 365 sur ce serveur/)).toBeTruthy();
         await user.click(screen.getByRole('button', { name: 'Activer Microsoft 365' }));
-        expect(await screen.findByRole('dialog', { name: 'Services et clés' })).toBeTruthy();
+        expect(await settingsPage('Services et clés')).toBeTruthy();
       });
 
       it('tells anyone else who can turn it on, and still takes another server', async () => {
@@ -1303,26 +1303,5 @@ describe('CardDAV address books', () => {
     expect(await screen.findByText('Pas encore disponible sur ce serveur.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Ajouter un carnet' })).toBeNull();
     expect(screen.getByRole('list', { name: 'Comptes mail' })).toBeTruthy();
-  });
-});
-
-describe('Mon profil', () => {
-  it('sets the name the others see, and keeps the username as the empty value', async () => {
-    const { user } = await open();
-    const group = screen.getByRole('region', { name: 'Comptes' });
-    const field = within(group).getByRole('textbox', { name: 'Mon nom dans la messagerie' });
-    expect((field as HTMLInputElement).value).toBe('Noé');
-    const save = within(group).getByRole('button', { name: 'Enregistrer' });
-    expect((save as HTMLButtonElement).disabled).toBe(true);
-    await user.clear(field);
-    await user.type(field, 'Noé L.');
-    await user.click(save);
-    expect(await within(group).findByText('Nom enregistré.')).toBeTruthy();
-    // The new name is the one the app reads from now on (auth.me).
-    await waitFor(() => expect(screen.getAllByText('Noé L.').length).toBeGreaterThan(0));
-    await user.clear(field);
-    await user.click(within(group).getByRole('button', { name: 'Enregistrer' }));
-    await waitFor(() => expect((field as HTMLInputElement).value).toBe(''));
-    expect((field as HTMLInputElement).placeholder).toBe('noe');
   });
 });

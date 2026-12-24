@@ -10,6 +10,7 @@ import { aiSettings, resetAiMock } from '../mocks/aiFixtures.ts';
 import { testMock } from '../mocks/aiModels.ts';
 import { resetTranscriptionMock, transcriptionPuts } from '../mocks/chatTranscription.ts';
 import { server } from '../mocks/server.ts';
+import { settingsPage } from '../test/dialogs.ts';
 import { renderApp } from '../test/renderApp.tsx';
 
 let puts: Record<string, unknown>[] = [];
@@ -32,7 +33,7 @@ beforeEach(() => {
 
 async function open(path = '/settings/admin/services') {
   const { router } = await renderApp(path);
-  await screen.findByRole('dialog', { name: 'Services et clés' });
+  await settingsPage('Services et clés');
   const group = async (name: string) => within(await screen.findByRole('region', { name }));
   const assistant = await group('Assistant IA');
   await assistant.findByRole('combobox', { name: 'Fournisseur' });
@@ -60,11 +61,10 @@ describe('admin: the assistant', () => {
 
   it('starts from the environment, and says what the account lacks', async () => {
     const { assistant } = await open();
-    expect(assistant.getByText(/^Lu dans la configuration du serveur/)).toBeTruthy();
     expect((assistant.getByRole('combobox', { name: 'Fournisseur' }) as HTMLSelectElement).value).toBe(
       'mistral',
     );
-    expect(assistant.getByText('Clé manquante')).toBeTruthy();
+    expect(assistant.getByText('Clé manquante · Lu dans la configuration du serveur')).toBeTruthy();
     expect(assistant.queryByRole('button', { name: 'Tester' })).toBeNull();
     expect((assistant.getByRole('textbox', { name: 'Modèle' }) as HTMLInputElement).value).toBe(
       'mistral-small-latest',
@@ -149,7 +149,7 @@ describe('admin: the transcription', () => {
     const { notes } = await open();
     expect(
       (notes.getByRole('combobox', { name: 'Service' }) as HTMLSelectElement).selectedOptions[0]?.text,
-    ).toBe('Même compte que l’assistant');
+    ).toBe('Comme l’assistant');
     const model = (await notes.findByRole('combobox', { name: 'Modèle' })) as HTMLInputElement;
     expect(model.value).toBe('mistralai/voxtral-mini-transcribe-3-1');
     expect(notes.getByText('En vigueur : mistralai/voxtral-mini-transcribe-3-1')).toBeTruthy();
@@ -192,7 +192,7 @@ describe('admin: the transcription', () => {
 
   it('asks another service for its address, then its key, sent once and never shown again', async () => {
     const { notes, user } = await open();
-    await user.selectOptions(notes.getByRole('combobox', { name: 'Service' }), 'Un autre service');
+    await user.selectOptions(notes.getByRole('combobox', { name: 'Service' }), 'Autre');
     expect(transcriptionPuts).toEqual([]);
     expect(notes.queryByLabelText('Clé API')).toBeNull();
     await user.type(notes.getByLabelText('Adresse'), 'https://stt.example.org/v1');
@@ -207,7 +207,7 @@ describe('admin: the transcription', () => {
       { baseUrl: 'https://stt.example.org/v1', model: null },
       { apiKey: 'sk-stt-123' },
     ]);
-    await user.selectOptions(notes.getByRole('combobox', { name: 'Service' }), 'Même compte que l’assistant');
+    await user.selectOptions(notes.getByRole('combobox', { name: 'Service' }), 'Comme l’assistant');
     await waitFor(() => expect(transcriptionPuts.at(-1)).toEqual({ baseUrl: null, model: null }));
     await waitFor(() => expect(notes.queryByLabelText('Adresse')).toBeNull());
   });
@@ -223,13 +223,13 @@ describe('admin: the transcription', () => {
     expect(notes.queryByRole('button', { name: 'Tester' })).toBeNull();
     expect(notes.queryByText(/En vigueur/)).toBeNull();
 
-    await user.selectOptions(service(), 'Un autre service');
+    await user.selectOptions(service(), 'Autre');
     await user.type(notes.getByLabelText('Adresse'), 'https://stt.example.org/v1');
     await user.tab();
     expect(await notes.findByLabelText('Clé API')).toBeTruthy();
     await user.selectOptions(service(), 'Désactivée');
     await waitFor(() => expect(notes.queryByLabelText('Adresse')).toBeNull());
-    await user.selectOptions(service(), 'Un autre service');
+    await user.selectOptions(service(), 'Autre');
     const address = (await notes.findByLabelText('Adresse')) as HTMLInputElement;
     expect(address.value).toBe('https://stt.example.org/v1');
     expect(transcriptionPuts).toEqual([
@@ -242,7 +242,7 @@ describe('admin: the transcription', () => {
 
   it('refuses an address that is not https, in its own words', async () => {
     const { notes, user } = await open();
-    await user.selectOptions(notes.getByRole('combobox', { name: 'Service' }), 'Un autre service');
+    await user.selectOptions(notes.getByRole('combobox', { name: 'Service' }), 'Autre');
     await user.type(notes.getByLabelText('Adresse'), 'http://stt.local');
     await user.tab();
     expect(await notes.findByText('L’adresse doit être une URL https sur un hôte public.')).toBeTruthy();
@@ -303,16 +303,16 @@ describe('admin: the Giphy key', () => {
   it('saves a key as a password field, replaces it and deletes it', async () => {
     const { gifs, user } = await open();
     expect(await gifs.findByText('Gratuite sur developers.giphy.com')).toBeTruthy();
-    const field = gifs.getByLabelText('Clé Giphy (recherche de GIF)') as HTMLInputElement;
+    const field = gifs.getByLabelText('Clé Giphy (GIF)') as HTMLInputElement;
     expect(field.type).toBe('password');
     await user.type(field, 'abcdefgh1234');
     await user.click(gifs.getByRole('button', { name: 'Enregistrer la clé' }));
     expect(await gifs.findByText('Enregistrée')).toBeTruthy();
     // The key is gone from the page: nothing to read back.
     expect(screen.queryByDisplayValue('abcdefgh1234')).toBeNull();
-    expect(gifs.queryByLabelText('Clé Giphy (recherche de GIF)')).toBeNull();
+    expect(gifs.queryByLabelText('Clé Giphy (GIF)')).toBeNull();
     await user.click(gifs.getByRole('button', { name: 'Remplacer' }));
-    await user.type(gifs.getByLabelText('Clé Giphy (recherche de GIF)'), 'zzzzzzzz9999');
+    await user.type(gifs.getByLabelText('Clé Giphy (GIF)'), 'zzzzzzzz9999');
     await user.click(gifs.getByRole('button', { name: 'Enregistrer la clé' }));
     await user.click(await gifs.findByRole('button', { name: 'Supprimer la clé' }));
     expect(await gifs.findByText('Gratuite sur developers.giphy.com')).toBeTruthy();

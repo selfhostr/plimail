@@ -1,11 +1,12 @@
 import { route } from '@plimail/client';
+import { cx } from '@plimail/ui';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api, useAccounts } from '../../app/api.ts';
 import { pageErrors } from '../../app/pageErrors.ts';
 import { WEB_VERSION } from '../../pages/version.ts';
 import { useSyncStatus } from '../../syncstatus/queries.ts';
-import { ErrorText, PrimaryButton, Row, TextButton } from '../kit/Kit.tsx';
+import { ErrorText, kit, Panel, PrimaryButton, Row, Status, TextButton } from '../kit/Kit.tsx';
 import { accountRef, buildReport, newSalt, providerLabel, type ReportAccount } from './diagnostics.ts';
 import { y } from './strings.ts';
 
@@ -82,26 +83,28 @@ export function DiagnosticsRows() {
     <>
       <Row label={y.diagTitle} hint={y.diagInfo}>
         <TextButton onPress={() => void make()} isDisabled={busy || !ready}>
-          {report ? y.diagRefresh : y.diagMake}
+          {y.diagMake}
         </TextButton>
       </Row>
-      {report !== null && (
-        <>
-          <textarea
-            readOnly
-            aria-label={y.diagTitle}
-            value={report}
-            rows={14}
-            style={{ width: '100%', font: 'var(--fs-sm)/1.5 var(--font-code)' }}
-            onFocus={(e) => e.currentTarget.select()}
-          />
-          <div>
-            <PrimaryButton onPress={() => void copy()}>{y.diagCopy}</PrimaryButton>
-          </div>
-          {copied === 'ok' && <span role="status">{y.diagCopied}</span>}
-          {copied === 'failed' && <ErrorText>{y.diagCopyFailed}</ErrorText>}
-        </>
-      )}
+      <Panel open={report !== null} title={y.diagTitle} onClose={() => setReport(null)} groups>
+        <textarea
+          readOnly
+          aria-label={y.diagTitle}
+          className={cx(kit.textarea, kit.mono)}
+          value={report ?? ''}
+          rows={14}
+          onFocus={(e) => e.currentTarget.select()}
+        />
+        <div className={kit.formActions}>
+          {copied === 'ok' && (
+            <Status tone="ok" live>
+              {y.diagCopied}
+            </Status>
+          )}
+          <PrimaryButton onPress={() => void copy()}>{y.diagCopy}</PrimaryButton>
+        </div>
+        {copied === 'failed' && <ErrorText>{y.diagCopyFailed}</ErrorText>}
+      </Panel>
     </>
   );
 }

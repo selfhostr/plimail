@@ -14,7 +14,7 @@ export const adu: Shape<typeof fr> = {
   mfaActive: 'Attiva',
   mfaFailed: 'Non è stato possibile salvare l’impostazione.',
   totpSetup:
-    'Questa istanza richiede l’autenticazione a due fattori: attiva prima la tua in Impostazioni, Sicurezza.',
+    'Questa istanza richiede l’autenticazione a due fattori: attiva prima la tua in Impostazioni, Sicurezza e dati.',
   noPassword: 'Il tuo account non ha una password: da qui questa azione non è possibile.',
   tooNew: {
     password: (time: string) =>

@@ -89,7 +89,7 @@ export function InfoLabel({ label, info }: { label: ReactNode; info?: ReactNode 
   if (!info) return <span>{label}</span>;
   return (
     <span className={s.line} data-info="">
-      <span className={s.text}>{label}</span>
+      <span>{label}</span>
       <InfoTip>{info}</InfoTip>
     </span>
   );

@@ -18,7 +18,7 @@ export const qr: Shape<typeof fr> = {
     rate: 'Troppi codici richiesti. Riprova tra qualche minuto.',
     busy: 'Il server è occupato. Riprova tra un minuto.',
     mfa: 'Attiva prima l’autenticazione a due fattori per collegare un dispositivo.',
-    devices: 'Troppi dispositivi collegati. Disconnettine uno in Impostazioni > Sicurezza.',
+    devices: 'Troppi dispositivi collegati. Disconnettine uno in Impostazioni > Sicurezza e dati.',
     other: 'Impossibile mostrare il codice. Riprova tra un momento.',
   },
   pair: {

@@ -1,4 +1,4 @@
-// Texts of the QR sign-in screens (specs/api/auth.md#qr-sign-in): connect a phone from Réglages > Sécurité,
+// Texts of the QR sign-in screens (specs/api/auth.md#qr-sign-in): connect a phone from Réglages > Sécurité et données,
 // sign a browser in from the phone on the login page.
 import { defineStrings } from '../i18n/core.ts';
 export const qr = defineStrings('qr.strings.qr', {
@@ -19,7 +19,7 @@ export const qr = defineStrings('qr.strings.qr', {
     rate: 'Trop de codes demandés. Réessayez dans quelques minutes.',
     busy: 'Le serveur est occupé. Réessayez dans une minute.',
     mfa: "Activez d'abord la double authentification pour connecter un appareil.",
-    devices: 'Trop d’appareils sont connectés. Déconnectez-en un dans Réglages > Sécurité.',
+    devices: 'Trop d’appareils sont connectés. Déconnectez-en un dans Réglages > Sécurité et données.',
     other: 'Impossible d’afficher le code. Réessayez dans un instant.',
   },
   pair: {

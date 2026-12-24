@@ -5,12 +5,6 @@
   min-width: 0;
 }
 
-.text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .btn {
   display: inline-grid;
   flex: none;
@@ -45,10 +39,4 @@
   color: var(--c-ink);
   font-size: var(--fs-sm);
   line-height: 1.45;
-}
-
-@media (max-width: 640px) {
-  .text {
-    white-space: normal;
-  }
 }

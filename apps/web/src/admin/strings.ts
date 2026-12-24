@@ -10,6 +10,7 @@ export const ad = defineStrings('admin.strings.ad', {
 
   users: {
     list: 'Utilisateurs',
+    columns: ['Nom', 'Adresse', 'Rôle', 'Dernière visite', 'Double authentification'],
     search: (n: number | null) => (n ? `Rechercher parmi ${n} utilisateurs` : 'Rechercher un utilisateur'),
     create: 'Créer un utilisateur',
     invite: 'Inviter',
@@ -17,11 +18,15 @@ export const ad = defineStrings('admin.strings.ad', {
     none: 'Aucun utilisateur ne correspond à cette recherche.',
     you: 'vous',
     admin: 'Administrateur',
+    member: 'Membre',
     disabled: 'Désactivé',
     active: 'Actif',
     totp: 'Double authentification',
+    totpOn: 'Activée',
+    totpOff: 'Absente',
     noTotp: 'Sans double authentification',
     lastSeen: (when: string | null) => (when ? `Vu ${when}` : 'Jamais connecté'),
+    never: 'Jamais',
     created: (when: string) => `Créé le ${when}`,
     actions: (name: string) => `Actions pour ${name}`,
     makeAdmin: 'Rendre administrateur',
@@ -102,10 +107,11 @@ export const ad = defineStrings('admin.strings.ad', {
   },
 
   signup: {
-    mode: 'Qui peut créer un compte',
+    mode: 'Création de compte',
+    accounts: 'Nouveaux comptes',
     modes: { open: 'Tout le monde', invite: 'Sur invitation', closed: 'Personne' },
     saved: 'Enregistré.',
-    newInvite: 'Nouvelle invitation',
+    newInvite: 'Inviter',
     pending: 'Invitations en attente',
     history: 'Utilisées ou expirées',
     noPending: 'Aucune invitation en attente.',
@@ -150,6 +156,8 @@ export const ad = defineStrings('admin.strings.ad', {
 
   email: {
     title: 'Compte d’envoi',
+    sender: 'Expéditeur',
+    trial: 'Essai',
     host: 'Serveur SMTP',
     port: 'Port',
     portHint: '465 : TLS. Tout autre port : STARTTLS.',
@@ -168,7 +176,7 @@ export const ad = defineStrings('admin.strings.ad', {
     passAgain: 'Saisissez de nouveau le mot de passe : le serveur, le port ou l’utilisateur a changé.',
     fromName: "Nom de l'expéditeur",
     fromEmail: "Adresse de l'expéditeur",
-    fromEmailHint: "Par défaut, le nom d'utilisateur.",
+    fromEmailHint: 'Le nom d’utilisateur',
     save: 'Enregistrer',
     saved: 'Réglages enregistrés.',
     testOk: 'Connexion au serveur SMTP réussie : identifiants acceptés. Aucun mail envoyé.',
@@ -178,7 +186,7 @@ export const ad = defineStrings('admin.strings.ad', {
     noStarttls: 'ce serveur n’offre pas la connexion chiffrée (STARTTLS), donc rien n’est envoyé.',
     noStarttlsOut:
       'Choisissez un serveur qui chiffre (port 587 ou 465), ou activez « Accepter les serveurs de mail sans chiffrement » ci-dessous (seulement pour un serveur de votre réseau).',
-    notConfigured: 'Les invitations et les réinitialisations de mot de passe ne partent pas.',
+    notConfigured: 'Les invitations ne partent pas.',
     remove: 'Supprimer la configuration',
     removeConfirm: {
       title: 'Supprimer la configuration du mail système ?',
@@ -192,17 +200,17 @@ export const ad = defineStrings('admin.strings.ad', {
 
   backup: {
     confirmTitle: 'Confirmer votre identité',
-    confirmedUntil: (time: string) => `Identité confirmée jusqu'à ${time}.`,
     password: 'Mot de passe',
     totp: 'Code de double authentification',
     confirm: 'Confirmer',
     totpSetup:
-      "L'instance exige la double authentification et vous ne l'avez pas encore activée. Activez-la dans Réglages, Sécurité, puis revenez ici.",
+      "L'instance exige la double authentification et vous ne l'avez pas encore activée. Activez-la dans Réglages, Sécurité et données, puis revenez ici.",
     oidc: "Votre compte n'a pas de mot de passe (ou la connexion par mot de passe est coupée) : une sauvegarde ou une restauration n'est pas possible depuis ce compte.",
-    needConfirm: "Confirmez d'abord votre identité.",
 
-    exportTitle: 'Télécharger une sauvegarde',
-    exportInfo: 'Le courrier n’est pas inclus.',
+    exportTitle: 'Télécharger',
+    exportRow: 'Sauvegarde des réglages',
+    exportStart: 'Télécharger',
+    exportInfo: 'Les mails n’y sont pas.',
     secrets: 'Inclure mots de passe et clés',
     secretsHint: 'Sans eux, chaque mot de passe mail sera à ressaisir après la restauration.',
     passphrase: 'Phrase secrète',
@@ -220,7 +228,9 @@ export const ad = defineStrings('admin.strings.ad', {
     withSecrets: 'Avec secrets',
     withoutSecrets: 'Sans secrets',
 
-    restoreTitle: 'Restaurer une sauvegarde',
+    restoreTitle: 'Restaurer',
+    restoreRow: 'Depuis un fichier',
+    restoreStart: 'Choisir un fichier',
     restoreInfo: 'Remplace tout ce qui est sur ce serveur.',
     file: 'Fichier de sauvegarde',
     restorePassphrase: 'Phrase secrète de la sauvegarde',
@@ -341,7 +351,7 @@ export const ad = defineStrings('admin.strings.ad', {
 
   ai: {
     title: 'Assistant IA',
-    environmentNote: 'Lu dans la configuration du serveur, jusqu’au premier changement fait ici.',
+    environmentNote: 'Lu dans la configuration du serveur',
     missingProvider: 'Aucun fournisseur',
     missingAddress: 'Adresse manquante',
     missingModel: 'Modèle manquant',

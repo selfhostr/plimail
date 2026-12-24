@@ -6,5 +6,5 @@ export const p: Shape<typeof fr> = {
   reload: 'Ricarica',
   hideContentRow: 'Nascondi mittente e oggetto',
   badgeRow: 'Badge sull’icona dell’app',
-  tabBadgeRow: 'Badge della scheda',
+  tabBadgeRow: 'Badge sulla scheda del browser',
 };

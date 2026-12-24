@@ -10,6 +10,7 @@ export const ad: Shape<typeof fr> = {
 
   users: {
     list: 'Benutzer',
+    columns: ['Name', 'Adresse', 'Rolle', 'Zuletzt gesehen', 'Zwei-Faktor-Authentifizierung'],
     search: (n: number | null) => (n ? `${n} Benutzer durchsuchen` : 'Benutzer suchen'),
     create: 'Benutzer erstellen',
     invite: 'Einladen',
@@ -17,11 +18,15 @@ export const ad: Shape<typeof fr> = {
     none: 'Kein Benutzer entspricht dieser Suche.',
     you: 'Sie',
     admin: 'Administrator',
+    member: 'Mitglied',
     disabled: 'Deaktiviert',
     active: 'Aktiv',
     totp: 'Zwei-Faktor-Authentifizierung',
+    totpOn: 'Ein',
+    totpOff: 'Fehlt',
     noTotp: 'Ohne Zwei-Faktor-Authentifizierung',
     lastSeen: (when: string | null) => (when ? `Zuletzt gesehen ${when}` : 'Nie angemeldet'),
+    never: 'Nie',
     created: (when: string) => `Erstellt ${when}`,
     actions: (name: string) => `Aktionen für ${name}`,
     makeAdmin: 'Zum Administrator machen',
@@ -102,10 +107,11 @@ export const ad: Shape<typeof fr> = {
   },
 
   signup: {
-    mode: 'Wer ein Konto erstellen kann',
+    mode: 'Kontoerstellung',
+    accounts: 'Neue Konten',
     modes: { open: 'Alle', invite: 'Auf Einladung', closed: 'Niemand' },
     saved: 'Gespeichert.',
-    newInvite: 'Neue Einladung',
+    newInvite: 'Einladen',
     pending: 'Ausstehende Einladungen',
     history: 'Verwendet oder abgelaufen',
     noPending: 'Keine ausstehenden Einladungen.',
@@ -150,6 +156,8 @@ export const ad: Shape<typeof fr> = {
 
   email: {
     title: 'Versandkonto',
+    sender: 'Absender',
+    trial: 'Test',
     host: 'SMTP-Server',
     port: 'Port',
     portHint: '465: TLS. Jeder andere Port: STARTTLS.',
@@ -168,7 +176,7 @@ export const ad: Shape<typeof fr> = {
     passAgain: 'Geben Sie das Passwort erneut ein: Server, Port oder Benutzer haben sich geändert.',
     fromName: 'Name des Absenders',
     fromEmail: 'Adresse des Absenders',
-    fromEmailHint: 'Standardmässig der Benutzername.',
+    fromEmailHint: 'Der Benutzername',
     save: 'Speichern',
     saved: 'Einstellungen gespeichert.',
     testOk: 'Verbindung zum SMTP-Server hergestellt: Zugangsdaten akzeptiert. Keine E-Mail gesendet.',
@@ -179,7 +187,7 @@ export const ad: Shape<typeof fr> = {
       'dieser Server bietet keine verschlüsselte Verbindung (STARTTLS) an, daher wird nichts gesendet.',
     noStarttlsOut:
       'Wählen Sie einen Server mit Verschlüsselung (Port 587 oder 465) oder aktivieren Sie unten „Mailserver ohne Verschlüsselung akzeptieren“ (nur für einen Server in Ihrem eigenen Netz).',
-    notConfigured: 'Einladungen und Passwort-Zurücksetzungen werden nicht gesendet.',
+    notConfigured: 'Einladungen werden nicht gesendet.',
     remove: 'Konfiguration entfernen',
     removeConfirm: {
       title: 'Konfiguration der System-E-Mail entfernen?',
@@ -193,17 +201,17 @@ export const ad: Shape<typeof fr> = {
 
   backup: {
     confirmTitle: 'Identität bestätigen',
-    confirmedUntil: (time: string) => `Identität bestätigt bis ${time}.`,
     password: 'Passwort',
     totp: 'Code der Zwei-Faktor-Authentifizierung',
     confirm: 'Bestätigen',
     totpSetup:
-      'Die Instanz verlangt die Zwei-Faktor-Authentifizierung und Sie haben sie noch nicht aktiviert. Aktivieren Sie sie unter Einstellungen, Sicherheit, und kehren Sie dann hierher zurück.',
+      'Die Instanz verlangt die Zwei-Faktor-Authentifizierung und Sie haben sie noch nicht aktiviert. Aktivieren Sie sie unter Einstellungen, Sicherheit und Daten, und kehren Sie dann hierher zurück.',
     oidc: 'Ihr Konto hat kein Passwort (oder die Anmeldung per Passwort ist deaktiviert): Ein Backup oder eine Wiederherstellung ist mit diesem Konto nicht möglich.',
-    needConfirm: 'Bestätigen Sie zuerst Ihre Identität.',
 
-    exportTitle: 'Backup herunterladen',
-    exportInfo: 'E-Mails sind nicht enthalten.',
+    exportTitle: 'Herunterladen',
+    exportRow: 'Backup der Einstellungen',
+    exportStart: 'Herunterladen',
+    exportInfo: 'Ohne E-Mails.',
     secrets: 'Passwörter und Schlüssel einschliessen',
     secretsHint: 'Ohne sie muss jedes E-Mail-Passwort nach der Wiederherstellung neu eingegeben werden.',
     passphrase: 'Passphrase',
@@ -221,7 +229,9 @@ export const ad: Shape<typeof fr> = {
     withSecrets: 'Mit Geheimnissen',
     withoutSecrets: 'Ohne Geheimnisse',
 
-    restoreTitle: 'Backup wiederherstellen',
+    restoreTitle: 'Wiederherstellen',
+    restoreRow: 'Aus einer Datei',
+    restoreStart: 'Datei wählen',
     restoreInfo: 'Ersetzt alles auf diesem Server.',
     file: 'Backup-Datei',
     restorePassphrase: 'Passphrase des Backups',
@@ -342,7 +352,7 @@ export const ad: Shape<typeof fr> = {
 
   ai: {
     title: 'KI-Assistent',
-    environmentNote: 'Aus der Serverkonfiguration gelesen, bis hier etwas geändert wird.',
+    environmentNote: 'Aus der Serverkonfiguration',
     missingProvider: 'Kein Anbieter',
     missingAddress: 'Adresse fehlt',
     missingModel: 'Modell fehlt',

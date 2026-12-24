@@ -11,6 +11,7 @@ import {
   notificationsMock,
   resetNotificationsMocks,
 } from '../../mocks/settings/notifications.ts';
+import { openManaged } from '../../test/dialogs.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 import { pushChoice, setPushChoice } from './browserPush.ts';
 import { browserPushEnv, type PushEnv, type PushSub, setPushEnv } from './pushEnv.ts';
@@ -93,7 +94,7 @@ describe('settings notifications, this browser', () => {
     await renderApp('/settings/notifications');
     expect(await screen.findByText('Non activées')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Activer' }));
-    expect(await screen.findByText('Activées')).toBeTruthy();
+    expect(await screen.findByText('Autorisées')).toBeTruthy();
     expect(state.keys).toEqual(['BHVhcGlkLXRlc3Qta2V5']);
     expect(notificationsMock.subscribes).toEqual([sub]);
     expect(screen.getByRole('button', { name: 'Désactiver' })).toBeTruthy();
@@ -166,7 +167,7 @@ describe('settings notifications, this browser', () => {
     fakeEnv({ permission: 'granted', sub });
     notificationsMock.known.push(sub.endpoint);
     await renderApp('/settings/notifications');
-    expect(await screen.findByText('Activées')).toBeTruthy();
+    expect(await screen.findByText('Autorisées')).toBeTruthy();
     // Then registered as any other one: waited for, or it would end in the next test.
     await waitFor(() => expect(notificationsMock.subscribes).toContainEqual(sub));
     expect(notificationsMock.subscribes[0]).toEqual({ ...sub, renew: true });
@@ -213,6 +214,7 @@ describe('settings notifications, sound', () => {
     expect(select).toHaveProperty('value', 'tritone');
     await user.selectOptions(select, 'marimba');
     await waitFor(() => expect(preferencePatches).toContainEqual({ notificationSound: 'marimba' }));
+    await openManaged(user, 'Sons', 'Régler');
     const slider = screen.getByRole('slider', { name: 'Volume' });
     fireEvent.change(slider, { target: { value: '40' } });
     fireEvent.keyUp(slider);
@@ -229,9 +231,12 @@ describe('settings notifications, sound', () => {
     const select = screen.getByRole('combobox', { name: 'Son d’un nouveau mail' });
     // None, then the five.
     expect(within(select).getAllByRole('option')).toHaveLength(6);
-    expect(screen.getByRole('button', { name: /Écouter/ })).toBeTruthy();
+    const tune = await openManaged(user, 'Sons', 'Régler');
+    expect(within(tune).getByRole('button', { name: /Écouter/ })).toHaveProperty('disabled', false);
+    await user.click(within(tune).getByRole('button', { name: 'Fermer' }));
     await user.click(toggle);
     await waitFor(() => expect(preferencePatches).toContainEqual({ soundsEnabled: false }));
+    await openManaged(user, 'Sons', 'Régler');
     expect((screen.getByRole('button', { name: /Écouter/ }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
@@ -295,7 +300,7 @@ describe('settings notifications, rules', () => {
   it('adds an important sender once it is an address, and removes it', async () => {
     const user = userEvent.setup();
     await renderApp('/settings/notifications');
-    const group = await screen.findByRole('region', { name: 'Toujours me prévenir pour' });
+    const group = await openManaged(user, 'Toujours me prévenir pour');
     const field = within(group).getByRole('textbox', { name: 'Adresse' });
     await user.type(field, 'pas une adresse');
     await user.click(within(group).getByRole('button', { name: 'Ajouter' }));
@@ -312,9 +317,10 @@ describe('settings notifications, rules', () => {
   it('sets quiet hours in the browser zone, with their days', async () => {
     const user = userEvent.setup();
     await renderApp('/settings/notifications');
-    const group = await screen.findByRole('region', { name: 'Heures calmes' });
-    expect(within(group).queryByRole('combobox', { name: 'De' })).toBeNull();
-    await user.click(within(group).getByRole('switch', { name: 'Heures calmes' }));
+    const toggle = await screen.findByRole('switch', { name: 'Heures calmes' });
+    expect(screen.queryByRole('button', { name: 'Modifier : Heures calmes' })).toBeNull();
+    await waitFor(() => expect(toggle).toHaveProperty('disabled', false));
+    await user.click(toggle);
     await waitFor(() =>
       expect(preferencePatches[0]).toEqual({
         quietHours: {
@@ -326,7 +332,9 @@ describe('settings notifications, rules', () => {
         },
       }),
     );
-    await user.selectOptions(await within(group).findByRole('combobox', { name: 'De' }), '23:30');
+    expect(await screen.findByText('De 22:00 à 07:00')).toBeTruthy();
+    const group = await openManaged(user, 'Heures calmes', 'Modifier');
+    await user.selectOptions(within(group).getByRole('combobox', { name: 'De' }), '23:30');
     await waitFor(() => expect(preferencePatches.at(-1)).toMatchObject({ quietHours: { start: '23:30' } }));
     await user.click(within(group).getByRole('checkbox', { name: 'Dimanche' }));
     await waitFor(() =>
@@ -343,6 +351,8 @@ describe('settings notifications, rules', () => {
       ),
     );
     await renderApp('/settings/notifications');
+    expect(await screen.findByText('1 conversation')).toBeTruthy();
+    await openManaged(user, 'Conversations muettes');
     const list = await screen.findByRole('list', { name: 'Conversations muettes' });
     await user.click(
       within(list).getByRole('button', { name: 'Réactiver les notifications de « Point hebdo »' }),

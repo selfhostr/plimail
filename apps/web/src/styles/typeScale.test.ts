@@ -15,6 +15,8 @@ const GLYPHS: Record<string, string[]> = {
   'screens/auth/Auth.module.css': ['28px', '26px', '26px', '32px'],
   'screens/auth/LockScreen.module.css': ['28px'],
   'screens/contacts/Detail.module.css': ['24px'],
+  // The title of a page of the settings, a step above that of a mail, and it follows Taille du texte.
+  'settings/SettingsPage.module.css': ['calc(var(--fs-xl) + 4px)'],
   // The code to type at Microsoft, read from across a desk.
   'settings/accounts/Accounts.module.css': ['28px'],
   'screens/mail/ReadingPane.module.css': ['16px'],

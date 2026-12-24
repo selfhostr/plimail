@@ -39,10 +39,10 @@ export function EventsGroup() {
         <Empty>{t.empty}</Empty>
       ) : (
         <>
-          <List label={t.listLabel}>
+          <List label={t.listLabel} columns="minmax(240px, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) auto">
             {events.map((e) => (
               <li key={e.id}>
-                <Row label={label(e)} hint={[e.ip, ago(e.at)].filter(Boolean).join(' · ')}>
+                <Row label={label(e)} cells={[e.ip, ago(e.at)]}>
                   {!e.success && <Status tone="warn">{t.failed}</Status>}
                 </Row>
               </li>

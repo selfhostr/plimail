@@ -5,6 +5,7 @@ export const pgp: Shape<typeof fr> = {
   title: 'PGP',
   settings: {
     ownTitle: 'My encryption keys (PGP)',
+    row: 'Mail encryption (PGP)',
     ownInfo: 'Without their passphrase nobody can read your encrypted mail, not even you.',
     ownList: 'My PGP keys',
     ownEmpty: 'No keys. Import one or generate a pair.',
@@ -120,7 +121,8 @@ export const pgp: Shape<typeof fr> = {
     password: 'Your account password',
     submit: 'Create the key and continue',
     wrong: 'Wrong password.',
-    noPassword: 'Your account has no password: create your key in Settings, Security, with a passphrase.',
+    noPassword:
+      'Your account has no password: create your key in Settings, Security and data, with a passphrase.',
     tooMany: 'Too many attempts. Try again in a moment.',
     error: 'The key couldn’t be created. The message wasn’t sent.',
     cancelled: 'The key wasn’t created: the message wasn’t sent.',
@@ -137,9 +139,9 @@ export const pgp: Shape<typeof fr> = {
     closeLoses: 'A message to be encrypted isn’t saved anywhere: once closed, it is lost.',
     copyNotDeleted: 'The copy already saved in Drafts couldn’t be deleted. It will be when you send.',
     notScheduled: 'A signed or encrypted message can’t be scheduled: send it now.',
-    noOwnKey: 'No PGP key for this address. Add one in Settings, Security.',
+    noOwnKey: 'No PGP key for this address. Add one in Settings, Security and data.',
     needKeys: (emails: string[]) =>
-      `No public key for ${emails.join(', ')}. Import them in Settings, Security.`,
+      `No public key for ${emails.join(', ')}. Import them in Settings, Security and data.`,
     checking: 'Looking up keys…',
     lookupFailed: 'Couldn’t look up keys. Try again in a moment.',
     forwarded:

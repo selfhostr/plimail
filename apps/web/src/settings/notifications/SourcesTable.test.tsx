@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { resetChat } from '../../mocks/chat.ts';
 import { preferencePatches, resetPreferences } from '../../mocks/handlers.ts';
 import { server } from '../../mocks/server.ts';
-import { calendarHandlers } from '../../mocks/settings/calendar.ts';
+import { calendarHandlers, calendarMock, resetCalendarMocks } from '../../mocks/settings/calendar.ts';
 import { conversationsKey } from '../../screens/chat/api.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 import { choiceOf, placesOf } from './SourcesTable.tsx';
@@ -61,12 +61,40 @@ describe('the notification table', () => {
     expect(checked(phone)).toBe(true);
   });
 
-  it('has one switch for the reminders of a calendar account', async () => {
+  it('turns the reminders of a calendar account off everywhere: both switches show the one setting', async () => {
     server.use(...calendarHandlers);
+    resetCalendarMocks();
+    const user = userEvent.setup();
     await renderApp('/settings/notifications');
-    expect(await screen.findByRole('switch', { name: 'Rappels de Radicale' })).toBeTruthy();
-    // Theirs are the computer and the phone together: no switch for one of them.
-    expect(screen.queryByRole('switch', { name: /Radicale : / })).toBeNull();
+    const [computer, phone] = [
+      'Notifications de Rappels de Radicale : Ordinateur',
+      'Notifications de Rappels de Radicale : Téléphone',
+    ] as const;
+    await user.click(await screen.findByRole('switch', { name: phone }));
+    await waitFor(() =>
+      expect(calendarMock.accountPatches).toEqual([{ id: expect.any(String), reminders: false }]),
+    );
+    await waitFor(() => expect([checked(computer), checked(phone)]).toEqual([false, false]));
+    // The other account keeps its own.
+    expect(checked('Notifications de Rappels de Nextcloud : Ordinateur')).toBe(true);
+  });
+
+  it('turns the reminders of one calendar off and on, under its account', async () => {
+    server.use(...calendarHandlers);
+    resetCalendarMocks();
+    const user = userEvent.setup();
+    await renderApp('/settings/notifications');
+    const name = 'Notifications de Rappels de Travail : Ordinateur';
+    const unfold = await screen.findByRole('button', { name: 'Rappels de chaque agenda de Radicale' });
+    expect(screen.queryByRole('switch', { name })).toBeNull();
+    await user.click(unfold);
+    await user.click(await screen.findByRole('switch', { name }));
+    await waitFor(() =>
+      expect(calendarMock.patches).toEqual([{ id: expect.any(String), patch: { reminders: false } }]),
+    );
+    await waitFor(() => expect(checked(name)).toBe(false));
+    await user.click(screen.getByRole('switch', { name }));
+    await waitFor(() => expect(calendarMock.patches[1]?.patch).toEqual({ reminders: true }));
   });
 
   it('sets the default of the whole chat', async () => {
@@ -89,6 +117,6 @@ describe('the notification table', () => {
     await renderApp('/settings/notifications');
     await screen.findByRole('switch', { name: 'Pastille sur l’icône de l’app' });
     await waitFor(() => expect(checked('Pastille sur l’icône de l’app')).toBe(true));
-    expect(checked('Pastille de l’onglet')).toBe(true);
+    expect(checked('Pastille sur l’onglet du navigateur')).toBe(true);
   });
 });

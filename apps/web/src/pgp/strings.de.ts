@@ -5,6 +5,7 @@ export const pgp: Shape<typeof fr> = {
   title: 'PGP',
   settings: {
     ownTitle: 'Meine Schlüssel (PGP)',
+    row: 'E-Mail-Verschlüsselung (PGP)',
     ownInfo: 'Ohne ihre Passphrase kann niemand Ihre verschlüsselten E-Mails lesen, auch Sie nicht.',
     ownList: 'Meine PGP-Schlüssel',
     ownEmpty: 'Keine Schlüssel. Importieren Sie einen oder erzeugen Sie ein Schlüsselpaar.',
@@ -123,7 +124,7 @@ export const pgp: Shape<typeof fr> = {
     submit: 'Schlüssel erstellen und fortfahren',
     wrong: 'Falsches Passwort.',
     noPassword:
-      'Ihr Konto hat kein Passwort: Erstellen Sie Ihren Schlüssel unter Einstellungen, Sicherheit, mit einer Passphrase.',
+      'Ihr Konto hat kein Passwort: Erstellen Sie Ihren Schlüssel unter Einstellungen, Sicherheit und Daten, mit einer Passphrase.',
     tooMany: 'Zu viele Versuche. Versuchen Sie es gleich noch einmal.',
     error: 'Der Schlüssel konnte nicht erstellt werden. Die Nachricht wurde nicht gesendet.',
     cancelled: 'Der Schlüssel wurde nicht erstellt: Die Nachricht wurde nicht gesendet.',
@@ -144,9 +145,10 @@ export const pgp: Shape<typeof fr> = {
       'Die bereits in den Entwürfen gespeicherte Kopie konnte nicht gelöscht werden. Sie wird beim Senden gelöscht.',
     notScheduled:
       'Eine signierte oder verschlüsselte Nachricht kann nicht geplant werden: Senden Sie sie jetzt.',
-    noOwnKey: 'Kein PGP-Schlüssel für diese Adresse. Fügen Sie unter Einstellungen, Sicherheit, einen hinzu.',
+    noOwnKey:
+      'Kein PGP-Schlüssel für diese Adresse. Fügen Sie unter Einstellungen, Sicherheit und Daten, einen hinzu.',
     needKeys: (emails: string[]) =>
-      `Kein öffentlicher Schlüssel für ${emails.join(', ')}. Importieren Sie sie unter Einstellungen, Sicherheit.`,
+      `Kein öffentlicher Schlüssel für ${emails.join(', ')}. Importieren Sie sie unter Einstellungen, Sicherheit und Daten.`,
     checking: 'Schlüssel werden gesucht…',
     lookupFailed: 'Die Schlüsselsuche ist fehlgeschlagen. Versuchen Sie es gleich noch einmal.',
     forwarded:

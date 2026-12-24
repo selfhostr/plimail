@@ -24,8 +24,14 @@ async function open() {
   const user = userEvent.setup();
   await renderApp('/settings/admin/backup');
   await screen.findByRole('heading', { level: 1, name: 'Sauvegarde' });
-  await screen.findByRole('region', { name: 'Confirmer votre identité' });
+  await screen.findByRole('region', { name: 'Télécharger' });
   return user;
+}
+
+/** The first of the two actions asks who is there, in a dialog. */
+async function askWho(user: ReturnType<typeof userEvent.setup>, action = 'Télécharger') {
+  await user.click(screen.getByRole('button', { name: action }));
+  return within(await screen.findByRole('dialog', { name: 'Confirmer votre identité' }));
 }
 
 const archive = () =>
@@ -34,24 +40,28 @@ const archive = () =>
 describe('admin: backup, confirmation', () => {
   it('locks the download and the restore until the admin confirms their password', async () => {
     const user = await open();
-    expect(screen.getAllByText("Confirmez d'abord votre identité.")).toHaveLength(2);
-    expect(screen.queryByRole('button', { name: 'Préparer la sauvegarde' })).toBeNull();
-    await user.type(screen.getByLabelText('Mot de passe'), 'nope');
-    await user.click(screen.getByRole('button', { name: 'Confirmer' }));
-    expect(await screen.findByText('Mot de passe incorrect.')).toBeTruthy();
-    await user.clear(screen.getByLabelText('Mot de passe'));
-    await user.type(screen.getByLabelText('Mot de passe'), SECRET);
-    await user.click(screen.getByRole('button', { name: 'Confirmer' }));
+    expect(screen.queryByLabelText('Phrase secrète')).toBeNull();
+    expect(screen.queryByLabelText('Fichier de sauvegarde')).toBeNull();
+    const who = await askWho(user, 'Choisir un fichier');
+    await user.type(who.getByLabelText('Mot de passe'), 'nope');
+    await user.click(who.getByRole('button', { name: 'Confirmer' }));
+    expect(await who.findByText('Mot de passe incorrect.')).toBeTruthy();
+    await user.clear(who.getByLabelText('Mot de passe'));
+    await user.type(who.getByLabelText('Mot de passe'), SECRET);
+    await user.click(who.getByRole('button', { name: 'Confirmer' }));
+    // Both forms open at once.
     expect(await screen.findByRole('button', { name: 'Préparer la sauvegarde' })).toBeTruthy();
-    expect(screen.getByText(/Identité confirmée jusqu'à/)).toBeTruthy();
+    expect(screen.getByLabelText('Fichier de sauvegarde')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('asks for the two-factor code when the admin has one', async () => {
     adminMock.reauth = 'totp';
     adminMock.reauthSecret = '123456';
     const user = await open();
-    await user.type(screen.getByLabelText('Code de double authentification'), '123456');
-    await user.click(screen.getByRole('button', { name: 'Confirmer' }));
+    const who = await askWho(user);
+    await user.type(who.getByLabelText('Code de double authentification'), '123456');
+    await user.click(who.getByRole('button', { name: 'Confirmer' }));
     expect(await screen.findByRole('button', { name: 'Préparer la sauvegarde' })).toBeTruthy();
   });
 
@@ -67,7 +77,8 @@ describe('admin: backup, confirmation', () => {
     adminMock.reauth = 'oidc';
     await open();
     expect(screen.getByText(/n'a pas de mot de passe/)).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Confirmer' })).toBeNull();
+    for (const name of ['Télécharger', 'Choisir un fichier'])
+      expect(screen.getByRole('button', { name })).toHaveProperty('disabled', true);
   });
 });
 

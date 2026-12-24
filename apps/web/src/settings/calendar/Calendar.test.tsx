@@ -4,7 +4,6 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { preferencePatches, resetPreferences } from '../../mocks/handlers.ts';
 import { server } from '../../mocks/server.ts';
 import { calendarHandlers, calendarMock, resetCalendarMocks } from '../../mocks/settings/calendar.ts';
-import { browserNotifyEnv, setNotifyEnv } from '../../screens/calendar/reminderNotify.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 
 // This section's mock server answers before the app-wide one (which other screens share).
@@ -21,7 +20,7 @@ describe('settings calendar', () => {
     const radicale = await screen.findByRole('list', { name: 'Agendas de Radicale' });
     expect(within(radicale).getByText('Travail')).toBeTruthy();
     const nextcloud = screen.getByRole('list', { name: 'Agendas de Nextcloud' });
-    expect(within(nextcloud).getByText('Lecture seule')).toBeTruthy();
+    expect(within(nextcloud).getByText('Nextcloud · Lecture seule')).toBeTruthy();
   });
 
   it('hides a calendar with its switch', async () => {
@@ -38,50 +37,12 @@ describe('settings calendar', () => {
     );
   });
 
-  it('switches the reminders of one calendar off and on, from its menu', async () => {
+  it('leaves the reminders to Notifications', async () => {
     const user = userEvent.setup();
     await renderApp('/settings/calendar');
     await user.click(await screen.findByRole('button', { name: "Plus d'actions : Travail" }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Couper les rappels' }));
-    await waitFor(() =>
-      expect(calendarMock.patches).toEqual([{ id: expect.any(String), patch: { reminders: false } }]),
-    );
-    // The other calendars are not touched, and the visibility switch is a separate one.
-    await user.click(await screen.findByRole('button', { name: "Plus d'actions : Travail" }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Activer les rappels' }));
-    await waitFor(() => expect(calendarMock.patches[1]?.patch).toEqual({ reminders: true }));
-    expect(screen.getByRole('switch', { name: 'Afficher Travail' })).toHaveProperty('checked', true);
-  });
-
-  it('switches the reminders of a whole account, and shows its calendars as off', async () => {
-    const user = userEvent.setup();
-    await renderApp('/settings/calendar');
-    await user.click(await screen.findByRole('switch', { name: 'Rappels de Radicale' }));
-    await waitFor(() =>
-      expect(calendarMock.accountPatches).toEqual([{ id: expect.any(String), reminders: false }]),
-    );
-    await waitFor(() => expect(screen.getAllByText('Rappels coupés pour ce compte')).toHaveLength(2));
-    // The other account keeps its own reminders.
-    expect(screen.getAllByText('Rappels activés').length).toBeGreaterThan(0);
-    await user.click(screen.getByRole('switch', { name: 'Rappels de Radicale' }));
-    await waitFor(() => expect(screen.queryAllByText('Rappels coupés pour ce compte')).toHaveLength(0));
-  });
-
-  it('has no reminders switch on a calendar that is not from a CalDAV account', async () => {
-    calendarMock.calendars.push({
-      ...(calendarMock.calendars[2] as (typeof calendarMock.calendars)[number]),
-      id: '00000000-0000-4000-8000-000000005999',
-      accountId: '00000000-0000-4000-8000-000000004999',
-      accountName: 'Feed',
-      name: 'Holidays',
-      serverName: 'Holidays',
-      reminders: undefined,
-      accountReminders: undefined,
-    });
-    await renderApp('/settings/calendar');
-    await screen.findByRole('list', { name: 'Agendas de Feed' });
-    expect(screen.queryByRole('switch', { name: 'Rappels de Holidays' })).toBeNull();
-    expect(screen.queryByRole('switch', { name: 'Rappels de Feed' })).toBeNull();
+    await screen.findByRole('menuitem', { name: 'Modifier' });
+    expect(screen.queryByRole('menuitem', { name: /rappels/ })).toBeNull();
   });
 
   it('renames a calendar', async () => {
@@ -131,32 +92,31 @@ describe('settings calendar', () => {
     await waitFor(() => expect(preferencePatches[1]).toEqual({ workingHours: { start: 9, end: 17 } }));
   });
 
-  it('turns the « À venir » tile of the mail sidebar off, on by default', async () => {
+  it('chooses what « À venir » shows in the mail: every calendar, one of them, or nothing', async () => {
     const user = userEvent.setup();
     await renderApp('/settings/calendar');
-    const toggle = await screen.findByRole('switch', { name: 'Afficher « À venir » dans le Courrier' });
-    expect((toggle as HTMLInputElement).checked).toBe(true);
-    await user.click(toggle);
-    await waitFor(() => expect(preferencePatches).toEqual([{ upcomingEnabled: false }]));
-  });
-
-  it('chooses the calendar that feeds « À venir », « Tous » writing an empty id', async () => {
-    const user = userEvent.setup();
-    await renderApp('/settings/calendar');
-    const select = await screen.findByRole('combobox', { name: 'Agendas dans « À venir »' });
-    expect(within(select).getAllByRole('option')[0]?.textContent).toBe('Tous les agendas');
-    const first = within(select).getAllByRole('option')[1] as HTMLOptionElement;
+    const select = await screen.findByRole('combobox', { name: '« À venir » dans le Courrier' });
+    const options = within(select).getAllByRole('option') as HTMLOptionElement[];
+    expect([options[0]?.textContent, options.at(-1)?.textContent]).toEqual(['Tous les agendas', 'Masqué']);
+    const first = options[1] as HTMLOptionElement;
     await user.selectOptions(select, first.value);
+    await user.selectOptions(select, 'Masqué');
+    expect((select as HTMLSelectElement).selectedOptions[0]?.textContent).toBe('Masqué');
     await user.selectOptions(select, '');
     await waitFor(() =>
-      expect(preferencePatches).toEqual([{ upcomingCalendarId: first.value }, { upcomingCalendarId: '' }]),
+      expect(preferencePatches).toEqual([
+        { upcomingEnabled: true, upcomingCalendarId: first.value },
+        // Hidden, it keeps the calendar it showed.
+        { upcomingEnabled: false },
+        { upcomingEnabled: true, upcomingCalendarId: '' },
+      ]),
     );
   });
 
   it('writes the default calendar to the preferences, and an empty one for « le dernier utilisé »', async () => {
     const user = userEvent.setup();
     await renderApp('/settings/calendar');
-    const select = await screen.findByRole('combobox', { name: 'Agenda des nouveaux événements' });
+    const select = await screen.findByRole('combobox', { name: 'Agenda' });
     const first = within(select).getAllByRole('option')[1] as HTMLOptionElement;
     await user.selectOptions(select, first.value);
     await user.selectOptions(select, '');
@@ -181,7 +141,7 @@ describe('settings calendar', () => {
   it('writes the default reminder of every event, an hour until chosen, « Aucun » turning it off', async () => {
     const user = userEvent.setup();
     await renderApp('/settings/calendar');
-    const select = await screen.findByRole('combobox', { name: 'Ajouter un rappel à chaque événement' });
+    const select = await screen.findByRole('combobox', { name: 'Ajouter un rappel' });
     expect((select as HTMLSelectElement).value).toBe('60');
     expect(
       within(select)
@@ -202,29 +162,5 @@ describe('settings calendar', () => {
     await waitFor(() =>
       expect(preferencePatches).toEqual([{ eventReminderMinutes: 15 }, { eventReminderMinutes: 0 }]),
     );
-  });
-
-  it('asks the browser for desktop notifications on a click, and says when it blocks them', async () => {
-    const user = userEvent.setup();
-    let permission: NotificationPermission = 'default';
-    setNotifyEnv({
-      ...browserNotifyEnv,
-      supported: () => true,
-      permission: () => permission,
-      requestPermission: async () => {
-        permission = 'denied';
-        return permission;
-      },
-    });
-    try {
-      await renderApp('/settings/calendar');
-      expect(await screen.findByText('Pas encore autorisées')).toBeTruthy();
-      await user.click(screen.getByRole('button', { name: 'Autoriser' }));
-      expect(await screen.findByText('Bloquées par le navigateur')).toBeTruthy();
-      expect(screen.getByText(/Autorisez-les dans les réglages du site/)).toBeTruthy();
-      expect(screen.queryByRole('button', { name: 'Autoriser' })).toBeNull();
-    } finally {
-      setNotifyEnv(browserNotifyEnv);
-    }
   });
 });

@@ -8,6 +8,7 @@ import { listAccounts, syncedFolderCalls } from '../mocks/onboardingMock.ts';
 import { server } from '../mocks/server.ts';
 import { accountCalls, oauthOffered } from '../mocks/settings/accounts.ts';
 import { navigation } from '../settings/accounts/oauthParams.ts';
+import { settingsPage } from '../test/dialogs.ts';
 import { renderApp } from '../test/renderApp.tsx';
 
 beforeEach(() => {
@@ -222,7 +223,7 @@ describe('first run', () => {
       await user.click(screen.getByRole('button', { name: 'Retour' }));
       await user.click(await screen.findByRole('button', { name: 'Continuer' }));
       await user.click(await screen.findByRole('button', { name: 'Activer Microsoft 365' }));
-      expect(await screen.findByRole('dialog', { name: 'Services et clés' })).toBeTruthy();
+      expect(await settingsPage('Services et clés')).toBeTruthy();
     });
   });
 

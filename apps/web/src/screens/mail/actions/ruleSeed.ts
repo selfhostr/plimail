@@ -15,6 +15,10 @@ export function setRuleSeed(next: RuleSeed) {
   seed = next;
 }
 
+export function hasRuleSeed(): boolean {
+  return seed !== null;
+}
+
 /** The pending seed, once: a second call, or a reload, finds none. */
 export function takeRuleSeed(): RuleSeed | null {
   const taken = seed;

@@ -1,3 +1,4 @@
+import { IconChevronDown } from '@plimail/ui';
 import { type ReactNode, useId } from 'react';
 import s from './Fields.module.css';
 import { Row as KitRow } from './kit/Kit.tsx';
@@ -63,21 +64,24 @@ export function Select<V extends string | number>({
   'aria-describedby'?: string | undefined;
 }) {
   return (
-    <select
-      {...aria}
-      className={s.sel}
-      value={String(value)}
-      onChange={(e) => {
-        const picked = options.find((o) => String(o.value) === e.target.value);
-        if (picked) onChange(picked.value);
-      }}
-    >
-      {options.map((o) => (
-        <option key={o.value} value={String(o.value)}>
-          {o.label}
-        </option>
-      ))}
-    </select>
+    <span className={s.box}>
+      <select
+        {...aria}
+        className={s.sel}
+        value={String(value)}
+        onChange={(e) => {
+          const picked = options.find((o) => String(o.value) === e.target.value);
+          if (picked) onChange(picked.value);
+        }}
+      >
+        {options.map((o) => (
+          <option key={o.value} value={String(o.value)}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+      <IconChevronDown width={14} height={14} aria-hidden="true" />
+    </span>
   );
 }
 

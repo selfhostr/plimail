@@ -39,7 +39,6 @@ export const ContactsNav = lazyRouteComponent(
 );
 export const ChatPage = lazyRouteComponent(() => import('../screens/chat/ChatPage.tsx'), 'ChatPage');
 export const CallDock = lazyRouteComponent(() => import('../rooms/CallDock.tsx'), 'CallDock');
-export const SettingsDock = lazyRouteComponent(() => import('../rooms/CallDock.tsx'), 'SettingsDock');
 export const ChatNav = lazyRouteComponent(() => import('../screens/chat/ChatNav.tsx'), 'ChatNav');
 export const SettingsPage = lazyRouteComponent(() => import('../settings/SettingsPage.tsx'), 'SettingsPage');
 export const AdminPage = lazyRouteComponent(() => import('../admin/AdminPage.tsx'), 'AdminPage');

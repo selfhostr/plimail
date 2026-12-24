@@ -30,8 +30,7 @@ import { useAssistantDock, useDockKeys } from '../screens/ai/dock.ts';
 import { ComposeLayer } from '../screens/compose/ComposeLayer.tsx';
 import { hasOAuthParams } from '../settings/accounts/oauthParams.ts';
 import { useAppearance } from '../settings/appearance.ts';
-import { Backdrop } from '../settings/Backdrop.tsx';
-import { backgroundView, isSettingsPath, rememberView } from '../settings/background.ts';
+import { backgroundView, followFocus, isSettingsPath, rememberView } from '../settings/background.ts';
 import { useCalendarView } from '../settings/calendar/calendarPrefs.ts';
 import { usePreferencesQuery } from '../settings/prefs.ts';
 import { AccountIssues } from '../status/AccountIssues.tsx';
@@ -107,9 +106,11 @@ export function Shell() {
     return () => clearTimeout(timer);
   }, [gliding]);
   const location = useRouterState({ select: (st) => st.location });
-  // The settings are a window over a view: the column and the page behind are those of the view they opened over.
+  // The settings take the place of the column and of the page. The column of the view they opened from is only put out
+  // of sight, so that it is as it was on the way back.
   const settingsOpen = isSettingsPath(location.pathname);
   const href = location.href;
+  useEffect(followFocus, []);
   useEffect(() => {
     if (!isSettingsPath(new URL(href, 'http://plimail.invalid').pathname)) rememberView(href);
   }, [href]);
@@ -151,11 +152,11 @@ export function Shell() {
   useDockKeys();
   const dockOpen = useAssistantDock((x) => x.open);
   return (
-    <div className={s.app}>
+    <div className={s.app} data-settings={settingsOpen ? '' : undefined}>
       <a className="skip" href="#main">
         {t.skipToContent}
       </a>
-      <Rail app={app} />
+      <Rail app={settingsOpen ? 'settings' : app} />
       {overlay && (
         <>
           {/* Holds the folded column's place, so the page does not move under the open one. */}
@@ -173,6 +174,7 @@ export function Shell() {
       )}
       <aside
         id="app-nav"
+        hidden={settingsOpen}
         className={s.sidebar}
         data-compact={compact ? '' : undefined}
         data-narrow={narrow ? '' : undefined}
@@ -243,7 +245,7 @@ export function Shell() {
           )}
         </div>
         <div className={s.hideCompact}>{mailNav && upcomingOn && <Upcoming />}</div>
-        {calling && (
+        {calling && !settingsOpen && (
           <Suspense fallback={null}>
             <CallDock compact={compact} />
           </Suspense>
@@ -317,7 +319,6 @@ export function Shell() {
         )}
         <AccountIssues />
         <RecoveryReminder />
-        {settingsOpen && <Backdrop href={behind} />}
         <Outlet />
         <ToastRegion />
       </main>

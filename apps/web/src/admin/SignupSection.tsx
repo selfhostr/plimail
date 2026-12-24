@@ -5,10 +5,11 @@ import {
   ConfirmDialog,
   Empty,
   ErrorText,
-  Grid,
   Group,
+  Groups,
   List,
   Loading,
+  Manage,
   Note,
   Row,
   RowMenu,
@@ -122,8 +123,10 @@ function Invites() {
       <Group
         title={g.pending}
         action={<TextButton onPress={() => setInviting(true)}>{g.newInvite}</TextButton>}
-        wide
       >
+        <p role="status" className={s.notice}>
+          {notice}
+        </p>
         {closed && <Note>{g.closedNote}</Note>}
         {invites.isPending ? (
           <Loading />
@@ -146,19 +149,18 @@ function Invites() {
             ))}
           </List>
         )}
-        <p role="status" className={s.notice}>
-          {notice}
-        </p>
+        {past.length > 0 && (
+          <Manage label={g.history} hint={String(past.length)} button={k.foldShow()}>
+            <Group title={g.history} bare>
+              <List label={g.history}>
+                {past.map((i) => (
+                  <InviteItem key={i.id} invite={i} pending={false} onCopied={() => {}} onRevoke={() => {}} />
+                ))}
+              </List>
+            </Group>
+          </Manage>
+        )}
       </Group>
-      {past.length > 0 && (
-        <Group title={g.history} fold={{ count: past.length }} wide>
-          <List label={g.history}>
-            {past.map((i) => (
-              <InviteItem key={i.id} invite={i} pending={false} onCopied={() => {}} onRevoke={() => {}} />
-            ))}
-          </List>
-        </Group>
-      )}
       <InviteDialog open={inviting} onClose={() => setInviting(false)} />
       <ConfirmDialog
         open={!!revoking}
@@ -179,11 +181,11 @@ function Invites() {
 
 export function SignupSection({ onForbidden }: { onForbidden: () => void }) {
   return (
-    <Grid>
-      <Group title={ad.signup.mode} bare wide>
+    <Groups>
+      <Group title={ad.signup.accounts}>
         <Mode onForbidden={onForbidden} />
       </Group>
       <Invites />
-    </Grid>
+    </Groups>
   );
 }

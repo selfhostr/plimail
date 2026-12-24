@@ -10,6 +10,7 @@ export const ad: Shape<typeof fr> = {
 
   users: {
     list: 'Users',
+    columns: ['Name', 'Address', 'Role', 'Last seen', 'Two-factor authentication'],
     search: (n: number | null) => (n ? `Search ${n} users` : 'Search for a user'),
     create: 'Create a user',
     invite: 'Invite',
@@ -17,11 +18,15 @@ export const ad: Shape<typeof fr> = {
     none: 'No user matches this search.',
     you: 'you',
     admin: 'Administrator',
+    member: 'Member',
     disabled: 'Disabled',
     active: 'Active',
     totp: 'Two-factor authentication',
+    totpOn: 'On',
+    totpOff: 'Missing',
     noTotp: 'No two-factor authentication',
     lastSeen: (when: string | null) => (when ? `Seen ${when}` : 'Never signed in'),
+    never: 'Never',
     created: (when: string) => `Created ${when}`,
     actions: (name: string) => `Actions for ${name}`,
     makeAdmin: 'Make administrator',
@@ -101,10 +106,11 @@ export const ad: Shape<typeof fr> = {
   },
 
   signup: {
-    mode: 'Who can create an account',
+    mode: 'Account creation',
+    accounts: 'New accounts',
     modes: { open: 'Everyone', invite: 'By invitation', closed: 'Nobody' },
     saved: 'Saved.',
-    newInvite: 'New invitation',
+    newInvite: 'Invite',
     pending: 'Pending invitations',
     history: 'Used or expired',
     noPending: 'No pending invitations.',
@@ -146,6 +152,8 @@ export const ad: Shape<typeof fr> = {
 
   email: {
     title: 'Sending account',
+    sender: 'Sender',
+    trial: 'Test',
     host: 'SMTP server',
     port: 'Port',
     portHint: '465: TLS. Any other port: STARTTLS.',
@@ -164,7 +172,7 @@ export const ad: Shape<typeof fr> = {
     passAgain: 'Enter the password again: the server, the port or the user changed.',
     fromName: 'Sender name',
     fromEmail: 'Sender address',
-    fromEmailHint: 'Defaults to the username.',
+    fromEmailHint: 'The username',
     save: 'Save',
     saved: 'Settings saved.',
     testOk: 'Connected to the SMTP server: credentials accepted. No email sent.',
@@ -174,7 +182,7 @@ export const ad: Shape<typeof fr> = {
     noStarttls: 'this server does not offer an encrypted connection (STARTTLS), so nothing is sent.',
     noStarttlsOut:
       'Choose a server that encrypts (port 587 or 465), or turn on “Accept mail servers without encryption” below (only for a server on your own network).',
-    notConfigured: 'Invitations and password resets are not sent.',
+    notConfigured: 'Invitations are not sent.',
     remove: 'Remove the configuration',
     removeConfirm: {
       title: 'Remove the system mail configuration?',
@@ -188,17 +196,17 @@ export const ad: Shape<typeof fr> = {
 
   backup: {
     confirmTitle: 'Confirm your identity',
-    confirmedUntil: (time: string) => `Identity confirmed until ${time}.`,
     password: 'Password',
     totp: 'Two-factor code',
     confirm: 'Confirm',
     totpSetup:
-      'The instance requires two-factor authentication and you have not turned it on yet. Turn it on in Settings, Security, then come back here.',
+      'The instance requires two-factor authentication and you have not turned it on yet. Turn it on in Settings, Security and data, then come back here.',
     oidc: 'Your account has no password (or password sign-in is turned off): a backup or restore is not possible from this account.',
-    needConfirm: 'Confirm your identity first.',
 
-    exportTitle: 'Download a backup',
-    exportInfo: 'Mail is not included.',
+    exportTitle: 'Download',
+    exportRow: 'Backup of the settings',
+    exportStart: 'Download',
+    exportInfo: 'Mail is not in it.',
     secrets: 'Include passwords and keys',
     secretsHint: 'Without them, every mail password has to be typed again after the restore.',
     passphrase: 'Passphrase',
@@ -215,7 +223,9 @@ export const ad: Shape<typeof fr> = {
     withSecrets: 'With secrets',
     withoutSecrets: 'Without secrets',
 
-    restoreTitle: 'Restore a backup',
+    restoreTitle: 'Restore',
+    restoreRow: 'From a file',
+    restoreStart: 'Choose a file',
     restoreInfo: 'Replaces everything on this server.',
     file: 'Backup file',
     restorePassphrase: 'Backup passphrase',
@@ -331,7 +341,7 @@ export const ad: Shape<typeof fr> = {
 
   ai: {
     title: 'AI assistant',
-    environmentNote: 'Read from the server’s configuration, until the first change made here.',
+    environmentNote: 'Read from the server’s configuration',
     missingProvider: 'No provider',
     missingAddress: 'Address missing',
     missingModel: 'Model missing',

@@ -1,40 +1,28 @@
-/* The settings window of the mockup (Réglages en fenêtre): a dimmed overlay, a 900 x 640 dialog, a darker
-   column on the left and the tab on the right. */
-.overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 60;
+/* The settings, a page of the app: their own column where the app has its own, the page of the tab beside it. */
+.settings {
+  /* One height for every row, one for every field and button in it: they follow Espacement together. */
+  --row: 56px;
+  --size-control: 36px;
+  --size-control-sm: 28px;
+  --size-app-button: 34px;
   display: flex;
-  align-items: center;
-  justify-content: center;
-  background: color-mix(in srgb, var(--c-canvas-deep) 72%, transparent);
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
 }
 
-.modal {
-  box-sizing: border-box;
-  width: min(900px, 90vw);
-  height: min(640px, 90vh);
-  border: 1px solid var(--c-line-strong);
-  border-radius: 16px;
-  background: var(--c-surface);
-  box-shadow: var(--shadow-float);
-  overflow: hidden;
-  outline: none;
+:global(html[data-density="compact"]) .settings {
+  --row: 48px;
+  --size-control: 32px;
+  --size-control-sm: 24px;
+  --size-app-button: 30px;
 }
 
-/* During a call its panel stays in reach at the foot of the left column (rooms/CallDock.tsx measures that column into
-   `--call-side`): the window keeps clear of it, and stays centred when there is room for both. */
-.modalCall {
-  --w: min(900px, 90vw, calc(100vw - var(--call-side, 0px) - 36px));
-  width: var(--w);
-  margin-left: max(0px, calc(2 * (var(--call-side, 0px) + 12px) - (100vw - var(--w))));
-}
-
-.dialog {
-  display: flex;
-  width: 100%;
-  height: 100%;
-  outline: none;
+:global(html[data-density="airy"]) .settings {
+  --row: 64px;
+  --size-control: 40px;
+  --size-control-sm: 32px;
+  --size-app-button: 38px;
 }
 
 .navCol {
@@ -42,20 +30,48 @@
   flex-direction: column;
   flex-shrink: 0;
   width: 232px;
-  padding: 16px 12px 0;
+  padding: 12px 0 0;
   box-sizing: border-box;
   border-right: 1px solid var(--c-line);
-  background: var(--c-canvas);
+  background: light-dark(var(--c-canvas-deep), var(--c-canvas));
+}
+
+/* The way out: back to where the settings were opened from. */
+.out {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--space-4);
+  height: 40px;
+  margin: 0 12px;
+  padding: 0 12px 0 8px;
+  border: 0;
+  border-radius: var(--radius-item);
+  background: transparent;
+  color: var(--c-ink);
+  font: var(--fw-semibold) var(--fs-person) var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+}
+
+.out:hover {
+  background: var(--c-surface-2);
+}
+
+.out:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: -2px;
 }
 
 .search {
   display: flex;
   align-items: center;
   gap: var(--space-4);
-  height: var(--size-control);
-  margin: 0 0 var(--space-6);
+  height: 36px;
+  flex-shrink: 0;
+  margin: 8px 12px var(--space-6);
   padding: 0 var(--space-6);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-item);
   background: var(--c-surface-2);
   color: var(--c-ink-2);
 }
@@ -80,23 +96,24 @@
 }
 
 .nav {
-  display: flex;
   flex: 1;
-  flex-direction: column;
-  gap: 2px;
   min-height: 0;
+  padding: 0 12px 12px;
   overflow: auto;
 }
 
+/* Pages that go together, a little apart from the next ones. */
 .navGroup {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  padding-bottom: var(--space-4);
 }
 
 .nav a {
   height: var(--size-nav-item);
   color: var(--c-ink-soft);
+  font-size: var(--fs-lg);
 }
 
 .nav a[aria-current="page"] {
@@ -113,7 +130,7 @@
 
 /* The administration under the tabs, for an admin: set apart by a line and a small heading. */
 .navHeading {
-  margin: var(--space-6) 0 var(--space-2);
+  margin: var(--space-1) 0 var(--space-1);
   padding: var(--space-6) 12px 0;
   border-top: 1px solid var(--c-line);
   color: var(--c-ink-2);
@@ -121,113 +138,23 @@
   font-weight: var(--fw-medium);
 }
 
-.who {
-  display: flex;
-  align-items: center;
-  gap: var(--space-6);
-  padding: 8px 12px;
-  border-top: 1px solid var(--c-line);
-}
-
-.whoAvatar {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  width: 28px;
-  height: 28px;
-  border-radius: var(--radius-round);
-  background: var(--c-selected);
-  color: var(--c-ink);
-  font-size: var(--fs-sm);
-  font-weight: var(--fw-semibold);
-}
-
-.whoText {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  font-size: var(--fs-sm);
-}
-
-.whoName {
-  overflow: hidden;
-  color: var(--c-ink);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.whoSub {
-  color: var(--c-ink-2);
-}
-
-.content {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-shrink: 0;
-  height: 60px;
-  padding: 0 20px 0 32px;
-  border-bottom: 1px solid var(--c-line);
-}
-
 .title {
-  margin: 0;
-  font-size: var(--fs-xl);
+  margin: 0 0 var(--space-6);
+  font-size: calc(var(--fs-xl) + 4px);
   font-weight: var(--fw-semibold);
+  line-height: 40px;
+  outline: none;
 }
 
-.closeBtn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--c-ink-soft);
-  cursor: pointer;
-}
-
-.closeBtn:hover {
-  background: var(--c-surface-2);
-  color: var(--c-ink);
-}
-
-.closeBtn:focus-visible {
-  outline: 2px solid var(--c-ink);
-  outline-offset: -2px;
-}
-
+/* Both columns of the groups are measured by it (kit/Kit.module.css). */
 .scroll {
+  container-type: inline-size;
   flex: 1;
+  min-width: 0;
   min-height: 0;
-  padding: var(--density-pane) calc(var(--density-pane) + 8px) calc(var(--density-pane) + 8px);
+  padding: 12px 32px 40px;
+  background: light-dark(var(--c-canvas), var(--c-surface));
   overflow: auto;
-}
-
-.column {
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-}
-
-/* The pages stacked in a tab read as one: the same space between them as between their groups. */
-.part {
-  scroll-margin-top: var(--space-4);
-  margin-top: var(--space-12);
-}
-
-.part:first-child {
-  margin-top: 0;
 }
 
 .back {
@@ -250,51 +177,36 @@
   outline-offset: 2px;
 }
 
-/* A narrow window: the window takes nearly all of it and its column of sections gives the page more room. */
-@media (max-width: 1099px) {
-  .modal {
-    width: min(900px, calc(100vw - 48px));
-  }
-
-  .navCol {
-    width: 200px;
-  }
-}
-
-/* A phone: the window is the screen, its navigation a strip above the page. */
+/* A phone: the settings are the screen, their navigation a strip above the page. */
 @media (max-width: 640px) {
-  .modal {
-    width: 100vw;
-    height: 100dvh;
-    border: 0;
-    border-radius: 0;
-  }
-
-  /* The panel of a call lies over the foot of the page: its end scrolls clear of it. */
-  .modalCall {
-    margin-left: 0;
-  }
-
-  .dialog {
+  .settings {
     flex-direction: column;
   }
 
   .navCol {
     width: auto;
-    padding: 8px 12px;
+    padding: 8px 0;
     border-right: 0;
     border-bottom: 1px solid var(--c-line);
   }
 
   .search {
-    margin-bottom: var(--space-4);
+    margin: 4px 12px 8px;
   }
 
-  .nav,
+  .nav {
+    display: flex;
+    flex: none;
+    padding-bottom: 0;
+  }
+
+  .nav > *,
   .navGroup {
+    display: flex;
     flex: none;
     flex-direction: row;
     align-items: center;
+    padding-bottom: 0;
   }
 
   .nav a {
@@ -303,6 +215,7 @@
 
   /* What a search finds is a list, not a strip. */
   .nav.searching,
+  .searching > *,
   .searching .navGroup {
     flex-direction: column;
     align-items: stretch;
@@ -312,26 +225,11 @@
     max-height: 50dvh;
   }
 
-  .navHeading,
-  .navSub,
-  .who {
+  .navHeading {
     display: none;
   }
 
-  .content {
-    min-height: 0;
-  }
-
-  .head {
-    height: 52px;
-    padding: 0 8px 0 16px;
-  }
-
   .scroll {
-    padding: 16px;
-  }
-
-  .modalCall .scroll {
-    padding-bottom: 160px;
+    padding: 12px 16px 32px;
   }
 }

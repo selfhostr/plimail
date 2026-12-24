@@ -1,11 +1,11 @@
 // The table at the top of Réglages > Notifications: a line per source, a column per place it notifies. Each cell is the
 // setting the source has elsewhere too (« Couper les notifications » of an account, the menu of a conversation, the
-// reminders of a calendar account): one value, two places. A source the server switches as a whole has one switch
-// across the columns, and what no setting is behind has no cell.
+// reminders of a calendar account): one value, two places.
 import { route } from '@plimail/client';
 import type { NotificationPlaces } from '@plimail/contract';
+import { IconChevronDown } from '@plimail/ui';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { type ReactNode, useState } from 'react';
+import { Fragment, type ReactNode, useState } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { type Account, api, useAccounts, useFolders } from '../../app/api.ts';
 import {
@@ -18,7 +18,13 @@ import {
 import { useConversationSettings } from '../../screens/chat/mute.tsx';
 import { folderLabel, folderTree } from '../../shell/folders.ts';
 import { Toggle } from '../Controls.tsx';
-import { accountSwitch, byAccountOf, useCalendars, useUpdateAccount } from '../calendar/CalendarSection.tsx';
+import {
+  accountSwitch,
+  byAccountOf,
+  useCalendars,
+  useUpdate,
+  useUpdateAccount,
+} from '../calendar/CalendarSection.tsx';
 import kit from '../kit/Kit.module.css';
 import { Check, Empty, ErrorText, Group, Loading, Swatch } from '../kit/Kit.tsx';
 import { k } from '../kit/strings.ts';
@@ -32,24 +38,54 @@ import { useSetFolders } from './useRules.ts';
 const COLUMNS = 3;
 const ACCOUNTS_KEY = ['accounts.list'] as const;
 
-function Source({ lead, name, children }: { lead?: ReactNode; name: string; children?: ReactNode }) {
+/** The name of a line. `unfold`: the button beside it that shows the lines or the folders under it. */
+function Source({
+  lead,
+  name,
+  hint,
+  unfold,
+}: {
+  lead?: ReactNode;
+  name: string;
+  hint?: ReactNode;
+  unfold?: ReactNode;
+}) {
   return (
     <th scope="row" className={s.source}>
       <span className={s.sourceLine}>
         {lead}
-        <span className={s.name}>{name}</span>
+        <span className={s.text}>
+          <span className={s.name}>{name}</span>
+          {hint && <span className={s.hint}>{hint}</span>}
+        </span>
+        {unfold}
       </span>
-      {children}
     </th>
   );
 }
 
-/** One switch for the computer and the phone together: the line between the columns says so. */
-function Both({ label, on, onChange }: { label: string; on: boolean; onChange: (on: boolean) => void }) {
+/** The arrow beside a name: `label` says what it shows. */
+function Unfold({
+  label,
+  open,
+  controls,
+  onPress,
+}: {
+  label: string;
+  open: boolean;
+  controls?: string;
+  onPress: () => void;
+}) {
   return (
-    <td colSpan={2} className={s.both}>
-      <Toggle aria-label={label} checked={on} onChange={onChange} />
-    </td>
+    <AriaButton
+      className={s.unfold}
+      aria-expanded={open}
+      aria-controls={open ? controls : undefined}
+      aria-label={label}
+      onPress={onPress}
+    >
+      <IconChevronDown size="sm" aria-hidden="true" />
+    </AriaButton>
   );
 }
 
@@ -83,14 +119,23 @@ function Places({
   ));
 }
 
-function GroupLine({ name, children }: { name: string; children?: ReactNode }) {
+/**
+ * The reminders of an account or of a calendar: the server knows on and off, for every device at once. Both switches show
+ * it, and either changes it.
+ */
+function Everywhere({ name, on, onChange }: { name: string; on: boolean; onChange: (on: boolean) => void }) {
+  return (['computer', 'phone'] as const).map((place) => (
+    <td key={place}>
+      <Toggle aria-label={n.table.cell(name, n.table[place])} checked={on} onChange={onChange} />
+    </td>
+  ));
+}
+
+function GroupLine({ name }: { name: string }) {
   return (
     <tr>
       <th scope="rowgroup" colSpan={COLUMNS} className={s.group}>
-        <span className={s.groupLine}>
-          {name}
-          {children}
-        </span>
+        {name}
       </th>
     </tr>
   );
@@ -134,26 +179,29 @@ function AccountLine({
   const folders = useFolders(account.id, true);
   const chosen = notifiedFolders(account);
   const labels = (folders.data ?? []).filter((f) => chosen.includes(f.path)).map(folderLabel);
+  const usual = chosen.length === 1 && chosen[0]?.toUpperCase() === 'INBOX';
   const value = placesOfAccount(account);
   const on = value !== 'none';
   const panel = `notify-folders-${account.id}`;
   return (
     <>
       <tr>
-        <Source lead={<Swatch color={account.color} />} name={account.name}>
-          {on && (
-            <AriaButton
-              className={s.folders}
-              aria-expanded={open}
-              aria-controls={open ? panel : undefined}
-              aria-label={`${n.foldersToggle(account.name)} : ${n.foldersSummary(labels)}`}
-              onPress={() => setOpen(!open)}
-            >
-              {n.foldersSummary(labels)}
-              <span aria-hidden="true">{open ? '▾' : '▸'}</span>
-            </AriaButton>
-          )}
-        </Source>
+        <Source
+          lead={<Swatch color={account.color} />}
+          name={account.name}
+          // The inbox alone goes without saying.
+          hint={on && !usual ? n.foldersSummary(labels) : undefined}
+          unfold={
+            on && (
+              <Unfold
+                label={`${n.foldersToggle(account.name)} : ${n.foldersSummary(labels)}`}
+                open={open}
+                controls={panel}
+                onPress={() => setOpen(!open)}
+              />
+            )
+          }
+        />
         <Places name={account.name} value={value} onChange={onPlaces} />
       </tr>
       {on && open && (
@@ -217,7 +265,7 @@ function Mail() {
 }
 
 /**
- * The default of the whole chat, then the conversations that differ from it; the button of the group shows the others.
+ * The whole chat, then the conversations that differ from it; the arrow of the line shows the others.
  * One changed here stays in sight whatever it becomes: a line that leaves under the pointer cannot be put back.
  */
 function Chat() {
@@ -235,16 +283,16 @@ function Chat() {
   const others = list.length - list.filter(own).length;
   return (
     <tbody>
-      <GroupLine name={n.table.chat}>
-        {(all || others > 0) && (
-          <AriaButton className={s.more} aria-expanded={all} onPress={() => setAll(!all)}>
-            {n.table.all(list.length)}
-            <span aria-hidden="true">{all ? '▾' : '▸'}</span>
-          </AriaButton>
-        )}
-      </GroupLine>
-      <tr className={s.own}>
-        <Source name={n.table.usual} />
+      <GroupLine name={n.table.chat} />
+      <tr>
+        <Source
+          name={n.table.everyChat}
+          unfold={
+            (all || others > 0) && (
+              <Unfold label={n.table.all(list.length)} open={all} onPress={() => setAll(!all)} />
+            )
+          }
+        />
         <Places
           name={n.table.chat}
           value={usual}
@@ -286,28 +334,61 @@ function Chat() {
   );
 }
 
+/** The reminders, a line per calendar account (one alone is « Rappels »), and those of each calendar under it. */
 function Calendar() {
   const calendars = useCalendars();
-  const update = useUpdateAccount();
-  const lines = byAccountOf(calendars.data ?? []).flatMap(([id, g]) => {
+  const updateAccount = useUpdateAccount();
+  const update = useUpdate();
+  const [open, setOpen] = useState<string | null>(null);
+  const accounts = byAccountOf(calendars.data ?? []).flatMap(([id, g]) => {
     const own = accountSwitch(g.items);
-    return own ? [{ id, name: g.name, on: own.on, color: g.items[0]?.color ?? '' }] : [];
+    return own ? [{ id, name: g.name, on: own.on, items: g.items }] : [];
   });
-  if (lines.length === 0) return null;
+  if (accounts.length === 0) return null;
   return (
     <tbody>
       <GroupLine name={n.table.calendar} />
-      {lines.map((l) => (
-        <tr key={l.id}>
-          <Source lead={<Swatch color={l.color} />} name={l.name} />
-          <Both
-            label={n.table.reminders(l.name)}
-            on={l.on}
-            onChange={(reminders) => update.mutate({ id: l.id, reminders })}
-          />
-        </tr>
-      ))}
-      {update.isError && (
+      {accounts.map((a) => {
+        const own = a.items.filter((cal) => !cal.ignored && cal.reminders !== undefined);
+        const name = accounts.length > 1 ? n.table.reminders(a.name) : n.table.remindersAll;
+        return (
+          <Fragment key={a.id}>
+            <tr>
+              <Source
+                name={name}
+                unfold={
+                  a.on &&
+                  own.length > 1 && (
+                    <Unfold
+                      label={n.table.eachCalendar(a.name)}
+                      open={open === a.id}
+                      onPress={() => setOpen(open === a.id ? null : a.id)}
+                    />
+                  )
+                }
+              />
+              <Everywhere
+                name={name}
+                on={a.on}
+                onChange={(reminders) => updateAccount.mutate({ id: a.id, reminders })}
+              />
+            </tr>
+            {a.on &&
+              open === a.id &&
+              own.map((cal) => (
+                <tr key={cal.id}>
+                  <Source lead={<Swatch color={cal.color} />} name={cal.name} />
+                  <Everywhere
+                    name={n.table.reminders(cal.name)}
+                    on={cal.reminders === true}
+                    onChange={(reminders) => update.mutate({ id: cal.id, patch: { reminders } })}
+                  />
+                </tr>
+              ))}
+          </Fragment>
+        );
+      })}
+      {(update.isError || updateAccount.isError) && (
         <tr>
           <td colSpan={COLUMNS} className={s.error}>
             <ErrorText>{k.saveError}</ErrorText>
@@ -321,7 +402,7 @@ function Calendar() {
 export function SourcesTable() {
   const chat = useChatEnabled();
   return (
-    <Group title={n.table.title} wide>
+    <Group title={n.table.title} span={3}>
       <table className={`${kit.flush} ${s.table}`}>
         <thead>
           <tr>

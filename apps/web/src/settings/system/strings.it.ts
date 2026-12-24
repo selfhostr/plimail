@@ -3,9 +3,8 @@ import type { y as fr } from './strings.ts';
 
 export const y: Shape<typeof fr> = {
   diagTitle: 'Rapporto diagnostico',
-  diagInfo: 'Non contiene password, indirizzi né messaggi.',
-  diagMake: 'Genera il rapporto',
-  diagRefresh: 'Genera di nuovo',
+  diagInfo: 'Senza password, indirizzi né messaggi.',
+  diagMake: 'Genera',
   diagCopy: 'Copia il rapporto',
   diagCopied: 'Rapporto copiato.',
   diagCopyFailed: 'Il browser ha rifiutato la copia: seleziona il testo e copialo a mano.',

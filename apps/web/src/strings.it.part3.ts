@@ -10,6 +10,7 @@ export const part3: Pick<
   | 'parts'
   | 'admin'
   | 'groups'
+  | 'sampleMails'
   | 'general'
   | 'folders'
   | 'tasksScreen'
@@ -24,10 +25,10 @@ export const part3: Pick<
 > = {
   settingsPage: {
     nav: 'Sezioni delle impostazioni',
+    title: 'Impostazioni',
     search: 'Cerca nelle impostazioni',
     noMatch: 'Nessuna impostazione corrispondente.',
     close: 'Chiudi le impostazioni',
-    accountsCount: (n: number) => (n === 1 ? '1 account' : `${n} account`),
     saveError: 'Impossibile salvare questa impostazione.',
     prefsError: 'Impossibile caricare le impostazioni.',
   },
@@ -91,7 +92,7 @@ export const part3: Pick<
     accounts: 'Account',
     mail: 'Posta',
     calendar: 'Calendario e contatti',
-    security: 'Sicurezza e privacy',
+    security: 'Sicurezza e dati',
     ai: 'Assistente IA',
     system: 'Aiuto e informazioni',
   },
@@ -124,7 +125,23 @@ export const part3: Pick<
       bots: 'Bots',
     },
   },
-  groups: { reading: 'Lettura' },
+  groups: {
+    display: 'Aspetto',
+    keyboard: 'Lingua e tastiera',
+    list: 'Elenco dei messaggi',
+    reading: 'Lettura',
+  },
+  /** The sample mails of Général > Aperçu. */
+  sampleMails: {
+    title: 'Anteprima',
+    club: 'Associazione',
+    yesterday: 'Ieri',
+    subjects: ['Riunione di lunedì', 'Foto del fine settimana', 'Verbale della riunione'] as [
+      string,
+      string,
+      string,
+    ],
+  },
   general: {
     theme: 'Tema',
     themeDark: 'Scuro',
@@ -139,8 +156,6 @@ export const part3: Pick<
     composeColor: 'Colore del testo',
     composeColorDefault: 'Predefinito',
     composePlain: 'Invia senza formattazione',
-    composePreview: 'Anteprima',
-    composePreviewText: 'Buongiorno, ecco un’anteprima del testo dei tuoi messaggi. 0123456789',
     timeFormat: 'Formato dell’ora',
     timeAuto: 'Automatico',
     time24: '24 ore',
@@ -162,20 +177,20 @@ export const part3: Pick<
     markReadOptions: {
       immediate: 'All’apertura',
       delay: (seconds: number) => (seconds === 1 ? 'Dopo 1 secondo' : `Dopo ${seconds} secondi`),
-      manual: 'Mai automaticamente',
+      manual: 'Mai',
     },
-    images: 'Immagini nei messaggi',
+    images: 'Mostra le immagini',
     imagesHint: 'Un’immagine può rivelare al mittente che hai aperto il suo messaggio.',
-    imagesUnknown: 'Chiedi se il mittente è sconosciuto',
+    imagesUnknown: 'Se il mittente è noto',
     imagesBlock: 'Chiedi sempre',
-    imagesAlways: 'Mostra sempre',
-    imagesNever: 'Non mostrare mai',
+    imagesAlways: 'Sempre',
+    imagesNever: 'Mai',
     receipt: 'Invia conferme di lettura',
     receiptAsk: 'Chiedimi',
     receiptAlways: 'Sempre',
     receiptNever: 'Mai',
     undo: 'Tempo per annullare un invio',
-    undoDelays: { 10: '10 secondi', 5: '5 secondi', 30: '30 secondi', 0: 'Disattivato' },
+    undoDelays: { 10: '10 secondi', 5: '5 secondi', 30: '30 secondi', 0: 'Nessuno' },
     reply: 'Risposta predefinita',
     replyOne: 'Rispondi',
     replyAll: 'Rispondi a tutti',

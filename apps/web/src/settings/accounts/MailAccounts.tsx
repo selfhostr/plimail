@@ -86,7 +86,8 @@ function AddressLine({ account }: { account: MailAccount }) {
   );
 }
 
-export function MailAccounts() {
+/** `span`: how many groups beside it it is as high as. */
+export function MailAccounts({ span }: { span?: number }) {
   const qc = useQueryClient();
   const scope = useAccountsScope();
   const { own, words, poll } = scope;
@@ -174,7 +175,8 @@ export function MailAccounts() {
 
   return (
     <Group
-      wide
+      at="accounts"
+      {...(span && { span })}
       title={a.mail.title}
       action={<TextButton onPress={() => setDialog('new')}>{a.mail.add}</TextButton>}
     >

@@ -1,6 +1,5 @@
 import { defineStrings, formatDate } from '../../i18n/core.ts';
 export const a = defineStrings('settings.advanced.strings.a', {
-  update: 'Mises à jour',
   check: 'Vérifier',
   checking: 'Vérification…',
   upToDate: 'À jour',
@@ -20,7 +19,6 @@ export const a = defineStrings('settings.advanced.strings.a', {
   indexEmpty: "Aucun compte mail pour l'instant.",
   indexAccount: 'Compte à réparer',
   rebuild: 'Réparer',
-  rebuildLabel: (name: string) => `Réparer la recherche de ${name}`,
   confirmTitle: 'Réparer la recherche ?',
   confirmBody: (name: string) =>
     `Plimail relit tous les mails de ${name}. Cela peut durer longtemps. Vos mails ne changent pas.`,

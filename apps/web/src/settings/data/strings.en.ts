@@ -70,8 +70,8 @@ export const d: Shape<typeof fr> = {
   notVcf: "This file isn't a vCard (.vcf).",
   tooBig: 'This file is over 25 MB. Split it or use an mbox import.',
   deleteTitle: 'Delete my Plimail account',
-  deleteRow: 'Delete my account',
-  deleteAction: 'Delete…',
+  deleteRow: 'Delete my Plimail account',
+  deleteAction: 'Delete',
   deleteDialogTitle: 'Delete your Plimail account?',
   deleteDialogIntro:
     'This deletes your Plimail account and its data on this server. Your mail stays with your provider (Gmail, OVH…), your mailboxes are not deleted. The filters and the out-of-office reply Plimail put on your mail servers will be stopped. Remember to export your data first.',

@@ -296,27 +296,6 @@
 }
 
 /* Réglages › Assistant IA: a text field drawn like the settings' selects. */
-.settingInput {
-  width: 240px;
-  height: var(--size-control);
-  padding: 0 var(--space-6);
-  border: 1px solid var(--c-line-strong);
-  border-radius: var(--radius-item);
-  background: var(--c-surface-2);
-  color: var(--c-ink);
-  font: var(--fs-md) var(--font-ui);
-}
-
-.settingInput::placeholder {
-  color: var(--c-ink-3);
-}
-
-.keyForm {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-}
-
 .countdown {
   font-variant-numeric: tabular-nums;
 }

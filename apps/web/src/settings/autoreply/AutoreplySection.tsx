@@ -3,7 +3,7 @@ import type { Autoreply } from '@plimail/contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { announce } from '../../a11y/announce.ts';
-import { api, useAccounts } from '../../app/api.ts';
+import { type Account, api, useAccounts } from '../../app/api.ts';
 import { plainError } from '../../app/plain/plain.ts';
 import { Segmented, Select, Toggle } from '../Controls.tsx';
 import {
@@ -12,7 +12,6 @@ import {
   Empty,
   ErrorText,
   Field,
-  Grid,
   Group,
   kit,
   Loading,
@@ -59,11 +58,19 @@ function errorText(err: unknown): string {
   return at.errors.generic;
 }
 
-/** Réglages > Courrier > Réponse automatique: the out-of-office reply of each mail account. */
-export function AutoreplySection() {
+/** The accounts that can answer by themselves. */
+export const canReply = (a: Account) => a.protocol === 'imap' && a.enabled !== false;
+
+/**
+ * The out-of-office reply of each mail account, in the dialog of its row (AutoreplyRow.tsx). `turnOn`: opened by the
+ * switch, so the form is on, and stays unsaved until it is.
+ */
+export function AutoreplySection({ turnOn = false, first = '' }: { turnOn?: boolean; first?: string }) {
   const accounts = useAccounts();
-  const list = (accounts.data ?? []).filter((a) => a.protocol === 'imap' && a.enabled !== false);
-  const [picked, setPicked] = useState('');
+  const list = (accounts.data ?? []).filter(canReply);
+  const [picked, setPicked] = useState(first);
+  // Once saved, the reply is what was saved.
+  const [arming, setArming] = useState(turnOn);
   const account = list.find((a) => a.id === picked) ?? list[0];
   const accountId = account?.id ?? '';
   const query = useQuery({
@@ -89,34 +96,42 @@ export function AutoreplySection() {
       key={`${accountId}:${query.data.updatedAt ?? ''}`}
       accountId={accountId}
       value={query.data}
+      turnOn={arming}
+      onSaved={() => setArming(false)}
     />
   );
 
   return (
-    <>
-      <Grid>
-        <Group title={at.reply} wide>
-          {list.length > 1 && (
-            <Row label={at.account}>
-              <Select
-                aria-label={at.accountPick}
-                value={accountId}
-                options={list.map((a) => ({ value: a.id, label: a.name }))}
-                onChange={setPicked}
-              />
-            </Row>
-          )}
-          {body}
-        </Group>
-      </Grid>
-    </>
+    <Group title={at.reply} bare>
+      {list.length > 1 && (
+        <Row label={at.account}>
+          <Select
+            aria-label={at.accountPick}
+            value={accountId}
+            options={list.map((a) => ({ value: a.id, label: a.name }))}
+            onChange={setPicked}
+          />
+        </Row>
+      )}
+      {body}
+    </Group>
   );
 }
 
-function AutoreplyForm({ accountId, value }: { accountId: string; value: Autoreply }) {
+function AutoreplyForm({
+  accountId,
+  value,
+  turnOn,
+  onSaved,
+}: {
+  accountId: string;
+  value: Autoreply;
+  turnOn: boolean;
+  onSaved: () => void;
+}) {
   const qc = useQueryClient();
   const fresh = value.updatedAt === null;
-  const [enabled, setEnabled] = useState(value.enabled);
+  const [enabled, setEnabled] = useState(value.enabled || turnOn);
   const [start, setStart] = useState(value.startDate ?? '');
   const [end, setEnd] = useState(value.endDate ?? '');
   const [timeZone, setTimeZone] = useState(fresh ? browserZone() : value.timeZone);
@@ -159,6 +174,7 @@ function AutoreplyForm({ accountId, value }: { accountId: string; value: Autorep
       }),
     onSuccess: (saved) => {
       qc.setQueryData(autoreplyKey(accountId), saved);
+      onSaved();
       announce(at.saved);
     },
   });

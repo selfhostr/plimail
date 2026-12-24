@@ -10,6 +10,7 @@ export const part3: Pick<
   | 'parts'
   | 'admin'
   | 'groups'
+  | 'sampleMails'
   | 'general'
   | 'folders'
   | 'tasksScreen'
@@ -24,10 +25,10 @@ export const part3: Pick<
 > = {
   settingsPage: {
     nav: 'Einstellungsbereiche',
+    title: 'Einstellungen',
     search: 'Einstellungen durchsuchen',
     noMatch: 'Keine passende Einstellung.',
     close: 'Einstellungen schliessen',
-    accountsCount: (n: number) => (n === 1 ? '1 Konto' : `${n} Konten`),
     saveError: 'Diese Einstellung konnte nicht gespeichert werden.',
     prefsError: 'Die Einstellungen konnten nicht geladen werden.',
   },
@@ -90,14 +91,14 @@ export const part3: Pick<
     accounts: 'Konten',
     mail: 'Mail',
     calendar: 'Kalender und Kontakte',
-    security: 'Sicherheit und Datenschutz',
+    security: 'Sicherheit und Daten',
     ai: 'KI-Assistent',
     system: 'Hilfe und Info',
   },
   /** The pages a tab stacks, under their own titles. */
   parts: {
     behaviour: 'Lesen und Schreiben',
-    compose: 'Verfassen',
+    compose: 'Schreiben',
     accounts: 'Konten',
     data: 'Meine Daten',
     signatures: 'Signaturen',
@@ -123,7 +124,18 @@ export const part3: Pick<
       bots: 'Bots',
     },
   },
-  groups: { reading: 'Lesen' },
+  groups: { display: 'Anzeige', keyboard: 'Sprache und Tastatur', list: 'E-Mail-Liste', reading: 'Lesen' },
+  /** The sample mails of Général > Aperçu. */
+  sampleMails: {
+    title: 'Vorschau',
+    club: 'Verein',
+    yesterday: 'Gestern',
+    subjects: ['Sitzung vom Montag', 'Fotos vom Wochenende', 'Protokoll der Sitzung'] as [
+      string,
+      string,
+      string,
+    ],
+  },
   general: {
     theme: 'Design',
     themeDark: 'Dunkel',
@@ -138,8 +150,6 @@ export const part3: Pick<
     composeColor: 'Textfarbe',
     composeColorDefault: 'Standard',
     composePlain: 'Ohne Formatierung senden',
-    composePreview: 'Vorschau',
-    composePreviewText: 'Guten Tag, hier eine Vorschau des Texts Ihrer Nachrichten. 0123456789',
     timeFormat: 'Zeitformat',
     timeAuto: 'Automatisch',
     time24: '24 Stunden',
@@ -161,20 +171,20 @@ export const part3: Pick<
     markReadOptions: {
       immediate: 'Beim Öffnen',
       delay: (seconds: number) => (seconds === 1 ? 'Nach 1 Sekunde' : `Nach ${seconds} Sekunden`),
-      manual: 'Nie automatisch',
+      manual: 'Nie',
     },
-    images: 'Bilder in E-Mails',
+    images: 'Bilder anzeigen',
     imagesHint: 'Ein Bild kann dem Absender verraten, dass Sie seine E-Mail geöffnet haben.',
-    imagesUnknown: 'Bei unbekanntem Absender nachfragen',
+    imagesUnknown: 'Bei bekanntem Absender',
     imagesBlock: 'Immer nachfragen',
-    imagesAlways: 'Immer anzeigen',
-    imagesNever: 'Nie anzeigen',
+    imagesAlways: 'Immer',
+    imagesNever: 'Nie',
     receipt: 'Lesebestätigungen senden',
     receiptAsk: 'Nachfragen',
     receiptAlways: 'Immer',
     receiptNever: 'Nie',
     undo: 'Zeit zum Zurückholen einer Nachricht',
-    undoDelays: { 10: '10 Sekunden', 5: '5 Sekunden', 30: '30 Sekunden', 0: 'Aus' },
+    undoDelays: { 10: '10 Sekunden', 5: '5 Sekunden', 30: '30 Sekunden', 0: 'Keine' },
     reply: 'Standardantwort',
     replyOne: 'Antworten',
     replyAll: 'Allen antworten',

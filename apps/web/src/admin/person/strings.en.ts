@@ -13,7 +13,8 @@ export const adu: Shape<typeof fr> = {
   mfaOn: 'Two-factor authentication',
   mfaActive: 'On',
   mfaFailed: 'The setting could not be saved.',
-  totpSetup: 'This instance requires two-factor authentication: turn yours on first in Settings, Security.',
+  totpSetup:
+    'This instance requires two-factor authentication: turn yours on first in Settings, Security and data.',
   noPassword: 'Your account has no password: this action is not possible from it.',
   tooNew: {
     password: (time: string) =>

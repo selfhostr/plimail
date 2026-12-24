@@ -11,7 +11,7 @@ import { codeOf } from '../../settings/accounts/errors.ts';
 import { MailAccounts } from '../../settings/accounts/MailAccounts.tsx';
 import { AccountsScopeContext } from '../../settings/accounts/scope.ts';
 import { Select } from '../../settings/Controls.tsx';
-import { Empty, ErrorText, Grid, Group, Loading, Row, Status } from '../../settings/kit/Kit.tsx';
+import { Empty, ErrorText, Group, Groups, Loading, Row, Status } from '../../settings/kit/Kit.tsx';
 import { k } from '../../settings/kit/strings.ts';
 import page from '../../settings/SettingsPage.module.css';
 import s from '../Admin.module.css';
@@ -101,24 +101,22 @@ function Person({ person }: { person: PersonDetail }) {
             {person.username}
             <UserTags user={person} self={self} />
           </h2>
-          <p className={s.facts}>{userFacts(person, true)}</p>
+          <p className={s.facts}>{userFacts(person)}</p>
         </div>
         <UserStatus user={person} />
         <UserMenu user={person} self={self} onAction={actions.act(person)} />
       </div>
       {actions.said}
-      <Grid>
-        <div className={s.wholeLabel}>
-          <Group title={adu.security} wide>
+      <AccountsScopeContext value={scope}>
+        <Groups>
+          <MailAccounts span={2} />
+          <Group title={adu.security}>
             <TwoFactor person={person} guard={guard} />
           </Group>
-        </div>
-        <AccountsScopeContext value={scope}>
-          <MailAccounts />
           <CaldavGroup />
           <CarddavGroup />
-        </AccountsScopeContext>
-      </Grid>
+        </Groups>
+      </AccountsScopeContext>
       {actions.dialogs}
       {dialog}
     </>

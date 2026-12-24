@@ -8,7 +8,7 @@ import {
   Field,
   FormDialog,
   List,
-  Loading,
+  Panel,
   Row,
   RowMenu,
   TextButton,
@@ -190,7 +190,10 @@ export function PasskeyRows({ hasPassword }: { hasPassword: boolean }) {
   const [dialog, setDialog] = useState<
     { kind: 'add' } | { kind: 'rename' | 'remove'; passkey: PasskeyItem } | null
   >(null);
+  const [managing, setManaging] = useState(false);
   const close = () => setDialog(null);
+  const keys = list.data?.passkeys ?? [];
+  const names = keys.map((p) => p.name).join(', ');
   const available = status.data?.available === true;
   const browserOk = webAuthn().supported();
   const blocker =
@@ -204,18 +207,24 @@ export function PasskeyRows({ hasPassword }: { hasPassword: boolean }) {
   const disabled = !available || !browserOk || !hasPassword;
   return (
     <>
-      <Row label={t.title} hint={blocker ?? undefined}>
-        <TextButton isDisabled={disabled} onPress={() => setDialog({ kind: 'add' })}>
+      <Row label={t.title} hint={blocker ?? (names || undefined)}>
+        {keys.length > 0 && (
+          <TextButton aria-label={`${k.manage} : ${t.title}`} onPress={() => setManaging(true)}>
+            {k.manage}
+          </TextButton>
+        )}
+        <TextButton
+          aria-label={`${t.add} : ${t.title}`}
+          isDisabled={disabled}
+          onPress={() => setDialog({ kind: 'add' })}
+        >
           {t.add}
         </TextButton>
       </Row>
-      {list.isPending ? (
-        <Loading />
-      ) : list.isError ? (
-        <ErrorText>{k.loadError}</ErrorText>
-      ) : list.data.passkeys.length === 0 ? null : (
+      {list.isError && <ErrorText>{k.loadError}</ErrorText>}
+      <Panel open={managing && keys.length > 0} title={t.title} onClose={() => setManaging(false)}>
         <List label={t.listLabel}>
-          {list.data.passkeys.map((p) => (
+          {keys.map((p) => (
             <li key={p.id}>
               <Row label={p.name} hint={details(p)}>
                 <RowMenu
@@ -238,7 +247,7 @@ export function PasskeyRows({ hasPassword }: { hasPassword: boolean }) {
             </li>
           ))}
         </List>
-      )}
+      </Panel>
       {dialog?.kind === 'add' && <AddDialog onClose={close} />}
       {dialog?.kind === 'rename' && <RenameDialog passkey={dialog.passkey} onClose={close} />}
       {dialog?.kind === 'remove' && <RemoveDialog passkey={dialog.passkey} onClose={close} />}

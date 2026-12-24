@@ -268,7 +268,7 @@ describe('settings data: leaving', () => {
   async function openDelete() {
     const user = userEvent.setup();
     await renderApp('/settings/data');
-    await user.click(await screen.findByRole('button', { name: 'Supprimer…' }));
+    await user.click(await screen.findByRole('button', { name: 'Supprimer' }));
     const dialog = await findNestedDialog();
     return { user, dialog };
   }
@@ -345,7 +345,7 @@ describe('settings data: leaving', () => {
       { password: 'secret-passw0rd', confirmation: 'supprimer', code: '123456' },
     ]);
     await user.click(screen.getByRole('button', { name: 'Annuler la suppression' }));
-    expect(await screen.findByRole('button', { name: 'Supprimer…' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Supprimer' })).toBeTruthy();
     expect(dataMock.deletion.scheduledFor).toBeNull();
   });
 });

@@ -69,8 +69,8 @@ export const d = defineStrings('settings.data.strings.d', {
   notVcf: "Ce fichier n'est pas une vCard (.vcf).",
   tooBig: 'Ce fichier dépasse 25 Mo. Découpez-le ou utilisez un import mbox.',
   deleteTitle: 'Supprimer mon compte Plimail',
-  deleteRow: 'Supprimer mon compte',
-  deleteAction: 'Supprimer…',
+  deleteRow: 'Supprimer mon compte Plimail',
+  deleteAction: 'Supprimer',
   deleteDialogTitle: 'Supprimer votre compte Plimail ?',
   deleteDialogIntro:
     'Cela supprime votre compte Plimail et ses données sur ce serveur. Vos mails restent chez votre fournisseur (Gmail, OVH…), vos boîtes ne sont pas supprimées. Les filtres et la réponse d’absence que Plimail a mis sur vos serveurs de mail seront arrêtés. Pensez à exporter vos données avant.',

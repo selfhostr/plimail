@@ -28,7 +28,7 @@ export const tb: Shape<typeof fr> = {
   goThere: (channel: string) => `Zu #${channel}`,
   sendHere: 'Trotzdem hier senden',
   manage: 'Bots verwalten',
-  manageTitle: 'Bots der Organisation',
+  manageTitle: 'Bots im Chat',
   newBot: 'Neuer Bot',
   name: 'Name',
   prefixField: 'Befehlspräfix',

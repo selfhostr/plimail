@@ -18,7 +18,7 @@ export const qr: Shape<typeof fr> = {
     rate: 'Too many codes requested. Try again in a few minutes.',
     busy: 'The server is busy. Try again in a minute.',
     mfa: 'Turn on two-factor authentication first to connect a device.',
-    devices: 'Too many devices are connected. Sign one out in Settings > Security.',
+    devices: 'Too many devices are connected. Sign one out in Settings > Security and data.',
     other: 'Couldn’t show the code. Try again in a moment.',
   },
   pair: {

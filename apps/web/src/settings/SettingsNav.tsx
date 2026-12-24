@@ -1,13 +1,23 @@
 import { IconSearch, NavItem } from '@plimail/ui';
-import { lazy, type ReactNode, Suspense, useCallback, useEffect, useId, useMemo, useRef } from 'react';
-import { type AdminSectionId, adminSectionIds, mayOpen } from '../admin/sections.ts';
-import { useAccounts, useMe } from '../app/api.ts';
+import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef } from 'react';
+import { type AdminSectionId, adminSectionGroups, adminSectionIds, mayOpen } from '../admin/sections.ts';
+import { useMe } from '../app/api.ts';
+import { CallDock } from '../app/lazy.ts';
+import { useActiveCall } from '../rooms/callStore.ts';
 import { useChatMe } from '../screens/chat/me.ts';
 import { t } from '../strings.ts';
 import { sectionContent } from './content.tsx';
 import { k } from './kit/strings.ts';
 import s from './SettingsPage.module.css';
-import { Icon, type PartId, type SectionId, sectionIcon, sectionIds, sectionName } from './sections.tsx';
+import {
+  Icon,
+  type PartId,
+  type SectionId,
+  sectionGroups,
+  sectionIcon,
+  sectionIds,
+  sectionName,
+} from './sections.tsx';
 
 /** Every setting by name, with the words of every page: loaded when someone searches. */
 const SearchResults = lazy(() => import('./search/SearchResults.tsx'));
@@ -21,8 +31,7 @@ function fold(text: string): string {
 export function filterNav(query: string): { id: SectionId; parts: PartId[] }[] {
   const q = fold(query.trim());
   return sectionIds.flatMap((id) => {
-    const content = sectionContent[id];
-    const pages = (Array.isArray(content) ? content : []).map((p) => p.id);
+    const pages = sectionContent[id].parts ?? [];
     if (!q) return [{ id, parts: [] }];
     if (fold(sectionName(id)).includes(q)) return [{ id, parts: [] }];
     const parts = pages.filter((p) => fold(t.parts[p]).includes(q));
@@ -38,44 +47,38 @@ export function filterAdmin(query: string): AdminSectionId[] {
   return adminSectionIds.filter((id) => fold(names(id)).includes(q));
 }
 
-const adminIcons: Record<AdminSectionId, ReactNode> = {
-  users: (
-    <Icon d="M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 20c1.2-3.4 3.8-5 7-5s5.8 1.6 7 5M16 4.5a3.5 3.5 0 0 1 0 7M18 15c2 .6 3.3 2.2 4 5" />
-  ),
-  signup: <Icon d="M15 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM8 20c1.2-3.4 3.8-5 7-5s5.8 1.6 7 5M5 8v6M2 11h6" />,
-  services: (
-    <Icon d="M15 14a5 5 0 1 0-4.6-3L3 18.4V21h3.5v-2.5H9V16h2.4l1.7-2.4a5 5 0 0 0 1.9.4zM16.5 8v.01" />
-  ),
-  chat: (
-    <Icon d="M4 5h11a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H9l-4 3v-3H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM19 9h1a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-1v3l-4-3h-4" />
-  ),
-  bots: (
-    <Icon d="M8 8h8a3 3 0 0 1 3 3v5a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3v-5a3 3 0 0 1 3-3zM12 8V5M10 4h4M9.5 13v1M14.5 13v1" />
-  ),
-  email: <Icon d="M3 6h18v12H3zM3 7l9 7 9-7" />,
-  health: <Icon d="M3 12h4l3-7 4 14 3-7h4" />,
-  backup: <Icon d="M12 3v12M7 10l5 5 5-5M4 19h16" />,
-  audit: <Icon d="M6 3h9l4 4v14H6zM14 3v5h5M9 12h7M9 16h7" />,
+const adminPaths: Record<AdminSectionId, string> = {
+  users:
+    'M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 20c1-3.5 3.5-5 7-5s6 1.5 7 5M16 5a3.5 3.5 0 0 1 0 7M18 15.5c2 .6 3.3 2 4 4.5',
+  signup: 'M13 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM6 20c1-3.5 3.5-5 7-5s6 1.5 7 5M5 8v6M2 11h6',
+  chat: 'M4 21V5h9v16M13 10h7v11M2 21h20M7 9h3M7 13h3M7 17h3',
+  bots: 'M5 9h14v10H5zM12 5v4M9 14v.1M15 14v.1M12 5a1 1 0 1 0 0-2 1 1 0 0 0 0 2z',
+  services: 'M15 14a5 5 0 1 0-4.6-3L4 17.5V20h3v-2h2v-2h2l1.2-1.2',
+  email: 'M3 6h18v13H3zM3 7l9 6 9-6',
+  health: 'M3 12h4l3-7 4 14 3-7h4',
+  backup: 'M12 4v11M7 11l5 5 5-5M5 20h14',
+  audit: 'M6 3h9l4 4v14H6zM9 12h7M9 16h7',
 };
 
 /**
- * The left column of the settings window: the search, the tabs, the pages of the administration under their
- * own heading for those who may open them (the server refuses their routes to anyone else), and who
- * is signed in.
+ * The left column of the settings: the way out, the search, the tabs, the pages of the administration under their own heading for
+ * those who may open them (the server refuses their routes to anyone else), and the call, if any.
  */
 export function SettingsNav({
   section,
   admin,
   query,
   onQuery,
+  onClose,
 }: {
   section: SectionId;
   admin?: AdminSectionId | undefined;
   query: string;
   onQuery: (query: string) => void;
+  onClose: () => void;
 }) {
   const me = useMe().data?.user;
-  const accounts = useAccounts().data;
+  const calling = useActiveCall() !== null;
   const isAdmin = me?.isAdmin === true;
   const adminHeading = useId();
   const nav = useRef<HTMLElement>(null);
@@ -93,9 +96,12 @@ export function SettingsNav({
       ?.querySelector('[aria-current="page"]')
       ?.scrollIntoView?.({ block: 'nearest', inline: 'center' });
   }, [section, admin, adminShown.length]);
-  const name = me ? (me.displayName ?? me.username) : '';
   return (
     <div className={s.navCol}>
+      <button type="button" className={s.out} aria-label={t.settingsPage.close} onClick={onClose}>
+        <Icon d="M15 5l-7 7 7 7" />
+        {t.settingsPage.title}
+      </button>
       <label className={s.search}>
         <IconSearch width={15} height={15} aria-hidden="true" />
         <input
@@ -113,39 +119,56 @@ export function SettingsNav({
         aria-label={t.settingsPage.nav}
         className={query.trim() ? `${s.nav} ${s.searching}` : s.nav}
       >
-        {shown.map(({ id, parts }) => (
-          <div key={id} className={s.navGroup}>
-            <NavItem
-              href={`/settings/${id}`}
-              icon={sectionIcon(id)}
-              isActive={section === id && !admin && !query}
-            >
-              {sectionName(id)}
-            </NavItem>
-            {parts.map((p) => (
-              <NavItem key={p} href={`/settings/${id}#${p}`} className={s.navPart}>
-                {t.parts[p]}
-              </NavItem>
-            ))}
-          </div>
-        ))}
+        {sectionGroups.map((ids) => {
+          const here = shown.filter(({ id }) => (ids as readonly SectionId[]).includes(id));
+          return (
+            here.length > 0 && (
+              <div key={ids[0]} className={s.navGroup}>
+                {here.flatMap(({ id, parts }) => [
+                  <NavItem
+                    key={id}
+                    href={`/settings/${id}`}
+                    icon={sectionIcon(id)}
+                    isActive={section === id && !admin && !query}
+                  >
+                    {sectionName(id)}
+                  </NavItem>,
+                  ...parts.map((p) => (
+                    <NavItem key={p} href={`/settings/${id}#${p}`} className={s.navPart}>
+                      {t.parts[p]}
+                    </NavItem>
+                  )),
+                ])}
+              </div>
+            )
+          );
+        })}
         {adminShown.length > 0 && (
           // biome-ignore lint/a11y/useSemanticElements: a group of links inside the nav, not a form fieldset
-          <div role="group" aria-labelledby={adminHeading} className={s.navGroup}>
-            {/* Not a heading: the window's outline starts at the title of the page on the right. */}
+          <div role="group" aria-labelledby={adminHeading}>
+            {/* Not a heading: the outline of the page starts at the title of the page on the right. */}
             <p id={adminHeading} className={s.navHeading}>
               {t.admin.title}
             </p>
-            {adminShown.map((id) => (
-              <NavItem
-                key={id}
-                href={`/settings/admin/${id}`}
-                icon={adminIcons[id]}
-                isActive={admin === id && !query}
-              >
-                {t.admin.pages[id]}
-              </NavItem>
-            ))}
+            {adminSectionGroups.map((ids) => {
+              const here = ids.filter((id) => adminShown.includes(id));
+              return (
+                here.length > 0 && (
+                  <div key={ids[0]} className={s.navGroup}>
+                    {here.map((id) => (
+                      <NavItem
+                        key={id}
+                        href={`/settings/admin/${id}`}
+                        icon={<Icon d={adminPaths[id]} />}
+                        isActive={admin === id && !query}
+                      >
+                        {t.admin.pages[id]}
+                      </NavItem>
+                    ))}
+                  </div>
+                )
+              );
+            })}
           </div>
         )}
         {query.trim() && (
@@ -162,15 +185,11 @@ export function SettingsNav({
           </Suspense>
         )}
       </nav>
-      <div className={s.who}>
-        <span aria-hidden="true" className={s.whoAvatar}>
-          {name.slice(0, 1).toUpperCase()}
-        </span>
-        <span className={s.whoText}>
-          <span className={s.whoName}>{name}</span>
-          {accounts && <span className={s.whoSub}>{t.settingsPage.accountsCount(accounts.length)}</span>}
-        </span>
-      </div>
+      {calling && (
+        <Suspense fallback={null}>
+          <CallDock />
+        </Suspense>
+      )}
     </div>
   );
 }

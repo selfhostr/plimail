@@ -3,7 +3,10 @@ import type { a as fr } from './strings.ts';
 
 export const a: Shape<typeof fr> = {
   profile: {
-    label: 'Mein Name im Chat',
+    label: 'Name',
+    title: 'Mein Profil im Chat',
+    photo: 'Foto',
+    change: 'Ändern',
     placeholder: (username: string) => username,
     save: 'Speichern',
     saved: 'Name gespeichert.',

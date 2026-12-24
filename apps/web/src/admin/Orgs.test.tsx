@@ -5,11 +5,12 @@ import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { describe, expect, it } from 'vitest';
 import { server } from '../mocks/server.ts';
+import { settingsPage } from '../test/dialogs.ts';
 import { renderApp } from '../test/renderApp.tsx';
 
 async function open() {
   const view = await renderApp('/settings/admin/chat');
-  await screen.findByRole('dialog', { name: 'Organisations' });
+  await settingsPage('Organisations');
   const link = await screen.findByRole('link', { name: /Atelier Martin/ });
   return { user: userEvent.setup(), link, ...view };
 }

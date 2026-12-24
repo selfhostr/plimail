@@ -4,7 +4,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { api } from '../../app/api.ts';
 import { ColorChoice } from '../../screens/calendar/ColorChoice.tsx';
-import { notifyEnv } from '../../screens/calendar/reminderNotify.ts';
 import { hourLabel } from '../../screens/calendar/zone.ts';
 import { Row as ControlRow, Select, Toggle } from '../Controls.tsx';
 import {
@@ -12,11 +11,10 @@ import {
   ErrorText,
   Field,
   FormDialog,
-  Grid,
   Group,
+  kit,
   List,
   Loading,
-  PrimaryButton,
   Row,
   RowMenu,
   Status,
@@ -26,7 +24,7 @@ import { k } from '../kit/strings.ts';
 import { browserTimezone, useCalendarPrefs, useSetCalendarPref, type WeekStart } from './calendarPrefs.ts';
 import { c } from './strings.ts';
 
-type Cal = {
+export type Cal = {
   id: string;
   accountId: string;
   accountName: string;
@@ -52,7 +50,7 @@ export function useCalendars() {
   });
 }
 
-function useUpdate() {
+export function useUpdate() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (v: {
@@ -127,97 +125,67 @@ export function accountSwitch(items: Cal[]): { on: boolean } | null {
   return first ? { on: first.accountReminders !== false } : null;
 }
 
-function Calendars() {
+/** Every calendar of every account, whether it shows and what it is called. Their reminders are in Notifications. */
+export function Calendars() {
   const calendars = useCalendars();
   const update = useUpdate();
   const [editing, setEditing] = useState<Cal | null>(null);
-
   const byAccount = useMemo(() => byAccountOf(calendars.data ?? []), [calendars.data]);
-
-  if (calendars.isPending)
-    return (
-      <Group title={c.calendarsTitle} wide>
-        <Loading />
-      </Group>
-    );
-  if (calendars.isError)
-    return (
-      <Group title={c.calendarsTitle} wide>
-        <ErrorText>{k.loadError}</ErrorText>
-      </Group>
-    );
-  if (byAccount.length === 0)
-    return (
-      <Group title={c.calendarsTitle} wide>
-        <Empty>{c.empty}</Empty>
-      </Group>
-    );
-
+  const hint = (cal: Cal) =>
+    [
+      byAccount.length > 1 && cal.accountName,
+      cal.subscription?.lastError
+        ? c.subscriptionFailed(cal.subscription.lastError)
+        : cal.readOnly && c.readOnly,
+    ]
+      .filter(Boolean)
+      .join(' · ');
   return (
     <>
-      {byAccount.map(([accountId, g]) => (
-        <Group key={accountId} title={byAccount.length > 1 ? g.name : c.calendarsTitle}>
-          <List label={c.listLabel(g.name)}>
-            {g.items.map((cal) => (
-              <li key={cal.id}>
-                <Row
-                  lead={<Swatch color={cal.color} />}
-                  label={cal.name}
-                  hint={
-                    cal.subscription?.lastError
-                      ? c.subscriptionFailed(cal.subscription.lastError)
-                      : cal.readOnly
-                        ? c.readOnly
-                        : undefined
-                  }
-                >
-                  {!cal.ignored &&
-                    cal.reminders !== undefined &&
-                    (cal.accountReminders === false ? (
-                      <Status tone="muted">{c.accountRemindersOff}</Status>
-                    ) : (
-                      <Status tone={cal.reminders ? 'ok' : 'muted'}>
-                        {cal.reminders ? c.remindersOn : c.remindersOff}
+      <Group title={c.calendarsTitle} at="calendar">
+        {calendars.isPending ? (
+          <Loading />
+        ) : calendars.isError ? (
+          <ErrorText>{k.loadError}</ErrorText>
+        ) : byAccount.length === 0 ? (
+          <Empty>{c.empty}</Empty>
+        ) : (
+          byAccount.map(([accountId, g]) => (
+            <List key={accountId} label={c.listLabel(g.name)}>
+              {g.items.map((cal) => (
+                <li key={cal.id}>
+                  <Row lead={<Swatch color={cal.color} />} label={cal.name} hint={hint(cal)}>
+                    {cal.ignored ? (
+                      <Status tone="muted" text>
+                        {c.ignored}
                       </Status>
-                    ))}
-                  {cal.ignored ? (
-                    <Status tone="muted">{c.ignored}</Status>
-                  ) : (
-                    <Toggle
-                      aria-label={c.visible(cal.name)}
-                      checked={cal.visible}
-                      onChange={(visible) => update.mutate({ id: cal.id, patch: { visible } })}
+                    ) : (
+                      <Toggle
+                        aria-label={c.visible(cal.name)}
+                        checked={cal.visible}
+                        onChange={(visible) => update.mutate({ id: cal.id, patch: { visible } })}
+                      />
+                    )}
+                    <RowMenu
+                      label={k.more(cal.name)}
+                      actions={[
+                        ...(cal.ignored
+                          ? []
+                          : [{ id: 'edit', label: c.rename, onAction: () => setEditing(cal) }]),
+                        {
+                          id: 'ignore',
+                          label: cal.ignored ? c.unignore : c.ignore,
+                          onAction: () => update.mutate({ id: cal.id, patch: { ignored: !cal.ignored } }),
+                        },
+                      ]}
                     />
-                  )}
-                  <RowMenu
-                    label={k.more(cal.name)}
-                    actions={[
-                      ...(cal.ignored
-                        ? []
-                        : [{ id: 'edit', label: c.rename, onAction: () => setEditing(cal) }]),
-                      ...(cal.ignored || cal.reminders === undefined || cal.accountReminders === false
-                        ? []
-                        : [
-                            {
-                              id: 'reminders',
-                              label: cal.reminders ? c.turnRemindersOff : c.turnRemindersOn,
-                              onAction: () =>
-                                update.mutate({ id: cal.id, patch: { reminders: !cal.reminders } }),
-                            },
-                          ]),
-                      {
-                        id: 'ignore',
-                        label: cal.ignored ? c.unignore : c.ignore,
-                        onAction: () => update.mutate({ id: cal.id, patch: { ignored: !cal.ignored } }),
-                      },
-                    ]}
-                  />
-                </Row>
-              </li>
-            ))}
-          </List>
-        </Group>
-      ))}
+                  </Row>
+                </li>
+              ))}
+            </List>
+          ))
+        )}
+      </Group>
       {update.isError && <ErrorText>{k.saveError}</ErrorText>}
       {editing && <EditDialog key={editing.id} cal={editing} onClose={() => setEditing(null)} />}
     </>
@@ -228,9 +196,9 @@ function hours(from: number, to: number) {
   return Array.from({ length: to - from + 1 }, (_, i) => ({ value: from + i, label: hourLabel(from + i) }));
 }
 
-function Display() {
+/** The hours, the week and what the Courrier shows of the agenda. */
+export function CalendarDisplay() {
   const prefs = useCalendarPrefs();
-  const writable = (useCalendars().data ?? []).filter((cal) => !cal.readOnly && !cal.ignored);
   const visible = (useCalendars().data ?? []).filter((cal) => !cal.ignored);
   const save = useSetCalendarPref();
   const zones = useMemo(() => {
@@ -245,9 +213,6 @@ function Display() {
   }, [prefs.timezone]);
   return (
     <Group title={c.prefsTitle}>
-      <ControlRow label={c.timezone}>
-        {(aria) => <Select {...aria} value={prefs.timezone} options={zones} onChange={save.setTimezone} />}
-      </ControlRow>
       <ControlRow label={c.weekStart}>
         {(aria) => (
           <Select<WeekStart>
@@ -263,19 +228,60 @@ function Display() {
         )}
       </ControlRow>
       <Row label={c.workHours}>
-        <Select
-          aria-label={c.workStart}
-          value={prefs.workingHours.start}
-          onChange={(start) => save.setWorkingHours({ ...prefs.workingHours, start })}
-          options={hours(0, prefs.workingHours.end - 1)}
-        />
-        <Select
-          aria-label={c.workEnd}
-          value={prefs.workingHours.end}
-          onChange={(end) => save.setWorkingHours({ ...prefs.workingHours, end })}
-          options={hours(prefs.workingHours.start + 1, 24)}
-        />
+        <span className={kit.pair2}>
+          <Select
+            aria-label={c.workStart}
+            value={prefs.workingHours.start}
+            onChange={(start) => save.setWorkingHours({ ...prefs.workingHours, start })}
+            options={hours(0, prefs.workingHours.end - 1)}
+          />
+          <Select
+            aria-label={c.workEnd}
+            value={prefs.workingHours.end}
+            onChange={(end) => save.setWorkingHours({ ...prefs.workingHours, end })}
+            options={hours(prefs.workingHours.start + 1, 24)}
+          />
+        </span>
       </Row>
+      <ControlRow label={c.timezone}>
+        {(aria) => <Select {...aria} value={prefs.timezone} options={zones} onChange={save.setTimezone} />}
+      </ControlRow>
+      <ControlRow label={c.upcoming}>
+        {(aria) => (
+          <Select
+            {...aria}
+            value={
+              !prefs.upcomingEnabled
+                ? HIDDEN
+                : visible.some((cal) => cal.id === prefs.upcomingCalendarId)
+                  ? prefs.upcomingCalendarId
+                  : ''
+            }
+            // Hidden, it keeps the calendar it showed.
+            onChange={(v) => (v === HIDDEN ? save.setUpcoming(false) : save.showUpcoming(v))}
+            options={[
+              { value: '', label: c.allCalendars },
+              ...visible.map((cal) => ({ value: cal.id, label: cal.name })),
+              { value: HIDDEN, label: c.upcomingHidden },
+            ]}
+          />
+        )}
+      </ControlRow>
+      {save.error && <ErrorText>{k.saveError}</ErrorText>}
+    </Group>
+  );
+}
+
+/** The choice of « À venir » that is not a calendar. */
+const HIDDEN = '-';
+
+/** What a new event starts with. */
+export function NewEvents() {
+  const prefs = useCalendarPrefs();
+  const writable = (useCalendars().data ?? []).filter((cal) => !cal.readOnly && !cal.ignored);
+  const save = useSetCalendarPref();
+  return (
+    <Group title={c.newEvents}>
       <ControlRow label={c.defaultCalendar}>
         {(aria) => (
           <Select
@@ -289,47 +295,6 @@ function Display() {
           />
         )}
       </ControlRow>
-      <ControlRow label={c.upcoming}>
-        {(aria) => <Toggle {...aria} checked={prefs.upcomingEnabled} onChange={save.setUpcoming} />}
-      </ControlRow>
-      {prefs.upcomingEnabled && (
-        <ControlRow label={c.upcomingSource}>
-          {(aria) => (
-            <Select
-              {...aria}
-              value={
-                visible.some((cal) => cal.id === prefs.upcomingCalendarId) ? prefs.upcomingCalendarId : ''
-              }
-              onChange={save.setUpcomingCalendar}
-              options={[
-                { value: '', label: c.allCalendars },
-                ...visible.map((cal) => ({ value: cal.id, label: cal.name })),
-              ]}
-            />
-          )}
-        </ControlRow>
-      )}
-      {save.error && <ErrorText>{k.saveError}</ErrorText>}
-    </Group>
-  );
-}
-
-type Desktop = NotificationPermission | 'unsupported';
-
-const desktopState = (): Desktop => {
-  const env = notifyEnv();
-  return env.supported() ? env.permission() : 'unsupported';
-};
-
-/** The default reminder of every event, whether this browser may show them, and the reminders of each account. */
-function Reminders() {
-  const prefs = useCalendarPrefs();
-  const save = useSetCalendarPref();
-  const [desktop, setDesktop] = useState<Desktop>(desktopState);
-  const calendars = useCalendars();
-  const updateAccount = useUpdateAccount();
-  return (
-    <Group title={c.remindersTitle}>
       <ControlRow label={c.defaultReminder}>
         {(aria) => (
           <Select
@@ -340,49 +305,7 @@ function Reminders() {
           />
         )}
       </ControlRow>
-      <Row label={c.desktop} hint={desktop === 'denied' ? c.desktopDeniedHelp : undefined}>
-        <Status tone={desktop === 'granted' ? 'ok' : desktop === 'denied' ? 'warn' : 'muted'} text>
-          {c.desktopStates[desktop]}
-        </Status>
-        {desktop === 'default' && (
-          <PrimaryButton
-            onPress={() =>
-              void notifyEnv()
-                .requestPermission()
-                .catch(() => 'default' as const)
-                .then(() => setDesktop(desktopState()))
-            }
-          >
-            {c.desktopAllow}
-          </PrimaryButton>
-        )}
-      </Row>
-      {byAccountOf(calendars.data ?? []).map(([id, g]) => {
-        const own = accountSwitch(g.items);
-        return (
-          own && (
-            <Row key={id} label={c.accountReminders(g.name)} setting={c.remindersTitle}>
-              <Toggle
-                aria-label={c.accountReminders(g.name)}
-                checked={own.on}
-                onChange={(reminders) => updateAccount.mutate({ id, reminders })}
-              />
-            </Row>
-          )
-        );
-      })}
-      {(save.error || updateAccount.isError) && <ErrorText>{k.saveError}</ErrorText>}
+      {save.error && <ErrorText>{k.saveError}</ErrorText>}
     </Group>
-  );
-}
-
-/** Réglages > Agenda. */
-export function CalendarSection() {
-  return (
-    <Grid>
-      <Display />
-      <Reminders />
-      <Calendars />
-    </Grid>
   );
 }

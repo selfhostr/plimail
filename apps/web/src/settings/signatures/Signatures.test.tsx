@@ -34,7 +34,7 @@ async function open() {
   const user = userEvent.setup();
   await renderApp('/settings/signatures');
   const library = await screen.findByRole('region', { name: 'Signatures' });
-  await within(library).findByText('Travail');
+  await within(await within(library).findByRole('list')).findByText('Travail');
   return { user, library };
 }
 
@@ -53,8 +53,6 @@ describe('Réglages > Signatures: bibliothèque', () => {
     expect(rows[0]?.textContent).toContain('Noé À bientôt');
     expect(rows[1]?.textContent).toContain('Noé Martin selfhostr');
     expect(list.querySelector('p, strong')).toBeNull();
-    expect(rows[0]?.textContent).toContain('Utilisée par 1');
-    expect(rows[1]?.textContent).toContain('Inutilisée');
   });
 
   it('shows an error when the library cannot be loaded', async () => {
@@ -77,7 +75,7 @@ describe('Réglages > Signatures: bibliothèque', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Gras' }));
     await user.click(within(dialog).getByRole('button', { name: 'Créer' }));
     await waitFor(() => expect(nestedDialog()).toBeNull());
-    const row = (await within(library).findByText('Vacances')).closest('li');
+    const row = (await within(within(library).getByRole('list')).findByText('Vacances')).closest('li');
     expect(row?.textContent).toContain('Au soleil');
   });
 
@@ -133,7 +131,9 @@ describe('Réglages > Signatures: bibliothèque', () => {
     expect(dialog.textContent).not.toContain('ne sait pas garder');
     await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
     await waitFor(() => expect(nestedDialog()).toBeNull());
-    const row = (await within(library).findByText('Travail')).closest('li') as HTMLElement;
+    const row = (await within(within(library).getByRole('list')).findByText('Travail')).closest(
+      'li',
+    ) as HTMLElement;
     await waitFor(() => expect(row.querySelector('img')?.getAttribute('src')).toBe(img.getAttribute('src')));
   });
 
@@ -243,7 +243,7 @@ describe('Réglages > Signatures: bibliothèque', () => {
     await user.type(name, 'Bureau');
     await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
     await waitFor(() => expect(nestedDialog()).toBeNull());
-    const row = (await within(library).findByText('Bureau')).closest('li');
+    const row = (await within(within(library).getByRole('list')).findByText('Bureau')).closest('li');
     expect(row?.textContent).toContain('Noé Martin selfhostr');
   });
 
@@ -255,14 +255,14 @@ describe('Réglages > Signatures: bibliothèque', () => {
     expect(dialog.textContent).toContain('utilisée par Perso');
     await user.click(within(dialog).getByRole('button', { name: 'Annuler' }));
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
-    expect(within(library).getByText('Perso')).toBeTruthy();
+    expect(within(within(library).getByRole('list')).getByText('Perso')).toBeTruthy();
     expect(signatureAccounts()[0]?.signature_id).not.toBeNull();
 
     await rowMenu(user, 'Perso', 'Supprimer');
     await user.click(
       within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Supprimer' }),
     );
-    await waitFor(() => expect(within(library).queryByText('Perso')).toBeNull());
+    await waitFor(() => expect(within(within(library).getByRole('list')).queryByText('Perso')).toBeNull());
     const select = await screen.findByRole('combobox', { name: 'Signature de Perso' });
     await waitFor(() => expect((select as HTMLSelectElement).value).toBe(''));
   });
@@ -285,15 +285,11 @@ describe('Réglages > Signatures: bibliothèque', () => {
 describe('Réglages > Signatures: par compte et par identité', () => {
   it('shows each account and identity with its signature', async () => {
     await open();
-    const perso = await screen.findByRole('group', { name: 'Perso' });
-    expect(within(perso).getByRole('combobox', { name: 'Signature de Perso' })).toHaveProperty(
+    expect(screen.getByRole('combobox', { name: 'Signature de Perso' })).toHaveProperty(
       'value',
       signatureAccounts()[0]?.signature_id,
     );
-    expect(within(perso).getByRole('combobox', { name: 'Signature de noe@asso.test' })).toHaveProperty(
-      'value',
-      '',
-    );
+    expect(screen.getByRole('combobox', { name: 'Signature de noe@asso.test' })).toHaveProperty('value', '');
     expect(screen.getByRole('combobox', { name: 'Signature de Gmail' })).toHaveProperty('value', '');
   });
 

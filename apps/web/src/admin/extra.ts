@@ -3,6 +3,7 @@ import { defineStrings } from '../i18n/core.ts';
 
 export const adx = defineStrings('admin.extra.adx', {
   notConnected: 'Non connecté',
+  developers: 'Développeurs',
 
   /** « Organisations »: the list, and an organisation's own page. */
   orgs: {
@@ -53,6 +54,7 @@ export const adx = defineStrings('admin.extra.adx', {
     saved: 'Enregistré, en vigueur',
     key: 'Clé API',
     keyStored: 'Enregistrée',
+    keyPaste: 'Coller la clé',
     keySave: 'Enregistrer',
     keySaveLabel: 'Enregistrer la clé',
     keyReplace: 'Remplacer',
@@ -90,9 +92,9 @@ export const adx = defineStrings('admin.extra.adx', {
   transcription: {
     title: 'Transcription des notes vocales',
     service: 'Service',
-    shared: 'Même compte que l’assistant',
+    shared: 'Comme l’assistant',
     environment: 'Celui de la configuration du serveur',
-    other: 'Un autre service',
+    other: 'Autre',
     disabled: 'Désactivée',
     address: 'Adresse',
     none: 'Le compte de l’assistant ne transcrit pas. Choisissez un autre service.',
@@ -102,7 +104,7 @@ export const adx = defineStrings('admin.extra.adx', {
   chat: { title: 'Messagerie', linkPreviews: 'Aperçus des liens' },
   microsoft: {
     title: 'Microsoft 365',
-    guide: 'Guide de Microsoft',
+    guide: 'Guide',
     purpose: 'Pour les comptes professionnels',
     needsHttps: 'L’adresse de Plimail doit être en https',
     environment: 'Lu dans la configuration du serveur',
@@ -110,18 +112,20 @@ export const adx = defineStrings('admin.extra.adx', {
     copy: 'Copier',
     copied: 'Copié',
     clientId: 'ID de l’application',
+    pasteId: 'Coller l’ID',
     secret: 'Secret de l’application',
     tenant: 'ID de l’annuaire',
     anyTenant: 'Toutes les organisations',
   },
   gif: {
-    key: 'Clé Giphy (recherche de GIF)',
+    key: 'Clé Giphy (GIF)',
     environment: 'Lue dans la configuration du serveur',
     none: 'Gratuite sur developers.giphy.com',
   },
   audit: {
     from: 'Du',
     to: 'au',
+    columns: ['Événement', 'Date', 'Par', 'Adresse IP'],
     download: 'Télécharger',
     downloading: 'Préparation…',
     csv: 'CSV (tableur)',

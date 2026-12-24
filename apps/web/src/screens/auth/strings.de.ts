@@ -118,7 +118,7 @@ export const a: Shape<typeof fr> = {
     format: 'Der Code muss aus 4 bis 6 Ziffern bestehen.',
     mismatch: 'Die beiden Codes stimmen nicht überein.',
     expired:
-      'Die Zeit ist abgelaufen. Den Code unter Einstellungen > Sicherheit wählen oder erneut anmelden, um es hier zu tun.',
+      'Die Zeit ist abgelaufen. Den Code unter Einstellungen > Sicherheit und Daten wählen oder erneut anmelden, um es hier zu tun.',
   },
 
   errors: {

@@ -9,6 +9,7 @@ import {
   Field,
   FormDialog,
   Group,
+  kit,
   List,
   Loading,
   type MenuAction,
@@ -130,19 +131,37 @@ export function UserStatus({ user }: { user: AdminUserX }) {
   );
 }
 
-/** « noe@exemple.ch · Vu hier · 2FA · Créé le 2 déc. 2026 ». */
-/** Who someone is, for their line; their own `page` also says since when. */
-export function userFacts(user: AdminUserX, page = false): string {
+/** Who someone is, for the head of their page. */
+export function userFacts(user: AdminUserX): string {
   const u = ad.users;
   return [
     user.recoveryEmail,
     u.lastSeen(ago(user.lastSeenAt)),
     user.totpEnabled ? null : u.noTotp,
-    page ? u.created(day(user.created_at)) : null,
+    u.created(day(user.created_at)),
   ]
     .filter(Boolean)
     .join(' · ');
 }
+
+/** « il y a 3 h » under « Dernière visite ». */
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** What the list says of someone, in the order of its columns. */
+const userCells = (user: AdminUserX) => {
+  const u = ad.users;
+  return [
+    user.recoveryEmail,
+    user.disabledAt ? u.disabled : user.isAdmin ? u.admin : u.member,
+    capital(ago(user.lastSeenAt) ?? u.never),
+    <>
+      <span className={kit.column}>{`${u.totp} : `}</span>
+      <span className={user.totpEnabled ? undefined : s.missing}>
+        {user.totpEnabled ? u.totpOn : u.totpOff}
+      </span>
+    </>,
+  ];
+};
 
 function UserRow({
   user,
@@ -159,18 +178,16 @@ function UserRow({
   return (
     <li className={s.userItem}>
       <Row
-        lead={<UserAvatar user={user} />}
         label={
           <>
             <Link ref={link} {...USERS} hash={user.id} className={s.userLink}>
               {user.username}
             </Link>
-            <UserTags user={user} self={self} />
+            {self && <span className={s.tag}>{ad.users.you}</span>}
           </>
         }
-        hint={userFacts(user)}
+        cells={userCells(user)}
       >
-        <UserStatus user={user} />
         <UserMenu user={user} self={self} onAction={onAction} />
       </Row>
     </li>
@@ -508,7 +525,11 @@ export function UsersSection({
         ) : users.length === 0 ? (
           <Empty>{u.none}</Empty>
         ) : (
-          <List label={u.list}>
+          <List
+            label={u.list}
+            columns="minmax(160px, 18fr) minmax(0, 26fr) minmax(0, 18fr) minmax(0, 18fr) minmax(0, 20fr) auto"
+            head={u.columns}
+          >
             {users.map((user) => (
               <UserRow
                 key={user.id}

@@ -3,6 +3,7 @@ import type { adx as fr } from './extra.ts';
 
 export const adx: Shape<typeof fr> = {
   notConnected: 'Nicht verbunden',
+  developers: 'Entwickler',
 
   orgs: {
     orgs: 'Organisationen',
@@ -52,6 +53,7 @@ export const adx: Shape<typeof fr> = {
     saved: 'Gespeichert, in Verwendung',
     key: 'API-Schlüssel',
     keyStored: 'Gespeichert',
+    keyPaste: 'Schlüssel einfügen',
     keySave: 'Speichern',
     keySaveLabel: 'Schlüssel speichern',
     keyReplace: 'Ersetzen',
@@ -90,9 +92,9 @@ export const adx: Shape<typeof fr> = {
   transcription: {
     title: 'Transkription der Sprachnotizen',
     service: 'Dienst',
-    shared: 'Gleiches Konto wie der Assistent',
+    shared: 'Wie der Assistent',
     environment: 'Der aus der Serverkonfiguration',
-    other: 'Ein anderer Dienst',
+    other: 'Anderer',
     disabled: 'Deaktiviert',
     address: 'Adresse',
     none: 'Das Konto des Assistenten transkribiert nicht. Wählen Sie einen anderen Dienst.',
@@ -102,7 +104,7 @@ export const adx: Shape<typeof fr> = {
   chat: { title: 'Chat', linkPreviews: 'Linkvorschauen' },
   microsoft: {
     title: 'Microsoft 365',
-    guide: 'Anleitung von Microsoft',
+    guide: 'Anleitung',
     purpose: 'Für Geschäftskonten',
     needsHttps: 'Die Adresse von Plimail muss mit https beginnen',
     environment: 'Aus der Serverkonfiguration gelesen',
@@ -110,18 +112,20 @@ export const adx: Shape<typeof fr> = {
     copy: 'Kopieren',
     copied: 'Kopiert',
     clientId: 'Anwendungs-ID',
+    pasteId: 'ID einfügen',
     secret: 'Anwendungsgeheimnis',
     tenant: 'Verzeichnis-ID',
     anyTenant: 'Alle Organisationen',
   },
   gif: {
-    key: 'Giphy-Schlüssel (GIF-Suche)',
+    key: 'Giphy-Schlüssel (GIF)',
     environment: 'Aus der Serverkonfiguration gelesen',
     none: 'Kostenlos auf developers.giphy.com',
   },
   audit: {
     from: 'Vom',
     to: 'bis',
+    columns: ['Ereignis', 'Datum', 'Von', 'IP-Adresse'],
     download: 'Herunterladen',
     downloading: 'Wird vorbereitet…',
     csv: 'CSV (Tabelle)',

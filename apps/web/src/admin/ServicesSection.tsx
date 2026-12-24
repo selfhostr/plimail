@@ -9,7 +9,7 @@ import { useAnnounce } from '../a11y/announce.ts';
 import { api } from '../app/api.ts';
 import { formatNumber } from '../i18n/core.ts';
 import { Select, Toggle } from '../settings/Controls.tsx';
-import { ErrorText, Grid, Group, List, Loading, Row, Status, TextButton } from '../settings/kit/Kit.tsx';
+import { ErrorText, Group, Groups, List, Loading, Row, Status, TextButton } from '../settings/kit/Kit.tsx';
 import { k } from '../settings/kit/strings.ts';
 import { sec } from '../settings/security/strings.ts';
 import { adx } from './extra.ts';
@@ -129,23 +129,7 @@ function Assistant({ data }: { data: AiInstanceSettingsData }) {
   };
   const result = test.data;
   return (
-    <Group title={t.title} hint={data.fromEnvironment ? t.environmentNote : undefined} wide>
-      <StateRow
-        tone={data.ready ? 'ok' : 'warn'}
-        word={data.ready ? x.active : x.incomplete}
-        detail={data.ready ? x.inForce(model) : (missing[0] ?? '')}
-        onTest={data.ready ? () => test.mutate() : null}
-        testing={test.isPending}
-      />
-      {result && (
-        <ResultRow
-          label={adx.test.assistant}
-          ok={result.ok}
-          detail={result.ok ? (result.model ?? model) : reasonText(result.reason)}
-          ms={result.ms}
-        />
-      )}
-      <TestError error={test.error} />
+    <Group title={t.title}>
       <Setting label={t.provider}>
         {(aria) => (
           <Select<string>
@@ -217,6 +201,24 @@ function Assistant({ data }: { data: AiInstanceSettingsData }) {
           />
         )}
       </Setting>
+      <StateRow
+        tone={data.ready ? 'ok' : 'warn'}
+        word={data.ready ? x.active : x.incomplete}
+        detail={[data.ready ? x.inForce(model) : missing[0], data.fromEnvironment && t.environmentNote]
+          .filter(Boolean)
+          .join(' · ')}
+        onTest={data.ready ? () => test.mutate() : null}
+        testing={test.isPending}
+      />
+      {result && (
+        <ResultRow
+          label={adx.test.assistant}
+          ok={result.ok}
+          detail={result.ok ? (result.model ?? model) : reasonText(result.reason)}
+          ms={result.ms}
+        />
+      )}
+      <TestError error={test.error} />
       {update.isError && <ErrorText>{errorText(update.error)}</ErrorText>}
     </Group>
   );
@@ -261,26 +263,6 @@ function Transcription({ assistantAddress }: { assistantAddress: string | null }
   const badUrl = update.error instanceof ApiError && update.error.code === 'invalid_base_url';
   return (
     <>
-      {data.off !== true && (
-        <StateRow
-          tone={data.ready ? 'ok' : data.baseUrl ? 'warn' : 'muted'}
-          word={data.ready ? x.active : data.baseUrl ? x.incomplete : x.off}
-          detail={data.ready ? x.inForce(model) : data.baseUrl ? v.incomplete : v.none}
-          onTest={data.ready ? () => test.mutate() : null}
-          testing={test.isPending}
-        />
-      )}
-      {test.data && test.data.formats.length > 0 && (
-        <List label={adx.test.run}>
-          {test.data.formats.map((f) => (
-            <li key={f.format}>
-              <ResultRow label={adx.test.formats[f.format]} ok={f.ok} detail={formatDetail(f)} ms={f.ms} />
-            </li>
-          ))}
-        </List>
-      )}
-      {test.data?.reason && <ErrorText>{reasonText(test.data.reason)}</ErrorText>}
-      <TestError error={test.error} />
       <Setting label={v.service}>
         {(aria) => (
           <Select<'shared' | 'own' | 'off'>
@@ -341,6 +323,26 @@ function Transcription({ assistantAddress }: { assistantAddress: string | null }
           onSave={(m) => save({ model: m })}
         />
       )}
+      {data.off !== true && (
+        <StateRow
+          tone={data.ready ? 'ok' : data.baseUrl ? 'warn' : 'muted'}
+          word={data.ready ? x.active : data.baseUrl ? x.incomplete : x.off}
+          detail={data.ready ? x.inForce(model) : data.baseUrl ? v.incomplete : v.none}
+          onTest={data.ready ? () => test.mutate() : null}
+          testing={test.isPending}
+        />
+      )}
+      {test.data && test.data.formats.length > 0 && (
+        <List label={adx.test.run}>
+          {test.data.formats.map((f) => (
+            <li key={f.format}>
+              <ResultRow label={adx.test.formats[f.format]} ok={f.ok} detail={formatDetail(f)} ms={f.ms} />
+            </li>
+          ))}
+        </List>
+      )}
+      {test.data?.reason && <ErrorText>{reasonText(test.data.reason)}</ErrorText>}
+      <TestError error={test.error} />
       {update.isError && !badUrl && <ErrorText>{errorText(update.error)}</ErrorText>}
     </>
   );
@@ -433,22 +435,28 @@ export function ServicesSection({ onForbidden }: { onForbidden: () => void }) {
   if (instance.isPending) return <Loading />;
   if (isForbidden(instance.error)) return null;
   return (
-    <Grid>
-      {instance.data ? <Assistant data={instance.data} /> : <ErrorText>{t.loadError}</ErrorText>}
-      <Group title={v.title} wide>
+    <Groups>
+      {instance.data ? (
+        <Assistant data={instance.data} />
+      ) : (
+        <Group title={t.title}>
+          <ErrorText>{t.loadError}</ErrorText>
+        </Group>
+      )}
+      <Microsoft365 />
+      <Group title={v.title}>
         <Transcription
           // The provider and its address: what decides where the shared account sends a note.
           assistantAddress={`${instance.data?.provider} ${instance.data?.baseUrl}`}
         />
       </Group>
-      <Group title={adx.chat.title} wide>
+      <Group title={adx.chat.title}>
         <Gifs />
         <LinkPreviewsSetting />
       </Group>
-      <Microsoft365 />
-      <Group title={sec.tokens.allow} bare wide>
+      <Group title={adx.developers}>
         <ApiTokensSetting />
       </Group>
-    </Grid>
+    </Groups>
   );
 }

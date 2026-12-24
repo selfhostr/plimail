@@ -1,8 +1,7 @@
-/* Sources down, places across: the two columns of switches share one width, so that every switch is on one of two lines
-   or halfway between them. */
+/* Sources down, places across, in rows of the height of any other. The two columns of switches share one width, so the
+   name of a place is right above its switches. */
 .table {
   width: 100%;
-  margin: 0;
   border-collapse: collapse;
   table-layout: fixed;
 }
@@ -10,30 +9,33 @@
 .table th {
   padding: 0;
   color: var(--c-ink);
-  font-size: var(--fs-md);
+  font-size: var(--fs-lg);
   font-weight: var(--fw-regular);
   text-align: left;
 }
 
-.table thead th {
-  height: var(--size-control);
-  border-bottom: 1px solid var(--c-line);
-  color: var(--c-ink-2);
-  font-size: var(--fs-sm);
-  font-weight: var(--fw-medium);
-}
-
-.table thead th:not(:first-child) {
-  width: 104px;
-  text-align: center;
-}
-
-.table tbody tr {
+.table tr {
+  height: var(--row, 48px);
   border-bottom: 1px solid var(--c-line);
 }
 
 .table tbody:last-child tr:last-child {
   border-bottom: 0;
+}
+
+.table thead th {
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+}
+
+.table thead th:not(:first-child) {
+  width: 88px;
+  text-align: center;
+}
+
+/* The end of the row, as wide as the inset of a card less what is around a switch. */
+.table tr > :last-child:not([colspan]) {
+  padding-right: 8px;
 }
 
 .table td {
@@ -46,109 +48,73 @@
   vertical-align: middle;
 }
 
-/* « Together »: a line from one column to the other, the switch in the middle of it. */
-.table .both > span {
-  position: relative;
-}
-
-.table .both > span::before,
-.table .both > span::after {
-  position: absolute;
-  top: 50%;
-  width: 29px;
-  border-top: 1px solid var(--c-line-strong);
-  content: "";
-}
-
-.table .both > span::before {
-  right: calc(100% + 4px);
-}
-
-.table .both > span::after {
-  left: calc(100% + 4px);
-}
-
-.table .own > .source .name {
-  font-weight: var(--fw-medium);
-}
-
 .table .source {
-  height: 48px;
   padding: var(--space-2) var(--space-4) var(--space-2) 16px;
 }
 
 .sourceLine {
   display: flex;
   align-items: center;
-  gap: var(--space-4);
+  gap: var(--space-6);
+  min-width: 0;
 }
 
-.name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.35;
+}
+
+.name,
+.hint {
+  overflow-wrap: anywhere;
+}
+
+.hint {
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
 }
 
 .table .group {
-  height: 36px;
   padding: 0 16px;
-  background: var(--c-surface);
   color: var(--c-ink-2);
-  font-size: var(--fs-sm);
   font-weight: var(--fw-medium);
 }
 
-.groupLine {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-4);
-}
-
-.more,
-.folders {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  max-width: 100%;
-  height: 24px;
+.unfold {
+  display: inline-grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-left: -8px;
   padding: 0;
   border: 0;
-  border-radius: var(--radius-chip);
+  border-radius: var(--radius-item);
   background: transparent;
   color: var(--c-ink-2);
-  font: var(--fs-sm) var(--font-ui);
   cursor: pointer;
 }
 
-/* Under the name, past the colour of the account. */
-.folders {
-  margin-left: 20px;
-}
-
-.more[data-hovered],
-.folders[data-hovered] {
+.unfold[data-hovered] {
   color: var(--c-ink);
 }
 
-.more[data-focus-visible],
-.folders[data-focus-visible] {
+.unfold[data-focus-visible] {
   outline: 2px solid var(--c-ink);
-  outline-offset: 1px;
+  outline-offset: -2px;
+}
+
+.unfold svg {
+  transition: transform var(--motion-fast) var(--motion-standard);
+}
+
+.unfold[aria-expanded="false"] svg {
+  transform: rotate(-90deg);
 }
 
 .table .error {
   padding: var(--space-4) 16px;
   text-align: left;
-}
-
-@container (max-width: 420px) {
-  .table thead th:not(:first-child) {
-    width: 84px;
-  }
-
-  .table .both > span::before,
-  .table .both > span::after {
-    width: 19px;
-  }
 }

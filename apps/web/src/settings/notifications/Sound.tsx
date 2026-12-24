@@ -1,10 +1,11 @@
-// Réglages > Notifications: the sound of a new message, its volume and a preview, then the unread badges.
+// Réglages > Notifications: the sounds (their volume and a preview behind « Régler »), the one of a new mail, then the
+// unread badges.
 import { useEffect, useRef, useState } from 'react';
 import { Badges } from '../../pwa/Badges.tsx';
 import { sn } from '../../sounds/copy.ts';
 import { playSound, SOUND_CHOICES, soundOf, volumeOf } from '../../sounds/sounds.ts';
 import { Select, Toggle } from '../Controls.tsx';
-import { Group, Row, TextButton } from '../kit/Kit.tsx';
+import { Group, Manage, Row, TextButton } from '../kit/Kit.tsx';
 import { usePatchPreferences, usePreferencesQuery } from '../prefs.ts';
 import { n } from './strings.ts';
 
@@ -32,15 +33,48 @@ export function SoundGroup() {
     clearTimeout(timer.current);
     timer.current = setTimeout(() => setPlaying(false), 1500);
   };
+  const off = !on || sound === 'none';
   return (
     <Group title={n.soundTitle}>
-      <Row label={n.soundsLabel}>
-        <Toggle
-          aria-label={n.soundsLabel}
-          checked={on}
-          onChange={(soundsEnabled) => patch.mutate({ soundsEnabled })}
-        />
-      </Row>
+      <Manage
+        label={n.soundsLabel}
+        button={n.soundsTune}
+        after={
+          <Toggle
+            aria-label={n.soundsLabel}
+            checked={on}
+            onChange={(soundsEnabled) => patch.mutate({ soundsEnabled })}
+          />
+        }
+      >
+        <Group title={n.soundsLabel} bare>
+          <Row label={n.volumeLabel}>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              step={5}
+              value={volume}
+              aria-label={n.volumeLabel}
+              aria-valuetext={`${volume} %`}
+              disabled={off}
+              onChange={(e) => setVolume(Number(e.target.value))}
+              onPointerUp={() => patch.mutate({ notificationVolume: String(volume) })}
+              onKeyUp={() => patch.mutate({ notificationVolume: String(volume) })}
+            />
+          </Row>
+          <Row label={n.previewLabel}>
+            <TextButton onPress={preview} isDisabled={off}>
+              <span aria-hidden="true">▶</span> {playing ? n.previewing : n.preview}
+            </TextButton>
+            {(['chat', 'calendar'] as const).map((kind) => (
+              <TextButton key={kind} onPress={() => playSound(kind, volume)} isDisabled={!on}>
+                <span aria-hidden="true">▶</span> {n.previewKinds[kind]}
+              </TextButton>
+            ))}
+          </Row>
+        </Group>
+      </Manage>
       <Row label={n.soundLabel}>
         <Select<string>
           aria-label={n.soundLabel}
@@ -51,31 +85,6 @@ export function SoundGroup() {
             ...choices.map((id) => ({ value: id, label: sn.labels[id as keyof typeof sn.labels] })),
           ]}
         />
-      </Row>
-      <Row label={n.volumeLabel}>
-        <input
-          type="range"
-          min={0}
-          max={100}
-          step={5}
-          value={volume}
-          aria-label={n.volumeLabel}
-          aria-valuetext={`${volume} %`}
-          disabled={!on || sound === 'none'}
-          onChange={(e) => setVolume(Number(e.target.value))}
-          onPointerUp={() => patch.mutate({ notificationVolume: String(volume) })}
-          onKeyUp={() => patch.mutate({ notificationVolume: String(volume) })}
-        />
-      </Row>
-      <Row label={n.previewLabel}>
-        <TextButton onPress={preview} isDisabled={!on || sound === 'none'}>
-          <span aria-hidden="true">▶</span> {playing ? n.previewing : n.preview}
-        </TextButton>
-        {(['chat', 'calendar'] as const).map((kind) => (
-          <TextButton key={kind} onPress={() => playSound(kind, volume)} isDisabled={!on}>
-            <span aria-hidden="true">▶</span> {n.previewKinds[kind]}
-          </TextButton>
-        ))}
       </Row>
       <Badges />
     </Group>

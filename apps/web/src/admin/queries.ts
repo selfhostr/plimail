@@ -271,7 +271,8 @@ export function useSaveSystemEmail(guard: Guard) {
           },
         }),
       ),
-    onSettled: () => qc.invalidateQueries({ queryKey: ['admin.getSystemEmail'] }),
+    // Not waited for: the form starts again once it is there, and would miss its own success.
+    onSettled: () => void qc.invalidateQueries({ queryKey: ['admin.getSystemEmail'] }),
   });
 }
 
@@ -289,7 +290,7 @@ export function useDeleteSystemEmail(guard: Guard) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: () => guard(() => api.call(route('admin.deleteSystemEmail'), {})),
-    onSettled: () => qc.invalidateQueries({ queryKey: ['admin.getSystemEmail'] }),
+    onSettled: () => void qc.invalidateQueries({ queryKey: ['admin.getSystemEmail'] }),
   });
 }
 

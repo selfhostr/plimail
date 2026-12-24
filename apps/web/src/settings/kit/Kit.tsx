@@ -1,7 +1,7 @@
 // The shared pieces of the settings sections. Each section composes these; none draws its own rows,
 // buttons, fields, menus or dialogs, so every section reads like Général (apps/web/e2e/mockups/Reglages.dc.html).
 import { IconChevronDown, Skeleton } from '@plimail/ui';
-import { type ReactNode, useId, useState } from 'react';
+import { type CSSProperties, type ReactNode, useId, useState } from 'react';
 import {
   Button as AriaButton,
   type ButtonProps as AriaButtonProps,
@@ -34,15 +34,16 @@ function cx(...names: (string | false | null | undefined)[]): string {
   return names.filter(Boolean).join(' ');
 }
 
-/** The groups of a section, side by side when the width allows (380 px each at least). */
-export function Grid({ children }: { children: ReactNode }) {
-  return <div className={s.grid}>{children}</div>;
+/** The groups of a page, in the order they are read: side by side two by two where the page has room (Kit.module.css). */
+export function Groups({ children }: { children: ReactNode }) {
+  return (
+    <div className={s.groups} data-groups="">
+      {children}
+    </div>
+  );
 }
 
-/**
- * What nearly nobody changes, at the foot of a page, behind one button. The search of the settings opens it
- * (search/reveal.ts).
- */
+/** What nearly nobody changes, at the foot of a form, behind one button. */
 export function Advanced({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const id = useId();
@@ -50,7 +51,6 @@ export function Advanced({ children }: { children: ReactNode }) {
     <>
       <AriaButton
         className={s.advanced}
-        data-advanced=""
         aria-expanded={open}
         aria-controls={id}
         onPress={() => setOpen((v) => !v)}
@@ -58,54 +58,50 @@ export function Advanced({ children }: { children: ReactNode }) {
         {k.advanced}
         <IconChevronDown size="sm" aria-hidden="true" />
       </AriaButton>
-      <div id={id} className={s.grid} hidden={!open}>
+      <div id={id} hidden={!open}>
         {open && children}
       </div>
     </>
   );
 }
 
-/**
- * One group: a small grey heading (`Affichage`, `Lecture`… on Général), an optional action on the same
- * line (a text button), then rows. `wide` spans the whole width of the grid, for long lists.
- */
+/** One group: its title, an action on the same line (a text button), then its rows in a card. */
 export function Group({
   title,
   bare = false,
-  hint,
   info,
   action,
+  at,
+  span,
   wide = false,
-  fold,
+  sample = false,
   children,
 }: {
   title: string;
-  /** The title names the group without showing: the page has one group, or its only row says the same. */
+  /** The title names the group without showing: the page or the dialog around it says the same. */
   bare?: boolean;
-  /** What the group shows under its title: data (a sync time), never an explanation. */
-  hint?: ReactNode;
   info?: ReactNode;
   action?: ReactNode;
+  /** The part of the page an address brings into view (`#rules`). */
+  at?: string;
+  /** How many groups of the other column it is as high as. */
+  span?: number;
+  /** Over both columns: a list with columns of its own. */
   wide?: boolean;
-  /**
-   * A group folded by default, which a button unfolds. `count` is how many items it holds, shown on the
-   * button while it is folded; its `action` shows only once it is unfolded.
-   */
-  fold?: { count?: number | null };
+  /** Shows what the settings do and holds none: the search does not know it. */
+  sample?: boolean;
   children: ReactNode;
 }) {
   const id = useId();
-  const bodyId = useId();
-  const [open, setOpen] = useState(!fold);
-  const count = fold?.count;
   return (
     <section
-      aria-labelledby={bare ? undefined : id}
-      aria-label={bare ? title : undefined}
-      data-setting={title}
-      className={cx(s.group, wide && s.wide)}
+      {...(bare ? { 'aria-label': title } : { 'aria-labelledby': id })}
+      {...(at && { id: `settings-${at}` })}
+      {...(span && { style: { '--span': span } as CSSProperties })}
+      data-setting={sample ? undefined : title}
+      className={cx(s.group, wide && s.wide, !!span && s.span)}
     >
-      <div className={s.groupHead} hidden={bare && !action && !fold}>
+      <div className={s.groupHead} hidden={bare && !action}>
         <span className={s.groupTitleLine}>
           {!bare && (
             <h2 id={id} className={s.groupTitle}>
@@ -114,25 +110,9 @@ export function Group({
           )}
           {info && <InfoTip>{info}</InfoTip>}
         </span>
-        <span className={s.groupActions}>
-          {(!fold || open) && action}
-          {fold && (
-            <AriaButton
-              className={s.textBtn}
-              aria-expanded={open}
-              aria-controls={bodyId}
-              aria-label={open ? k.foldHideLabel(title) : k.foldShowLabel(title, count)}
-              onPress={() => setOpen((v) => !v)}
-            >
-              {open ? k.foldHide : k.foldShow(count)}
-            </AriaButton>
-          )}
-        </span>
+        {action}
       </div>
-      {hint && (!fold || open) && <p className={s.groupHint}>{hint}</p>}
-      <div id={bodyId} className={s.card} hidden={!open}>
-        {open && children}
-      </div>
+      <div className={s.card}>{children}</div>
     </section>
   );
 }
@@ -146,6 +126,7 @@ export function Row({
   hint,
   info,
   lead,
+  cells,
   hintId,
   stacked = false,
   children,
@@ -157,6 +138,8 @@ export function Row({
   /** An explanation worth keeping: an (i) next to the label. */
   info?: ReactNode;
   lead?: ReactNode;
+  /** The data of the row, a column each in a `List` with `columns`; under the label, as a hint, in a narrow page. */
+  cells?: readonly ReactNode[];
   /** The id of the hint, for the control's `aria-describedby`. */
   hintId?: string;
   /** The controls go under the label, for a row whose controls would not fit beside it (a file, two pickers). */
@@ -181,15 +164,50 @@ export function Row({
           )}
         </span>
       </span>
+      {cells && (
+        <span className={s.cells}>
+          {cells.map((cell, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: a cell is its column
+            <span key={i} className={s.cell}>
+              {cell}
+            </span>
+          ))}
+        </span>
+      )}
       {children !== undefined && <span className={s.trail}>{children}</span>}
     </div>
   );
 }
 
-/** A list of rows (`<ul>`), each `<li>` holding one `Row`. */
-export function List({ label, children }: { label: string; children: ReactNode }) {
+/**
+ * A list of rows (`<ul>`), each `<li>` holding one `Row`. `columns`: the widths (`grid-template-columns`) of the label,
+ * of each of the row's `cells` and of its controls, which line up from row to row where the page is wide enough.
+ */
+export function List({
+  label,
+  columns,
+  head,
+  children,
+}: {
+  label: string;
+  columns?: string;
+  /** The names of the columns, the label's first. A screen reader hears each before its cell. */
+  head?: readonly string[];
+  children: ReactNode;
+}) {
   return (
-    <ul aria-label={label} className={s.list}>
+    <ul
+      aria-label={label}
+      className={cx(s.list, columns && s.table)}
+      style={columns ? ({ '--columns': columns } as CSSProperties) : undefined}
+    >
+      {head && (
+        <li className={s.tableHead} aria-hidden="true">
+          {head.map((name) => (
+            <span key={name}>{name}</span>
+          ))}
+        </li>
+      )}
       {children}
     </ul>
   );
@@ -359,16 +377,18 @@ export function MenuButton({ label, actions }: { label: string; actions: readonl
   );
 }
 
-/** A dialog that only holds content (rows, a list) and a Fermer button. */
+/** A dialog that only holds content and a Fermer button: rows in one card, or whole groups (`groups`). */
 export function Panel({
   open,
   title,
   onClose,
+  groups = false,
   children,
 }: {
   open: boolean;
   title: string;
   onClose: () => void;
+  groups?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -380,18 +400,55 @@ export function Panel({
         if (!isOpen) onClose();
       }}
     >
-      <Modal className={cx(s.modal, s.modalWide)}>
+      <Modal className={cx(s.modal, groups ? s.modalLarge : s.modalWide)}>
         <Dialog className={s.dialog}>
           <Heading slot="title" className={s.dialogTitle}>
             {title}
           </Heading>
-          <div className={s.card}>{children}</div>
+          <div className={groups ? s.managed : s.card}>{children}</div>
           <div className={s.formActions}>
             <TextButton onPress={onClose}>{k.close}</TextButton>
           </div>
         </Dialog>
       </Modal>
     </ModalOverlay>
+  );
+}
+
+/**
+ * A row for what has a list or a form of its own: « Gérer » opens it in a dialog, whole. `children` are its groups,
+ * `bare` when they are named as the row.
+ */
+export function Manage({
+  label,
+  hint,
+  button = k.manage,
+  startOpen = false,
+  after,
+  children,
+}: {
+  label: string;
+  hint?: ReactNode;
+  button?: string;
+  /** Opened by the address that led here (a rule to finish). */
+  startOpen?: boolean;
+  /** What the row holds after the button (a switch). */
+  after?: ReactNode;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(startOpen);
+  return (
+    <>
+      <Row label={label} hint={hint}>
+        <TextButton aria-label={`${button} : ${label}`} onPress={() => setOpen(true)}>
+          {button}
+        </TextButton>
+        {after}
+      </Row>
+      <Panel open={open} title={label} onClose={() => setOpen(false)} groups>
+        {children}
+      </Panel>
+    </>
   );
 }
 

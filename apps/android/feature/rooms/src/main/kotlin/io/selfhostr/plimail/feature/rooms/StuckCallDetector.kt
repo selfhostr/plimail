@@ -58,6 +58,12 @@ internal class StuckCallDetector(private val clock: () -> Long) {
     private var silentUsed = false
     private var noticeSign: Sign? = null
     private var silentStart = -1L
+    private var prevMic = false
+    private var prevCam = false
+
+    /** The camera is on and its packets have not grown for [STUCK_MS]: the server's list is worth reading. */
+    @Synchronized
+    fun cameraQuiet(): Boolean = camStart >= 0 && clock() - camStart >= STUCK_MS
 
     /** The number of the repair just asked for (1 or 2), for the log. */
     val attempt: Int get() = repairs
@@ -90,6 +96,9 @@ internal class StuckCallDetector(private val clock: () -> Long) {
         if (noticeSign == Sign.Mic && !r.micOpen || noticeSign == Sign.Camera && !r.camOn) {
             noticeSign = null
             clear = true
+            // The user closed what we failed to send: the count of repairs and the "gave up" state start again.
+            repairs = 0
+            gaveUp = false
         }
         if (!r.eligible) {
             micStart = -1
@@ -100,6 +109,13 @@ internal class StuckCallDetector(private val clock: () -> Long) {
             return if (clear) Verdict.Clear else Verdict.None
         }
         if (r.received > 0) everReceived = true
+        // Something opened anew (closed before, open now) starts the count of repairs again from zero.
+        if (r.micOpen && !prevMic || r.camOn && !prevCam) {
+            repairs = 0
+            gaveUp = false
+        }
+        prevMic = r.micOpen
+        prevCam = r.camOn
         val micGrew = r.micOpen && lastMic >= 0 && r.micSent > lastMic
         val camGrew = r.camOn && lastCam >= 0 && r.camSent > lastCam
         val micFirst = r.micOpen && lastMic < 0
@@ -180,6 +196,8 @@ internal class StuckCallDetector(private val clock: () -> Long) {
         gaveUp = false
         silentUsed = false
         noticeSign = null
+        prevMic = false
+        prevCam = false
     }
 
     companion object {
@@ -188,5 +206,50 @@ internal class StuckCallDetector(private val clock: () -> Long) {
         const val SETTLE_MS = 15_000L
         const val MAX_REPAIRS = 2
         const val CAMERA_READS = 2
+    }
+}
+
+/**
+ * Reads of the server's list that say "this person has no camera", for the camera rule. Only reads started after the camera
+ * was turned on count, reads closer than [MIN_GAP_MS] count once (an event makes pairs 30 ms apart), a read that shows the
+ * camera resets the count, and the app asks for a pair itself at most once every [POLL_EVERY_MS] while the camera is quiet.
+ */
+internal class CameraReads {
+    var count = 0
+        private set
+    private var cameraOnAt = 0L
+    private var lastCounted = Long.MIN_VALUE / 2
+    private var lastPoll = Long.MIN_VALUE / 2
+
+    /** The camera was turned on (or the connection is new): earlier reads do not count. */
+    fun reset(now: Long) {
+        count = 0
+        cameraOnAt = now
+        lastCounted = Long.MIN_VALUE / 2
+    }
+
+    /** A read started at [startedAt] said the camera is off ([off]) or shown. */
+    fun record(startedAt: Long, off: Boolean) {
+        if (!off) {
+            count = 0
+            return
+        }
+        if (startedAt < cameraOnAt) return
+        if (startedAt - lastCounted < MIN_GAP_MS) return
+        lastCounted = startedAt
+        count++
+    }
+
+    /** True once per [POLL_EVERY_MS] when the pair of reads is still missing. */
+    fun pollDue(now: Long): Boolean {
+        if (count >= CAMERA_READS_NEEDED || now - lastPoll < POLL_EVERY_MS) return false
+        lastPoll = now
+        return true
+    }
+
+    companion object {
+        const val MIN_GAP_MS = 3_000L
+        const val POLL_EVERY_MS = 30_000L
+        const val CAMERA_READS_NEEDED = StuckCallDetector.CAMERA_READS
     }
 }

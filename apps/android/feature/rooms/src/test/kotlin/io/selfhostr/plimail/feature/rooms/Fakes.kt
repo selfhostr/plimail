@@ -257,7 +257,12 @@ internal class FakeRoomsApi : RoomsApi {
     var createBody: CreateRoomBody? = null
     var updateBody: JsonObject? = null
 
-    override suspend fun rooms(): Response<RoomsResponse> = rooms
+    var roomsAsked = 0
+
+    override suspend fun rooms(): Response<RoomsResponse> {
+        roomsAsked++
+        return rooms
+    }
 
     var settings: Response<kotlinx.serialization.json.JsonObject> = ok(kotlinx.serialization.json.JsonObject(emptyMap()))
     var preferences: Response<kotlinx.serialization.json.JsonObject> = ok(kotlinx.serialization.json.JsonObject(emptyMap()))

@@ -1198,7 +1198,7 @@ class CallManagerTest {
         runCurrent()
         r.tick()
         runCurrent()
-        stuckFor(14)
+        stuckFor(20)
         assertEquals(2, r.engines.size)
         assertTrue(r.manager.state.value.deafened)
         assertTrue(r.manager.state.value.micMuted)
@@ -1327,6 +1327,50 @@ class CallManagerTest {
         r.manager.toggleMic()
         stuckFor(5)
         assertNull(r.manager.state.value.notice)
+    }
+
+    @Test
+    fun `after the notice, closing the microphone and opening it again still stuck is repaired anew, then the notice again`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        r.configure = { it.stuck = true }
+        r.engine.stuck = true
+        stuckFor(120)
+        assertEquals(3, r.engines.size)
+        assertEquals(CallNotice.Stuck, r.manager.state.value.notice)
+        r.manager.toggleMic()
+        stuckFor(5)
+        assertNull(r.manager.state.value.notice)
+        r.manager.toggleMic()
+        stuckFor(120)
+        assertEquals(5, r.engines.size)
+        assertEquals(CallNotice.Stuck, r.manager.state.value.notice)
+    }
+
+    @Test
+    fun `microphone closed and camera on with no server event, the app reads the list itself and repairs`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        r.manager.toggleMic()
+        runCurrent()
+        cameraOn(r)
+        r.api.rooms = ok(RoomsResponse(listOf(ChatRoom("r1", "Atelier", canJoin = true, participants = listOf(ChatRoomParticipant("u1", name = "Moi", camera = false))))))
+        r.engine.stuck = true
+        stuckFor(25)
+        assertEquals(2, r.engines.size)
+    }
+
+    @Test
+    fun `an unwatched camera makes at most one pair of reads every thirty seconds`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        r.manager.toggleMic()
+        runCurrent()
+        cameraOn(r)
+        r.api.rooms = ok(RoomsResponse(listOf(ChatRoom("r1", "Atelier", canJoin = true, participants = listOf(ChatRoomParticipant("u1", name = "Moi", camera = true))))))
+        r.engine.stuck = true
+        val before = r.api.roomsAsked
+        stuckFor(600)
+        assertEquals(1, r.engines.size)
+        // Twenty windows of thirty seconds, two reads each, at most.
+        assertTrue(r.api.roomsAsked - before <= 40)
     }
 
     @Test

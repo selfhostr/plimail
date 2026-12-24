@@ -75,11 +75,11 @@ final class AppModel {
             for key in [Self.serverKey, Self.refreshedKey, Self.leftKey, "startTab"] { defaults.removeObject(forKey: key) }
             SavedMailView.forget(in: defaults)
             store.save(nil)
-            Self.pinVerifier.forget()
-            MailCache.purge(root: MailCache.root)
+            Self.forgetLocalMail()
             WidgetFeed.shared.clear()
             ShareInbox.shared.signedOut(forget: true)
         }
+        OfflineKeep.refused = { [weak self] in self?.sessionEnded() }
         Connectivity.shared.onReconnect { [weak self] in
             guard let self else { return }
             Task { await self.confirmSession() }
@@ -118,17 +118,27 @@ final class AppModel {
         // Also erases the shares that are too old, whoever is signed in.
         let shares = ShareInbox.shared
         guard let saved = defaults.url(forKey: Self.serverKey) else {
-            Self.pinVerifier.forget()
+            Self.forgetLocalMail()
             return shares.signedOut(forget: false)
         }
         let client = PlimailClient(serverURL: saved, store: store)
         self.client = client
         guard client.hasCredential else {
-            Self.pinVerifier.forget()
+            // Only when the token is truly gone: a Keychain that cannot be read now (not unlocked yet, a failed read) is not
+            // a sign-out, and nothing kept on the phone goes for it.
+            if (store as? KeychainCredentialStore)?.isAbsent ?? true { Self.forgetLocalMail() }
             return shares.signedOut(forget: false)
         }
         screen = .launching
         Task { await resume(client) }
+    }
+
+    /// What this phone keeps of a session that is over: the PIN's verifier, the mail kept and opened, the copies of files made
+    /// to open them. Not the credential (the caller knows whether it is gone).
+    nonisolated static func forgetLocalMail() {
+        pinVerifier.forget()
+        MailCache.purge(root: MailCache.root)
+        AttachmentFile.removeCopies(in: FileManager.default.temporaryDirectory)
     }
 
     /// The credential of this phone (SessionVault says where it lives).
@@ -208,8 +218,7 @@ final class AppModel {
             refreshWidgets()
             Task { await PushCenter.shared.enable(client: client) }
         case .failure(PlimailError.unauthorized)?:
-            Self.pinVerifier.forget()
-            MailCache.purge(root: MailCache.root)
+            Self.forgetLocalMail()
             WidgetFeed.shared.clear()
             ShareInbox.shared.signedOut(forget: false)
             lockSettings = nil
@@ -461,6 +470,8 @@ final class AppModel {
     // MARK: Signed in
 
     private func signedIn(_ user: User) async {
+        // The PIN's verifier of whoever was here before is not this user's: the next unlock the server accepts makes theirs.
+        Self.pinVerifier.forget()
         // Someone else's kept mail, or another server's, goes before this user's is kept.
         if let kept = MailCache.session(root: MailCache.root), kept.user.id != user.id || kept.serverURL != client?.serverURL {
             MailCache.purge(root: MailCache.root)
@@ -592,40 +603,60 @@ final class AppModel {
             verifier.isEnrolled ? await Bounded.answer(of: request, within: Self.launchWait) : await request.result
         switch answer {
         case .success(let result)?:
-            switch result {
-            case .unlocked:
-                locked = false
-                unlocks += 1
-                // The server accepted it: its verifier replaces the old one (a PIN changed on the web), off the main thread.
-                Task.detached(priority: .utility) { verifier.enroll(pin: pin) }
-                // A PIN set before the server counted its digits: the server learns its length from this unlock.
-                if var settings = lockSettings, settings.pinLength == nil, (4...6).contains(pin.count) {
-                    settings.pinLength = pin.count
-                    lockSettings = settings
-                    rememberSession()
-                }
-            case .signedOut: sessionEnded()
-            case .wrongPin: break
-            }
-            return result
+            return await serverAnswered(result, pin: pin, verifier: verifier)
         case .failure(let error)? where PlimailClient.networkError(error) == nil:
             errorMessage = failure(error)
             return nil
         case .failure(let error)?:
-            return await unlockOffline(pin: pin, verifier: verifier, error: error)
+            return await unlockOffline(pin: pin, verifier: verifier, error: error, late: nil)
         case nil:
-            return await unlockOffline(pin: pin, verifier: verifier, error: nil)
+            // Too slow: the phone's own check serves, and the server, if it answers after all, still decides.
+            return await unlockOffline(pin: pin, verifier: verifier, error: nil, late: request)
         }
     }
 
+    /// The server's answer to an unlock, on time or late.
+    private func serverAnswered(_ result: UnlockResult, pin: String, verifier: PinVerifier) async -> UnlockResult {
+        switch result {
+        case .unlocked:
+            locked = false
+            unlocks += 1
+            pinAccepted(pin)
+            // A PIN set before the server counted its digits: the server learns its length from this unlock.
+            if var settings = lockSettings, settings.pinLength == nil, (4...6).contains(pin.count) {
+                settings.pinLength = pin.count
+                lockSettings = settings
+                rememberSession()
+            }
+        case .signedOut: sessionEnded()
+        case .wrongPin: break
+        }
+        return result
+    }
+
+    /// The server accepted this PIN (an unlock, a PIN set or changed): its verifier replaces the old one, the slow hash off
+    /// the main thread. A sign-out between the two voids it (the ticket is taken now).
+    func pinAccepted(_ pin: String) {
+        let verifier = Self.pinVerifier
+        let ticket = verifier.ticket()
+        Task.detached(priority: .utility) { verifier.enroll(pin: pin, since: ticket) }
+    }
+
+    /// The PIN was removed: nothing to check offline any more, whatever happens to the refresh after it.
+    func pinRemoved() { Self.pinVerifier.forget() }
+
     /// The server cannot be reached: the verifier decides. The slow hash runs off the main thread.
-    private func unlockOffline(pin: String, verifier: PinVerifier, error: (any Error)?) async -> UnlockResult? {
+    private func unlockOffline(
+        pin: String, verifier: PinVerifier, error: (any Error)?, late: Task<UnlockResult, any Error>?
+    ) async -> UnlockResult? {
         switch await Task.detached(priority: .userInitiated, operation: { verifier.check(pin: pin) }).value {
         case .accepted:
             locked = false
             unlocks += 1
+            if let late { whenServerAnswersLate(late, pin: pin, verifier: verifier, openedOnTheVerifier: true) }
             return .unlocked
         case .wrong:
+            if let late { whenServerAnswersLate(late, pin: pin, verifier: verifier, openedOnTheVerifier: false) }
             return .wrongPin
         case .eraseNow:
             // The fifth wrong one, as the server counts it: signed out, and the kept mail erased.
@@ -634,6 +665,27 @@ final class AppModel {
         case .unavailable:
             errorMessage = error.flatMap { failure($0) }
             return nil
+        }
+    }
+
+    /// A server that answers decides, even late: a refused PIN locks the app again, a sign-out ends the session, an accepted
+    /// one writes the verifier again. Not waited for: the app is already open.
+    private func whenServerAnswersLate(
+        _ request: Task<UnlockResult, any Error>, pin: String, verifier: PinVerifier, openedOnTheVerifier: Bool
+    ) {
+        Task { [weak self] in
+            guard let result = try? await request.value, let self else { return }
+            switch result {
+            case .wrongPin:
+                // The phone opened on a PIN the server refuses (changed on the web): locked again, until the right one.
+                guard openedOnTheVerifier else { return }
+                verifier.forget()
+                locked = true
+            case .signedOut:
+                sessionEnded()
+            case .unlocked:
+                _ = await serverAnswered(.unlocked, pin: pin, verifier: verifier)
+            }
         }
     }
 
@@ -648,8 +700,7 @@ final class AppModel {
         PGPSession.shared.forgetAll()
         await PushCenter.shared.disable(client: client)
         await client?.logout()
-        Self.pinVerifier.forget()
-        MailCache.purge(root: MailCache.root)
+        Self.forgetLocalMail()
         WidgetFeed.shared.clear()
         ShareInbox.shared.signedOut(forget: true)
         lockSettings = nil
@@ -665,8 +716,7 @@ final class AppModel {
         PGPSession.shared.forgetAll()
         Task { await PushCenter.shared.disable(client: nil) }
         store.save(nil)
-        Self.pinVerifier.forget()
-        MailCache.purge(root: MailCache.root)
+        Self.forgetLocalMail()
         WidgetFeed.shared.clear()
         ShareInbox.shared.signedOut(forget: false)
         lockSettings = nil

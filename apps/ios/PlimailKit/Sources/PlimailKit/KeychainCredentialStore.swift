@@ -30,6 +30,9 @@ public final class KeychainCredentialStore: CredentialStore {
     /// The session cannot be read before the phone is unlocked for the first time after a restart.
     public var isLocked: Bool { Self.lock.withLock { vault.isLocked } }
 
+    /// No session at all, as opposed to one that cannot be read now (`isLocked`, or a read that failed).
+    public var isAbsent: Bool { Self.lock.withLock { vault.isAbsent } }
+
     /// Moves a token kept by an earlier version to the shared group; nothing changes when that fails.
     public func migrate() { Self.lock.withLock { _ = vault.migrate() } }
 }

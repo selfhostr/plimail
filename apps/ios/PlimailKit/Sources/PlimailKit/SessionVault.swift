@@ -57,6 +57,17 @@ struct SessionVault: Sendable {
         }
     }
 
+    /// There is truly no session: nothing in the app's item, and nothing usable in the shared one. A locked or unreadable
+    /// Keychain is not that: nobody may be signed out, and nothing erased, for a read that failed.
+    var isAbsent: Bool {
+        guard own.read() == .missing else { return false }
+        switch shared?.read() ?? .missing {
+        case .missing: return true
+        case .found: return load() == nil
+        case .locked, .unreadable: return false
+        }
+    }
+
     func save(_ credential: Credential?) {
         guard let credential, let data = try? JSONEncoder().encode(credential) else {
             _ = shared?.delete()

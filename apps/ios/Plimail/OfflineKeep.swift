@@ -12,6 +12,8 @@ enum OfflineKeep {
     /// `<bundle id>.offline`, listed in Info.plist's BGTaskSchedulerPermittedIdentifiers.
     static var taskIdentifier: String { (Bundle.main.bundleIdentifier ?? "plimail") + ".offline" }
 
+    /// What a refused session does in the app (set by `AppModel`): signs out and goes to the sign-in.
+    static var refused: (() -> Void)?
     private static var running = false
     private static var lastForeground: Date?
     /// A pass in the foreground at most this often.
@@ -40,7 +42,11 @@ enum OfflineKeep {
         lastForeground = .now
         let keeper = OfflineKeeper(
             source: client.offlineSource, cache: cache, userWaiting: { await MainActor.run { (store?.waiting ?? 0) > 0 } })
-        _ = await keeper.run(conditions: conditions(background: background))
+        let report = await keeper.run(conditions: conditions(background: background))
+        if report.stopped == .refused {
+            // The kept mail is already erased by the keeper. A launch without the app's model has none to sign out.
+            if let refused { refused() } else { AppModel.forgetLocalMail() }
+        }
     }
 
     // MARK: Background

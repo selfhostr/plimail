@@ -41,7 +41,24 @@ public struct PinVerifier: Sendable {
         var wrong: Int
     }
 
+    /// Counts the erasures (`forget`): a slow `enroll` or `check` that began before one writes nothing after it.
+    private final class Generation: @unchecked Sendable {
+        private let lock = NSLock()
+        private var count = 0
+        var current: Int { lock.withLock { count } }
+        /// Erases, and makes every write begun before it void.
+        func forget(_ erase: () -> Void) { lock.withLock { count += 1; erase() } }
+        /// Writes only if no erasure happened since `ticket`.
+        @discardableResult func write(since ticket: Int, _ change: () -> Bool) -> Bool {
+            lock.withLock { count == ticket ? change() : false }
+        }
+    }
+
+    /// What `enroll` needs to know about the moment it was asked for: an erasure after it voids the write.
+    public struct Ticket: Sendable { fileprivate let value: Int }
+
     private let store: any SecretStore
+    private let generation = Generation()
     private let rounds: Int
     private let derive: @Sendable (_ pin: String, _ salt: Data, _ rounds: Int) -> Data?
 
@@ -56,21 +73,30 @@ public struct PinVerifier: Sendable {
 
     public var isEnrolled: Bool { record() != nil }
 
-    /// The server accepted this PIN: keep its verifier, with a clean count.
-    public func enroll(pin: String) {
+    /// Take it when the PIN is accepted, before the slow work is handed to another thread.
+    public func ticket() -> Ticket { Ticket(value: generation.current) }
+
+    /// The server accepted this PIN: keep its verifier, with a clean count. A sign-out (`forget`) after the `ticket`
+    /// (taken here when none is given) makes it write nothing.
+    public func enroll(pin: String, since ticket: Ticket? = nil) {
+        let ticket = ticket ?? self.ticket()
         var salt = Data(count: 16)
         for index in 0..<salt.count { salt[index] = UInt8.random(in: 0...255) }
         guard let hash = derive(pin, salt, rounds),
-            let data = try? JSONEncoder().encode(Record(salt: salt, hash: hash, rounds: rounds, wrong: 0)), store.save(data)
+            let data = try? JSONEncoder().encode(Record(salt: salt, hash: hash, rounds: rounds, wrong: 0))
         else { return forget() }
+        // A failed write leaves no verifier at all rather than an old one.
+        let written = generation.write(since: ticket.value) { store.save(data) }
+        if !written, generation.current == ticket.value { forget() }
     }
 
     /// The PIN's change or removal, the sign-out and a refused session.
     public func forget() {
-        store.save(nil)
+        generation.forget { store.save(nil) }
     }
 
     public func check(pin: String) -> Check {
+        let ticket = generation.current
         guard var kept = record() else { return .unavailable }
         guard kept.wrong < Self.maxWrong else {
             forget()
@@ -78,11 +104,12 @@ public struct PinVerifier: Sendable {
         }
         // Written before the check, so that stopping the app in the middle of it does not give the try back.
         kept.wrong += 1
-        guard let data = try? JSONEncoder().encode(kept), store.save(data) else { return .unavailable }
+        guard let data = try? JSONEncoder().encode(kept), generation.write(since: ticket, { store.save(data) })
+        else { return .unavailable }
         guard let hash = derive(pin, kept.salt, kept.rounds) else { return .unavailable }
         if Self.same(hash, kept.hash) {
             kept.wrong = 0
-            if let data = try? JSONEncoder().encode(kept) { store.save(data) }
+            if let data = try? JSONEncoder().encode(kept) { generation.write(since: ticket) { store.save(data) } }
             return .accepted
         }
         if kept.wrong >= Self.maxWrong {

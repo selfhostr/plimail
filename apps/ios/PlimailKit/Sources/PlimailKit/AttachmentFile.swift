@@ -37,6 +37,14 @@ public enum AttachmentFile {
         return file
     }
 
+    /// The copies this app made in `directory` (the system's temporary folder) to open a file: attachments of mail, of the
+    /// chat, and decrypted ones. Only those folders; whatever else is there is not Plimail's to remove.
+    public static func removeCopies(in directory: URL) {
+        for name in ["attachments", "chat-files", "decrypted"] {
+            try? FileManager.default.removeItem(at: directory.appending(path: name, directoryHint: .isDirectory))
+        }
+    }
+
     private static func safe(_ text: String) -> String {
         let cleaned = text.map { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" ? $0 : "_" }
         let result = String(cleaned)

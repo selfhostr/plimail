@@ -42,6 +42,8 @@ struct ApiShapeMiddleware: ClientMiddleware {
         // Our own 401 is JSON: anything else that says 401 is not us, and must not sign this phone out.
         if code == 401, !type.contains("json") { throw URLError(.badServerResponse) }
         if type.contains("html"), !servesFiles(operationID) { throw URLError(.badServerResponse) }
+        // A server that fails (5xx) is no server for the PIN either: the phone's own check serves, not an error message.
+        if operationID == "auth_unlock", code >= 500 { throw URLError(.badServerResponse) }
     }
 
     /// The operations whose answer is a file the server sends as it is, an HTML one included.

@@ -658,6 +658,8 @@ struct LockSettingsView: View {
         do {
             if store.sample == nil {
                 try await store.client.setLockPin(newPin, currentPin: currentPin.nilIfEmpty)
+                // The server took it: the phone's own check follows at once, the old PIN no longer opens it offline.
+                model.pinAccepted(newPin)
                 await model.loadLock()
             }
             newPin = ""
@@ -676,6 +678,7 @@ struct LockSettingsView: View {
         do {
             if store.sample == nil {
                 try await store.client.removeLockPin(currentPin: currentPin.nilIfEmpty)
+                model.pinRemoved()
                 await model.loadLock()
             }
             currentPin = ""

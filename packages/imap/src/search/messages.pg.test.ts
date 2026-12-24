@@ -343,4 +343,58 @@ describe.skipIf(!url)('message search (postgres)', () => {
     expect(short.few).toBeGreaterThanOrEqual(15);
     expect(short.walk).toBeGreaterThanOrEqual(10);
   });
+
+  it('a common word among few mails starts from the few, and gives the same page', async () => {
+    const { rows: made } = await pool.query(
+      `INSERT INTO email_accounts (user_id, name, email_address)
+       SELECT id, 'S', 's@example.org' FROM users WHERE username LIKE 'search-other-%' LIMIT 1 RETURNING id, user_id`,
+    );
+    const { id: account, user_id: owner } = made[0];
+    // 'common' in nine of ten; one mail in 40 starred, one in 50 in Clients, the starred of the oldest third are dense
+    await pool.query(
+      `INSERT INTO messages (account_id, uid, folder, subject, from_name, body_text, date, is_read, is_starred, has_attachments, is_deleted)
+       SELECT $1, g, CASE WHEN g % 50 = 0 THEN 'Clients' ELSE 'INBOX' END, 'mail ' || g, 'sender' || g % 90,
+         CASE WHEN g % 10 <> 0 THEN 'common' ELSE 'other' END || CASE WHEN g % 1000 = 1 THEN ' rareword' ELSE '' END,
+         CASE WHEN g % 97 = 0 THEN NULL ELSE '2026-01-01'::timestamptz - (g / 3) * interval '1 hour' END,
+         g % 2 = 0, g % 40 = 1 OR g > 3000 AND g % 4 = 1, false, g % 60 = 0
+       FROM generate_series(1, 4000) g`,
+      [account],
+    );
+    await pool.query('ANALYZE messages');
+    let taken = 0;
+    for (const q of [
+      'common is:starred',
+      'common in:clients',
+      'common from:sender17',
+      'common subject:"mail 39"',
+      'common is:starred is:unread',
+      'common is:starred before:2025-12-20',
+      'common -other is:starred',
+      'common to:nobody',
+      'rareword is:starred',
+      'common is:starred in:clients',
+    ]) {
+      const plan = await planSearch(db, { userId: owner, accountId: account, q });
+      if (plan.kind !== 'ready' || !plan.words) throw new Error(q);
+      for (const [limit, offset] of [
+        [10, 0],
+        [50, 0],
+        [50, 50],
+        [200, 200],
+      ] as const) {
+        const { rows } = await sql<{ id: string }>`SELECT m.id FROM messages m WHERE ${plan.where}
+          ORDER BY ${SEARCH_ORDER} LIMIT ${limit} OFFSET ${offset}`.execute(db);
+        const found = await db
+          .transaction()
+          .execute((trx) => findPage(trx, async () => {}, plan.words as SearchWords, limit, offset, 60, 5));
+        if (found === null) continue;
+        taken++;
+        expect(found, `${q} ${limit}/${offset}`).toEqual(rows.map((r) => r.id));
+      }
+    }
+    // is:starred, in:, from:, subject: and their mixes; never to: nor a word left out
+    expect(taken).toBeGreaterThanOrEqual(24);
+    const costly = await planSearch(db, { userId: owner, accountId: account, q: 'common to:nobody' });
+    expect(costly.kind === 'ready' && costly.words?.cheap).toBe(false);
+  });
 });

@@ -164,6 +164,8 @@ export type SearchWords = {
   rest: RawBuilder<unknown>;
   /** The part of `rest` an index gives in the order of the search: reading the newest mails of it is always short. */
   near: RawBuilder<unknown>;
+  /** `rest` asks for more than `near` (starred, a folder, dates...), and only for what a mail's row says at once. */
+  cheap: boolean;
 };
 
 /** The accounts searched: the given one if it is the user's and enabled, else the unified scope. */
@@ -190,6 +192,9 @@ export async function planSearch(db: Database, o: Omit<MessageSearchOptions, 'li
   ]);
 
   const conds: RawBuilder<unknown>[] = [];
+  // The recipients are folded for each mail asked about, a word left out is looked for in its whole text.
+  const costly =
+    filters.some((f) => f.key === 'to') || parsed.terms.some((t) => t.negate) || (o.extra ?? []).length > 0;
   const words: RawBuilder<unknown>[] = [];
   const indexed: RawBuilder<unknown>[] = [];
   filters.forEach((f, i) => {
@@ -245,6 +250,7 @@ export async function planSearch(db: Database, o: Omit<MessageSearchOptions, 'li
             indexed: indexed.length > 0 ? all(indexed) : null,
             rest: all(where),
             near: all(near),
+            cheap: where.length > near.length + (scope === null ? 1 : 0) && !costly,
           },
         }
       : {}),
@@ -255,6 +261,9 @@ export async function planSearch(db: Database, o: Omit<MessageSearchOptions, 'li
 const LOOK = 500;
 /** The most read that way. */
 const WALK_MAX = 50_000;
+/** Mails read to see how common the words are, whatever else is asked; and how common they have to be. */
+const SAMPLE = 100;
+const COMMON = 0.1;
 /** Up to this many mails with the words in all, they are the short way. */
 const FEW = 1_000;
 
@@ -301,6 +310,37 @@ export async function findPage(
   };
   const page = (ids: string[]) => ids.slice(offset);
 
+  /**
+   * A common word among few mails (the starred, a small folder): the planner starts from the word, reads every mail that
+   * has it, and throws nearly all of them away. This starts from the few: it goes through the scope by date asking only
+   * what the row says at once (about a microsecond a mail), and reads the text of those that are left.
+   */
+  const smallSide = async (): Promise<string[] | null> => {
+    if (!words.cheap) return null;
+    await next();
+    const { rows: sample } = await sql<{ n: number }>`
+      SELECT count(*)::int AS n FROM (
+        SELECT * FROM messages m WHERE ${words.near} ORDER BY ${SEARCH_ORDER} LIMIT ${SAMPLE}
+      ) m WHERE ${words.text}`.execute(trx);
+    const common = (sample[0]?.n ?? 0) / SAMPLE;
+    if (common < COMMON) return null;
+    const side = Math.ceil((need / common) * 2);
+    if (side > WALK_MAX) return null;
+    await next();
+    // MATERIALIZED: the few are chosen, and counted, before any text is read.
+    const { rows } = await sql<{ n: number; ids: string[] }>`
+      WITH side AS MATERIALIZED (
+        SELECT * FROM messages m WHERE ${words.rest} ORDER BY ${SEARCH_ORDER} LIMIT ${side}
+      )
+      SELECT (SELECT count(*)::int FROM side) AS n,
+        ARRAY(SELECT m.id FROM side m WHERE ${words.text} ORDER BY ${SEARCH_ORDER} LIMIT ${need}) AS ids`.execute(
+      trx,
+    );
+    const ids = rows[0]?.ids ?? [];
+    // The page is full, or all there is has been read.
+    return ids.length === need || (rows[0]?.n ?? side) < side ? page(ids) : null;
+  };
+
   const first = await newest(look);
   if (first.length === need) return page(first);
   await next();
@@ -319,7 +359,7 @@ export async function findPage(
   const planned = share * (plan[0]?.['QUERY PLAN'][0].Plan['Plan Rows'] ?? 0);
   // Twice as far as the share says, for mails that do not come evenly; and that still has to be the shorter.
   const window = Math.ceil(back * 2);
-  if (first.length < 3 || window > planned || window > WALK_MAX) return planner();
+  if (first.length < 3 || window > planned || window > WALK_MAX) return (await smallSide()) ?? planner();
   if (words.indexed) {
     await next();
     const only = (on: 'on' | 'off') =>

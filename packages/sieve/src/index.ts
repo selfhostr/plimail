@@ -33,7 +33,9 @@ export {
   type Placement,
   planPlacement,
   readFilters,
+  removeInclude,
   saveFilters,
+  stopFilters,
 } from './install.ts';
 export {
   type Checked,

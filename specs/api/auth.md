@@ -1574,7 +1574,9 @@ notifications, PGP keys, preferences. `auth_events` keep their rows with `user_i
 security log of the instance, pruned after 90 days). This is the same deletion as
 [admin.deleteUser](admin.md): one function, `deleteUserAccount`.
 
-**What does not.** Nothing is ever sent to the user's servers: no IMAP `EXPUNGE`, `MOVE`, `STORE \Deleted`
+**What does not.** The filters and the out-of-office reply Plimail put on the user's mail servers are stopped, once
+the row is gone, in the background and without a retry (as [accounts.delete](accounts.md#accountsdelete) with
+`serverFilters=off`; the server's log says the outcome). Nothing else is sent to the user's servers: no IMAP `EXPUNGE`, `MOVE`, `STORE \Deleted`
 or folder deletion, no CalDAV or CardDAV `DELETE`, no mail. The mail, events and contacts stay on the
 provider. Before the row goes, the user's mail accounts are stopped on the engine (IMAP connections
 closed); after, their sessions are ended and their WebSocket connections closed. Google grants given to

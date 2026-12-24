@@ -89,7 +89,10 @@ Source: `backend/src/routes/admin.js:100-189`
   the cascade removes accounts, messages, sessions, passkeys, trusted devices and the rest.
 - New: the user's sessions are also ended (the store's `destroyUser`, beyond the cascade) and their sockets
   closed. The deletion is the one a user's own deletion runs (`deleteUserAccount`, see
-  [Account deletion](auth.md#account-deletion)); nothing is sent to the user's mail or DAV servers.
+  [Account deletion](auth.md#account-deletion)).
+- Once the user is gone, the filters and out-of-office replies Plimail put on their mail servers are stopped, in the
+  background, as `accounts.delete?serverFilters=off` does; the server's log says the outcome for each account. A user's own
+  deletion does the same. Nothing else is sent to the user's mail or DAV servers.
 - Event `admin_user_delete` with `user_id` NULL and the deleted username (the row is gone).
 - The user's Google accounts: their refresh tokens are read before the delete and revoked at Google after it,
   in the background, with the rules of `specs/api/oauth.md` ("Removal").
@@ -234,7 +237,8 @@ The log holds no user agent, so the file has none. The download itself is logged
 
 `200 { "invites": Invite[], "total": number }`, newest first. `Invite` is the raw row joined with the
 user who used it: `{ id, email, token, created_at, expires_at, used_at: string | null, used_by_username: string | null }`.
-The page splits pending (`!used_at && expires_at > now`) from used or expired invites.
+The page splits pending (`!used_at && expires_at > now`) from used or expired invites. An invite, used or not, is
+deleted 30 days after its expiry (checked every hour).
 
 Invite tokens stay stored in clear, unlike reset tokens (SHA-256): the page builds each pending
 invite's "Copy link" from `token` in this list (`AdminPanel.jsx:4852`), so a hash would make that

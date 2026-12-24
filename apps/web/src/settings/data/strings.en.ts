@@ -74,7 +74,7 @@ export const d: Shape<typeof fr> = {
   deleteAction: 'Delete…',
   deleteDialogTitle: 'Delete your Plimail account?',
   deleteDialogIntro:
-    'This deletes your Plimail account and its data on this server. Your mail stays with your provider (Gmail, OVH…), your mailboxes are not deleted. Remember to export your data first.',
+    'This deletes your Plimail account and its data on this server. Your mail stays with your provider (Gmail, OVH…), your mailboxes are not deleted. The filters and the out-of-office reply Plimail put on your mail servers will be stopped. Remember to export your data first.',
   password: 'Password',
   passwordHint: 'To confirm it’s really you.',
   typeWord: 'delete',

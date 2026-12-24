@@ -75,7 +75,7 @@ export const d: Shape<typeof fr> = {
   deleteAction: 'Löschen…',
   deleteDialogTitle: 'Ihr Plimail-Konto löschen?',
   deleteDialogIntro:
-    'Dadurch werden Ihr Plimail-Konto und seine Daten auf diesem Server gelöscht. Ihre E-Mails bleiben bei Ihrem Anbieter (Gmail, OVH…), Ihre Postfächer werden nicht gelöscht. Denken Sie daran, Ihre Daten vorher zu exportieren.',
+    'Dadurch werden Ihr Plimail-Konto und seine Daten auf diesem Server gelöscht. Ihre E-Mails bleiben bei Ihrem Anbieter (Gmail, OVH…), Ihre Postfächer werden nicht gelöscht. Die Filter und die Abwesenheitsantwort, die Plimail auf Ihren Mailservern eingerichtet hat, werden gestoppt. Denken Sie daran, Ihre Daten vorher zu exportieren.',
   password: 'Passwort',
   passwordHint: 'Zur Bestätigung, dass Sie es wirklich sind.',
   typeWord: 'löschen',

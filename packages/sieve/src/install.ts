@@ -43,18 +43,29 @@ export function includesPlimail(src: string): boolean {
   return false;
 }
 
-/** `src` with the include of Plimail's script added after its leading `require`s. */
-export function addInclude(src: string): string {
-  const nl = src.includes('\r\n') || src === '' ? '\r\n' : '\n';
-  const at = preludeEnd(src);
-  const before = src.slice(0, at);
-  const sep = before === '' || before.endsWith('\n') ? '' : nl;
-  const lines = [
+const includeLines = (nl: string): string =>
+  [
     '# Plimail filters (Settings > Server filters), kept in the script "plimail"',
     'require "include";',
     `include :personal "${PLIMAIL_SCRIPT}";`,
     '',
   ].join(nl);
+
+/** `src` without the lines `addInclude` put there; null when it includes Plimail's script in another way. */
+export function removeInclude(src: string): string | null {
+  const lines = ['\r\n', '\n'].map(includeLines).find((l) => src.includes(l));
+  if (lines === undefined) return null;
+  const out = src.replace(lines, () => '');
+  return includesPlimail(out) ? null : out;
+}
+
+/** `src` with the include of Plimail's script added after its leading `require`s. */
+export function addInclude(src: string): string {
+  const nl = src.includes('\r\n') || src === '' ? '\r\n' : '\n';
+  const lines = includeLines(nl);
+  const at = preludeEnd(src);
+  const before = src.slice(0, at);
+  const sep = before === '' || before.endsWith('\n') ? '' : nl;
   return `${before}${sep}${lines}${src.slice(at)}`;
 }
 
@@ -189,4 +200,32 @@ export async function saveFilters(
   return plan.kind === 'active' || plan.kind === 'activate'
     ? { placement: 'active', active: PLIMAIL_SCRIPT }
     : { placement: 'included', active: plan.active };
+}
+
+/**
+ * Stops what Plimail runs on the server, its filters and its reply, and leaves the user's own script as it was:
+ * Plimail's script is no longer the active one, or the active one no longer includes it. The script itself stays
+ * stored, so that an account added again finds it. `none`: nothing of Plimail's ran. `kept`: the user wrote the
+ * include and edited Plimail's script by hand, so neither can be changed without losing their work.
+ */
+export async function stopFilters(session: ManageSieveSession): Promise<'off' | 'none' | 'kept'> {
+  const { own, active } = await snapshot(session);
+  if (!active) return 'none';
+  if (active.name === PLIMAIL_SCRIPT) {
+    await session.setActive(null);
+    return 'off';
+  }
+  if (!includesPlimail(active.content)) return 'none';
+  const without = removeInclude(active.content);
+  if (without !== null) {
+    await session.putScript(active.name, without);
+    return 'off';
+  }
+  if (readScript(own).status === 'edited') return 'kept';
+  const { sieve: extensions, maxRedirects } = session.capabilities;
+  await session.putScript(
+    PLIMAIL_SCRIPT,
+    generateScript({ rules: [], vacation: null }, { extensions, maxRedirects }),
+  );
+  return 'off';
 }

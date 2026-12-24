@@ -103,6 +103,27 @@ A server restores files up to 50 MiB. If a backup is larger, the page says so wh
 to `BACKUP_MAX_BYTES` in `.env`. Set the same value on a new server before you restore there, and check the upload limit
 of your reverse proxy. A restore of 200 MB of data needs about 1 GB of free memory.
 
+## Outgoing connections
+
+plimail connects to addresses that mail and people give it: remote images, sender icons, link previews, calendar
+feeds. It refuses the private addresses of your network, but it cannot tell that some public ones are yours too:
+
+- the public address of your server or router, which may show the plimail container something the internet does not
+  see, such as the administration page of a router;
+- the public IPv6 addresses of the devices at home, when the container has IPv6.
+
+If one of these applies to you, block them for the container in the firewall of the machine. With a fixed subnet for
+its Docker network (here `172.30.0.0/24`) and `203.0.113.7` as your public address:
+
+```bash
+iptables -I DOCKER-USER -s 172.30.0.0/24 -d 203.0.113.7 -j DROP # the address is on your router
+iptables -I INPUT -s 172.30.0.0/24 -d 203.0.113.7 -j DROP       # the address is on this machine
+```
+
+For IPv6, use the same rules with `ip6tables`, the IPv6 subnet of the container and the prefix of your home network.
+If your mail or calendar server is behind that address, allow its ports first. Such rules are lost at a restart unless
+your firewall saves them.
+
 ## Contributing
 
 Pull requests are welcome against `main`. All checks must pass before a change is merged.

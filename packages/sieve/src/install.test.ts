@@ -8,7 +8,9 @@ import {
   PLIMAIL_SCRIPT,
   planPlacement,
   readFilters,
+  removeInclude,
   saveFilters,
+  stopFilters,
 } from './install.ts';
 import { preludeEnd } from './lexer.ts';
 import type { SieveFilters } from './model.ts';
@@ -227,5 +229,46 @@ describe('saveFilters', () => {
       placement: 'included',
       canInclude: true,
     });
+  });
+});
+
+describe('stopFilters', () => {
+  it("deactivates Plimail's script and keeps it stored", async () => {
+    const f = fakeServer({}, null);
+    await saveFilters(f.session, filters);
+    const before = f.scripts[PLIMAIL_SCRIPT];
+    expect(await stopFilters(f.session)).toBe('off');
+    expect(f.active()).toBeNull();
+    expect(f.scripts[PLIMAIL_SCRIPT]).toBe(before);
+    expect(await stopFilters(f.session)).toBe('none');
+  });
+
+  it("gives the user's own script back byte for byte, still active", async () => {
+    for (const mine of [MINE, 'keep;\n']) {
+      const f = fakeServer({ mine }, 'mine');
+      await saveFilters(f.session, filters);
+      expect(f.scripts.mine).not.toBe(mine);
+      expect(await stopFilters(f.session)).toBe('off');
+      expect(f.scripts.mine).toBe(mine);
+      expect(f.active()).toBe('mine');
+    }
+  });
+
+  it('empties its own script when the user wrote the include, unless it was edited by hand', async () => {
+    const mine = 'require "include";\ninclude "plimail";\nkeep;\n';
+    expect(removeInclude(mine)).toBeNull();
+    const f = fakeServer({ mine, [PLIMAIL_SCRIPT]: generateScript(filters, { extensions: EXT }) }, 'mine');
+    expect(await stopFilters(f.session)).toBe('off');
+    expect(f.scripts.mine).toBe(mine);
+    expect(await readFilters(f.session)).toMatchObject({ filters: { rules: [], vacation: null } });
+    const g = fakeServer({ mine, [PLIMAIL_SCRIPT]: 'keep;\n' }, 'mine');
+    expect(await stopFilters(g.session)).toBe('kept');
+    expect(g.calls).toEqual([]);
+  });
+
+  it("touches nothing where nothing of Plimail's runs", async () => {
+    const f = fakeServer({ mine: MINE, [PLIMAIL_SCRIPT]: 'keep;' }, 'mine');
+    expect(await stopFilters(f.session)).toBe('none');
+    expect(f.calls).toEqual([]);
   });
 });

@@ -48,6 +48,8 @@ import type { EngineExtras } from '../mail/engine.ts';
 import { protocolRefusal } from '../mail/protocolEngine.ts';
 import { signInMethod } from '../oauth/method.ts';
 import type { InputPart, RouteModule } from '../route.ts';
+import { appSieve } from '../sieve/accountSieve.ts';
+import { repliesOnServer, STOP_FILTERS_WAIT_MS, stopServerFilters } from '../sieve/stopServerFilters.ts';
 import { sanitizeSignatureHtml } from '../signatureHtml.ts';
 import { byId } from './helpers.ts';
 
@@ -770,7 +772,7 @@ export const registerAccountRoutes: RouteModule = (api) => {
 
   api.route(
     remove,
-    async (c, { params }) => {
+    async (c, { params, query }) => {
       try {
         // An OAuth account's grant is read before the row goes, and revoked after (oauth/service.ts).
         const owned = await store.find(ownerId(c), params.id);
@@ -781,13 +783,23 @@ export const registerAccountRoutes: RouteModule = (api) => {
               return null;
             })
           : null;
+        const stop = query.serverFilters === 'off';
+        const replies = stop && (await repliesOnServer(deps.db, owned.id).catch(() => false));
         // The row goes first (messages and folders with it); the slow logout must not block the answer.
         if (!(await store.delete(ownerId(c), params.id))) return notFound(c);
         if (revoke) void revoke();
         engine
           .stop(params.id)
           .catch((err) => log.warn({ err, accountId: params.id }, 'disconnect after delete failed'));
-        return c.json({ ok: true as const }, 200);
+        if (!stop) return c.json({ ok: true as const }, 200);
+        // The account is gone already: a mail server that does not answer only leaves its filters running.
+        const serverFilters = await stopServerFilters(
+          { sieve: appSieve(deps), log },
+          owned,
+          replies,
+          STOP_FILTERS_WAIT_MS,
+        );
+        return c.json({ ok: true as const, serverFilters }, 200);
       } catch (err) {
         log.error({ err }, 'account delete failed');
         return c.json({ error: 'Failed to delete account' }, 500);

@@ -8,9 +8,11 @@ import { CodedErrorBody, ErrorBody, OkBody } from '../common.ts';
 import { defineRoutes, type RouteContract } from '../route.ts';
 import {
   Account,
+  AccountRemoved,
   AutodiscoverBody,
   AutodiscoverResult,
   CreateAccountBody,
+  RemoveAccountQuery,
   TestAccountBody,
   TestAccountResult,
   UpdateAccountBody,
@@ -306,7 +308,8 @@ export const adminAccountsRoutes = defineRoutes([
     path: `${base}/mail-accounts/:accountId`,
     auth: 'session',
     params: AccountParams,
-    responses: { 200: OkBody, 400: Refused, ...guarded, 500: ErrorBody },
+    query: RemoveAccountQuery,
+    responses: { 200: AccountRemoved, 400: Refused, ...guarded, 500: ErrorBody },
     spec: SPEC,
   },
   {

@@ -66,7 +66,7 @@ class PlimailMessagingService : FirebaseMessagingService() {
             runCatching { newMail.newMail() }.onFailure { e -> Log.w(TAG, "push: the mail will not be kept now (${e.javaClass.simpleName})") }
             return
         }
-        CalendarReminderPayload.parse(plain)?.let(reminders::show)
+        CalendarReminderPayload.parse(plain)?.let { reminders.show(it, hidden = registrar.hidesContent()) }
     }
 
     private companion object {

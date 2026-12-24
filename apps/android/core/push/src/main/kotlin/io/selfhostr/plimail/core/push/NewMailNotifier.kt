@@ -18,6 +18,10 @@ import io.selfhostr.plimail.core.ui.Notices
  * "Nouveaux messages" channel. A tap opens the app on the message ([EXTRA_OPEN_MESSAGE_ID]).
  */
 class NewMailNotifier(private val context: Context) {
+    /** Asks for the phone to be unlocked, as on iOS: the app's own PIN does not guard the lock screen ([phoneLocked] before Android 12). */
+    private fun unlocked(title: String, intent: PendingIntent): NotificationCompat.Action =
+        NotificationCompat.Action.Builder(0, title, intent).setAuthenticationRequired(true).build()
+
     fun show(payload: NewMailPayload, preview: NotificationPreview = NotificationPreview.Full) {
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -50,16 +54,8 @@ class NewMailNotifier(private val context: Context) {
             .setGroup(group)
             .setAutoCancel(true)
             .setContentIntent(open)
-            .addAction(
-                0,
-                res.getString(R.string.push_mark_read),
-                markReadIntent(payload.messageId),
-            )
-            .addAction(
-                0,
-                res.getString(R.string.push_archive),
-                archiveIntent(payload.messageId),
-            )
+            .addAction(unlocked(res.getString(R.string.push_mark_read), markReadIntent(payload.messageId)))
+            .addAction(unlocked(res.getString(R.string.push_archive), archiveIntent(payload.messageId)))
             .apply { payload.unreadCount?.let(::setNumber) }
             .build()
         val summary = styled(

@@ -45,7 +45,8 @@ can still be recognised, without ever believing an address:
 
 - Before the message leaves (`SendBookkeeping.recordSeal`), `sent_seals` gets a row: its Message-ID, a SHA-256
   fingerprint of Message-ID, From, To, Cc, Date (second) and Subject, the sending user, and the SHA-256 of every address
-  of the SMTP envelope (To, Cc and Bcc).
+  of the SMTP envelope (To, Cc and Bcc). Only when the From is an address the sending user has verified (accounts.md,
+  address verification): an account or an alias takes any address, so the seal of an unproved one would vouch for it.
 - At sync, a mail that is not verified by its header (and was not reported as failed by it, nor is junk) is verified when
   a seal of the last 30 days has its Message-ID and the fingerprint recomputed from its own headers, and the hash of THIS
   account's address is among the envelope recipients. Somebody who got a copy outside the envelope never matches.

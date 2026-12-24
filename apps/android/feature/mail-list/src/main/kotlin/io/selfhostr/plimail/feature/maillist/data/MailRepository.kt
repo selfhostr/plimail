@@ -27,12 +27,15 @@ import io.selfhostr.plimail.core.database.MailCache
 import io.selfhostr.plimail.core.designsystem.withLabels
 import io.selfhostr.plimail.core.network.ApiException
 import io.selfhostr.plimail.core.network.NetworkMonitor
+import io.selfhostr.plimail.core.network.PictureCache
 import io.selfhostr.plimail.core.network.PlimailHttp
 import io.selfhostr.plimail.core.network.bodyOrThrow
 import io.selfhostr.plimail.core.network.meansNoServer
 import io.selfhostr.plimail.feature.maillist.offline.OfflineMail
 import io.selfhostr.plimail.feature.maillist.offline.epochMs
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -42,6 +45,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
 import java.io.IOException
 import javax.inject.Inject
@@ -83,6 +87,8 @@ class MailRepository @Inject constructor(
     private val grouping: ConversationGrouping,
     /** Keeps the recent mail on the phone after each list read; none in most tests. */
     private val offline: OfflineMail? = null,
+    /** The pictures kept on the phone, erased with the mail. */
+    private val pictures: PictureCache? = null,
 ) {
     /** The phone has a network: without one, the screens refuse the actions rather than queue them. */
     val online: StateFlow<Boolean> = network.online
@@ -145,12 +151,19 @@ class MailRepository @Inject constructor(
         _labels.value = emptyList()
         _unreadTotal.value = null
         offline?.stop()
-        try {
-            cache.clear()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.e(TAG, "the mail kept on the phone could not be deleted at sign-out", e)
+        // To its end once begun, whoever asked for it.
+        withContext(NonCancellable) {
+            // Before the mail: whose mail this is goes with it, and says at the next start whether an erase is still due.
+            try {
+                withContext(Dispatchers.IO) { pictures?.clear() }
+            } catch (e: Exception) {
+                Log.e(TAG, "the pictures kept on the phone could not all be deleted at sign-out", e)
+            }
+            try {
+                cache.clear()
+            } catch (e: Exception) {
+                Log.e(TAG, "the mail kept on the phone could not be deleted at sign-out", e)
+            }
         }
     }
 

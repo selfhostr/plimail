@@ -1,8 +1,10 @@
 package io.selfhostr.plimail.core.network
 
+import android.content.Context
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import io.selfhostr.plimail.api.endpoints.AccountsApi
 import io.selfhostr.plimail.api.endpoints.AiApi
@@ -27,6 +29,7 @@ import io.selfhostr.plimail.api.endpoints.TasksApi
 import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
+import java.io.File
 import javax.inject.Singleton
 
 /** The generated APIs, one per tag of `apiTags` in `core/network/build.gradle.kts`. */
@@ -62,7 +65,11 @@ object NetworkModule {
 
     @Provides
     @Singleton
-    fun retrofit(client: OkHttpClient): Retrofit = PlimailHttp.retrofit(client)
+    fun pictures(@ApplicationContext context: Context): PictureCache = PictureCache(File(context.cacheDir, "pictures"))
+
+    @Provides
+    @Singleton
+    fun retrofit(client: OkHttpClient, pictures: PictureCache): Retrofit = PlimailHttp.retrofit(pictures.over(client))
 
     @Provides
     @Singleton

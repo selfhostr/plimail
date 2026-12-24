@@ -2,6 +2,8 @@ package io.selfhostr.plimail.feature.maillist
 
 import io.selfhostr.plimail.core.network.LiveMail
 import io.selfhostr.plimail.core.network.MailNews
+import io.selfhostr.plimail.core.network.PictureCache
+import io.selfhostr.plimail.core.network.PlimailHttp
 import io.selfhostr.plimail.core.network.PushedMail
 import io.selfhostr.plimail.core.testing.MainDispatcherExtension
 import io.selfhostr.plimail.core.testing.MemoryMailCache
@@ -812,5 +814,20 @@ class InboxViewModelTest {
         kotlinx.coroutines.delay(1_200)
         assertEquals(reads + 2, routes.count("GET /api/mail/messages"))
         job.cancel()
+    }
+
+    @Test
+    fun `the erase of a sign-out takes the pictures too`(@org.junit.jupiter.api.io.TempDir tmp: java.io.File) = runBlocking<Unit> {
+        val pictures = PictureCache(tmp)
+        val calls = pictures.over(PlimailHttp.client(mock.current))
+        mock.server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest) =
+                okhttp3.mockwebserver.MockResponse().setHeader("Content-Type", "image/png").setHeader("Cache-Control", "private, max-age=86400").setBody("a photo")
+        }
+        fun photo() = tmp.walk().any { it.isFile && it.readText(Charsets.ISO_8859_1) == "a photo" }
+        calls.newCall(okhttp3.Request.Builder().url("http://plimail.invalid/api/chat/photos/u1").build()).execute().use { it.body!!.bytes() }
+        assertTrue(photo())
+        MailRepository(mock.api(), mock.api(), mock.api(), MemoryMailCache(), network, mock.grouping(), pictures = pictures).clear()
+        assertFalse(photo())
     }
 }

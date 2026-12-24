@@ -125,10 +125,11 @@ class GhostRowsTest {
     fun `a mail of the third page deleted elsewhere is gone on the way back, the others stay in place`() = runBlocking<Unit> {
         val (_, vm) = list()
         folder -= 120
-        back(vm, 112..122)
+        back(vm, 120..130)
         vm.state.await { s -> s.rows.none { it.id == id(120) } }
         quiet()
-        assertEquals(((1..150) - 120).toList(), vm.numbers())
+        // The page read again has its fifty mails: one more at the end.
+        assertEquals(((1..151) - 120).toList(), vm.numbers())
         // The first page as before, and the one on screen: the server's count agrees again, the second is not read.
         assertEquals(listOf(null, 100), asked.toList())
         assertFalse(vm.state.value.endReached)
@@ -154,11 +155,15 @@ class GhostRowsTest {
         quiet()
         assertEquals(listOf<Int?>(null), asked.toList())
         // Scrolled down: the third page is read when it comes, once.
-        vm.shown(id(115), id(125))
+        vm.shown(id(120), id(130))
         quiet()
-        vm.shown(id(110), id(120))
+        vm.shown(id(118), id(128))
         quiet()
         assertEquals(listOf(null, 100), asked.toList())
+        // Near its top, the page above is read too, before it shows.
+        vm.shown(id(108), id(118))
+        quiet()
+        assertEquals(listOf(null, 100, 50), asked.toList())
         assertEquals((1..150).toList(), vm.numbers())
         leave()
     }
@@ -181,7 +186,7 @@ class GhostRowsTest {
     fun `a list nobody looks at reads nothing further down, nor does one without a network`() = runBlocking<Unit> {
         val (_, vm) = list()
         folder -= 120
-        vm.shown(id(115), id(125))
+        vm.shown(id(120), id(130))
         vm.resumed()
         quiet()
         assertEquals(listOf<Int?>(null), asked.toList())
@@ -200,7 +205,7 @@ class GhostRowsTest {
         val (_, vm) = list()
         folder -= 120
         vm.touched(true)
-        back(vm, 115..125)
+        back(vm, 120..130)
         quiet()
         assertEquals((1..150).toList(), vm.numbers())
         vm.touched(false)
@@ -211,7 +216,7 @@ class GhostRowsTest {
     @Test
     fun `told by the server while the list is open, once for a burst, and not for what was done here`() = runBlocking<Unit> {
         val (repo, vm) = list()
-        vm.shown(id(115), id(125))
+        vm.shown(id(120), id(130))
         following += launch { vm.follow() }
         news.subscriptionCount.await { it == 1 }
         folder -= 120
@@ -233,7 +238,7 @@ class GhostRowsTest {
     @Test
     fun `read or starred elsewhere shows on the row without a request`() = runBlocking<Unit> {
         val (_, vm) = list()
-        vm.shown(id(115), id(125))
+        vm.shown(id(120), id(130))
         following += launch { vm.follow() }
         news.subscriptionCount.await { it == 1 }
         assertTrue(vm.state.value.rows[120].unread)
@@ -248,7 +253,7 @@ class GhostRowsTest {
     fun `the page on screen shows what was read elsewhere while the list was away`() = runBlocking<Unit> {
         val (_, vm) = list()
         read += 121
-        back(vm, 115..125)
+        back(vm, 120..130)
         vm.state.await { !it.rows[120].unread }
         leave()
     }
@@ -257,10 +262,11 @@ class GhostRowsTest {
     fun `a list of conversations loses its ghosts too`() = runBlocking<Unit> {
         val (_, vm) = list(grouped = true)
         folder -= 120
-        back(vm, 115..125)
+        back(vm, 120..130)
         vm.state.await { s -> s.rows.none { it.id == id(120) } }
         quiet()
-        assertEquals(((1..150) - 120).toList(), vm.numbers())
+        // The page read again has its fifty mails: one more at the end.
+        assertEquals(((1..151) - 120).toList(), vm.numbers())
         leave()
     }
 
@@ -270,7 +276,7 @@ class GhostRowsTest {
         val ghost = repo.row(id(120))!!
         cache.putMessage(ghost.id, ghost.accountId, "{}", ghost.toCached())
         folder -= 120
-        back(vm, 115..125)
+        back(vm, 120..130)
         vm.state.await { s -> s.rows.none { it.id == id(120) } }
         quiet()
         assertEquals(emptyList<String>(), cache.folderRows(listOf(ACCOUNT_A), "INBOX").map { it.id })

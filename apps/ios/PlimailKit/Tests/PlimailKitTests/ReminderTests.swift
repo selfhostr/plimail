@@ -170,6 +170,17 @@ private func instant(_ text: String) -> Date {
         #expect(planned[0].userInfo["reminderEventId"] == "e-c")
     }
 
+    /// « Aperçu des notifications » on « Aucun »: neither the event's name nor its place.
+    @Test func aHiddenReminderSaysOnlyWhen() throws {
+        let one = due("h", at: "2026-12-03T09:00:00.000Z", start: "2026-12-03T09:15:00.000Z", location: "Salle 2")
+        let hidden = try #require(
+            ReminderSchedule.plan(
+                [one], now: instant("2026-12-03T08:00:00.000Z"), calendar: utc, format: .twentyFourHour, locale: french, hidesDetails: true
+            ).first)
+        #expect(hidden.title == "Rendez-vous" && hidden.body == "dans 15 min · 09:15")
+        #expect(hidden.userInfo["reminderEventId"] == "e-h", "a tap still opens it")
+    }
+
     @Test func theIOSLimitKeepsTheNearest() {
         let now = instant("2026-12-03T00:00:00.000Z")
         let many = (0..<100).map { i in

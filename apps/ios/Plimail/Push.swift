@@ -213,6 +213,7 @@ final class PushCenter {
     func setPreview(_ choice: NotificationPreview) async {
         let before = preview
         choice.save(to: Self.previewDefaults)
+        await ReminderCenter.shared.previewChanged()
         guard before.asksServerForPreviews != choice.asksServerForPreviews,
             defaults.string(forKey: Self.installKey) != nil, let client
         else { return }

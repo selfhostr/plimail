@@ -28,9 +28,30 @@ final class ReminderCenter {
     func refresh(client: PlimailClient, format: TimeFormat, force: Bool = false, mayAsk: Bool = false) {
         if !force, !mayAsk || asked, let lastRun, Date.now.timeIntervalSince(lastRun) < 300 { return }
         lastRun = .now
+        last = (client, format)
         running?.cancel()
         running = Task { await schedule(client: client, format: format, mayAsk: mayAsk) }
     }
+
+    /// The client and the clock of the last pass, for one that a setting asks for.
+    @ObservationIgnored private var last: (client: PlimailClient, format: TimeFormat)?
+
+    /// « Aperçu des notifications » changed: what is already scheduled loses its words at once, even without a network, then all
+    /// is scheduled again with the new choice.
+    func previewChanged() async {
+        if hidesDetails {
+            let center = UNUserNotificationCenter.current()
+            for request in await center.pendingNotificationRequests() where request.identifier.hasPrefix(ReminderNotification.prefix) {
+                guard let content = request.content.mutableCopy() as? UNMutableNotificationContent else { continue }
+                content.title = ReminderSchedule.hiddenTitle
+                content.body = ""
+                try? await center.add(UNNotificationRequest(identifier: request.identifier, content: content, trigger: request.trigger))
+            }
+        }
+        if let last { refresh(client: last.client, format: last.format, force: true) }
+    }
+
+    private var hidesDetails: Bool { NotificationPreview.load(from: PushCenter.previewDefaults) == .hidden }
 
     /// Asked once per launch at most.
     @ObservationIgnored private var asked = false
@@ -40,7 +61,7 @@ final class ReminderCenter {
         guard let end = Calendar.current.date(byAdding: .day, value: ReminderSchedule.days, to: now),
             let due = try? await client.dueReminders(from: now, to: end), !Task.isCancelled
         else { return }
-        let planned = ReminderSchedule.plan(due, now: now, format: format)
+        let planned = ReminderSchedule.plan(due, now: now, format: format, hidesDetails: hidesDetails)
         let center = UNUserNotificationCenter.current()
         // The permission push asks for, asked here too, in the agenda, the first time there is something to remind of.
         switch await center.notificationSettings().authorizationStatus {
@@ -82,6 +103,7 @@ final class ReminderCenter {
     func clear() async {
         running?.cancel()
         lastRun = nil
+        last = nil
         opening = nil
         let center = UNUserNotificationCenter.current()
         let ids = await center.pendingNotificationRequests().map(\.identifier)

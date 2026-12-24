@@ -212,10 +212,13 @@ public enum ReminderSchedule {
     /// How far ahead the phone schedules.
     public static let days = 14
 
+    /// The words of a reminder whose event is not named.
+    public static let hiddenTitle = "Rendez-vous"
+
     /// The notifications to schedule at `now`: due later, the nearest first, at most `limit`.
     public static func plan(
         _ due: [DueReminder], now: Date, limit: Int = limit, calendar: Calendar = .current, format: TimeFormat = .auto,
-        locale: Locale = .autoupdatingCurrent
+        locale: Locale = .autoupdatingCurrent, hidesDetails: Bool = false
     ) -> [ReminderNotification] {
         var seen = Set<String>()
         return due
@@ -223,10 +226,13 @@ public enum ReminderSchedule {
             .sorted { ($0.at, $0.key) < ($1.at, $1.key) }
             .prefix(max(limit, 0))
             .map { reminder in
-                ReminderNotification(
+                var shown = reminder
+                // « Aperçu des notifications » on « Aucun »: when, and nothing of what or where, as for a pushed reminder.
+                if hidesDetails { shown.location = nil }
+                return ReminderNotification(
                     id: ReminderNotification.prefix + reminder.key, fireDate: reminder.at,
-                    title: reminder.summary.trimmingCharacters(in: .whitespaces).nilIfEmpty ?? "(sans titre)",
-                    body: body(reminder, calendar: calendar, format: format, locale: locale),
+                    title: hidesDetails ? hiddenTitle : reminder.summary.trimmingCharacters(in: .whitespaces).nilIfEmpty ?? "(sans titre)",
+                    body: body(shown, calendar: calendar, format: format, locale: locale),
                     eventId: reminder.eventId, start: reminder.start)
             }
     }

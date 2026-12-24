@@ -271,6 +271,22 @@ describe.skipIf(!url)('inbox rules applied (postgres)', () => {
     },
   );
 
+  it('forward and delete: a message perhaps forwarded stays, is never forwarded again, and the user is told', async () => {
+    const ruleId = await addRule([{ type: 'forward', value: 'x@elsewhere.example' }, { type: 'delete' }]);
+    const id = await message();
+    const onRuleProblem = vi.fn();
+    const forward = vi.fn<RuleForwarder>(async () => 'maybe_sent');
+    const run = () => applyRulesToNewMessages(deps({ forward, onRuleProblem }), accountId, 'INBOX', [{ id }]);
+    expect((await run()).remaining).toEqual([id]);
+    forward.mockResolvedValue('sent');
+    expect((await run()).remaining).toEqual([id]);
+    expect(forward).toHaveBeenCalledTimes(1);
+    expect(moves()).toHaveLength(0);
+    expect(onRuleProblem.mock.calls).toEqual([
+      [{ accountId, ruleId, kind: 'forward_maybe_sent', detail: null }],
+    ]);
+  });
+
   it("a forward of this mailbox's own coming back is done with: the message is filed", async () => {
     await addRule([{ type: 'forward', value: 'x@elsewhere.example' }, { type: 'delete' }]);
     const id = await message();
@@ -438,11 +454,43 @@ describe.skipIf(!url)('inbox rules applied (postgres)', () => {
     );
   });
 
+  // The words the fallback worker shares: the id of its last answer, and whether it listens. The word between them,
+  // an answer's result, also takes STUCK here.
+  const [ANSWERED, LISTENING, STUCK] = [0, 2, 3];
+
   it('a cut at the deadline costs no other message its fallback match, however slow the worker starts', async () => {
-    // A worker that takes 300 ms to listen, as one did on a loaded host (112 to 221 ms measured).
+    // Simulated time, so a loaded host changes nothing: a start takes 300 ms (112 to 221 ms were measured), an
+    // answer none, and a match runs out of time only once its worker says it is stuck.
     setFallbackWorkerSourceForTests(
-      (real) => `const t0 = Date.now(); while (Date.now() - t0 < 300) {}\n${real}`,
+      (real) => `{
+        const { parentPort, workerData } = require('node:worker_threads');
+        parentPort.on('message', ({ input }) => {
+          if (!input.startsWith('aaaa')) return;
+          Atomics.store(new Int32Array(workerData), 1, ${STUCK});
+          for (;;) {}
+        });
+      }
+      ${real}`,
     );
+    let clock = 0;
+    const realWait = Atomics.wait;
+    const now = vi.spyOn(performance, 'now').mockImplementation(() => clock);
+    const wait = vi.spyOn(Atomics, 'wait').mockImplementation(((
+      state: Int32Array,
+      index: number,
+      from: number,
+      left: number,
+    ) => {
+      if (index === LISTENING) clock += 300;
+      for (;;) {
+        const seen = realWait(state, index, from, 10);
+        if (seen !== 'timed-out') return seen;
+        if (index === ANSWERED && Atomics.load(state, 1) === STUCK) {
+          clock += left;
+          return seen;
+        }
+      }
+    }) as typeof Atomics.wait);
     try {
       const pattern = '(.*)\\1x';
       const ruleId = await addRule([{ type: 'move', value: 'Receipts' }], {
@@ -469,6 +517,8 @@ describe.skipIf(!url)('inbox rules applied (postgres)', () => {
         'inbox rules: regex condition cut short, it did not match',
       );
     } finally {
+      now.mockRestore();
+      wait.mockRestore();
       setFallbackWorkerSourceForTests(null);
     }
   });

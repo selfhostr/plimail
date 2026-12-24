@@ -29,10 +29,11 @@ export type RuleForwardRequest = {
 /**
  * Sends one rule forward (the SMTP side owns it). Resolves 'sent', or, when nothing was sent on purpose:
  * 'loop' (one of this mailbox's own forwards coming back), 'automated' (a machine wrote the message) or
- * 'capped' (the rule sent all it may for now). Throws when nothing was sent, SMTP_DISABLED included.
+ * 'capped' (the rule sent all it may for now). 'maybe_sent': the server took the whole message and never answered, so
+ * it may have gone out. Throws when nothing was sent, SMTP_DISABLED included.
  */
 export type RuleForwarder = (request: RuleForwardRequest) => Promise<RuleForwardResult>;
-export type RuleForwardResult = 'sent' | 'loop' | 'automated' | 'capped';
+export type RuleForwardResult = 'sent' | 'maybe_sent' | 'loop' | 'automated' | 'capped';
 
 export type RulesDeps = {
   db: Database;
@@ -67,7 +68,8 @@ export type RuleProblem = {
     | 'move_failed'
     | 'forward_unavailable'
     | 'forward_automated'
-    | 'forward_capped';
+    | 'forward_capped'
+    | 'forward_maybe_sent';
   /** The pattern refused, or the destination folder. */
   detail: string | null;
 };
@@ -473,6 +475,16 @@ class Applier {
       await this.store.releaseForward(reservation.id);
       this.deps.log.warn(fields, 'inbox rules: forwarding loop, not forwarded');
       return true;
+    }
+    if (result === 'maybe_sent') {
+      // The reservation stays pending, for good: no run sends it again, and none files the original, which may be the
+      // only copy.
+      this.deps.log.warn(
+        fields,
+        'inbox rules: forward perhaps sent, not tried again, destinations suppressed',
+      );
+      tellForward(this.deps, { accountId: this.accountId, ruleId, kind: 'forward_maybe_sent', detail: null });
+      return false;
     }
     if (result !== 'sent') {
       // Nobody got the message: it must not go to the trash (or a folder) as if somebody had.

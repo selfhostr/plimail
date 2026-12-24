@@ -30,6 +30,8 @@ final class AppModel {
     private static let refreshedKey = "deviceTokenRefreshedAt"
     /// When the app left the screen (Departure, as JSON).
     private static let leftKey = "leftClock"
+    /// The PIN screen covered the app when it last changed: a launch after a covered app is covered, whatever the delay.
+    private static let lockedKey = "lockedWhenClosed"
     /// A day between refreshes, as the spec asks of the apps.
     private static let refreshInterval: TimeInterval = 86_400
 
@@ -49,7 +51,10 @@ final class AppModel {
     private var enrolledUser: User?
     /// The PIN screen covers the app.
     private(set) var locked = false {
-        didSet { if locked, !oldValue { lockCount += 1 } }
+        didSet {
+            if locked, !oldValue { lockCount += 1 }
+            if locked != oldValue { defaults.set(locked, forKey: Self.lockedKey) }
+        }
     }
     /// How many times the app was locked: a late answer to an unlock unlocks only the lock screen its PIN was typed for.
     private var lockCount = 0
@@ -76,7 +81,7 @@ final class AppModel {
         if ProcessInfo.processInfo.arguments.contains("-reset") {
             // The tab and the mail view of the last run too: a test that ended on the Agenda, or on another account or
             // folder, must not start the next one there.
-            for key in [Self.serverKey, Self.refreshedKey, Self.leftKey, "startTab"] { defaults.removeObject(forKey: key) }
+            for key in [Self.serverKey, Self.refreshedKey, Self.leftKey, Self.lockedKey, "startTab"] { defaults.removeObject(forKey: key) }
             SavedMailView.forget(in: defaults)
             store.save(nil)
             Self.forgetLocalMail()
@@ -177,7 +182,7 @@ final class AppModel {
         // A kept session that the lock covers is shown at once, behind the PIN or Face ID, without waiting for the server
         // (which may take 30 seconds to say it cannot be reached); the server confirms it afterwards.
         if let kept = MailCache.session(root: MailCache.root), kept.serverURL == client.serverURL,
-            LockOnReturn.coversAtLaunch(kept: kept.lock, away: departure()?.away() ?? .infinity)
+            LockOnReturn.coversAtLaunch(kept: kept.lock, away: launchAway())
         {
             lockSettings = kept.lock
             locked = true
@@ -213,7 +218,7 @@ final class AppModel {
         case .success(let user)?:
             if let settings { lockSettings = settings }
             // Coming back to a closed app counts as coming back: the time away is the time it was closed.
-            let away = departure()?.away() ?? .infinity
+            let away = launchAway()
             locked = lockSettings?.locks(after: away) ?? false
             forgetKeysIfLocked()
             screen = .mail(user)
@@ -234,7 +239,7 @@ final class AppModel {
                 return
             }
             lockSettings = kept.lock
-            let away = departure()?.away() ?? .infinity
+            let away = launchAway()
             locked = kept.lock.locks(after: away)
             unconfirmed = true
             screen = .mail(kept.user)
@@ -533,7 +538,9 @@ final class AppModel {
     /// The app leaves the screen: the time away counts from now.
     func didLeave() {
         guard case .mail = screen else { return }
-        defaults.set(try? JSONEncoder().encode(Departure()), forKey: Self.leftKey)
+        if LockOnReturn.recordsDeparture(locked: locked) {
+            defaults.set(try? JSONEncoder().encode(Departure()), forKey: Self.leftKey)
+        }
         // What was changed in the agenda reaches the widgets.
         refreshWidgets(force: true)
     }
@@ -575,6 +582,11 @@ final class AppModel {
     }
 
     /// The departure kept on this device, or nil when the app has not left the screen since it was last back.
+    /// The time away a launch counts: infinite when the app was covered when it closed (LockOnReturn.awayAtLaunch).
+    private func launchAway() -> TimeInterval {
+        LockOnReturn.awayAtLaunch(departure: departure(), lockedWhenClosed: defaults.bool(forKey: Self.lockedKey))
+    }
+
     private func departure() -> Departure? {
         defaults.data(forKey: Self.leftKey).flatMap { try? JSONDecoder().decode(Departure.self, from: $0) }
     }

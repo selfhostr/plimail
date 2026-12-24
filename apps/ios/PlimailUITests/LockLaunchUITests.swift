@@ -64,4 +64,23 @@ final class LockLaunchUITests: XCTestCase {
         sleep(14)
         XCTAssertTrue(app.staticTexts["lockTitle"].exists)
     }
+
+    /// The way round the lock that was open: covered, back to the home screen (which wrote a fresh departure), closed
+    /// from the switcher, opened again within the delay. The mock account locks after a minute.
+    @MainActor
+    func testALockedAppLeftAndClosedStaysLocked() throws {
+        signInAndQuit()
+        sleep(65)  // longer than the delay: the next launch is covered
+        let app = relaunch()
+        XCTAssertTrue(app.staticTexts["lockTitle"].waitForExistence(timeout: 15), "covered after the delay")
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+        app.terminate()
+        let again = relaunch()  // a few seconds later, well inside the delay
+        XCTAssertTrue(again.staticTexts["lockTitle"].waitForExistence(timeout: 15), "still covered: it was never unlocked")
+        // Closed again without leaving through the home screen, and back at once.
+        again.terminate()
+        let third = relaunch()
+        XCTAssertTrue(third.staticTexts["lockTitle"].waitForExistence(timeout: 15), "closed from the lock screen: covered")
+    }
 }

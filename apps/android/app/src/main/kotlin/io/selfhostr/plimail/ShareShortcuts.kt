@@ -1,7 +1,6 @@
 package io.selfhostr.plimail
 
 import android.content.Context
-import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -18,6 +17,7 @@ import io.selfhostr.plimail.core.push.EXTRA_OPEN_CHAT_ID
 import io.selfhostr.plimail.core.push.EXTRA_OPEN_CHAT_NAME
 import io.selfhostr.plimail.core.push.NotificationPreview
 import io.selfhostr.plimail.core.push.PushRegistrar
+import io.selfhostr.plimail.core.ui.OwnEntry
 import io.selfhostr.plimail.feature.chat.RecentChat
 import io.selfhostr.plimail.feature.chat.RecentChats
 import io.selfhostr.plimail.core.auth.shareOwner
@@ -53,6 +53,8 @@ internal object ShareShortcuts {
     /** Follows the session, the lock, the preview setting and the list of conversations. Called once by the application. */
     fun follow(context: Context, sessions: SessionRepository, lock: AppLock, push: PushRegistrar, recents: RecentChats, scope: CoroutineScope) {
         val app = context.applicationContext
+        // Before the plan below, on the same thread: a name taken away must not come back.
+        renew(app)
         scope.launch {
             var owner: String? = null
             sessions.state.collect { state ->
@@ -68,6 +70,18 @@ internal object ShareShortcuts {
             combine(sessions.state, lock.settings, push.previewChoice, recents.chats) { auth, settings, preview, chats ->
                 shortcutPlan(auth, settings.hasPin, preview, chats)
             }.distinctUntilChanged().collect { apply(app, it) }
+        }
+    }
+
+    /**
+     * The shortcuts an earlier version made name MainActivity, which no longer reads what to open: made again, at the
+     * first start after the update (ReminderReceiver is called then), so that a tap opens the conversation as before.
+     */
+    fun renew(context: Context) {
+        runCatching {
+            val old = ShortcutManagerCompat.getShortcuts(context, ShortcutManagerCompat.FLAG_MATCH_PINNED or ShortcutManagerCompat.FLAG_MATCH_DYNAMIC)
+                .filter { it.isEnabled && !OwnEntry.isOwn(it.intent) }
+            if (old.isNotEmpty()) ShortcutManagerCompat.updateShortcuts(context, old.map { shortcut(context, RecentChat(it.id, it.shortLabel.toString()), it.rank) })
         }
     }
 
@@ -97,8 +111,7 @@ internal object ShareShortcuts {
         val name = chat.name.ifBlank { context.getString(R.string.app_name) }
         // Tapped from the launcher, it opens the conversation as a notification does; from the share sheet, the system
         // starts ShareEntryActivity with the shortcut's id.
-        val open = Intent(Intent.ACTION_VIEW).setClass(context, MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val open = OwnEntry.intent(context)
             .putExtra(EXTRA_OPEN_CHAT_ID, chat.id)
             .putExtra(EXTRA_OPEN_CHAT_NAME, chat.name)
         return ShortcutInfoCompat.Builder(context, chat.id)

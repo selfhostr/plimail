@@ -12,6 +12,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import io.selfhostr.plimail.core.ui.NoticeKind
 import io.selfhostr.plimail.core.ui.Notices
+import io.selfhostr.plimail.core.ui.OwnEntry
 import io.selfhostr.plimail.core.ui.TimeFormatStore
 import java.time.ZoneId
 
@@ -71,8 +72,7 @@ class ReminderPushNotifier(private val context: Context) {
     }
 
     private fun openIntent(notice: ReminderNotice): PendingIntent? {
-        val launch = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return null
-        launch.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        val launch = OwnEntry.intent(context)
         launch.putExtra(EXTRA_OPEN_EVENT_ID, notice.eventId)
         launch.putExtra(EXTRA_OPEN_EVENT_RECURRENCE_ID, notice.recurrenceId)
         launch.putExtra(EXTRA_OPEN_EVENT_START, notice.start)

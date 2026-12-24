@@ -10,26 +10,27 @@ class CallEntryTest {
     private fun state(phase: CallPhase) = CallState(phase = phase, roomId = "r1")
 
     @Test
-    fun `the first time on the screen joins`() {
-        assertEquals(Entry.Join, entry(entered = false, asking = false, state = CallState()))
+    fun `the first time on the screen joins after a tap, and only offers it without one`() {
+        assertEquals(Entry.Join, entry(entered = false, asking = false, state = CallState(), asked = true))
+        assertEquals(Entry.Ask, entry(entered = false, asking = false, state = CallState(), asked = false))
     }
 
     @Test
     fun `a screen that had entered and finds no call goes back instead of joining`() {
         // Left from the notification, removed and closed, or restored after the process died.
-        assertEquals(Entry.Leave, entry(entered = true, asking = false, state = CallState()))
+        assertEquals(Entry.Leave, entry(entered = true, asking = false, state = CallState(), asked = false))
     }
 
     @Test
     fun `a screen that had entered stays while there is a call, or the failure to show`() {
         for (p in listOf(CallPhase.Joining, CallPhase.Connected, CallPhase.Reconnecting, CallPhase.Failed)) {
-            assertEquals(Entry.Stay, entry(true, false, state(p)))
+            assertEquals(Entry.Stay, entry(true, false, state(p), asked = false))
         }
     }
 
     @Test
     fun `the permission dialog of the join is not a call that ended`() {
-        assertEquals(Entry.Stay, entry(entered = true, asking = true, state = CallState()))
+        assertEquals(Entry.Stay, entry(entered = true, asking = true, state = CallState(), asked = false))
     }
 
     @Test

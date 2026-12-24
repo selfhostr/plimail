@@ -2,6 +2,8 @@ package io.selfhostr.plimail
 
 import android.app.Application
 import android.content.Intent
+import androidx.test.core.app.ApplicationProvider
+import io.selfhostr.plimail.core.ui.OwnEntry
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -26,5 +28,6 @@ class LauncherGuardTest {
         assertFalse(isRedundantLauncherStart(false, Intent(Intent.ACTION_SEND)))
         assertFalse(isRedundantLauncherStart(false, Intent(Intent.ACTION_MAIN)))
         assertFalse(isRedundantLauncherStart(false, null))
+        assertFalse(isRedundantLauncherStart(false, OwnEntry.intent(ApplicationProvider.getApplicationContext())))
     }
 }

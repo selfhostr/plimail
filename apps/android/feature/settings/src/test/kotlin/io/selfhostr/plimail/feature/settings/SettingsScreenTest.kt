@@ -42,9 +42,9 @@ class SettingsScreenTest {
     }
 
     @Test
-    fun `an account opens its form, and no account is added from the phone`() {
+    fun `an account opens its form, and the row that adds one goes when it is not allowed`() {
         val actions = Recorder()
-        compose.setContent { PlimailTheme { SettingsScreen(state, actions) } }
+        compose.setContent { PlimailTheme { SettingsScreen(state.copy(canAddAccount = false), actions) } }
         compose.onNodeWithText("noe@atelier.ch").performClick()
         compose.onNodeWithContentDescription("Retour").performClick()
         assertEquals(listOf("account:b", "back"), actions.opened)
@@ -53,9 +53,9 @@ class SettingsScreenTest {
     }
 
     @Test
-    fun `once it is allowed, the last row adds an account`() {
+    fun `the last row adds an account`() {
         val actions = Recorder()
-        compose.setContent { PlimailTheme { SettingsScreen(state.copy(canAddAccount = true), actions) } }
+        compose.setContent { PlimailTheme { SettingsScreen(state, actions) } }
         compose.onNodeWithText("Ajouter un compte").performClick()
         assertEquals(listOf("add"), actions.opened)
     }

@@ -31,6 +31,7 @@ import type { Context } from 'hono';
 import { sql } from 'kysely';
 import { davRoute } from '../addressBooks/davSlots.ts';
 import { InvitationService } from '../calendar/invitations.ts';
+import { importedGuests } from '../calendar/received.ts';
 import { remindersOnSql, setAccountReminders, setCalendarReminders } from '../calendar/reminderMutes.ts';
 import { defaultReach, reminderSettings } from '../calendar/reminderSettings.ts';
 import { calendarRuntime } from '../calendar/runtime.ts';
@@ -545,10 +546,11 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
 
   const withEventFields = (
     occ: Awaited<ReturnType<typeof expandResourceAsync>>[number],
-    row: { id: string; calendar_id: string; read_only: boolean },
+    row: { id: string; calendar_id: string; read_only: boolean; ical: string },
     mine: Set<string>,
   ) => ({
     ...occ,
+    ...(importedGuests(row.ical).size > 0 ? { guestsImported: true } : {}),
     id: `${row.id}:${occ.recurrenceId || ''}`,
     eventId: row.id,
     calendarId: row.calendar_id,

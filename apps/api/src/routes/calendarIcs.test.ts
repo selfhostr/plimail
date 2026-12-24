@@ -147,6 +147,58 @@ describe('calendar.importIcs', () => {
     expect(puts(0)).toHaveLength(2);
   });
 
+  it('never mails the guests of an imported event, only those the user adds', async () => {
+    kit = await createKit();
+    await kit.pg.db
+      .insertInto('email_accounts')
+      .values({ user_id: kit.userId, name: 'Ann', email_address: 'ann@example.org', sender_name: 'Ann' })
+      .execute();
+    const cal = await kit.seedCalendar();
+    const guests = [{ email: 'bob@example.org' }, { email: 'eve@example.org' }];
+    const file = ics({ uid: 'x', summary: 'Party', organizer: 'ann@example.org', attendees: guests });
+    await importIcs(cal.calendarId, { ics: file, dryRun: false });
+    const { events } = await json(
+      await kit.call('GET', '/api/calendar/events?from=2099-03-01T00:00:00Z&to=2099-03-02T00:00:00Z'),
+    );
+    expect(events).toMatchObject([{ guestsImported: true, organizerIsMe: true }]);
+    const path = `/api/calendar/events/${events[0].eventId}`;
+    const { sent } = kit.deps.calendar;
+    expect((await kit.call('PATCH', path, { summary: 'Moved party' })).status).toBe(200);
+    expect(sent).toHaveLength(0);
+    const added = [...guests, { email: 'carol@example.org' }];
+    expect((await kit.call('PATCH', path, { attendees: added })).status).toBe(200);
+    expect(sent.map((m) => [m.icalEvent.method, m.to])).toEqual([['REQUEST', ['carol@example.org']]]);
+    expect((await kit.call('DELETE', path)).status).toBe(200);
+    expect(sent.map((m) => [m.icalEvent.method, m.to]).slice(1)).toEqual([['CANCEL', ['carol@example.org']]]);
+  });
+
+  it('mails nobody for an object whose parts name different organizers', async () => {
+    kit = await createKit();
+    await kit.pg.db
+      .insertInto('email_accounts')
+      .values({ user_id: kit.userId, name: 'Ann', email_address: 'ann@example.org', sender_name: 'Ann' })
+      .execute();
+    const cal = await kit.seedCalendar();
+    const part = (organizer: string | undefined, extra: string[]) =>
+      ics({ uid: 'x', organizer, attendees: [{ email: 'bob@example.org' }], extra })
+        .replace(/^[\s\S]*?(?=BEGIN:VEVENT)/, '')
+        .replace(/END:VCALENDAR\s*$/, '');
+    const joined = (second: string | undefined) =>
+      `BEGIN:VCALENDAR\r\nVERSION:2.0\r\n${part('ann@example.org', ['RRULE:FREQ=DAILY;COUNT=3'])}${part(
+        second,
+        ['RECURRENCE-ID:20990302T090000Z'],
+      )}END:VCALENDAR\r\n`;
+    const { sent } = kit.deps.calendar;
+    const mixed = await kit.seedEvent(cal, 'x.ics', joined('mallory@evil.example'));
+    const res = await json(await kit.call('DELETE', `/api/calendar/events/${mixed.eventId}`));
+    expect(res.inviteError).toContain('several organizers');
+    expect(sent).toHaveLength(0);
+    // An exception that names none belongs to the series.
+    const plain = await kit.seedEvent(cal, 'y.ics', joined(undefined));
+    expect((await kit.call('DELETE', `/api/calendar/events/${plain.eventId}`)).status).toBe(200);
+    expect(sent.map((m) => m.icalEvent.method)).toEqual(['CANCEL']);
+  });
+
   it('on a server that schedules, marks ORGANIZER and ATTENDEE SCHEDULE-AGENT=CLIENT', async () => {
     kit = await createKit({ schedules: ['ann@example.org'] });
     const cal = await kit.seedCalendar();

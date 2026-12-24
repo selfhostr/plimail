@@ -203,7 +203,7 @@ class VoiceScreenTest {
 
     @Test
     fun `a note being transcribed, one without transcription and an unknown status each read as they are`() {
-        val unknown = note("v6").let { it.copy(voice = it.voice!!.copy(transcript = it.voice!!.transcript.copy(status = "diarized"))) }
+        val unknown = note("v6").let { it.copy(voice = it.voice!!.copy(transcript = it.voice!!.transcript!!.copy(status = "diarized"))) }
         ui {
             ChatThreadScreen(
                 thread(

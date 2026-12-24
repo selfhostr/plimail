@@ -111,6 +111,7 @@ class UndoCenter(private val scope: CoroutineScope, val windowMs: Long, private 
 
     /** The app is in front again: what [tellLater] kept is told, once, in one toast. */
     fun tellMissed() {
+        if (!visible()) return
         val told = synchronized(lock) { missed.toList().also { missed.clear() } }
         when {
             told.isEmpty() -> Unit

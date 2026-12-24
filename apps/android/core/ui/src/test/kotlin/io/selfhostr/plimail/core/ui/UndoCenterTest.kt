@@ -159,6 +159,7 @@ class UndoCenterTest {
         center.visible = { looking }
         center.tellLater(ToastText(res = 7, subject = "Devis"))
         assertNull(center.toast.value)
+        // Not told to nobody: still away.
         center.tellMissed()
         assertNull(center.toast.value)
         looking = true

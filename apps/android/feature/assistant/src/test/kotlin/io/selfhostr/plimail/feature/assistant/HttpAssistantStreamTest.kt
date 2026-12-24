@@ -80,7 +80,7 @@ class HttpAssistantStreamTest {
     )
 
     @Test
-    fun `the mails the model reads and what it asks to look up come in order, and a look it cannot say is left out`() {
+    fun `the mails the model reads and what it asks to look up come in order, and a look it cannot say shows no mail`() {
         val message = """{"id":"m1","accountId":"a1","folder":"INBOX","subject":"Devis 2027","fromName":"Luc","fromEmail":"luc@exemple.ch","date":null,"snippet":null,"isRead":true,"hasAttachments":false}"""
         mock.server.enqueue(
             MockResponse().setResponseCode(200).setHeader("Content-Type", "text/event-stream").setBody(
@@ -99,10 +99,11 @@ class HttpAssistantStreamTest {
         assertEquals(ChatEvent.Search("devis"), events[0])
         val read = events[1] as ChatEvent.Read
         assertEquals("Devis 2027", read.read.message!!.subject)
-        // The calendar look reads as it is, with no mail in it.
+        // The look of a later server is read with what is known of it (nothing): no mail, so no line. Nor is the calendar.
         assertNull((events[2] as ChatEvent.Read).read.message)
-        assertEquals(ChatEvent.Delta("Voici"), events[3])
-        assertEquals(ChatEvent.Ask(listOf("from:marc devis"), "unread"), events[4])
-        assertEquals(5, events.size)
+        assertNull((events[3] as ChatEvent.Read).read.message)
+        assertEquals(ChatEvent.Delta("Voici"), events[4])
+        assertEquals(ChatEvent.Ask(listOf("from:marc devis"), "unread"), events[5])
+        assertEquals(6, events.size)
     }
 }

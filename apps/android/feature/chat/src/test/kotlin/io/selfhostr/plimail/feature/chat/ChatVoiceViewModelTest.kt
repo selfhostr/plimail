@@ -200,10 +200,10 @@ class ChatVoiceViewModelTest {
         val vm = vm()
         vm.sync()
         val first = vm.state.until { !it.loading }
-        assertEquals("pending", first.messages.single().attachments.single().voice!!.transcript.status)
+        assertEquals("pending", first.messages.single().attachments.single().voice!!.transcript!!.status)
         vm.sync()
-        val second = vm.state.until { it.messages.single().attachments.single().voice!!.transcript.status == "done" }
-        assertEquals("Bonjour tout le monde", second.messages.single().attachments.single().voice!!.transcript.text)
+        val second = vm.state.until { it.messages.single().attachments.single().voice!!.transcript!!.status == "done" }
+        assertEquals("Bonjour tout le monde", second.messages.single().attachments.single().voice!!.transcript!!.text)
     }
 
     private val summary = "POST /api/chat/conversations/$TEAM/attachments/v1/summary"
@@ -218,8 +218,8 @@ class ChatVoiceViewModelTest {
             """{"summary":"Il passe demain.","transcript":{"status":"done","text":"$long","language":"fr","words":60,"summary":"Il passe demain."}}""",
         )
         vm.summarize("m8", "v1")
-        val s = vm.state.until { it.messages.single().attachments.single().voice!!.transcript.summary != null }
-        assertEquals("Il passe demain.", s.messages.single().attachments.single().voice!!.transcript.summary)
+        val s = vm.state.until { it.messages.single().attachments.single().voice!!.transcript!!.summary != null }
+        assertEquals("Il passe demain.", s.messages.single().attachments.single().voice!!.transcript!!.summary)
         assertTrue(s.summaries.isEmpty())
         assertEquals(1, routes.calls(summary).size)
         assertEquals("", routes.calls(summary).single().body.readUtf8())
@@ -231,8 +231,8 @@ class ChatVoiceViewModelTest {
         vm.state.until { !it.loading }
         routes.on(summary, 200, """{"summary":"Court."}""")
         vm.summarize("m8", "v1")
-        val s = vm.state.until { it.messages.single().attachments.single().voice!!.transcript.summary == "Court." }
-        assertEquals(long, s.messages.single().attachments.single().voice!!.transcript.text)
+        val s = vm.state.until { it.messages.single().attachments.single().voice!!.transcript!!.summary == "Court." }
+        assertEquals(long, s.messages.single().attachments.single().voice!!.transcript!!.text)
     }
 
     @Test
@@ -251,6 +251,6 @@ class ChatVoiceViewModelTest {
         vm.summarize("m8", "v1")
         assertEquals(ChatError.Summary, vm.state.until { it.summaries["v1"]?.error == ChatError.Summary }.summaries["v1"]!!.error)
         assertNotNull(vm.state.value.messages.single().attachments.single().voice)
-        assertNull(vm.state.value.messages.single().attachments.single().voice!!.transcript.summary)
+        assertNull(vm.state.value.messages.single().attachments.single().voice!!.transcript!!.summary)
     }
 }

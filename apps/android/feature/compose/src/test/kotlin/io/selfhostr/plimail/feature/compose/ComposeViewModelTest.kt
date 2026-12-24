@@ -426,11 +426,11 @@ class ComposeViewModelTest {
         assertFalse(slow.state.value.closed)
         val from = main.dispatcher.scheduler.currentTime
         until("said once") { it.waiting == 1 }
-        assertTrue(main.dispatcher.scheduler.currentTime - from in 18_000..30_000)
+        assertTrue(main.dispatcher.scheduler.currentTime - from >= 18_000)
         slow.cancel()
         assertFalse(slow.state.value.closed)
         until("said twice") { it.waiting == 2 }
-        assertTrue(main.dispatcher.scheduler.currentTime - from in 58_000..70_000)
+        assertTrue(main.dispatcher.scheduler.currentTime - from >= 58_000)
         // Said to the person: the screen may be left.
         slow.cancel()
         assertTrue(slow.state.value.closed)

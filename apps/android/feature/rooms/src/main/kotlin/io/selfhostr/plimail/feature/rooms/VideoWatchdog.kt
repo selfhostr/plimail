@@ -9,6 +9,7 @@ package io.selfhostr.plimail.feature.rooms
  *
  *  - not watched (not subscribed, muted by its sender, not on screen): nothing, and the wait starts over;
  *  - a frame reached the view: all is well, the count of tries starts over;
+ *  - the reading comes late (the phone slept) or another view shows the picture (its count is lower): the wait starts over;
  *  - no frame for [STALL_MS] and little or nothing received over that time: a bad network, a track adaptive stream paused,
  *    or a still shared screen that sends almost nothing. Never acted on, never looped on;
  *  - no frame for [STALL_MS] while at least [MIN_PACKETS] arrived: it arrives and is not shown. Subscribe again, at most
@@ -17,7 +18,7 @@ package io.selfhostr.plimail.feature.rooms
  * Frames are counted where the view takes them, not decoded: with the output detached the decoder goes on counting.
  */
 internal class VideoWatchdog(private val clock: () -> Long) {
-    /** What one reading of one picture says. [rendered] and [packets] only grow (a new track may restart them). */
+    /** What one reading of one picture says. [rendered] and [packets] only grow (a new view or track restarts them). */
     data class Sample(val watched: Boolean, val rendered: Long, val packets: Long)
 
     sealed interface Action {
@@ -25,7 +26,7 @@ internal class VideoWatchdog(private val clock: () -> Long) {
         data class Resubscribe(val attempt: Int) : Action
     }
 
-    private class State(var rendered: Long = -1, var stallSince: Long = -1, var packetsAtStall: Long = 0, var tries: Int = 0, var notBefore: Long = 0)
+    private class State(var rendered: Long = -1, var stallSince: Long = -1, var packetsAtStall: Long = 0, var tries: Int = 0, var notBefore: Long = 0, var readAt: Long = -1)
 
     private val states = mutableMapOf<String, State>()
 
@@ -38,9 +39,11 @@ internal class VideoWatchdog(private val clock: () -> Long) {
             st.rendered = -1
             return Action.None
         }
-        if (st.rendered < 0 || s.rendered > st.rendered) {
-            // The first reading of a watched picture, or a frame arrived.
-            val framed = st.rendered >= 0
+        val late = st.readAt >= 0 && now - st.readAt > LATE_MS
+        st.readAt = now
+        if (st.rendered < 0 || late || s.rendered != st.rendered) {
+            // The first reading of a watched picture (or of its new view, or after a sleep), or a frame arrived.
+            val framed = st.rendered >= 0 && s.rendered > st.rendered
             st.rendered = s.rendered
             st.stallSince = now
             st.packetsAtStall = s.packets
@@ -70,6 +73,7 @@ internal class VideoWatchdog(private val clock: () -> Long) {
 
     companion object {
         const val STALL_MS = 3_000L
+        const val LATE_MS = 4_000L
         const val MIN_PACKETS = 30L
         const val MAX_TRIES = 3
     }

@@ -35,6 +35,14 @@ internal class FakeRoomEngine : RoomEngine {
     private var others: List<RoomPerson> = emptyList()
     private var shares: List<RoomShare> = emptyList()
 
+    /** Held while the engine connects. */
+    var connectGate: CompletableDeferred<Unit>? = null
+
+    /** The phone is in a call of its own. */
+    var taken = false
+
+    override fun audioTaken() = taken
+
     /** Held while a microphone change is "in flight" (a slow setMicrophoneEnabled). */
     var micGate: CompletableDeferred<Unit>? = null
 
@@ -83,6 +91,7 @@ internal class FakeRoomEngine : RoomEngine {
 
     override suspend fun connect(url: String, token: String, micAllowed: Boolean) {
         calls += "connect:$url:$token:$micAllowed"
+        connectGate?.await()
         connectError?.let { throw it }
         // As in the real engine: connected, no microphone track yet.
         snapshotLocal(muted = true, hasMic = false)
@@ -105,6 +114,9 @@ internal class FakeRoomEngine : RoomEngine {
 
     /** The packets of the wire: the microphone's grow while it is open, unless the negotiation is stuck. */
     var stuck = false
+
+    /** Only the microphone's packets are held back; the camera's leave. */
+    var micStuck = false
     var sent = 0L
     var camSent = 0L
 
@@ -116,10 +128,16 @@ internal class FakeRoomEngine : RoomEngine {
     var received = 0L
     var healthReads = 0
 
-    override suspend fun health(): EngineHealth {
+    /** Held while the statistics are read; [healthFails]: they cannot be. */
+    var healthGate: CompletableDeferred<Unit>? = null
+    var healthFails = false
+
+    override suspend fun health(): EngineHealth? {
         healthReads++
+        healthGate?.await()
+        if (healthFails) return null
         if (!stuck) {
-            if (sending) sent += 50
+            if (sending && !micStuck) sent += 50
             if (filming) camSent += 30
         }
         if (othersOpen > 0 && !remoteSilent) received += 80
@@ -259,6 +277,10 @@ internal class FakeRoomsApi : RoomsApi {
 
     var roomsAsked = 0
 
+    /** Answers of the next joins, one each, before [join] applies again; an exception stands for no network. */
+    val joinFailures = ArrayDeque<Exception>()
+    var joinGate: CompletableDeferred<Unit>? = null
+
     override suspend fun rooms(): Response<RoomsResponse> {
         roomsAsked++
         return rooms
@@ -292,6 +314,8 @@ internal class FakeRoomsApi : RoomsApi {
 
     override suspend fun join(id: String): Response<ChatRoomJoin> {
         sent += "join:$id"
+        joinGate?.await()
+        joinFailures.removeFirstOrNull()?.let { throw it }
         return join
     }
 

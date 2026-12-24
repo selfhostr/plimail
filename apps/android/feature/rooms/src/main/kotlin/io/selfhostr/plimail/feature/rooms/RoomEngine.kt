@@ -47,13 +47,17 @@ enum class CallNotice {
     MicDenied, NoMic, MicFailed, ShareDenied, ShareFailed, NotificationsOff, ActionFailed, NoiseFailed,
     CameraDenied, NoCamera, CameraFailed, CameraUnsupported,
 
+    /** The phone's screen was being shared when the call was joined again: the sharing did not come along. */
+    ShareStopped,
+
     /** Connected, and nothing passes (the call was repaired twice): the notice offers to rejoin. */
     Stuck,
 }
 
 /**
  * Packets of the call, from the media statistics of this connection: what the own microphone and camera tracks sent (when
- * published), how many other people's microphones and cameras are open ([othersOpen]: subscribed, not muted by their sender),
+ * published), how many other people's microphones and cameras should arrive ([othersOpen]: subscribed, not muted by their
+ * sender, and for a camera on screen here: the server sends no other),
  * and the packets received on every remote track, of any kind ([received]).
  */
 data class EngineHealth(
@@ -195,10 +199,16 @@ interface RoomEngine {
      */
     fun createCameraView(context: Context, identity: String, fill: Boolean): ShareView
 
+    /** The phone has the sound right now (a call of the phone): read once connected. */
+    fun audioTaken(): Boolean = false
+
     /** Silences everyone locally. */
     fun setDeafened(on: Boolean)
 
+    /** Before [connect] it is remembered, and applied to the person when they are heard. */
     fun setVolume(identity: String, volume: Float)
+
+    /** An output that is not known yet is taken as soon as the phone lists it. */
     fun selectRoute(kind: RouteKind)
 
     /** [grant] is what the system's screen capture consent returned. */

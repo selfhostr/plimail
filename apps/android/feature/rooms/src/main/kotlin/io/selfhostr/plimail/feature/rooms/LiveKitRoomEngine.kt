@@ -19,6 +19,7 @@ import io.livekit.android.room.track.video.CameraCapturerWithSize
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import livekit.org.webrtc.CameraVideoCapturer
+import livekit.org.webrtc.RTCStatsReport
 import livekit.org.webrtc.RendererCommon.ScalingType
 import io.livekit.android.room.Room
 import io.livekit.android.room.participant.Participant
@@ -91,10 +92,12 @@ internal class LiveKitRoomEngine(
             throw e
         }
         publish()
+        phone.edge(audioTaken())
         videoWatch = scope.launch {
             while (isActive) {
                 delay(WATCH_PERIOD_MS)
                 runCatching { watchVideos() }
+                phone.edge(audioTaken())?.let { bus.tryEmit(EngineEvent.AudioFocus(lost = it)) }
             }
         }
         // The microphone is not opened here: the manager does it once connected, with what the user asked meanwhile.
@@ -104,38 +107,63 @@ internal class LiveKitRoomEngine(
     private val watchdog = VideoWatchdog { SystemClock.elapsedRealtime() }
     private var videoWatch: Job? = null
 
+    /** The pictures being subscribed again: off for a moment, and still on for whoever looks at them. */
+    private val resubscribing = mutableSetOf<String>()
+
+    /**
+     * A call of the phone, beside the audio focus: a connection made during one is refused the focus, and Android then never
+     * says that it ended. Edges only, the first reading being the manager's ([audioTaken]).
+     */
+    private val phone = PhoneCallWatch()
+
+    override fun audioTaken(): Boolean =
+        (app.getSystemService(Context.AUDIO_SERVICE) as? AudioManager)?.mode == AudioManager.MODE_IN_CALL
+
     /**
      * Once a second, for each remote picture on screen: is it frozen by the media stack (see [VideoWatchdog])? Audio is
      * never touched, only the publication of that picture is unsubscribed and subscribed again.
      */
     private fun watchVideos() {
-        val keys = mutableSetOf<String>()
-        for (b in bindings.toList()) {
-            val pub = b.remotePublication() ?: continue
-            val key = "${b.identity}/${b.source}"
-            keys += key
+        // Every picture there is, on screen or not: one that scrolls away, or is off while subscribed again, keeps its tries.
+        val there = room?.remoteParticipants?.values.orEmpty().flatMap { p -> p.videoTrackPublications.map { it.first.sid } }.toSet()
+        // One reading for each picture, whatever the number of its views: the one on screen.
+        for ((key, views) in bindings.toList().groupBy { it.remotePublication()?.sid }) {
+            if (key == null) continue
+            val b = views.lastOrNull { it.onScreen() }
+            val pub = (b ?: views.last()).remotePublication() ?: continue
             val track = pub.track as? VideoTrack
-            val watched = track != null && pub.subscribed && !pub.muted && b.attached() && b.renderer.isShown
-            if (!watched) {
+            if (b == null || track == null || !pub.subscribed || pub.muted || key in resubscribing) {
                 watchdog.check(key, VideoWatchdog.Sample(false, 0, 0))
                 continue
             }
-            track!!.getRTCStats { report ->
-                val packets = report.statsMap.values
-                    .filter { it.type == "inbound-rtp" && it.members["kind"] == "video" }
-                    .sumOf { (it.members["packetsReceived"] as? Number)?.toLong() ?: 0L }
-                val action = watchdog.check(key, VideoWatchdog.Sample(true, b.renderer.frames, packets))
-                if (action is VideoWatchdog.Action.Resubscribe) scope.launch { resubscribe(pub, key, action.attempt) }
+            track.getRTCStats { report: RTCStatsReport? ->
+                // Not read: no sign.
+                val packets = report?.statsMap?.values
+                    ?.filter { it.type == "inbound-rtp" && it.members["kind"] == "video" }
+                    ?.sumOf { (it.members["packetsReceived"] as? Number)?.toLong() ?: 0L } ?: return@getRTCStats
+                scope.launch {
+                    if (key in resubscribing || pub.track !== track) return@launch
+                    val action = watchdog.check(key, VideoWatchdog.Sample(true, b.renderer.frames, packets))
+                    if (action is VideoWatchdog.Action.Resubscribe) resubscribe(pub, key, action.attempt)
+                }
             }
         }
-        watchdog.retain(keys)
+        watchdog.retain(there)
     }
 
     private suspend fun resubscribe(pub: RemoteTrackPublication, key: String, attempt: Int) {
         android.util.Log.w("RoomEngine", "video frozen, subscribing again: $key, try $attempt")
-        runCatching { pub.setSubscribed(false) }
-        delay(RESUBSCRIBE_GAP_MS)
-        runCatching { pub.setSubscribed(true) }
+        // The tile and its view stay while the track is gone: closed and made again, they would close the full screen too.
+        resubscribing += key
+        try {
+            runCatching { pub.setSubscribed(false) }
+            delay(RESUBSCRIBE_GAP_MS)
+            runCatching { pub.setSubscribed(true) }
+            withTimeoutOrNull(RESUBSCRIBE_WAIT_MS) { while (pub.track == null) delay(100) }
+        } finally {
+            resubscribing -= key
+        }
+        publish()
     }
 
     private fun watchAudio(r: Room) {
@@ -146,7 +174,11 @@ internal class LiveKitRoomEngine(
             AudioDevice.Earpiece::class.java,
             AudioDevice.Speakerphone::class.java,
         )
-        val routes: (List<AudioDevice>, AudioDevice?) -> Unit = { devices, selected -> bus.tryEmit(EngineEvent.Routes(devices.toRoutes(selected))) }
+        val routes: (List<AudioDevice>, AudioDevice?) -> Unit = { devices, selected ->
+            bus.tryEmit(EngineEvent.Routes(devices.toRoutes(selected)))
+            // The user's choice from before this connection, now that the phone lists it.
+            pendingRoute?.let { kind -> scope.launch { if (pendingRoute == kind) selectRoute(kind) } }
+        }
         routeListener = routes
         handler.registerAudioDeviceChangeListener(routes)
         val focus = AudioManager.OnAudioFocusChangeListener { change ->
@@ -238,7 +270,7 @@ internal class LiveKitRoomEngine(
     /** A camera picture is there to show: published, not muted, and for another person subscribed. */
     private fun cameraShown(p: Participant, local: Boolean): Boolean {
         val pub = p.getTrackPublication(Track.Source.CAMERA) ?: return false
-        return !pub.muted && (local || pub.track != null)
+        return !pub.muted && (local || pub.track != null || pub.sid in resubscribing)
     }
 
     private fun cameraRatio(p: Participant): Float {
@@ -512,7 +544,8 @@ internal class LiveKitRoomEngine(
             for ((pub, track) in p.videoTrackPublications) {
                 val t = track as? io.livekit.android.room.track.RemoteVideoTrack ?: continue
                 if (!pub.subscribed) continue
-                if (!bot && !pub.muted && pub.source == Track.Source.CAMERA) open++
+                // A camera nobody looks at here is not sent (adaptive stream): its silence says nothing.
+                if (!bot && !pub.muted && pub.source == Track.Source.CAMERA && bindings.any { it.source == Track.Source.CAMERA && it.identity == p.identity?.value && it.onScreen() }) open++
                 received += packets(t, "inbound-rtp", "packetsReceived", "video") ?: return null
             }
         }
@@ -535,7 +568,12 @@ internal class LiveKitRoomEngine(
         track.setVolume((volumes[identity] ?: 1f).toDouble())
     }
 
+    /** The output the user chose and the phone does not list (yet): taken when it does. */
+    @Volatile
+    private var pendingRoute: RouteKind? = null
+
     override fun selectRoute(kind: RouteKind) {
+        pendingRoute = kind
         val handler = room?.audioSwitchHandler ?: return
         val device = handler.availableAudioDevices.firstOrNull { d ->
             when (kind) {
@@ -545,6 +583,9 @@ internal class LiveKitRoomEngine(
                 RouteKind.Wired -> d is AudioDevice.WiredHeadset
             }
         }
+        // Not listed: the phone goes on choosing by itself.
+        if (device == null) return
+        pendingRoute = null
         handler.selectDevice(device)
     }
 
@@ -634,6 +675,8 @@ internal class LiveKitRoomEngine(
 
         fun attached() = renderer.isAttachedToWindow
 
+        fun onScreen() = attached() && renderer.isShown
+
         /** The publication of another person this view shows (null for the local person, who is not subscribed to). */
         fun remotePublication(): RemoteTrackPublication? {
             val r = room ?: return null
@@ -674,6 +717,7 @@ internal class LiveKitRoomEngine(
         const val WATCH_PERIOD_MS = 1_000L
         const val STATS_TIMEOUT_MS = 2_000L
         const val RESUBSCRIBE_GAP_MS = 700L
+        const val RESUBSCRIBE_WAIT_MS = 5_000L
     }
 }
 
@@ -689,6 +733,17 @@ internal fun captureOptions(noiseReduction: Boolean) = LocalAudioTrackOptions(
     highPassFilter = noiseReduction,
     typingNoiseDetection = noiseReduction,
 )
+
+/** Whether the phone's own call began (true) or ended (false) since the last reading; null when nothing changed. */
+internal class PhoneCallWatch {
+    private var busy = false
+
+    fun edge(now: Boolean): Boolean? {
+        if (now == busy) return null
+        busy = now
+        return now
+    }
+}
 
 /** Runs every step, each one guarded: a step that throws never keeps the next from running (the capture stops first, whatever follows). */
 internal fun closeAll(vararg steps: () -> Unit) {

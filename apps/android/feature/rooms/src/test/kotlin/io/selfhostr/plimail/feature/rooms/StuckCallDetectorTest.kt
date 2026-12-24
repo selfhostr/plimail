@@ -214,4 +214,66 @@ class StuckCallDetectorTest {
         d2.record(5_000, true)
         assertEquals(false, d2.pollDue(100_000))
     }
+
+    @Test
+    fun `a microphone that sends does not start the count of a stuck camera again, the notice comes and stays`() {
+        var sent = 0L
+        val all = run(300) { sent += 3; tick(micOpen = true, micSent = sent, camOn = true, camSent = 0, camReads = 2) }
+        assertEquals(listOf(Verdict.Repair, Verdict.Repair, Verdict.GiveUp), all.fired())
+        // It goes with the camera's own packets.
+        tick(micOpen = true, micSent = ++sent, camOn = true, camSent = 0, camReads = 2)
+        assertEquals(Verdict.Clear, tick(micOpen = true, micSent = ++sent, camOn = true, camSent = 9, camReads = 0))
+    }
+
+    @Test
+    fun `a camera that sends does not take the notice about the microphone away`() {
+        var sent = 0L
+        val all = run(300) { sent += 30; tick(micOpen = true, micSent = 0, camOn = true, camSent = sent) }
+        assertEquals(listOf(Verdict.Repair, Verdict.Repair, Verdict.GiveUp), all.fired())
+    }
+
+    @Test
+    fun `a reading that cannot tell is not a microphone the user closed`() {
+        assertEquals(listOf(Verdict.Repair, Verdict.Repair, Verdict.GiveUp), run(200) { tick(micOpen = true, micSent = 0) }.fired())
+        assertEquals(emptyList<Verdict>(), run(5) { tick(micOpen = false, eligible = false) }.fired())
+        assertEquals(emptyList<Verdict>(), run(200) { tick(micOpen = true, micSent = 0) }.fired())
+    }
+
+    @Test
+    fun `the silent rejoin never happens while the phone shares its screen`() {
+        val v = run(60) { now += 1_000; d.check(Reading(true, false, 0, false, 0, 1, 0, false, 0, sharing = true)) }
+        assertEquals(emptyList<Verdict>(), v.fired())
+    }
+
+    @Test
+    fun `no list is asked for once the notice is there`() {
+        run(300) { tick(camOn = true, camSent = 0, camReads = 2) }
+        run(30) { tick(camOn = true, camSent = 0, camReads = 0) }
+        assertEquals(false, d.cameraQuiet())
+    }
+
+    @Test
+    fun `a read that failed breaks the row, and one begun with the camera does not count`() {
+        val c = CameraReads()
+        c.reset(1_000)
+        c.record(1_000, true)
+        assertEquals(0, c.count)
+        c.record(2_000, true)
+        c.forget()
+        c.record(6_000, true)
+        assertEquals(1, c.count)
+    }
+
+    @Test
+    fun `the second read of a pair comes three seconds after the first, and only when that one said no camera`() {
+        val c = CameraReads()
+        c.reset(0)
+        assertEquals(true, c.pollDue(11_000))
+        assertEquals(false, c.pollDue(14_000))
+        c.record(11_000, true)
+        assertEquals(false, c.pollDue(13_000))
+        assertEquals(true, c.pollDue(14_000))
+        // Asked, not answered yet: not again the next second.
+        assertEquals(false, c.pollDue(15_000))
+    }
 }

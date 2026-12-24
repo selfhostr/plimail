@@ -37,6 +37,9 @@ class CallManagerTest {
         var configure: (FakeRoomEngine) -> Unit = {}
         private val roomTicks = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 8)
         fun tick() { roomTicks.tryEmit(Unit) }
+
+        /** How long the phone slept: the time goes on, the timers of the app do not. */
+        var slept = 0L
         val manager = CallManager(
             RoomsRepository(api),
             RoomTicks { roomTicks },
@@ -47,6 +50,7 @@ class CallManagerTest {
             scope.backgroundScope,
             noise,
             front,
+            elapsed = { scope.testScheduler.currentTime + slept },
         )
         val engine get() = engines.last()
     }
@@ -1386,6 +1390,445 @@ class CallManagerTest {
         stuckFor(600)
         assertEquals(2, r.engines.size)
         assertNull(r.manager.state.value.notice)
+    }
+
+    // ---- the repair and the user's hand
+
+    /** A rejoin held while the server is asked for the grant: the time in which the user goes on tapping. */
+    private fun TestScope.rejoining(r: Rig): CompletableDeferred<Unit> {
+        val gate = CompletableDeferred<Unit>()
+        r.api.joinGate = gate
+        r.manager.rejoin()
+        runCurrent()
+        assertEquals(CallPhase.Reconnecting, r.manager.state.value.phase)
+        return gate
+    }
+
+    private fun TestScope.finish(gate: CompletableDeferred<Unit>) {
+        gate.complete(Unit)
+        runCurrent()
+    }
+
+    private fun Rig.joins() = api.sent.count { it.startsWith("join") }
+
+    @Test
+    fun `leaving, signing out or entering another room while the statistics are read wins over the repair`() = runTest(StandardTestDispatcher()) {
+        for (way in 0..2) {
+            val r = joined()
+            r.engine.stuck = true
+            stuckFor(10)
+            // The reading that would decide the repair is under way.
+            val gate = CompletableDeferred<Unit>()
+            r.engine.healthGate = gate
+            stuckFor(1)
+            when (way) {
+                0 -> r.manager.leave()
+                1 -> r.auth.value = AuthState.SignedOut
+                else -> r.manager.join("r2", "Autre", true)
+            }
+            runCurrent()
+            finish(gate)
+            stuckFor(5)
+            assertEquals(if (way == 2) listOf("join:r1", "join:r2") else listOf("join:r1"), r.api.sent.filter { it.startsWith("join") })
+            assertEquals(if (way == 2) "r2" else null, r.manager.state.value.roomId)
+        }
+    }
+
+    @Test
+    fun `leaving or entering another room during a rejoin wins`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        val gate = rejoining(r)
+        r.manager.leave()
+        finish(gate)
+        assertEquals(CallPhase.Idle, r.manager.state.value.phase)
+        assertEquals(1, r.engines.size)
+        val q = joined()
+        val other = rejoining(q)
+        q.manager.join("r2", "Autre", true)
+        finish(other)
+        assertEquals("r2", q.manager.state.value.roomId)
+        assertEquals(CallPhase.Connected, q.manager.state.value.phase)
+        assertEquals(2, q.engines.size)
+        // And the call that follows can be joined again.
+        q.manager.rejoin()
+        runCurrent()
+        assertEquals(3, q.engines.size)
+    }
+
+    @Test
+    fun `a microphone closed while the statistics were read is not repaired`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        r.engine.stuck = true
+        stuckFor(10)
+        val gate = CompletableDeferred<Unit>()
+        r.engine.healthGate = gate
+        stuckFor(1)
+        r.manager.toggleMic()
+        runCurrent()
+        finish(gate)
+        stuckFor(60)
+        assertEquals(1, r.engines.size)
+    }
+
+    @Test
+    fun `two rejoins at once are one`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        val gate = rejoining(r)
+        r.manager.rejoin()
+        r.manager.rejoin(byUser = false)
+        runCurrent()
+        finish(gate)
+        assertEquals(2, r.joins())
+        assertEquals(2, r.engines.size)
+        assertEquals(CallPhase.Connected, r.manager.state.value.phase)
+    }
+
+    @Test
+    fun `a microphone closed during a rejoin is never opened by it, one opened then is open`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        val gate = rejoining(r)
+        r.manager.toggleMic()
+        finish(gate)
+        stuckFor(30)
+        assertTrue(r.manager.state.value.micMuted)
+        assertFalse(r.engine.calls.contains("mic:true"))
+        assertFalse(r.engine.sending)
+        val again = rejoining(r)
+        r.manager.toggleMic()
+        finish(again)
+        assertFalse(r.manager.state.value.micMuted)
+        assertTrue(r.engine.sending)
+        // While the new engine connects, too.
+        val connecting = CompletableDeferred<Unit>()
+        r.configure = { it.connectGate = connecting }
+        r.manager.rejoin()
+        runCurrent()
+        r.manager.toggleMic()
+        runCurrent()
+        finish(connecting)
+        assertTrue(r.manager.state.value.micMuted)
+        assertFalse(r.engine.calls.contains("mic:true"))
+    }
+
+    @Test
+    fun `the sound turned off or on during a rejoin is what the new connection gets`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        val gate = rejoining(r)
+        r.manager.toggleDeafen()
+        finish(gate)
+        assertTrue(r.engine.isDeaf)
+        assertFalse(r.engine.calls.contains("mic:true"))
+        val again = rejoining(r)
+        r.manager.toggleDeafen()
+        finish(again)
+        assertFalse(r.engine.isDeaf)
+        assertTrue(r.engine.sending)
+    }
+
+    @Test
+    fun `a camera turned off during a rejoin stays off, one turned on then films`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        cameraOn(r)
+        val gate = rejoining(r)
+        r.manager.toggleCamera(true)
+        finish(gate)
+        stuckFor(30)
+        assertFalse(r.manager.state.value.camera)
+        assertFalse(r.manager.state.value.cameraBusy)
+        assertFalse(r.engine.calls.contains("camera:true"))
+        val connecting = CompletableDeferred<Unit>()
+        r.configure = { it.connectGate = connecting }
+        r.manager.rejoin()
+        runCurrent()
+        r.manager.toggleCamera(true)
+        runCurrent()
+        // Not before the connection is there.
+        assertFalse(r.engine.calls.contains("camera:true"))
+        finish(connecting)
+        assertTrue(r.manager.state.value.camera)
+        assertFalse(r.manager.state.value.cameraBusy)
+        assertTrue(r.engine.filming)
+    }
+
+    @Test
+    fun `no camera is opened in the background by a rejoin, it comes back with the front`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        cameraOn(r)
+        val gate = rejoining(r)
+        r.front.value = false
+        runCurrent()
+        finish(gate)
+        stuckFor(5)
+        assertFalse(r.engine.calls.contains("camera:true"))
+        r.front.value = true
+        runCurrent()
+        assertTrue(r.engine.filming)
+        // Joined again while in the background: remembered all the same.
+        r.front.value = false
+        runCurrent()
+        r.manager.rejoin()
+        runCurrent()
+        assertFalse(r.engine.calls.contains("camera:true"))
+        r.front.value = true
+        runCurrent()
+        assertTrue(r.engine.filming)
+        assertTrue(r.manager.state.value.camera)
+    }
+
+    @Test
+    fun `a phone call that ends during a rejoin gives the microphone back, one that begins then takes it`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        r.engine.emit(EngineEvent.AudioFocus(lost = true))
+        runCurrent()
+        assertTrue(r.manager.state.value.micMuted)
+        // The phone call is over when the new engine is there, and no event ever says so.
+        r.manager.rejoin()
+        runCurrent()
+        assertFalse(r.manager.state.value.micMuted)
+        assertTrue(r.engine.sending)
+        // One goes on: closed until its end, which the new engine tells.
+        r.configure = { it.taken = true }
+        r.manager.rejoin()
+        runCurrent()
+        assertTrue(r.manager.state.value.micMuted)
+        assertFalse(r.engine.calls.contains("mic:true"))
+        r.engine.stuck = true
+        stuckFor(60)
+        assertEquals(3, r.engines.size)
+        r.engine.stuck = false
+        r.engine.emit(EngineEvent.AudioFocus(lost = false))
+        runCurrent()
+        assertTrue(r.engine.sending)
+        // A microphone the user had closed is not opened by any of it.
+        r.manager.toggleMic()
+        runCurrent()
+        r.manager.rejoin()
+        runCurrent()
+        r.engine.emit(EngineEvent.AudioFocus(lost = false))
+        runCurrent()
+        assertFalse(r.engine.calls.contains("mic:true"))
+    }
+
+    @Test
+    fun `an answer of the old engine that never comes does not hold the new one back`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        val held = CompletableDeferred<Unit>()
+        r.engine.micGate = held
+        r.manager.toggleMic()
+        r.manager.toggleMic()
+        runCurrent()
+        r.configure = { it.stuck = true }
+        r.manager.rejoin()
+        runCurrent()
+        stuckFor(12)
+        // The new connection is judged, though the old engine still has two changes in flight.
+        assertEquals(3, r.engines.size)
+        finish(held)
+        stuckFor(12)
+        assertEquals(4, r.engines.size)
+    }
+
+    // ---- what is judged, and what is said
+
+    @Test
+    fun `a camera that sends does not hide a stuck microphone nor take its notice away`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        r.configure = { it.micStuck = true }
+        r.engine.micStuck = true
+        cameraOn(r)
+        stuckFor(120)
+        assertEquals(3, r.engines.size)
+        assertTrue(r.engine.filming)
+        assertEquals(CallNotice.Stuck, r.manager.state.value.notice)
+        stuckFor(300)
+        assertEquals(3, r.engines.size)
+        assertEquals(CallNotice.Stuck, r.manager.state.value.notice)
+    }
+
+    @Test
+    fun `statistics that cannot be read for a while neither take the notice away nor start the repairs again`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        r.configure = { it.stuck = true }
+        r.engine.stuck = true
+        stuckFor(120)
+        assertEquals(CallNotice.Stuck, r.manager.state.value.notice)
+        r.engine.healthFails = true
+        stuckFor(5)
+        assertEquals(CallNotice.Stuck, r.manager.state.value.notice)
+        r.engine.healthFails = false
+        stuckFor(120)
+        assertEquals(3, r.engines.size)
+        // Nor does a short cut of the network.
+        r.online.value = false
+        stuckFor(5)
+        r.online.value = true
+        stuckFor(120)
+        assertEquals(3, r.engines.size)
+        assertEquals(CallNotice.Stuck, r.manager.state.value.notice)
+    }
+
+    @Test
+    fun `late statistics after a repair do not start the count again, the notice comes`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        // Each new connection cannot be read at first.
+        r.configure = {
+            it.stuck = true
+            it.healthFails = true
+            backgroundScope.launch {
+                kotlinx.coroutines.delay(4_500)
+                it.healthFails = false
+            }
+        }
+        r.engine.stuck = true
+        stuckFor(200)
+        assertEquals(3, r.engines.size)
+        assertEquals(CallNotice.Stuck, r.manager.state.value.notice)
+    }
+
+    @Test
+    fun `a phone that slept starts the wait again`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        r.engine.stuck = true
+        stuckFor(9)
+        r.slept += 600_000
+        stuckFor(9)
+        // Nine seconds before, nine after, and the time asleep proves nothing.
+        assertEquals(1, r.engines.size)
+        r.engine.stuck = false
+        stuckFor(60)
+        assertEquals(1, r.engines.size)
+    }
+
+    @Test
+    fun `a room list that fails is asked once every thirty seconds, no more`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        r.manager.toggleMic()
+        runCurrent()
+        cameraOn(r)
+        r.api.rooms = failure(502, "chat_rooms_unreachable")
+        r.engine.stuck = true
+        val before = r.api.roomsAsked
+        stuckFor(600)
+        assertTrue(r.api.roomsAsked - before in 1..20)
+        assertEquals(1, r.engines.size)
+    }
+
+    @Test
+    fun `a sharing of the phone's screen ended by a rejoin is told, and none is ended by the others' silence`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        r.manager.toggleMic()
+        r.manager.startShare(Intent())
+        runCurrent()
+        r.engine.emit(EngineEvent.Snapshot(RoomSnapshot(listOf(person("u1", local = true, muted = true, sharing = true)), listOf(RoomShare("u1", "u1", "Moi", true)))))
+        runCurrent()
+        assertTrue(r.manager.state.value.sharing)
+        r.engine.othersOpen = 1
+        r.engine.remoteSilent = true
+        stuckFor(60)
+        assertEquals(1, r.engines.size)
+        val gate = rejoining(r)
+        assertFalse(r.manager.state.value.sharing)
+        assertTrue(r.manager.state.value.shares.isEmpty())
+        // A consent given meanwhile cannot be used: said too.
+        r.manager.dismissNotice()
+        r.manager.startShare(Intent())
+        assertEquals(CallNotice.ShareFailed, r.manager.state.value.notice)
+        finish(gate)
+        assertFalse(r.engine.sharing)
+        r.manager.startShare(Intent())
+        runCurrent()
+        r.engine.emit(EngineEvent.Snapshot(RoomSnapshot(listOf(person("u1", local = true, muted = true, sharing = true)))))
+        runCurrent()
+        r.manager.rejoin()
+        runCurrent()
+        assertEquals(CallNotice.ShareStopped, r.manager.state.value.notice)
+    }
+
+    @Test
+    fun `someone who only listens is not told again at each rejoin`() = runTest(StandardTestDispatcher()) {
+        val r = joined(micAllowed = false)
+        r.manager.dismissNotice()
+        r.manager.rejoin()
+        runCurrent()
+        r.engine.emit(EngineEvent.Notice(CallNotice.MicDenied))
+        runCurrent()
+        assertNull(r.manager.state.value.notice)
+    }
+
+    // ---- what the new connection gets
+
+    @Test
+    fun `the volumes and the output of the last tap go to the new connection, an output never chosen is left to the phone`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        r.engine.emit(EngineEvent.Routes(listOf(AudioRoute(RouteKind.Earpiece, "Ecouteur", true))))
+        r.manager.setVolume("u2", 0.4f)
+        runCurrent()
+        val gate = rejoining(r)
+        r.manager.setVolume("u2", 0f)
+        finish(gate)
+        assertEquals(0f, r.engine.volumes["u2"])
+        assertNull(r.engine.route)
+        r.manager.selectRoute(RouteKind.Earpiece)
+        val again = rejoining(r)
+        r.manager.selectRoute(RouteKind.Speaker)
+        finish(again)
+        assertEquals(RouteKind.Speaker, r.engine.route)
+    }
+
+    @Test
+    fun `the pictures are made again for the new connection, once it is there`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        val first = r.manager.state.value.connection
+        val connecting = CompletableDeferred<Unit>()
+        r.configure = { it.connectGate = connecting }
+        r.manager.rejoin()
+        runCurrent()
+        assertEquals(first, r.manager.state.value.connection)
+        finish(connecting)
+        assertTrue(r.manager.state.value.connection > first)
+        // A leave and another room is another one still.
+        r.manager.leave()
+        r.manager.join("r2", "Autre", true)
+        runCurrent()
+        assertTrue(r.manager.state.value.connection > first + 1)
+    }
+
+    @Test
+    fun `a rejoin tries again when the network fails for a moment, and says the reason when it is refused`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        r.api.joinFailures += IOException("offline")
+        r.manager.rejoin()
+        runCurrent()
+        assertEquals(CallPhase.Reconnecting, r.manager.state.value.phase)
+        stuckFor(2)
+        assertEquals(CallPhase.Connected, r.manager.state.value.phase)
+        assertTrue(r.engine.sending)
+        // A token the audio server refuses: another one is asked for each time, then the call is over and says so.
+        r.configure = { it.connectError = IllegalStateException("token expired") }
+        val before = r.joins()
+        r.manager.rejoin()
+        stuckFor(10)
+        assertEquals(3, r.joins() - before)
+        assertEquals(CallPhase.Failed, r.manager.state.value.phase)
+        assertEquals(CallProblem.Unreachable, r.manager.state.value.problem)
+        assertTrue(r.engines.drop(2).all { "disconnect" in it.calls })
+        // Refused by the server: at once.
+        r.configure = {}
+        r.manager.join("r1", "Atelier", true)
+        runCurrent()
+        r.api.join = failure(403, "chat_room_forbidden")
+        r.manager.rejoin()
+        runCurrent()
+        assertEquals(CallProblem.Forbidden, r.manager.state.value.problem)
+        // Nothing of the rejoin that failed is left: entering again works, and can be repaired.
+        r.api.join = ok(ChatRoomJoin("wss://rtc.example.test", "jwt", "u1"))
+        r.manager.join("r1", "Atelier", true)
+        runCurrent()
+        assertEquals(CallPhase.Connected, r.manager.state.value.phase)
+        r.manager.rejoin()
+        runCurrent()
+        assertEquals(CallPhase.Connected, r.manager.state.value.phase)
+        assertTrue(r.engine.sending)
     }
 
     // ---- crossed-out headphones (chat.roomPresence)

@@ -2,6 +2,7 @@ package io.selfhostr.plimail.core.network
 
 import okhttp3.Interceptor
 import okhttp3.Response
+import java.io.IOException
 
 /**
  * The generated client is built once against [PLACEHOLDER_BASE]; this sends each call to the current server
@@ -54,4 +55,33 @@ class InvalidTokenInterceptor(private val current: CurrentServer) : Interceptor 
         if (invalid) current.onInvalidToken?.invoke(sent)
         return response
     }
+}
+
+/**
+ * A read the server answers `503 server_busy` (the user's slow requests hold every place) is sent again after its
+ * `Retry-After`, [retries] times: screens then load a little later instead of failing. A write is left to its screen,
+ * part of it may be done. Another `503` (sending or calendar writes switched off) is passed on at once.
+ */
+class ServerBusyInterceptor(
+    private val retries: Int = 2,
+    private val sleep: (Long) -> Unit = Thread::sleep,
+) : Interceptor {
+    override fun intercept(chain: Interceptor.Chain): Response {
+        var response = chain.proceed(chain.request())
+        var left = retries
+        while (left-- > 0 && chain.request().method == "GET" && response.isServerBusy()) {
+            val seconds = response.header("Retry-After")?.toLongOrNull()?.coerceIn(1, 15) ?: 5
+            response.close()
+            // In short steps: the screen that asked may be gone.
+            repeat((seconds * 4).toInt()) {
+                if (chain.call().isCanceled()) throw IOException("Canceled")
+                sleep(250)
+            }
+            response = chain.proceed(chain.request())
+        }
+        return response
+    }
+
+    private fun Response.isServerBusy(): Boolean =
+        code == 503 && runCatching { peekBody(4096).string().contains("\"$SERVER_BUSY\"") }.getOrDefault(false)
 }

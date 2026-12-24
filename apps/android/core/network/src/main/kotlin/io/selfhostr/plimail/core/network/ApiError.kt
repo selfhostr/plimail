@@ -15,6 +15,11 @@ data class ErrorPayload(val error: String = "", val code: String? = null, val si
 class ApiException(val status: Int, val payload: ErrorPayload?) :
     Exception("HTTP $status${payload?.error?.let { ": $it" } ?: ""}")
 
+internal const val SERVER_BUSY = "server_busy"
+
+/** A `503` that says a function is off on this server (calendar writes, push), not that the server is busy. */
+val ApiException.isSwitchedOff: Boolean get() = status == 503 && payload?.code != SERVER_BUSY
+
 private val errorJson = Json { ignoreUnknownKeys = true }
 
 /** The body of a 2xx answer, or [ApiException] with the error body. */

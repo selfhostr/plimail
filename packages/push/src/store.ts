@@ -39,6 +39,17 @@ const NOTIFICATION_PLACES = sql<
  */
 export const MAX_PUSH_SUBSCRIPTIONS = 20;
 
+/** SQL on a subscription `p` and its `push_subscription_sign_ins` row `b`: its sign-in still holds. Never NULL. */
+const SIGN_IN_VALID = sql<boolean>`CASE
+  WHEN b.device_token_id IS NOT NULL THEN ${tokenSignInValid(sql`p.user_id`, sql`b.device_token_id`)}
+  WHEN b.session_hash IS NOT NULL THEN ${sessionSignInValid(sql`p.user_id`, sql`b.session_hash`)}
+  WHEN b.legacy_until > NOW() THEN
+    EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = p.user_id AND s.expires_at > NOW())
+  ELSE false END`;
+
+/** SQL on the same two: when not valid, it can never hold again (a session behind the epoch may still move to it). */
+const SIGN_IN_ENDED = sql<boolean>`(b.session_hash IS NULL OR NOT ${sessionExists(sql`p.user_id`, sql`b.session_hash`)})`;
+
 /**
  * The database side of push, on the existing `push_subscriptions` table (same rows as the old backend). The sign-in
  * each one belongs to is in `push_subscription_sign_ins` (migration 0104): a subscription pushes only while it lasts.
@@ -133,23 +144,34 @@ export class PushStore {
   async lists(userIds: readonly string[]): Promise<Map<string, Subscription[]>> {
     const out = new Map<string, Subscription[]>();
     if (userIds.length === 0) return out;
-    const owner = sql`p.user_id`;
     const { rows } = await sql<Subscription & { user_id: string; valid: boolean; ended: boolean }>`
       SELECT p.user_id, p.id, p.endpoint, p.p256dh, p.auth,
-        CASE WHEN b.device_token_id IS NOT NULL THEN ${tokenSignInValid(owner, sql`b.device_token_id`)}
-             WHEN b.session_hash IS NOT NULL THEN ${sessionSignInValid(owner, sql`b.session_hash`)}
-             WHEN b.legacy_until > NOW() THEN
-               EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = p.user_id AND s.expires_at > NOW())
-             ELSE false END AS valid,
-        (b.session_hash IS NULL OR NOT ${sessionExists(owner, sql`b.session_hash`)}) AS ended
+        ${SIGN_IN_VALID} AS valid, ${SIGN_IN_ENDED} AS ended
       FROM push_subscriptions p LEFT JOIN push_subscription_sign_ins b ON b.subscription_id = p.id
       WHERE p.user_id = ANY(${[...userIds]}::uuid[])
       ORDER BY p.id`.execute(this.db);
-    await this.removeIds(rows.filter((r) => !r.valid && r.ended).map((r) => r.id));
+    await this.removeEnded(rows.filter((r) => !r.valid && r.ended).map((r) => r.id));
     for (const { user_id, valid, ended: _ended, ...sub } of rows) {
       if (valid) out.set(user_id, [...(out.get(user_id) ?? []), sub]);
     }
     return out;
+  }
+
+  /**
+   * Deletes these, read as ended, unless their browser registered them again meanwhile: once the rows are held (a
+   * registration writes the row too), a statement of its own looks at the sign-in again.
+   */
+  private async removeEnded(ids: number[]): Promise<void> {
+    if (ids.length === 0) return;
+    await this.db.transaction().execute(async (trx) => {
+      await sql`SELECT 1 FROM push_subscriptions WHERE id = ANY(${ids}::int[]) ORDER BY id FOR UPDATE`.execute(
+        trx,
+      );
+      await sql`
+        DELETE FROM push_subscriptions WHERE id IN (
+          SELECT p.id FROM push_subscriptions p LEFT JOIN push_subscription_sign_ins b ON b.subscription_id = p.id
+          WHERE p.id = ANY(${ids}::int[]) AND NOT ${SIGN_IN_VALID} AND ${SIGN_IN_ENDED})`.execute(trx);
+    });
   }
 
   /** The subscriptions these cookie sessions made, once they ended. */

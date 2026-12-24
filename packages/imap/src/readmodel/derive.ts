@@ -19,19 +19,28 @@ function headerLines(headerBytes: Uint8Array): string[] {
   return lines;
 }
 
+/** Longer than any address (RFC 5321: 64 + 1 + 255), so a longer value is none. */
+const MAX_ADDRESS_LENGTH = 320;
+
+/**
+ * The address of one entry: what the last `<...>` holds, or the bare text. No regular expression: a stranger writes
+ * this header, it is read on the server's only thread at the sync, and one that retries from every "<" froze it.
+ */
+function addressOf(part: string): string {
+  const open = part.endsWith('>') ? part.lastIndexOf('<') : -1;
+  const email = (open >= 0 ? part.slice(open + 1, -1) : part).trim();
+  return email.length <= MAX_ADDRESS_LENGTH && email.includes('@') ? email.toLowerCase() : '';
+}
+
 /** Addresses of one header value: `<a@b>` entries, or bare tokens with an "@", lowercased. */
 function addressesIn(value: string): string[] {
   const out: string[] = [];
   let current = '';
   let quoted = false;
   const flush = () => {
-    const part = current.trim();
+    const address = addressOf(current.trim());
     current = '';
-    if (!part) return;
-    const angle = /<([^>]+)>\s*$/.exec(part);
-    const email = angle ? (angle[1] as string) : part.includes('@') ? part : '';
-    const v = email.trim().toLowerCase();
-    if (v.includes('@')) out.push(v);
+    if (address) out.push(address);
   };
   for (const c of value) {
     if (c === '"') quoted = !quoted;

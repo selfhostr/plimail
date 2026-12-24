@@ -4,7 +4,7 @@
 // looks again once a minute (calendars, and statuses changed through another process) and tells the members of
 // the organisation when a status changes. Only connected members are held; nothing here touches the mail engine.
 
-import { eventLoopYielder, expandResourceAsync } from '@plimail/calendar';
+import { eventLoopYielder, expandResourceAsync, StepQuota } from '@plimail/calendar';
 import type {
   ChatPresence,
   ChatPresenceSettings,
@@ -49,6 +49,9 @@ type SettingsRow = {
   tz: unknown;
 };
 
+/** Steps (@plimail/calendar) the events of one user may take in one look, under a second of work. */
+const USER_STEPS = 500_000;
+
 const key = (p: ChatPresence) => `${p.status}|${p.source}`;
 
 /** The effective status (specs/api/chat-presence.md#model), the first rule that holds. */
@@ -89,14 +92,21 @@ export async function usersInEvent(
       AND (e.range_end IS NULL OR e.range_end > ${now})
     ORDER BY e.user_id, e.id`.execute(db);
   const pause = eventLoopYielder();
+  // One quota per user: the rows come user by user.
+  let quota = new StepQuota(USER_STEPS);
+  let quotaOf: string | null = null;
   for (const row of rows) {
     if (busy.has(row.user_id)) continue;
+    if (row.user_id !== quotaOf) {
+      quota = new StepQuota(USER_STEPS);
+      quotaOf = row.user_id;
+    }
     try {
       const occurrences = await expandResourceAsync(
         row.ical,
         nowMs,
         nowMs + 1,
-        { floatingTz: zones.get(row.user_id) ?? null },
+        { floatingTz: zones.get(row.user_id) ?? null, steps: quota.take() },
         pause,
       );
       const inProgress = occurrences.some(

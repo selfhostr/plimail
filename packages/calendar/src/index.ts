@@ -14,5 +14,6 @@ export * from './icalGuard.ts';
 export * from './icsImport.ts';
 export * from './inviteParts.ts';
 export * from './mailInvites.ts';
+export * from './quota.ts';
 export * from './readOnly.ts';
 export * from './vcard.ts';

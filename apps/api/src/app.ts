@@ -3,18 +3,19 @@ import { sessionOrBearer } from './auth/bearer.ts';
 import { warnOnExposedProxyTrust } from './clientAddress.ts';
 import { mountDav } from './dav/index.ts';
 import type { AppDeps, AppEnv } from './env.ts';
+import { HttpsWatch, watchHttps } from './httpsWatch.ts';
 import {
   BOT_API,
   bodyLimits,
+  cookieIsSecure,
   corsMiddleware,
   csrfGuard,
   errorHandler,
   notFound,
-  requestIsSecure,
   screenLockGate,
   securityHeaders,
 } from './middleware.ts';
-import { logAuthRefusals, refusalLog } from './refusalLog.ts';
+import { logAuthRefusals, logPushRoutes, refusalLog } from './refusalLog.ts';
 import { type CreateApiOptions, createApi, type RouteModule } from './route.ts';
 import { routeModules } from './routes/index.ts';
 import { Session, SessionsReplacing, sessionMiddleware } from './session.ts';
@@ -42,30 +43,18 @@ export function createApp(deps: AppDeps, opts: CreateAppOptions = {}): Hono<AppE
   app.use('*', securityHeaders(config.trustProxy, config.appUrl, config.livekit?.publicUrl ?? null));
   // `/oauth/*` is outside `/api` but is a session route like the rest (oauth.result, the provider sign-ins).
   deps.sessionsReplacing ??= new SessionsReplacing();
+  deps.httpsWatch ??= new HttpsWatch(deps.log, opts.now);
+  app.use('/api/*', watchHttps(deps.httpsWatch, config));
   const sessionMw = sessionMiddleware({
     replacing: deps.sessionsReplacing,
     store: deps.sessions,
     secret: config.sessionSecret,
-    isSecure: (c) => requestIsSecure(c, config.trustProxy),
+    isSecure: (c) => cookieIsSecure(c, config),
     now: opts.now,
   });
-  // Native push registrations: a phone that is refused anywhere in the chain never gets a push and shows
-  // nothing, so every answer on these routes is logged (method, path, status; never the body).
-  app.use('/api/push/*', async (c, next) => {
-    await next();
-    const level = c.res.status >= 400 ? 'warn' : 'info';
-    deps.log[level](
-      {
-        method: c.req.method,
-        path: c.req.path,
-        status: c.res.status,
-        bearer: !!c.req.header('authorization'),
-      },
-      'push route',
-    );
-  });
-  // QR sign-in and device login: every refusal is logged, wherever in the chain it is decided.
   const refusals = refusalLog(deps.log);
+  app.use('/api/push/*', logPushRoutes(deps.log, refusals));
+  // QR sign-in and device login: every refusal is logged, wherever in the chain it is decided.
   app.use('/api/auth/*', logAuthRefusals(refusals));
   // `/api` also takes a device token (`Authorization: Bearer`, the native apps) in place of the cookie.
   const bearer = sessionOrBearer(sessionMw);

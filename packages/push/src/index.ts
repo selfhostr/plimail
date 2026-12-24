@@ -45,6 +45,7 @@ export {
 } from './notify.ts';
 export { type AlertMessage, newMailPayload, type PushPayload, truncateGraphemes } from './payload.ts';
 export { loadPushRelay, type PushRelay, RELAY_TOKEN_HEADER, relayHeaders } from './relay.ts';
+export { createRelayBudget, type RelayBudget } from './relayBudget.ts';
 export {
   applyNotifyRules,
   inQuietHours,

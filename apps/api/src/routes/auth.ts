@@ -88,7 +88,7 @@ import {
 import { background } from '../background.ts';
 import { tellProfile } from '../chat/profile.ts';
 import { retimeScheduler, syncIntervalChanged } from '../mail/syncInterval.ts';
-import { requestIsSecure } from '../middleware.ts';
+import { cookieIsSecure } from '../middleware.ts';
 import type { Api } from '../route.ts';
 import { clearSessionCookie } from '../session.ts';
 import { requestLanguage } from '../systemMail/language.ts';
@@ -723,7 +723,7 @@ export function registerAuthRoutes(api: Api): void {
     if (!device) {
       // The other users signed in on this browser stay signed in (multi-session).
       if (sessionId) dropFromBundle(c, sessionId);
-      c.header('Set-Cookie', clearSessionCookie(requestIsSecure(c, deps.config.trustProxy)), {
+      c.header('Set-Cookie', clearSessionCookie(cookieIsSecure(c, deps.config) === true), {
         append: true,
       });
       clearDeviceCookie(c);

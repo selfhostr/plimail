@@ -13,6 +13,8 @@ export const AUTH_REFUSALS_LOGGED = /^\/api\/auth\/(?:qr\/|device-login(?:\/|$))
 
 const UA_MAX = 256;
 const CODE_MAX = 64;
+/** A path that matched no route is as long as the caller wants. */
+const PATH_MAX = 200;
 /** Per client address and minute, this many lines; the rest are counted and summed up in one line. */
 export const REFUSALS_PER_MINUTE = 20;
 const WINDOW_MS = 60_000;
@@ -39,6 +41,7 @@ export function loggedPath(c: Context): string {
       .split('/')
       .map((seg) => (TOKEN_LIKE.test(seg) ? ':redacted' : seg))
       .join('/')
+      .slice(0, PATH_MAX)
   );
 }
 
@@ -55,7 +58,13 @@ async function errorCode(res: Response): Promise<string | undefined> {
 }
 
 export type RefusalLog = {
-  warn(c: Context<AppEnv>, status: number, code: string | undefined, msg: string): void;
+  warn(
+    c: Context<AppEnv>,
+    status: number,
+    code: string | undefined,
+    msg: string,
+    extra?: Record<string, unknown>,
+  ): void;
 };
 
 /**
@@ -76,7 +85,7 @@ export function refusalLog(log: Logger, now: () => number = Date.now): RefusalLo
   };
   let lastSweep = 0;
   return {
-    warn(c, status, code, msg) {
+    warn(c, status, code, msg, extra) {
       const t = now();
       if (t - lastSweep >= 1000 || windows.size > MAX_ADDRESSES) {
         lastSweep = t;
@@ -100,11 +109,30 @@ export function refusalLog(log: Logger, now: () => number = Date.now): RefusalLo
         return;
       }
       w.count++;
-      const fields: Record<string, unknown> = { method: c.req.method, path: loggedPath(c), status };
+      const fields: Record<string, unknown> = { method: c.req.method, path: loggedPath(c), status, ...extra };
       if (code) fields.code = code;
       fields.userAgent = c.req.header('user-agent')?.slice(0, UA_MAX) ?? null;
       log.warn(fields, msg);
     },
+  };
+}
+
+/**
+ * Logs every answer on the native push registrations: a phone that is refused anywhere in the chain never gets a
+ * push and shows nothing. A refusal of someone not signed in, which anyone can cause, counts in `refusals`.
+ */
+export function logPushRoutes(log: Logger, refusals: RefusalLog): MiddlewareHandler<AppEnv> {
+  return async (c, next) => {
+    await next();
+    const status = c.res.status;
+    const bearer = !!c.req.header('authorization');
+    // Unset when the chain stopped before the session.
+    const session = c.get('session') as AppEnv['Variables']['session'] | undefined;
+    if (!session?.userId) return refusals.warn(c, status, undefined, 'push route', { bearer });
+    log[status >= 400 ? 'warn' : 'info'](
+      { method: c.req.method, path: loggedPath(c), status, bearer },
+      'push route',
+    );
   };
 }
 

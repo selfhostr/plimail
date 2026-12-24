@@ -4,6 +4,16 @@ import type { adx as fr } from './extra.ts';
 export const adx: Shape<typeof fr> = {
   notConnected: 'Not connected',
 
+  https: {
+    title: 'Https connection',
+    plainHttp: 'People use Plimail over http',
+    plainHttpHint:
+      'Their password can be read on the network. Open the https address and redirect http to it.',
+    proxySilent: 'The proxy does not report https',
+    proxySilentHint: 'Add the X-Forwarded-Proto header to your proxy.',
+    toFix: 'To fix',
+  },
+
   orgs: {
     orgs: 'Organisations',
     newOrg: 'New organisation',

@@ -386,6 +386,19 @@ describe('admin: health', () => {
     expect(screen.getByText('Dégradé')).toBeTruthy();
   });
 
+  it('says when people use plain http or the proxy does not report https, and nothing otherwise', async () => {
+    let https = { proxySilent: true, plainHttp: true };
+    server.use(mockRoute(route('system.health'), () => ({ status: 'ok', accounts: [], https })));
+    const { unmount } = await open('health', 'État du serveur');
+    expect(await screen.findByText('Des personnes utilisent Plimail en http')).toBeTruthy();
+    expect(screen.getByText('Le proxy ne signale pas le https')).toBeTruthy();
+    unmount();
+    https = { proxySilent: false, plainHttp: false };
+    await open('health', 'État du serveur');
+    await screen.findByRole('list', { name: 'Services' });
+    expect(screen.queryByText('Connexion https')).toBeNull();
+  });
+
   it('does not hide an error behind the fallback', async () => {
     server.use(mockRoute(statusRoute, () => HttpResponse.json({ error: 'boom' }, { status: 500 })));
     await open('health', 'État du serveur');

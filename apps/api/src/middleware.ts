@@ -22,6 +22,43 @@ export function requestIsSecure(c: Context, trustProxy: boolean): boolean {
   return new URL(c.req.url).protocol === 'https:';
 }
 
+const originOf = (url: string | undefined): URL | null => {
+  try {
+    return url ? new URL(url) : null;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * The address of our page that sent the request, as the browser itself writes it (`Origin`, else `Referer`, which our
+ * Referrer-Policy keeps for our own pages): its scheme is right even when the proxy says nothing. Null when the page
+ * is not ours or nothing tells.
+ */
+export function browserPage(c: Context, appUrl: string | null): URL | null {
+  const page = originOf(c.req.header('origin')) ?? originOf(c.req.header('referer'));
+  if (!page) return null;
+  const ours = page.origin === appUrl || page.host === c.req.header('host');
+  if (page.protocol === 'https:') return ours ? page : null;
+  // A proxy may hide the name the browser used. A request sent over HTTPS carries Sec-Fetch-Site; over HTTP it does not.
+  if (page.protocol === 'http:' && (ours || !c.req.header('sec-fetch-site'))) return page;
+  return null;
+}
+
+type SchemeConfig = { trustProxy: boolean; appUrl: string | null };
+
+/**
+ * Whether a cookie may carry `Secure`. The proxy says so, or the browser does. Never because APP_URL is https alone:
+ * a browser on plain HTTP drops a `Secure` cookie, and whoever opens Plimail that way on their own network could not
+ * sign in any more. Null when nothing tells, on a site that is https: a cookie sent then could undo a `Secure` one.
+ */
+export function cookieIsSecure(c: Context, config: SchemeConfig): boolean | null {
+  if (requestIsSecure(c, config.trustProxy)) return true;
+  const page = browserPage(c, config.appUrl);
+  if (page) return page.protocol === 'https:';
+  return config.appUrl?.startsWith('https:') ? null : false;
+}
+
 /**
  * The bots' own API (specs/api/chat-bots.md): a program with a bearer token, no browser. It reads no cookie and no
  * session, needs no X-Requested-With, and answers no CORS (a web page may not call it).

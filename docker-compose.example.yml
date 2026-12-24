@@ -1,12 +1,12 @@
 # plimail for operators: the published image plus PostgreSQL. Not used by the repository's own tooling.
 #
-#   cp .env.example .env                       # then fill in the required block
+#   install -m 600 .env.example .env           # readable by you only; then fill in the required block
 #   docker compose -f docker-compose.example.yml run --rm --no-deps -T plimail node dist/server.mjs --check-config
 #   docker compose -f docker-compose.example.yml up -d
 #
 # The check prints `config ok` or lists the problems (variable names only). It needs no database.
-# DB_USER and DB_NAME may be set in .env: both services read them. Put a reverse proxy with TLS in front of 127.0.0.1:3000 (the installation guide (https://selfhostr.io/plimail/docs/install/)). Pin an exact image
-# version once a release tag exists.
+# DB_USER and DB_NAME may be set in .env: both services read them. Put a reverse proxy with TLS in front of 127.0.0.1:3000 (the installation guide (https://selfhostr.io/plimail/docs/install/)); it must send
+# X-Forwarded-Proto. `latest` moves with each release: set PLIMAIL_TAG in .env to a version to choose when you update.
 #
 # Voice rooms (optional): `docker compose -f docker-compose.example.yml --profile rooms up -d` also starts a LiveKit
 # media server. Without the profile nothing changes. Put these in .env (the guide: docs/voice-rooms.md):
@@ -15,14 +15,25 @@
 #   LIVEKIT_NODE_IP=<public IPv4>     (only when the host is behind NAT and the auto-detection is wrong)
 name: plimail
 
+# Docker keeps every line a container writes unless told otherwise: at most 50 MB each.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "5"
+
 services:
   plimail:
     image: ghcr.io/selfhostr/plimail:${PLIMAIL_TAG:-latest}
     restart: unless-stopped
     stop_grace_period: 30s
+    logging: *logging
     read_only: true
     # Plimail shares out its memory from this limit; without one, from all the memory of the machine.
     # mem_limit: 2g
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [default, database, rooms]
     depends_on:
       postgres:
         condition: service_healthy
@@ -40,6 +51,9 @@ services:
   postgres:
     image: postgres:16
     restart: unless-stopped
+    logging: *logging
+    security_opt: ["no-new-privileges:true"]
+    networks: [database]
     shm_size: 256mb # see the installation guide (https://selfhostr.io/plimail/docs/install/): parallel queries and VACUUM need more than the 64 MB default
     environment:
       POSTGRES_USER: ${DB_USER:-plimail}
@@ -61,7 +75,11 @@ services:
     profiles: ["rooms"]
     image: livekit/livekit-server:v1.14.1@sha256:d5156d09b1053fd51a11d4cb568031185813044ea6a93a19363705fa270b1b3c
     restart: unless-stopped
+    logging: *logging
     read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [rooms]
     stop_grace_period: 30s
     ports:
       - "127.0.0.1:7880:7880"
@@ -94,6 +112,13 @@ services:
           api_key: "${LIVEKIT_API_KEY:-}"
           urls:
             - http://plimail:${PORT:-3000}/api/chat/rooms/livekit-webhook
+
+# PostgreSQL has no way out and only plimail reaches it. LiveKit, whose media ports are public, shares a network with
+# plimail alone (its webhook, and the calls plimail makes to it).
+networks:
+  database:
+    internal: true
+  rooms:
 
 volumes:
   pgdata:

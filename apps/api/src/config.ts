@@ -83,7 +83,7 @@ export class ApiConfigError extends Error {
   }
 }
 
-const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+export const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 /**
  * `APP_URL` or `FRONTEND_URL`: the origin of an address (`https://mail.example.com`), with no trailing slash.

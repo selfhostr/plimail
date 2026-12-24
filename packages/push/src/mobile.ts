@@ -8,6 +8,7 @@ import {
   MAX_PAYLOAD_JSON_BYTES,
   truncateGraphemes,
 } from './payload.ts';
+import { instanceRelayBudget, type RelayBudget } from './relayBudget.ts';
 import type { PushSender, PushSendOptions } from './sender.ts';
 import { sealXWing, XWING_FRAME_OVERHEAD } from './xwing.ts';
 
@@ -225,13 +226,31 @@ export type MobileFanoutDeps = {
   send: PushSender;
   log: Pick<Logger, 'warn' | 'error'>;
   retry?: RetryOptions;
+  /** The instance's budget at the relay. Default: the one every fan-out of this process shares. */
+  budget?: RelayBudget;
 };
+
+/** When each user's dropped sends were last logged: one line a minute. */
+const overShareLogged = new Map<string, number>();
+const OVER_SHARE_CAP = 10_000;
+
+function logOverShare(log: Pick<Logger, 'warn'>, userId: string, dropped: number) {
+  const t = Date.now();
+  const last = overShareLogged.get(userId);
+  if (last !== undefined && t >= last && t - last < 60_000) return;
+  overShareLogged.delete(userId);
+  overShareLogged.set(userId, t);
+  if (overShareLogged.size > OVER_SHARE_CAP)
+    overShareLogged.delete(overShareLogged.keys().next().value as string);
+  log.warn({ userId, dropped }, 'push: native app sends of this user over their share, dropped');
+}
 
 /**
  * Sends `bodyOf(device)`, a JSON payload within `payloadBudget(device)`, to every install of the user,
  * through `deviceBody`. 404/410 (the relay, or APNs/FCM through it, says
  * the device is gone) drops the install; other failures are logged with the install id only (the
- * endpoint is a capability). Resolves to the number of installs the push reached. Never throws.
+ * endpoint is a capability). A send over the user's share of the instance's budget at the relay is dropped
+ * (relayBudget.ts). Resolves to the number of installs the push reached. Never throws.
  */
 export async function fanOutToDevices(
   deps: MobileFanoutDeps,
@@ -250,11 +269,14 @@ export async function fanOutToDevices(
         (!options.platform || d.platform === options.platform) &&
         (!options.feature || (d.features ?? []).includes(options.feature)),
     );
-    if (targets.length === 0) return 0;
+    const budget = deps.budget ?? instanceRelayBudget;
+    const allowed = targets.filter(() => budget.take(userId));
+    if (allowed.length < targets.length) logOverShare(log, userId, targets.length - allowed.length);
+    if (allowed.length === 0) return 0;
     const gone: string[] = [];
     const delivered: string[] = [];
     await Promise.allSettled(
-      targets.map(async (d) => {
+      allowed.map(async (d) => {
         try {
           await sendWithRetry(send, d, deviceBody(d, bodyOf(d), log, userId), deps.retry, options.send);
           delivered.push(d.id);

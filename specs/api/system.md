@@ -22,7 +22,8 @@ IDLE-capable account found not idling on several health checks in a row), it has
 connected, or it has had no successful sync for 10 minutes (an account that never synced counts from the
 start of the process). The engine's text is the `problem` reported. `idling` alone is not a problem: it is
 false for a moment whenever a command runs, and a polled account (`mode: "poll"`) never idles. The answer stays `200` and the route stays session-free: the restore screen and the Docker health
-checks poll the HTTP code, and a monitor reads `status`. Every degraded answer is also logged as a warning.
+checks poll the HTTP code, and a monitor reads `status`. A degraded answer is also logged as a warning: when what is
+wrong changes, and again after a minute at most, however many ask.
 
 Without a session (or with a locked one) the body is only `{ "status": "ok" | "degraded" }`. The per-account
 detail is raw engine state (`lastError` can name internal hosts and quote server replies), so it is withheld
@@ -82,6 +83,12 @@ the process): `no successful sync recently`. With `accounts`, the detail adds `d
 CardDAV and CalDAV account of every user `{ accountId, kind: "carddav" | "caldav", lastSyncAt, lastError,
 problem? }`. There is no connection state: each sync is its own set of requests.
 
+With `accounts` too, `https: { proxySilent, plainHttp }`: what the requests of signed-in people showed in the last 24
+hours, in this process, when `APP_URL` is https. `proxySilent`: their browser is on HTTPS and no
+`X-Forwarded-Proto: https` came (a proxy to configure, or `TRUST_PROXY_HOPS=0`). `plainHttp`: a browser uses Plimail
+over plain HTTP, other than on the machine itself. Each is also logged once per process. Neither makes the answer
+degraded. The administration shows them in « État du serveur ».
+
 Neither the front nor `deploy/` reads anything but the HTTP code.
 
 Source: `backend/src/index.js` l. 219.
@@ -89,7 +96,8 @@ Source: `backend/src/index.js` l. 219.
 ## system.version
 
 `GET /api/version`. No session. `200 { "version": string, "sha": string }`. `sha` is the build commit, or
-`"dev"` when the build did not set it.
+`"dev"` when the build did not set it. It is empty for a request with neither a session nor the `HEALTH_TOKEN`: the
+exact build of a server that is behind is of use to an attacker only.
 
 Front: `AdminPanel.jsx` l. 5566 (About tab) shows both fields; on any failure it shows an em dash for each.
 
@@ -100,6 +108,7 @@ Source: `backend/src/index.js` l. 220.
 `GET /api/update`. No session. `200 { "current": string, "latest": string | null, "url"?: string,
 "updateAvailable": boolean, "disabled": boolean }`.
 
+- A request with neither a session nor the `HEALTH_TOKEN` gets the disabled form, whatever the setting.
 - Update check disabled (operator setting): `{ current, latest: null, updateAvailable: false, disabled: true }`,
   with no `url`.
 - Otherwise `latest` is the newest release tag without its leading `v` (null until a check has succeeded),

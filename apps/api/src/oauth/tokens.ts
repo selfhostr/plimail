@@ -18,6 +18,7 @@
 // The token endpoints are fixed hosts (no URL comes from a user), so the outbound guard of mail/outbound.ts
 // is not used; the Microsoft tenant, the only variable part, is checked to be a plain name.
 
+import { createHash } from 'node:crypto';
 import type { Database, Logger } from '@plimail/core';
 import { decrypt, encrypt, scrubEmails } from '@plimail/core';
 import { readBounded } from '../boundedBody.ts';
@@ -348,7 +349,19 @@ export type TokenProviderDeps = {
   onTerminal?: (accountId: string, code: OAuthErrorCode, text: string) => void;
 };
 
-type Remembered = { refreshToken: string | null; error: TokenRefreshError; at: number };
+type Remembered = {
+  refreshToken: string | null;
+  error: TokenRefreshError;
+  at: number;
+  /** `oauth_app_config` only: the app in use when it was refused (`appInUse`). */
+  app?: string;
+};
+
+/**
+ * How long a refusal of the app itself (an expired secret, a disabled app) is remembered: an administrator may repair
+ * it at the provider without saving anything here.
+ */
+const APP_REFUSAL_MS = 15 * 60_000;
 
 type Refreshed = {
   accessToken: string;
@@ -369,6 +382,20 @@ export function createTokenProvider(deps: TokenProviderDeps): TokenProvider {
   const refreshedAt = new Map<string, number>();
   const queue = new Map<string, Promise<unknown>>();
   const key = deps.encryptionKey;
+
+  /** Tells one configured app, tenant and secret from another; the secret itself is not kept. */
+  const appInUse = (provider: 'google' | 'microsoft') =>
+    createHash('sha256').update(JSON.stringify(deps.clients[provider])).digest('hex');
+
+  /** Whether a remembered refusal still holds: a new refresh token, or a repaired app, is worth asking again. */
+  const stillRefused = (
+    known: Remembered,
+    row: OAuthAccountRow,
+    provider: 'google' | 'microsoft',
+    t: number,
+  ) =>
+    known.refreshToken === row.oauth_refresh_token &&
+    (known.app === undefined || (known.app === appInUse(provider) && t - known.at < APP_REFUSAL_MS));
 
   async function post(
     url: string,
@@ -488,13 +515,15 @@ export function createTokenProvider(deps: TokenProviderDeps): TokenProvider {
     }
 
     const known = terminal.get(accountId);
-    if (known && known.refreshToken === row.oauth_refresh_token) throw known.error;
+    if (known && stillRefused(known, row, provider, t)) throw known.error;
     const recent = transient.get(accountId);
     if (recent && recent.refreshToken === row.oauth_refresh_token && t - recent.at < TRANSIENT_COOLDOWN_MS) {
       if (!forceRefresh && stillValid) return stored;
       throw recent.error;
     }
 
+    // Read before the request: a save in the meantime must not be mistaken for the refused app.
+    const app = appInUse(provider);
     try {
       const refreshToken = decrypt(row.oauth_refresh_token, key, deps.log);
       if (!refreshToken) {
@@ -529,7 +558,12 @@ export function createTokenProvider(deps: TokenProviderDeps): TokenProvider {
           ? err
           : new TokenRefreshError(`token endpoint unreachable: ${(err as Error)?.message ?? err}`);
       if (e.accountErrorCode) {
-        terminal.set(accountId, { refreshToken: row.oauth_refresh_token, error: e, at: t });
+        terminal.set(accountId, {
+          refreshToken: row.oauth_refresh_token,
+          error: e,
+          at: t,
+          ...(e.accountErrorCode === 'oauth_app_config' ? { app } : {}),
+        });
         deps.log.error(
           { accountId, provider, code: e.accountErrorCode, err: scrubEmails(e.message) },
           'OAuth token refresh failed for good',

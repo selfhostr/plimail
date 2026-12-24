@@ -18,7 +18,7 @@ Every `/api` request goes through these steps, in this order
 2. Security headers on every response: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
    `Referrer-Policy: same-origin`, `Permissions-Policy: camera=(self), microphone=(self), display-capture=(self), geolocation=()`, a
    `Content-Security-Policy`, and `Strict-Transport-Security: max-age=63072000` when the request
-   arrived over HTTPS through the proxy. (Source: `backend/src/middleware/webApp.js:29-41`)
+   arrived over HTTPS through the proxy (the proxy must say so: it is never sent on the browser's word). (Source: `backend/src/middleware/webApp.js:29-41`)
 3. JSON body parser, limit 1 MB on every auth route. A larger body answers
    `413 { "error": "Request too large. Total attachment size must not exceed 25 MB." }`.
    (Source: `backend/src/middleware/bodyParsers.js`)
@@ -51,7 +51,8 @@ These refusal logs never carry a token, cookie, `Authorization` header, body or 
 route template (`/api/s/:token/reply`, `/api/auth/qr/logins/:id/poll`); a request that matched no route logs its
 path with every segment that may be a secret (12 characters or more, or 8 or more with a digit) shown as
 `:redacted`. At most 20 lines per client address and minute; past that, the minute ends with one
-`refusal logs dropped` line giving the address and the count.
+`refusal logs dropped` line giving the address and the count. The refusals of `/api/push/*` (`push route`) for
+someone not signed in are counted with them; for a signed-in user every answer of these routes is logged.
 
 The personal API tokens (`api_tokens`, `/api/api-tokens`, `Bearer plm_...`) have their own spec,
 [api-tokens.md](api-tokens.md): they reach only the routes of an allowlist. The other bearer credential is the
@@ -203,8 +204,15 @@ and must look the same from the browser.
 | `Path`                | `/`                                                                                                                                                          |
 | `HttpOnly`            | yes                                                                                                                                                          |
 | `SameSite`            | `Lax`                                                                                                                                                        |
-| `Secure`              | when the request is HTTPS (directly, or `X-Forwarded-Proto: https` within `TRUST_PROXY_HOPS`)                                                                |
+| `Secure`              | when the browser is on HTTPS, see below                                                                                                                      |
 | `Expires` / `Max-Age` | 7 days, **rolling**: the cookie is sent again on every response of a request that has a session, so the 7 days count from the last request, not from sign-in |
+
+`Secure`, here and on the other cookies: when the request is HTTPS (directly, or `X-Forwarded-Proto: https` within
+`TRUST_PROXY_HOPS`), or when the page that sent it is (`Origin`, else `Referer`, is `https` and is `APP_URL` or the
+`Host` of the request), so a proxy that does not send the header does not weaken the cookie. Never because `APP_URL`
+is https alone: a browser on plain HTTP drops a `Secure` cookie and could not sign in. When nothing tells and
+`APP_URL` is https, a request that has a session already sends no cookie: the browser keeps the one it has. The
+operator is told in the log and in the administration (`https` of [`system.health`](system.md#systemhealth)).
 
 No cookie is set for a visitor without session data (`saveUninitialized: false`): the first
 `Set-Cookie` comes with the first write to the session (a sign-in, a pending second factor, a passkey

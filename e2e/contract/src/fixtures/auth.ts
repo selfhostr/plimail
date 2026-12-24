@@ -115,7 +115,7 @@ export default defineFixtures({
   ],
   'auth.whitelistAdd': { body: { type: 'domain', value: 'contract.plimail.test' } },
   'auth.updateRecoveryEmail': {
-    // The new backend asks for the current password (or a recent sign-in); the old one ignores it.
+    // The new backend asks for the current password (or a fresh confirmation); the old one ignores it.
     body: (ctx) => ({ email: null, currentPassword: ctx.admin.password }),
   },
   'auth.recoveryEmailConfirmPage': {
@@ -348,6 +348,12 @@ export default defineFixtures({
   'passkeys.loginVerify': {
     name: 'bogus answer',
     anonymous: true,
+    body: { response: { id: 'bogus' } },
+    expectStatus: 400,
+  },
+  'passkeys.confirmOptions': { name: 'no passkey', expectStatus: 409 },
+  'passkeys.confirmVerify': {
+    name: 'bogus answer',
     body: { response: { id: 'bogus' } },
     expectStatus: 400,
   },

@@ -270,7 +270,8 @@ export const accountsHandlers: RequestHandler[] = [
     if (!domain) return fail(400, 'A valid email address is required');
     if (domain === 'limite.test') return fail(429, 'Too many lookups, try again in a minute');
     if (domain === 'panne.test') return fail(502, 'Could not look up the settings for this address');
-    if (domain.includes('gmail'))
+    // `agence.test`: a company's domain at Google.
+    if (domain.includes('gmail') || domain === 'agence.test')
       return {
         source: 'ispdb',
         domain,
@@ -355,11 +356,13 @@ export const accountsHandlers: RequestHandler[] = [
     }
     const tpl = fx.accounts[0];
     if (!tpl) throw new Error('no fixture account');
+    // With no address typed first, it is Microsoft that says who signed in.
+    const who = typed || 'marie@outlook.com';
     const acc: MailAccount = {
       ...tpl,
       id: uid(next++),
-      name: typed,
-      email_address: typed,
+      name: who,
+      email_address: who,
       oauth_provider: 'microsoft',
       imap_host: 'outlook.office365.com',
       smtp_host: 'smtp-mail.outlook.com',
@@ -448,19 +451,19 @@ export const accountsHandlers: RequestHandler[] = [
     acc.aliases = acc.aliases.filter((x) => x.id !== params.aliasId);
     return { ok: true };
   }),
-  // Nothing configured, as the server of this version answers.
+  // The apps of the instance itself; the code of the release is not one of them.
   mockRoute(route('integrations.status'), () => ({
     microsoft: {
-      configured: false,
+      configured: oauthOffered.microsoft,
       builtinApp: false,
       builtinAppShipped: false,
       personalAccounts: false,
       personalVia: null,
       workAccounts: false,
-      workRedirect: false,
+      workRedirect: oauthOffered.microsoft,
       personalRedirect: false,
     },
-    google: { configured: false, signIn: false, envRedirectUri: false },
+    google: { configured: oauthOffered.google, signIn: oauthOffered.google, envRedirectUri: false },
   })),
 
   // CalDAV

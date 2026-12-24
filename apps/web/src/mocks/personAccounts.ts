@@ -210,6 +210,7 @@ export const personHandlers: RequestHandler[] = [
     const domain = email.split('@')[1] ?? '';
     if (!domain) return fail(400, 'A valid email address is required');
     const google = domain === 'gmail.com';
+    const microsoft = domain === 'outlook.com';
     return {
       source: 'autoconfig',
       domain,
@@ -217,9 +218,12 @@ export const personHandlers: RequestHandler[] = [
       smtp: { host: `smtp.${domain}`, port: 587, tls: 'STARTTLS' },
       username: email,
       smtpUsername: null,
-      oauth: google ? 'google' : null,
-      provider: google ? 'google' : 'imap',
+      oauth: google ? 'google' : microsoft ? 'microsoft' : null,
+      provider: google ? 'google' : microsoft ? 'microsoft' : 'imap',
       oauthAvailable: false,
+      // Signing in at the provider is the person's own.
+      signIn: microsoft ? 'unavailable' : 'password',
+      microsoftAccount: microsoft ? 'personal' : null,
       caldavUrl: null,
     };
   }),

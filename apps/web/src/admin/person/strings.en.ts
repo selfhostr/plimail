@@ -34,8 +34,6 @@ export const adu: Shape<typeof fr> = {
     davEmpty: 'No account.',
     removeMail: (name: string, email: string) =>
       `${name} (${email}) goes away from Plimail for this person. Their mail stays on the server.`,
-    addressHint:
-      'Gmail and Outlook without a password: only the person can add them, from their own account.',
     microsoft: 'Only the person can connect a Microsoft account, from their own settings.',
     fromMail: 'Use one of their mail accounts',
     senderHint: 'Shown to those who receive their messages.',

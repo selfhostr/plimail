@@ -21,9 +21,15 @@ async function startFlow(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await screen.findByRole('button', { name: 'Ajouter un compte mail' }));
 }
 
+const choose = async (user: ReturnType<typeof userEvent.setup>, name: RegExp) =>
+  user.click(
+    within(await screen.findByRole('list', { name: 'Type de compte' })).getByRole('button', { name }),
+  );
+
 async function toServerStep(user: ReturnType<typeof userEvent.setup>, email: string) {
   const { queryClient } = await renderApp('/mail');
   await startFlow(user);
+  await choose(user, /^Autre/);
   await user.type(await screen.findByRole('textbox', { name: 'Adresse e-mail' }), email);
   await user.click(screen.getByRole('button', { name: 'Continuer' }));
   await screen.findByLabelText(/^Mot de passe/);
@@ -99,24 +105,69 @@ describe('first run', () => {
     beforeEach(() => go.mockReset().mockImplementation(() => {}));
     afterEach(() => go.mockReset());
 
-    it('goes straight to the provider, back to the app afterwards, with no password step', async () => {
+    it('goes straight to Google when this server has its own app, with no address asked', async () => {
       oauthOffered.google = true;
       const user = userEvent.setup();
       await renderApp('/mail');
       await startFlow(user);
-      await user.type(await screen.findByRole('textbox', { name: 'Adresse e-mail' }), 'noe@gmail.com');
-      await user.click(screen.getByRole('button', { name: 'Continuer' }));
-      await waitFor(() => expect(go).toHaveBeenCalledWith('/oauth/google?email=noe%40gmail.com&from=app'));
-      expect(screen.queryByLabelText('Mot de passe')).toBeNull();
-      expect(screen.queryByRole('link', { name: /Se connecter avec/ })).toBeNull();
+      await choose(user, /^Google/);
+      await waitFor(() => expect(go).toHaveBeenCalledWith('/oauth/google?from=app'));
+      expect(screen.queryByLabelText(/Mot de passe/)).toBeNull();
     });
 
     const withAddress = async (user: ReturnType<typeof userEvent.setup>, email: string) => {
       await renderApp('/mail');
       await startFlow(user);
+      await choose(user, /^Autre/);
       await user.type(await screen.findByRole('textbox', { name: 'Adresse e-mail' }), email);
       await user.click(screen.getByRole('button', { name: 'Continuer' }));
     };
+
+    it('« Microsoft » gives the code at once, then the folders, with no address typed', async () => {
+      const user = userEvent.setup();
+      await renderApp('/mail');
+      await startFlow(user);
+      await choose(user, /^Microsoft/);
+      expect((await screen.findByLabelText('Code à saisir chez Microsoft')).textContent).toBe('KX7PQ2MD');
+      expect(screen.getByText(/connectez-vous à votre compte\./)).toBeTruthy();
+      expect(
+        await screen.findByRole('list', { name: 'Dossiers à synchroniser' }, { timeout: 5_000 }),
+      ).toBeTruthy();
+      expect(listAccounts()).toHaveLength(1);
+    });
+
+    it('« Google » asks for the address and the app password on one page, and adds the account', async () => {
+      const user = userEvent.setup();
+      await renderApp('/mail');
+      await startFlow(user);
+      await choose(user, /^Google/);
+      const email = await screen.findByRole('textbox', { name: 'Adresse e-mail' });
+      expect(document.activeElement).toBe(email);
+      await user.type(email, 'noe@gmail.com');
+      await user.type(screen.getByLabelText('Mot de passe d’application'), 'secret{Enter}');
+      expect(await screen.findByRole('list', { name: 'Dossiers à synchroniser' })).toBeTruthy();
+      expect(calls('accounts.autodiscover')).toHaveLength(0);
+      expect(listAccounts().map((x) => [x.email_address, x.imap_host])).toEqual([
+        ['noe@gmail.com', 'imap.gmail.com'],
+      ]);
+    });
+
+    it('goes one step back each time, down to the welcome', async () => {
+      const user = userEvent.setup();
+      await withAddress(user, 'noe@exemple.ch');
+      await screen.findByLabelText('Mot de passe');
+      const back = () => user.click(screen.getByRole('button', { name: 'Retour' }));
+      await back();
+      expect((screen.getByRole('textbox', { name: 'Adresse e-mail' }) as HTMLInputElement).value).toBe(
+        'noe@exemple.ch',
+      );
+      await back();
+      expect(await screen.findByRole('list', { name: 'Type de compte' })).toBeTruthy();
+      // The button is gone: the reading goes on from the title.
+      expect(document.activeElement?.tagName).toBe('H1');
+      await back();
+      expect(await screen.findByRole('heading', { name: 'Bienvenue sur Plimail' })).toBeTruthy();
+    });
 
     it('signs an Outlook.com account in with a code, then goes on by itself', async () => {
       const user = userEvent.setup();
@@ -174,6 +225,7 @@ describe('first run', () => {
     const user = userEvent.setup();
     await renderApp('/mail');
     await startFlow(user);
+    await choose(user, /^Autre/);
     await user.type(await screen.findByRole('textbox', { name: 'Adresse e-mail' }), 'noe@limite.test');
     await user.click(screen.getByRole('button', { name: 'Continuer' }));
     expect((await screen.findByRole('alert')).textContent).toMatch(/Trop de recherches/);
@@ -194,8 +246,8 @@ describe('first run', () => {
   it('asks for an app password, with the link, when Gmail refuses', async () => {
     const user = userEvent.setup();
     await toServerStep(user, 'noe@gmail.com');
-    await connect(user, 'wrong');
-    expect((await screen.findByRole('alert')).textContent).toContain('Mot de passe d’application requis');
+    await user.type(screen.getByLabelText('Mot de passe d’application'), 'wrong{Enter}');
+    expect((await screen.findByRole('alert')).textContent).toContain('Google a refusé la connexion');
     expect(
       within(screen.getByRole('region', { name: 'Aide pour Gmail' })).getByRole('link', {
         name: 'Créer un mot de passe d’application',

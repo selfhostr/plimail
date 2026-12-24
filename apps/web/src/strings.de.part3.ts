@@ -473,10 +473,9 @@ export const part3: Pick<
   onboarding: {
     title: 'Erstes Postfach hinzufügen',
     sub: 'Plimail liest deine Nachrichten auf deinem eigenen Server. Es speichert nur, was es für eine schnelle Anzeige braucht.',
-    steps: ['Willkommen', 'Adresse', 'Anmeldung', 'Ordner', 'Synchronisierung', 'Darstellung'],
+    steps: ['Willkommen', 'Konto', 'Anmeldung', 'Ordner', 'Synchronisierung', 'Darstellung'],
     stepsLabel: 'Schritte',
     address: 'E-Mail-Adresse',
-    addressHint: 'Plimail findet die Servereinstellungen selbst.',
     addressPlaceholder: 'name@example.com',
     next: 'Weiter',
     back: 'Zurück',

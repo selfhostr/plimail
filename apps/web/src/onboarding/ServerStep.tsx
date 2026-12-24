@@ -1,28 +1,14 @@
 import { Button } from '@plimail/ui';
 import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
+import { failureOf } from '../settings/accounts/failure.ts';
 import type { Draft, Test } from '../settings/accounts/useAccountForm.ts';
 import { InfoTip } from '../settings/kit/InfoTip.tsx';
 import { FailureNotice } from '../status/FailureNotice.tsx';
 import { useOnline } from '../status/useOnline.ts';
 import { t } from '../strings.ts';
-import { describeFailure, type FailureView } from './errors.ts';
 import s from './Onboarding.module.css';
 import { ProviderHelp } from './ProviderHelp.tsx';
 import { helpProviderOf, portHint, takesAppPassword } from './providerHelp.ts';
-
-/** What the connection test said, as a failure the person can act on; null while it has not failed. */
-export function failureOf(test: Test | null, email: string): FailureView | null {
-  if (!test || test.state === 'running') return null;
-  if (test.state === 'done') {
-    const bad = !test.imap.ok ? test.imap : test.smtp && !test.smtp.ok ? test.smtp : null;
-    return bad && !bad.ok ? describeFailure({ code: bad.code, raw: bad.error ?? '', email }) : null;
-  }
-  if (test.state === 'jmap') return null;
-  if (test.state === 'invalid') return describeFailure({ invalidServer: true, raw: test.message, email });
-  if (test.state === 'tooMany')
-    return { ...describeFailure({ email }), title: t.onboarding.tooMany, hint: '' };
-  return describeFailure({ offline: true, email });
-}
 
 function Field({
   label,
@@ -96,7 +82,6 @@ export function ServerStep({
   manual,
   lookupFailed,
   source,
-  host,
   onSubmit,
   onBack,
 }: {
@@ -109,8 +94,6 @@ export function ServerStep({
   manual: boolean;
   lookupFailed: boolean;
   source: string | null;
-  /** Who hosts the mailbox, as the lookup says. */
-  host: string | null;
   onSubmit: () => void;
   onBack: () => void;
 }) {
@@ -123,7 +106,7 @@ export function ServerStep({
       onSubmit();
     }
   }, [trusting, draft.skipVerify, onSubmit]);
-  const known = helpProviderOf(email, host);
+  const known = helpProviderOf(email);
   const password = known && takesAppPassword(known) ? t.onboarding.appPassword : t.onboarding.password;
   const failure = failureOf(test, email);
   const serverWrong = failure?.action === 'server' || failure?.kind === 'invalid_server';

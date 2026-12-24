@@ -1446,10 +1446,9 @@ export const t = defineStrings('shell', {
   onboarding: {
     title: 'Ajoutez votre première boîte mail',
     sub: 'Plimail lit vos mails sur votre propre serveur. Il ne garde que ce qu’il faut pour les afficher vite.',
-    steps: ['Bienvenue', 'Adresse', 'Connexion', 'Dossiers', 'Synchronisation', 'Apparence'],
+    steps: ['Bienvenue', 'Compte', 'Connexion', 'Dossiers', 'Synchronisation', 'Apparence'],
     stepsLabel: 'Étapes',
     address: 'Adresse e-mail',
-    addressHint: 'Plimail cherche seul les réglages du serveur.',
     addressPlaceholder: 'prenom@exemple.ch',
     next: 'Continuer',
     back: 'Retour',

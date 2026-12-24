@@ -19,9 +19,6 @@ describe('helpProviderOf', () => {
     expect(helpProviderOf('gmail.com')).toBeNull();
     // Microsoft takes no password at all: there is none to help with.
     expect(helpProviderOf('a@outlook.fr')).toBeNull();
-    // A company's domain at Google.
-    expect(helpProviderOf('a@exemple.ch', 'google')).toBe('google');
-    expect(helpProviderOf('a@exemple.ch', 'imap')).toBeNull();
   });
 
   it('gives each provider at least one step, over https', () => {

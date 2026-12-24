@@ -79,6 +79,14 @@
   font-weight: var(--fw-semibold);
 }
 
+.title + .pane {
+  margin-top: 20px;
+}
+
+.title:focus {
+  outline: none;
+}
+
 .sub {
   margin: 0 0 20px;
   color: var(--c-ink-2);
@@ -157,7 +165,14 @@
   margin-top: var(--space-10);
 }
 
-.microsoft {
+.choice {
+  overflow: hidden;
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-block);
+  background: var(--c-surface-2);
+}
+
+.pane {
   display: flex;
   flex-direction: column;
   align-items: stretch;

@@ -6,7 +6,7 @@ import { adminHandlers, adminMock, resetAdminMocks } from '../../mocks/admin.ts'
 import * as fx from '../../mocks/fixtures.ts';
 import { personHandlers, personMock, resetPersonMock } from '../../mocks/personAccounts.ts';
 import { server } from '../../mocks/server.ts';
-import { accountCalls } from '../../mocks/settings/accounts.ts';
+import { accountCalls, oauthOffered, resetAccountsMocks } from '../../mocks/settings/accounts.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 
 const CLAIRE = fx.id(902);
@@ -15,7 +15,7 @@ const JULIEN = fx.id(903);
 beforeEach(() => {
   resetAdminMocks();
   resetPersonMock();
-  accountCalls.length = 0;
+  resetAccountsMocks();
   server.use(...adminHandlers, ...personHandlers);
 });
 
@@ -133,6 +133,37 @@ describe('admin: the mail account of a person', () => {
     await user.click(await screen.findByRole('menuitem', { name: 'Modifier' }));
     return screen.findByRole('dialog');
   }
+
+  it('never signs in at Google or Microsoft for the person: a password for the one, who can for the other', async () => {
+    // The apps of this server are for people's own accounts.
+    oauthOffered.google = true;
+    oauthOffered.microsoft = true;
+    confirmed();
+    const user = await open(CLAIRE, 'claire');
+    const mail = await group('Comptes mail');
+    await user.click(within(mail).getByRole('button', { name: 'Ajouter un compte' }));
+    await user.click(await screen.findByRole('button', { name: /^Microsoft/ }));
+    expect(
+      await screen.findByText(
+        'Seule la personne peut connecter un compte Microsoft, depuis ses propres réglages.',
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByLabelText('Code à saisir chez Microsoft')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Activer|Se connecter avec/ })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Retour' }));
+
+    await user.click(await screen.findByRole('button', { name: /^Google/ }));
+    await user.type(await screen.findByRole('textbox', { name: 'Adresse e-mail' }), 'claire@gmail.com');
+    await user.type(screen.getByLabelText('Mot de passe d’application'), 'secret{Enter}');
+    await waitFor(() =>
+      expect(personMock.calls.find((c) => c.route === 'createMail')?.body).toMatchObject({
+        email_address: 'claire@gmail.com',
+        imap_host: 'imap.gmail.com',
+      }),
+    );
+    // Nothing went through the administrator's own routes.
+    expect(accountCalls).toEqual([]);
+  });
 
   it('has the address verified for the person, and leaves the code to them', async () => {
     const account = personMock.accounts[CLAIRE]?.mail[0];

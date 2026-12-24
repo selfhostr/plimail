@@ -471,10 +471,9 @@ export const part3: Pick<
   onboarding: {
     title: 'Aggiungi la tua prima casella',
     sub: 'Plimail legge la tua posta sul tuo server. Conserva solo ciò che serve per mostrarla rapidamente.',
-    steps: ['Benvenuto', 'Indirizzo', 'Accesso', 'Cartelle', 'Sincronizzazione', 'Aspetto'],
+    steps: ['Benvenuto', 'Account', 'Accesso', 'Cartelle', 'Sincronizzazione', 'Aspetto'],
     stepsLabel: 'Passaggi',
     address: 'Indirizzo email',
-    addressHint: 'Plimail trova da solo le impostazioni del server.',
     addressPlaceholder: 'nome@example.com',
     next: 'Continua',
     back: 'Indietro',

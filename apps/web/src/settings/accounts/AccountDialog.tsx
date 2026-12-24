@@ -4,12 +4,15 @@ import { ColorPicker } from '../../accounts/ColorPicker.tsx';
 import { ProviderHelp } from '../../onboarding/ProviderHelp.tsx';
 import { helpProviderOf, takesAppPassword } from '../../onboarding/providerHelp.ts';
 import { Segmented, Select } from '../Controls.tsx';
-import { Check, Field, FormDialog, kit, Status, TextButton } from '../kit/Kit.tsx';
+import { Check, Field, FormDialog, kit, Panel, Status, TextButton } from '../kit/Kit.tsx';
 import s from './Accounts.module.css';
 import { AliasList } from './aliases.tsx';
 import { DavOfferFields, useDavOffer } from './DavOffer.tsx';
 import { codeText } from './errors.ts';
-import { MicrosoftBlockedDialog, MicrosoftCodeDialog } from './MicrosoftSignIn.tsx';
+import { googleStep } from './GoogleStep.tsx';
+import { MicrosoftBlockedDialog, MicrosoftNewDialog } from './MicrosoftSignIn.tsx';
+import { ProviderChoice } from './ProviderChoice.tsx';
+import { BackButton, StepDialog } from './StepDialog.tsx';
 import { type MailAccount, useAccountsScope } from './scope.ts';
 import { a } from './strings.ts';
 import { type Draft, type Probe, type Test, useAccountForm, validPort } from './useAccountForm.ts';
@@ -97,7 +100,7 @@ function MailAccountDialog({
   } = f;
   const { error, passwordError, setPasswordError, save, base, testRunning, failedTest, submit, runTest } = f;
   // Adding an IMAP account starts with the address alone: the rest of the form follows the lookup.
-  const addressStep = adding && !jmap && step === 'address';
+  const addressStep = adding && step === 'address';
   const submitLabel = addressStep
     ? a.form.next
     : adding
@@ -107,16 +110,32 @@ function MailAccountDialog({
       : a.dav.save;
   const email = draft.email.trim();
   // Asked right under the address, and right under the steps that say where to get it.
-  const known = adding && !jmap && !addressStep ? helpProviderOf(email, discovered?.provider) : null;
+  const known = adding && !jmap && !addressStep ? helpProviderOf(email) : null;
 
-  if (step === 'code') return <MicrosoftCodeDialog email={email} onClose={onClose} />;
+  if (step === 'provider')
+    return (
+      <Panel open title={a.form.addTitle} onClose={onClose}>
+        <ProviderChoice onChoose={(p) => void f.choose(p)} />
+      </Panel>
+    );
+  if (step === 'google')
+    return <StepDialog title={a.form.addGoogle} view={googleStep(f)} onBack={f.back} onClose={onClose} />;
+  if (step === 'code')
+    return (
+      <MicrosoftNewDialog
+        email={f.microsoftEmail}
+        onUnavailable={f.codeUnavailable}
+        onBack={f.back}
+        onClose={onClose}
+      />
+    );
   if (step === 'blocked')
     return (
       <MicrosoftBlockedDialog
-        email={email}
+        email={f.microsoftEmail}
         work={discovered?.microsoftAccount !== 'personal'}
         onManual={f.typeServers}
-        onChangeAddress={f.changeAddress}
+        onBack={f.back}
         onClose={onClose}
       />
     );
@@ -136,6 +155,16 @@ function MailAccountDialog({
     />
   );
 
+  const testButton = (
+    <TextButton
+      className={s.start}
+      onPress={() => void runTest()}
+      isDisabled={!base || testRunning || save.isPending}
+    >
+      {a.form.test}
+    </TextButton>
+  );
+
   return (
     <>
       <FormDialog
@@ -148,66 +177,34 @@ function MailAccountDialog({
         onSubmit={() => (addressStep ? detect.mutate(email) : void submit())}
         onClose={onClose}
         extraAction={
-          oauth === null && !addressStep ? (
-            <TextButton onPress={() => void runTest()} isDisabled={!base || testRunning || save.isPending}>
-              {a.form.test}
-            </TextButton>
-          ) : undefined
+          <>
+            {adding && (
+              <BackButton
+                onPress={f.back}
+                isDisabled={save.isPending || testRunning || detect.isPending || redirecting !== null}
+              />
+            )}
+            {!adding && oauth === null && testButton}
+          </>
         }
       >
         {test && <TestResult test={test} />}
         <>
-          {adding && !known && (
-            <Segmented
-              legend={a.form.protocol}
-              value={draft.protocol}
-              options={protocolOptions}
-              onChange={(v) => set('protocol', v)}
-            />
-          )}
-          {addressStep ? (
-            <Field
-              label={a.form.email}
-              type="email"
-              value={draft.email}
-              onChange={(v) => set('email', v)}
-              autoComplete="off"
-              autoFocus
-              hint={words?.addressHint ?? a.form.addressHint}
-              error={detectError}
-            />
-          ) : adding && !jmap ? (
-            <div className={s.inline}>
-              <Field
-                label={a.form.email}
-                value={draft.email}
-                onChange={() => {}}
-                isDisabled
-                error={detectError}
-              />
-              <TextButton onPress={f.changeAddress}>{a.form.changeAddress}</TextButton>
-            </div>
-          ) : adding ? (
-            <Field
-              label={a.form.email}
-              type="email"
-              value={draft.email}
-              onChange={(v) => set('email', v)}
-              autoComplete="off"
-              autoFocus
-            />
-          ) : (
-            <Field label={a.form.email} value={draft.email} onChange={() => {}} isDisabled />
-          )}
-          {adding && jmap && (
-            <Field
-              label={a.form.jmapUrl}
-              type="url"
-              value={draft.jmapUrl}
-              onChange={(v) => set('jmapUrl', v)}
-              hint={a.form.jmapUrlHint}
-              autoComplete="off"
-            />
+          <Field
+            label={a.form.email}
+            type="email"
+            value={draft.email}
+            onChange={(v) => set('email', v)}
+            autoComplete="off"
+            autoFocus={adding && (addressStep || !discovered)}
+            // Looked up: another address is another lookup, one step back.
+            isDisabled={!adding || (!addressStep && discovered !== null)}
+            error={detectError}
+          />
+          {addressStep && (
+            <TextButton className={s.start} onPress={f.typeServers} isDisabled={detect.isPending}>
+              {a.form.manual}
+            </TextButton>
           )}
           {redirecting && (
             <p role="status" className={s.hintBox}>
@@ -222,7 +219,7 @@ function MailAccountDialog({
           {known && <ProviderHelp provider={known} />}
           {!addressStep && (
             <>
-              {adding && !jmap && password}
+              {adding && password}
               <div className={s.half}>
                 <Field
                   label={a.form.name}
@@ -237,6 +234,57 @@ function MailAccountDialog({
                   hint={words?.senderHint ?? a.form.senderHint}
                 />
               </div>
+              {!adding && password}
+              {/* One's own accounts do not say that they have one: it shows once the server asks for it. */}
+              {!oauth && (account?.smtp_own_password || f.smtpPasswordError || draft.smtpPassword) && (
+                <Field
+                  label={a.form.smtpPassword}
+                  type="password"
+                  value={draft.smtpPassword}
+                  onChange={(v) => {
+                    set('smtpPassword', v);
+                    f.setSmtpPasswordError(null);
+                  }}
+                  autoComplete="new-password"
+                  hint={a.form.passwordKeep}
+                  error={f.smtpPasswordError}
+                />
+              )}
+              <div className={s.fieldGroup}>
+                <span className={s.fieldLabel}>{a.form.color}</span>
+                <ColorPicker value={draft.color} onChange={(c) => set('color', c)} />
+              </div>
+              {!adding && own && (
+                <Check label={a.form.unified} checked={draft.unified} onChange={(v) => set('unified', v)} />
+              )}
+              {/* Typed by hand, the servers are the form: there is nothing to fold them back to. */}
+              {!jmap && (!adding || discovered !== null) && (
+                <TextButton
+                  className={s.start}
+                  onPress={() => setShowServer((v) => !v)}
+                  aria-expanded={showServer}
+                >
+                  {showServer ? a.form.serverHide : a.form.serverShow}
+                </TextButton>
+              )}
+              {adding && showServer && !known && (
+                <Segmented
+                  legend={a.form.protocol}
+                  value={draft.protocol}
+                  options={protocolOptions}
+                  onChange={(v) => set('protocol', v)}
+                />
+              )}
+              {adding && jmap && (
+                <Field
+                  label={a.form.jmapUrl}
+                  type="url"
+                  value={draft.jmapUrl}
+                  onChange={(v) => set('jmapUrl', v)}
+                  hint={a.form.jmapUrlHint}
+                  autoComplete="off"
+                />
+              )}
               {adding && jmap && (
                 <Segmented
                   legend={a.form.jmapAuth}
@@ -264,39 +312,8 @@ function MailAccountDialog({
                   autoComplete="off"
                 />
               )}
-              {!(adding && !jmap) && password}
-              {/* One's own accounts do not say that they have one: it shows once the server asks for it. */}
-              {!oauth && (account?.smtp_own_password || f.smtpPasswordError || draft.smtpPassword) && (
-                <Field
-                  label={a.form.smtpPassword}
-                  type="password"
-                  value={draft.smtpPassword}
-                  onChange={(v) => {
-                    set('smtpPassword', v);
-                    f.setSmtpPasswordError(null);
-                  }}
-                  autoComplete="new-password"
-                  hint={a.form.passwordKeep}
-                  error={f.smtpPasswordError}
-                />
-              )}
-              <div className={s.fieldGroup}>
-                <span className={s.fieldLabel}>{a.form.color}</span>
-                <ColorPicker value={draft.color} onChange={(c) => set('color', c)} />
-              </div>
-              {!adding && own && (
-                <Check label={a.form.unified} checked={draft.unified} onChange={(v) => set('unified', v)} />
-              )}
-              {!jmap && (
-                <TextButton
-                  className={s.start}
-                  onPress={() => setShowServer((v) => !v)}
-                  aria-expanded={showServer}
-                >
-                  {showServer ? a.form.serverHide : a.form.serverShow}
-                </TextButton>
-              )}
               {!jmap && showServer && <ServerFields draft={draft} set={set} locked={oauth !== null} />}
+              {adding && testButton}
               {own && account && <AliasList accountId={account.id} />}
             </>
           )}

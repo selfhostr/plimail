@@ -29,10 +29,13 @@ const FAILURES = new Set(['not_configured', 'account_not_found', 'limit', 'provi
 
 export function useMicrosoftSignIn({
   accountId,
+  onUnavailable,
   onDone,
 }: {
   /** The account signed in again; absent, a new one. */
   accountId?: string | undefined;
+  /** This server has no app for the code: another way is taken instead of a message. */
+  onUnavailable?: (() => void) | undefined;
   onDone: (accountId: string) => void;
 }) {
   const qc = useQueryClient();
@@ -40,6 +43,8 @@ export function useMicrosoftSignIn({
   const [attempt, setAttempt] = useState(0);
   const done = useRef(onDone);
   done.current = onDone;
+  const unavailable = useRef(onUnavailable);
+  unavailable.current = onUnavailable;
   const gone = useRef(false);
   useEffect(() => {
     gone.current = false;
@@ -115,6 +120,10 @@ export function useMicrosoftSignIn({
       (err: unknown) => {
         if (over) return;
         const code = codeOf(err) ?? '';
+        if (code === 'not_configured' && unavailable.current) {
+          over = true;
+          return unavailable.current();
+        }
         fail({ error: (FAILURES.has(code) ? code : 'provider') as MicrosoftFailure['error'] });
       },
     );

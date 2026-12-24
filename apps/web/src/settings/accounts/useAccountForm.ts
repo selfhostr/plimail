@@ -1,15 +1,18 @@
 // The add and edit logic of a mail account, shared by Réglages > Comptes (a dialog) and the first-run page:
 // detect (autodiscover), test (`accounts.test`, nothing saved), then create or update. The two screens only
 // draw it.
-import { ApiError, type CallResult, type RouteById } from '@plimail/client';
+import { ApiError, type CallResult, type RouteById, route } from '@plimail/client';
 import type { ConnectionProbe } from '@plimail/contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import type { z } from 'zod';
 import { nextFreeColor } from '../../accounts/palette.ts';
+import { api } from '../../app/api.ts';
 import { pushedStale } from '../../app/push.ts';
+import { helpProviderOf } from '../../onboarding/providerHelp.ts';
 import { codeOf, statusOf } from './errors.ts';
 import { navigation, type OAuthProvider, oauthStartHref } from './oauthParams.ts';
+import type { Provider } from './ProviderChoice.tsx';
 import { type MailAccount, useAccountsScope } from './scope.ts';
 import { a } from './strings.ts';
 
@@ -85,11 +88,45 @@ export type Test =
 export const passed = (t: Test | null) =>
   t?.state === 'jmap' ? t.probe.ok : t?.state === 'done' && t.imap.ok && (t.smtp === null || t.smtp.ok);
 
+/** Which of the two providers this server sends to their own page, with an app of its own. */
+export const signInsQuery = () => ({
+  queryKey: ['integrations.status'] as const,
+  queryFn: () => api.call(route('integrations.status'), {}),
+  staleTime: 60_000,
+});
+
+/**
+ * Adding, one step at a time: who hosts the mailbox; then Google's password form, a code to type at Microsoft, or the
+ * address of any other, whose servers are looked up before the password. `blocked`: a Microsoft account this server
+ * has no app for, and Microsoft takes no password.
+ */
+export type AddStep = 'provider' | 'google' | 'code' | 'blocked' | 'address' | 'details';
+
+/** The servers of Gmail and of a company's domain at Google. */
+const GOOGLE = {
+  protocol: 'imap',
+  user: '',
+  imapHost: 'imap.gmail.com',
+  imapPort: '993',
+  imapSecurity: 'SSL',
+  smtpHost: 'smtp.gmail.com',
+  smtpPort: '587',
+  smtpSecurity: 'STARTTLS',
+  smtpUser: '',
+  skipVerify: false,
+} as const;
+
+/** An address of another provider, typed under « Google » by mistake. */
+const elsewhere = (email: string) =>
+  /@(outlook|hotmail|live|msn)\./i.test(email) || !['google', null].includes(helpProviderOf(email));
+
 /** Google shows an app password in four groups of four letters: the spaces are only there to read it. */
 export const typedPassword = (password: string, imapHost: string) =>
   imapHost.trim().toLowerCase() === 'imap.gmail.com' && /^\s*(?:[a-z]{4}\s+){3}[a-z]{4}\s*$/i.test(password)
     ? password.replace(/\s+/g, '')
     : password;
+
+export type AccountForm = ReturnType<typeof useAccountForm>;
 
 export function useAccountForm(
   account: MailAccount | null,
@@ -123,11 +160,9 @@ export function useAccountForm(
   };
   const [showServer, setShowServer] = useState(!adding);
   const [discovered, setDiscovered] = useState<Discovered | null>(null);
-  // Adding: the address first, then the provider's own page, a code to type at Microsoft, or the password form.
-  // `blocked`: a Microsoft account this server has no app for, and Microsoft takes no password.
-  const [step, setStep] = useState<'address' | 'details' | 'code' | 'blocked'>(
-    adding ? 'address' : 'details',
-  );
+  const [step, setStep] = useState<AddStep>(adding ? 'provider' : 'details');
+  /** What « Retour » leads to from Google's and Microsoft's steps: an address typed under « Autre » leads there too. */
+  const [cameFrom, setCameFrom] = useState<'provider' | 'address'>('provider');
   /** The provider whose page the browser is leaving for. */
   const [redirecting, setRedirecting] = useState<OAuthProvider | null>(null);
   // Back from the provider's page (the browser restores this one): the form is usable again.
@@ -165,6 +200,8 @@ export function useAccountForm(
   };
   const jmap = draft.protocol === 'jmap';
   const password = typedPassword(draft.password, draft.imapHost);
+  // An account without a name is called by its address.
+  const name = draft.name.trim() || (adding ? draft.email.trim() : '');
   const refresh = () => {
     // The mail accounts a calendar can be added from.
     void qc.invalidateQueries({ queryKey: scope.dav.mailKey });
@@ -176,15 +213,17 @@ export function useAccountForm(
     onSuccess: (r, email) => {
       setDiscovered(r);
       setDetectError(null);
-      if (!jmap && r.oauth && r.signIn === 'redirect') {
+      if (r.oauth && r.signIn === 'redirect') {
         setRedirecting(r.oauth);
         navigation.go(oauthStartHref(r.oauth, { from, email }));
         return;
       }
+      setCameFrom('address');
       if (r.signIn === 'code' || r.signIn === 'unavailable') {
         setStep(r.signIn === 'code' ? 'code' : 'blocked');
         return;
       }
+      if (r.provider === 'google') return toGoogle();
       setStep('details');
       setDraft((d) => ({
         ...d,
@@ -203,7 +242,7 @@ export function useAccountForm(
       setDiscovered(null);
       const status = statusOf(err);
       // A bad address is corrected where it was typed; anything else leaves the servers to type.
-      if (status !== 400) {
+      if (status !== 400 && (status !== 429 || from === 'settings')) {
         setShowServer(true);
         setStep('details');
       }
@@ -281,14 +320,14 @@ export function useAccountForm(
       if (current === null && jmap) {
         return scope.mail.create({
           ...jmapBody(false),
-          name: draft.name.trim(),
+          name,
           sender_name: draft.senderName.trim() || null,
           color: draft.color,
         });
       }
       if (current === null) {
         return scope.mail.create({
-          name: draft.name.trim(),
+          name,
           email_address: draft.email.trim(),
           sender_name: draft.senderName.trim() || null,
           color: draft.color,
@@ -306,7 +345,7 @@ export function useAccountForm(
         });
       }
       return scope.mail.update(current.id, {
-        name: draft.name.trim(),
+        name,
         sender_name: draft.senderName.trim() || null,
         color: draft.color,
         ...(scope.own && { include_in_unified_inbox: draft.unified }),
@@ -342,7 +381,7 @@ export function useAccountForm(
 
   const portsOk = validPort(draft.imapPort) && (draft.smtpHost.trim() === '' || validPort(draft.smtpPort));
   const base =
-    draft.name.trim() !== '' &&
+    name !== '' &&
     (adding
       ? draft.email.trim() !== '' &&
         (jmap
@@ -354,7 +393,14 @@ export function useAccountForm(
     (oauth !== null || jmap || portsOk);
   const testRunning = test?.state === 'running';
   /** Adding after a failed test: the second press adds the account anyway. */
-  const failedTest = addAnyway && adding && test !== null && !testRunning && !passed(test);
+  const failedTest =
+    addAnyway &&
+    adding &&
+    test !== null &&
+    !testRunning &&
+    !passed(test) &&
+    // Google refused the password: another one is to be typed, an account that cannot open helps nobody.
+    !(step === 'google' && test.state === 'done' && !test.imap.ok && test.imap.code === 'auth_failed');
 
   async function submit() {
     if (adding && !failedTest && !passed(test)) {
@@ -377,16 +423,49 @@ export function useAccountForm(
     save.mutate();
   }
 
-  const changeAddress = () => {
-    setDiscovered(null);
-    setStep('address');
+  const toGoogle = () => {
+    setDraft((d) => ({ ...d, ...GOOGLE }));
+    setStep('google');
   };
-  /** The mailbox is not at Microsoft after all: its servers are typed. */
+
+  /** The first screen: who hosts the mailbox. */
+  async function choose(provider: Provider) {
+    setCameFrom('provider');
+    if (provider === 'other') return setStep('address');
+    // Signing in at Google or Microsoft is the person's own: an administrator who helps them has the password form.
+    if (provider === 'microsoft') return setStep(scope.own ? 'code' : 'blocked');
+    const offered = scope.own && (await qc.fetchQuery(signInsQuery()).catch(() => null))?.google.signIn;
+    if (!offered) return toGoogle();
+    setRedirecting('google');
+    navigation.go(oauthStartHref('google', { from }));
+  }
+
+  /** One step back, with nothing left of the one it leaves but the address. */
+  const back = () => {
+    setTest(null);
+    setError(null);
+    setDetectError(null);
+    setPasswordError(null);
+    setDiscovered(null);
+    setShowServer(false);
+    setDraft((d) => ({ ...draftOf(null, []), color: d.color, email: d.email }));
+    setStep(step === 'address' ? 'provider' : step === 'details' ? 'address' : cameFrom);
+  };
+
+  /** The servers typed by hand: nothing was found, or the mailbox is not at Microsoft after all. */
   const typeServers = () => {
     setDiscovered(null);
-    setDraft((d) => ({ ...d, name: d.name || d.email.trim(), user: d.email.trim() }));
+    setDetectError(null);
     setShowServer(true);
     setStep('details');
+  };
+
+  /** Google's form: an address of another provider goes where it belongs, and its password nowhere. */
+  const submitGoogle = () => {
+    const email = draft.email.trim();
+    if (!elsewhere(email)) return void submit();
+    set('password', '');
+    detect.mutate(email);
   };
 
   return {
@@ -395,8 +474,14 @@ export function useAccountForm(
     oauth,
     step,
     redirecting,
-    changeAddress,
+    choose,
+    /** Known for Microsoft's steps only when it was typed under « Autre »: there, it is the one to sign in with. */
+    microsoftEmail: cameFrom === 'address' ? draft.email.trim() : '',
+    back,
     typeServers,
+    submitGoogle,
+    /** This release has no app for the code: the address says what can be done, as before. */
+    codeUnavailable: () => setStep('address'),
     current,
     draft,
     set,

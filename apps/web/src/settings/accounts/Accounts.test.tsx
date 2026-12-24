@@ -41,6 +41,15 @@ async function pick(user: ReturnType<typeof userEvent.setup>, row: HTMLElement, 
 const rowOf = (list: HTMLElement, name: string) => within(list).getByText(name).closest('li') as HTMLElement;
 const calls = (r: string) => accountCalls.filter((c) => c.route === r);
 
+/** « Ajouter un compte », then who hosts the mailbox: the dialog of the step that follows. */
+async function choose(user: ReturnType<typeof userEvent.setup>, name: RegExp) {
+  await user.click(screen.getByRole('button', { name: 'Ajouter un compte' }));
+  const list = await screen.findByRole('list', { name: 'Type de compte' });
+  await user.click(within(list).getByRole('button', { name }));
+  await waitFor(() => expect(list.isConnected).toBe(false));
+  return await screen.findByRole('dialog');
+}
+
 describe('mail accounts list', () => {
   it('shows the six accounts with their sync state', async () => {
     const { list } = await open();
@@ -288,8 +297,8 @@ describe('JMAP accounts', () => {
   });
 
   async function openJmap(user: ReturnType<typeof userEvent.setup>) {
-    await user.click(screen.getByRole('button', { name: 'Ajouter un compte' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Ajouter un compte mail' });
+    const dialog = await choose(user, /^Autre/);
+    await user.click(within(dialog).getByRole('button', { name: 'Réglages manuels (IMAP ou JMAP)' }));
     await user.click(within(dialog).getByRole('radio', { name: 'JMAP' }));
     return dialog;
   }
@@ -372,8 +381,7 @@ describe('JMAP accounts', () => {
 
 describe('add an account', () => {
   async function fillAndDetect(user: ReturnType<typeof userEvent.setup>, email: string) {
-    await user.click(screen.getByRole('button', { name: 'Ajouter un compte' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Ajouter un compte mail' });
+    const dialog = await choose(user, /^Autre/);
     await user.type(within(dialog).getByRole('textbox', { name: 'Adresse e-mail' }), email);
     await user.click(within(dialog).getByRole('button', { name: 'Continuer' }));
     return dialog;
@@ -569,16 +577,182 @@ describe('add an account', () => {
     expect(await within(dialog).findByText(/La recherche a échoué/)).toBeTruthy();
   });
 
-  it('asks for the address alone first: no password, no server field, no provider button', async () => {
-    const { user } = await open();
-    await user.click(screen.getByRole('button', { name: 'Ajouter un compte' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Ajouter un compte mail' });
-    expect(within(dialog).getByRole('textbox', { name: 'Adresse e-mail' })).toBeTruthy();
-    expect(within(dialog).getByRole('button', { name: 'Continuer' })).toBeTruthy();
-    for (const name of [/Mot de passe/, /Serveur IMAP/, /Se connecter avec/, /Détecter/])
-      expect(within(dialog).queryByLabelText(name)).toBeNull();
-    expect(within(dialog).queryByRole('link', { name: /Se connecter avec/ })).toBeNull();
-    expect(within(dialog).queryByRole('button', { name: 'Ajouter' })).toBeNull();
+  describe('the first screen: who hosts the mailbox', () => {
+    const go = vi.spyOn(navigation, 'go');
+    beforeEach(() => go.mockReset().mockImplementation(() => {}));
+    afterEach(() => go.mockReset());
+
+    it('shows three choices with their brands, and no protocol, address or password', async () => {
+      const { user } = await open();
+      await user.click(screen.getByRole('button', { name: 'Ajouter un compte' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Ajouter un compte mail' });
+      const list = within(dialog).getByRole('list', { name: 'Type de compte' });
+      const buttons = within(list).getAllByRole('button');
+      expect(buttons.map((b) => b.textContent)).toEqual([
+        'GoogleGmail',
+        'MicrosoftOutlook, Hotmail',
+        'AutreToute autre adresse',
+      ]);
+      expect(within(dialog).queryByRole('textbox')).toBeNull();
+      expect(dialog.textContent).not.toMatch(/IMAP|JMAP/);
+      // The dialog has the keyboard and is read out; Tab goes from one to the next, and each is one press.
+      expect(document.activeElement).toBe(dialog);
+      await user.tab();
+      expect(document.activeElement).toBe(buttons[0]);
+      await user.tab();
+      await user.keyboard('{Enter}');
+      expect(await screen.findByRole('dialog', { name: 'Ajouter un compte Microsoft' })).toBeTruthy();
+      await user.click(screen.getByRole('button', { name: 'Annuler' }));
+    });
+
+    it('« Autre » asks for the address alone, and the manual settings are in plain sight', async () => {
+      const { user } = await open();
+      const dialog = await choose(user, /^Autre/);
+      expect(document.activeElement).toBe(within(dialog).getByRole('textbox', { name: 'Adresse e-mail' }));
+      expect(within(dialog).queryByRole('radio')).toBeNull();
+      expect(within(dialog).queryByLabelText(/Mot de passe/)).toBeNull();
+      await user.click(within(dialog).getByRole('button', { name: 'Réglages manuels (IMAP ou JMAP)' }));
+      // Nothing was looked up: the address is still typed here.
+      expect(within(dialog).getByRole('textbox', { name: 'Adresse e-mail' })).toHaveProperty(
+        'disabled',
+        false,
+      );
+      expect(within(dialog).getByRole('textbox', { name: 'Serveur IMAP' })).toBeTruthy();
+      await user.click(within(dialog).getByRole('radio', { name: 'JMAP' }));
+      expect(within(dialog).queryByRole('textbox', { name: 'Serveur IMAP' })).toBeNull();
+      expect(within(dialog).getByRole('textbox', { name: /URL de session JMAP/ })).toBeTruthy();
+      // JMAP is left behind with its step.
+      await user.click(within(dialog).getByRole('button', { name: 'Retour' }));
+      await user.click(within(dialog).getByRole('button', { name: 'Retour' }));
+      expect(await screen.findByRole('list', { name: 'Type de compte' })).toBeTruthy();
+    });
+
+    it('« Google » has the address and the app password on one screen, and no lookup', async () => {
+      const { user, list } = await open();
+      const dialog = await choose(user, /^Google/);
+      expect(dialog.getAttribute('aria-labelledby')).toBeTruthy();
+      expect(within(dialog).getByRole('heading', { name: 'Ajouter un compte Google' })).toBeTruthy();
+      const add = within(dialog).getByRole('button', { name: 'Ajouter' });
+      expect(add).toHaveProperty('disabled', true);
+      await user.type(within(dialog).getByRole('textbox', { name: 'Adresse e-mail' }), 'noe@agence.test');
+      await user.type(within(dialog).getByLabelText('Mot de passe d’application'), 'abcd efgh ijkl mnop');
+      await user.click(add);
+      await waitFor(() => expect(nestedDialog()).toBeNull());
+      expect(calls('accounts.autodiscover')).toHaveLength(0);
+      expect(calls('accounts.create')[0]?.body).toMatchObject({
+        name: 'noe@agence.test',
+        email_address: 'noe@agence.test',
+        imap_host: 'imap.gmail.com',
+        imap_port: 993,
+        smtp_host: 'smtp.gmail.com',
+        smtp_port: 587,
+        smtp_tls: 'STARTTLS',
+        auth_user: 'noe@agence.test',
+        auth_pass: 'abcdefghijklmnop',
+      });
+      expect((await within(list).findAllByText(/noe@agence\.test/)).length).toBeGreaterThan(0);
+    });
+
+    it('« Google » says what to do when the password is refused, and keeps what was typed', async () => {
+      const { user } = await open();
+      const dialog = await choose(user, /^Google/);
+      await user.type(within(dialog).getByRole('textbox', { name: 'Adresse e-mail' }), 'noe@gmail.com');
+      await user.type(within(dialog).getByLabelText('Mot de passe d’application'), 'wrong{Enter}');
+      expect((await within(dialog).findByRole('alert')).textContent).toBe(
+        'Google a refusé la connexionVérifiez l’adresse et le mot de passe d’application, ou créez-en un nouveau.',
+      );
+      // Pressed again, it tries again: an account Google refuses is never added.
+      await user.click(within(dialog).getByRole('button', { name: 'Ajouter' }));
+      await waitFor(() => expect(calls('accounts.test')).toHaveLength(2));
+      expect(calls('accounts.create')).toHaveLength(0);
+      expect(within(dialog).getByRole('textbox', { name: 'Adresse e-mail' })).toHaveProperty(
+        'value',
+        'noe@gmail.com',
+      );
+    });
+
+    it('« Google » with the address of another provider goes where it belongs, without its password', async () => {
+      const { user } = await open();
+      const dialog = await choose(user, /^Google/);
+      await user.type(within(dialog).getByRole('textbox', { name: 'Adresse e-mail' }), 'marie@outlook.com');
+      await user.type(within(dialog).getByLabelText('Mot de passe d’application'), 'secret{Enter}');
+      expect(await screen.findByText(/connectez-vous avec marie@outlook\.com/)).toBeTruthy();
+      expect(calls('accounts.test')).toHaveLength(0);
+      expect(JSON.stringify(accountCalls)).not.toContain('secret');
+      await user.click(screen.getByRole('button', { name: 'Annuler' }));
+    });
+
+    it('« Google » leaves for Google’s page when this server has its own app', async () => {
+      oauthOffered.google = true;
+      const { user } = await open();
+      await user.click(screen.getByRole('button', { name: 'Ajouter un compte' }));
+      await user.click(await screen.findByRole('button', { name: /^Google/ }));
+      await waitFor(() => expect(go).toHaveBeenCalledWith('/oauth/google?from=settings'));
+      expect(screen.queryByLabelText(/Mot de passe/)).toBeNull();
+    });
+
+    it('« Microsoft » gives the code at once, whoever signs in, and says where a work account goes', async () => {
+      const { user, list } = await open();
+      await choose(user, /^Microsoft/);
+      expect((await screen.findByLabelText('Code à saisir chez Microsoft')).textContent).toBe('KX7PQ2MD');
+      expect(screen.getByText(/connectez-vous à votre compte\./)).toBeTruthy();
+      expect(await screen.findByText('Compte professionnel : activez d’abord Microsoft 365.')).toBeTruthy();
+      expect(calls('accounts.autodiscover')).toHaveLength(0);
+      expect(calls('oauth.deviceStart').map((c) => c.body)).toEqual([{}]);
+      await waitFor(() => expect(nestedDialog()).toBeNull(), { timeout: 5_000 });
+      expect(await within(list).findAllByText(/marie@outlook\.com/)).toBeTruthy();
+    });
+
+    it('« Microsoft » does not name an address typed for Google before', async () => {
+      const { user } = await open();
+      const dialog = await choose(user, /^Google/);
+      await user.type(within(dialog).getByRole('textbox', { name: 'Adresse e-mail' }), 'noe@gmail.com');
+      await user.click(within(dialog).getByRole('button', { name: 'Retour' }));
+      await user.click(await screen.findByRole('button', { name: /^Microsoft/ }));
+      expect(await screen.findByText(/connectez-vous à votre compte\./)).toBeTruthy();
+      expect(screen.queryByText(/avec noe@gmail\.com/)).toBeNull();
+      await user.click(screen.getByRole('button', { name: 'Annuler' }));
+    });
+
+    it('« Microsoft »: a work account goes to Microsoft’s page with this server’s own app', async () => {
+      oauthOffered.microsoft = true;
+      const { user } = await open();
+      await choose(user, /^Microsoft/);
+      await user.click(await screen.findByRole('button', { name: 'Se connecter avec Microsoft 365' }));
+      expect(go).toHaveBeenCalledWith('/oauth/microsoft?from=settings');
+      await user.click(screen.getByRole('button', { name: 'Retour' }));
+      expect(await screen.findByRole('list', { name: 'Type de compte' })).toBeTruthy();
+      await waitFor(() => expect(calls('oauth.deviceCancel')).toHaveLength(1));
+    });
+
+    it('« Microsoft »: someone who is not an administrator is told who can turn Microsoft 365 on', async () => {
+      server.use(http.get('*/api/auth/me', () => HttpResponse.json({ user: { ...fx.me, isAdmin: false } })));
+      const { user } = await open();
+      await choose(user, /^Microsoft/);
+      expect(
+        await screen.findByText(
+          'Compte professionnel : l’administrateur de ce serveur doit d’abord activer Microsoft 365.',
+        ),
+      ).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Activer Microsoft 365' })).toBeNull();
+      await user.click(screen.getByRole('button', { name: 'Annuler' }));
+    });
+
+    it('« Microsoft » without an app for the code asks for the address, which says what can be done', async () => {
+      oauthOffered.code = false;
+      const { user } = await open();
+      await choose(user, /^Microsoft/);
+      const email = await screen.findByRole('textbox', { name: 'Adresse e-mail' });
+      await user.type(email, 'marie@outlook.com{Enter}');
+      expect(
+        await screen.findByText(
+          'Ce serveur ne peut pas encore connecter les comptes Outlook.com et Hotmail.',
+        ),
+      ).toBeTruthy();
+      await user.click(screen.getByRole('button', { name: 'Retour' }));
+      await user.click(await screen.findByRole('button', { name: 'Retour' }));
+      expect(await screen.findByRole('list', { name: 'Type de compte' })).toBeTruthy();
+    });
   });
 
   describe('a Google or Microsoft address', () => {
@@ -608,8 +782,9 @@ describe('add an account', () => {
 
     it('asks for an app password, right under its steps, when this server has no Google sign-in', async () => {
       const { user } = await open();
-      const dialog = await fillAndDetect(user, 'noe@gmail.com');
-      const field = await within(dialog).findByLabelText('Mot de passe d’application');
+      await fillAndDetect(user, 'noe@agence.test');
+      const field = await screen.findByLabelText('Mot de passe d’application');
+      const dialog = screen.getByRole('dialog');
       const steps = within(dialog).getByRole('region', { name: 'Aide pour Gmail' });
       expect(within(steps).getAllByRole('link')).toHaveLength(2);
       const next = [...dialog.querySelectorAll('input:not([type=radio])')].find(
@@ -644,7 +819,7 @@ describe('add an account', () => {
         await user.click(screen.getByRole('button', { name: 'Ouvrir la page de Microsoft' }));
         expect(opened).toHaveBeenCalledWith('https://www.microsoft.com/link', '_blank', 'noopener');
         await waitFor(
-          () => expect(screen.queryByRole('dialog', { name: 'Ajouter un compte mail' })).toBeNull(),
+          () => expect(screen.queryByRole('dialog', { name: 'Ajouter un compte Microsoft' })).toBeNull(),
           {
             timeout: 5_000,
           },
@@ -689,7 +864,7 @@ describe('add an account', () => {
         expect(screen.getByRole('link', { name: 'Ouvrir Outlook.com' })).toBeTruthy();
         await user.click(screen.getByRole('button', { name: 'Réessayer' }));
         await waitFor(() =>
-          expect(screen.queryByRole('dialog', { name: 'Ajouter un compte mail' })).toBeNull(),
+          expect(screen.queryByRole('dialog', { name: 'Ajouter un compte Microsoft' })).toBeNull(),
         );
         expect(calls('oauth.deviceStart')).toHaveLength(1);
       });
@@ -704,7 +879,7 @@ describe('add an account', () => {
           ),
         ).toBeTruthy();
         expect(screen.queryByLabelText(/Mot de passe/)).toBeNull();
-        await user.click(screen.getByRole('button', { name: "Changer d'adresse" }));
+        await user.click(screen.getByRole('button', { name: 'Retour' }));
         expect(await screen.findByRole('textbox', { name: 'Adresse e-mail' })).toHaveProperty(
           'disabled',
           false,
@@ -750,7 +925,7 @@ describe('add an account', () => {
       const { user } = await open();
       const dialog = await fillAndDetect(user, 'marie@exemple.ch');
       await within(dialog).findByLabelText('Mot de passe');
-      await user.click(within(dialog).getByRole('button', { name: "Changer d'adresse" }));
+      await user.click(within(dialog).getByRole('button', { name: 'Retour' }));
       const email = within(dialog).getByRole('textbox', { name: 'Adresse e-mail' });
       expect(email).toHaveProperty('disabled', false);
       expect(within(dialog).queryByLabelText('Mot de passe')).toBeNull();

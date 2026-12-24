@@ -33,7 +33,13 @@ final class SessionMigrationUITests: XCTestCase {
             app.terminate()
         }
         app.launch()
-        XCTAssertTrue(app.buttons["tab-mail"].waitForExistence(timeout: 45), "still signed in, no sign-in screen")
+        // Signed in is the mail, or the PIN screen over it: the account locks a minute after it was left (0.1.34 kept that
+        // setting, so the lock covers the first launch of the next build, as it should).
+        let mail = app.buttons["tab-mail"]
+        let lock = app.staticTexts["lockTitle"]
+        let deadline = Date().addingTimeInterval(45)
+        while Date() < deadline, !mail.exists, !lock.exists { usleep(500_000) }
+        XCTAssertTrue(mail.exists || lock.exists, "still signed in, no sign-in screen")
         XCTAssertFalse(app.buttons["scanQRButton"].exists)
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = "resumed-\(mode)"

@@ -23,7 +23,7 @@ import type {
 import { editedByOther, mayEditChatMessage, splitLegacyChatQuote } from '@plimail/contract';
 import { plainText } from '@plimail/contract/chat-markdown';
 import type { Database } from '@plimail/core';
-import { sql } from 'kysely';
+import { type RawBuilder, sql } from 'kysely';
 import { type DetailsRow, detailsColumns, detailsOf } from './details.ts';
 import { attachFiles, filesOf } from './files.ts';
 import { gifLinksOf, isOnlyGifs } from './gifs.ts';
@@ -36,7 +36,6 @@ import {
   holdOrg,
   knownTo,
   orgAdminIds,
-  placeOf,
   type Viewer,
   withAdmins,
 } from './people.ts';
@@ -233,9 +232,9 @@ const notDeleted = (x: 'x' | 'p' | 'o') =>
  * `userId` only when it mentions them. Any other conversation counts as before. `c` and `x` are the aliases of
  * the conversation and the message.
  */
-const quietUnlessMentioned = (c: 'c', x: 'x', userId: string) =>
+const quietUnlessMentioned = (c: 'c', x: 'x', userId: RawBuilder<unknown>) =>
   sql`(NOT EXISTS (SELECT 1 FROM chat_bot_channels qb WHERE qb.conversation_id = ${sql.ref(c)}.id)
-    OR ${userId}::uuid = ANY (${sql.ref(x)}.mentions))`;
+    OR ${userId} = ANY (${sql.ref(x)}.mentions))`;
 const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 
 /** At most `max` graphemes, `…` when cut. */
@@ -306,7 +305,7 @@ export async function listConversations(
       (SELECT count(*)::int FROM chat_messages x
         WHERE x.conversation_id = c.id AND x.seq > m.last_read_seq
           AND x.author_id IS DISTINCT FROM ${userId}::uuid AND ${notDeleted('x')}
-          AND ${quietUnlessMentioned('c', 'x', userId)}) AS unread,
+          AND ${quietUnlessMentioned('c', 'x', sql`${userId}::uuid`)}) AS unread,
       EXISTS (SELECT 1 FROM chat_messages x
         WHERE x.conversation_id = c.id AND x.seq > m.last_read_seq
           AND ${userId}::uuid = ANY (x.mentions)) AS mentioned,
@@ -1003,23 +1002,40 @@ export async function insertMessage(
  * the org is not listed, so not counted), in one query. A muted or hidden one is not counted.
  */
 export async function unreadTotal(db: Database, orgId: string, userId: string): Promise<number> {
-  const { rows } = await sql<{ n: number }>`
-    SELECT count(*)::int AS n
-    FROM chat_conversation_members m
-    JOIN chat_conversations c ON c.id = m.conversation_id AND c.org_id = m.org_id
-    JOIN chat_messages x ON x.conversation_id = c.id AND x.org_id = c.org_id AND x.seq > m.last_read_seq
-      AND x.author_id IS DISTINCT FROM ${userId}::uuid AND ${notDeleted('x')}
-      AND ${quietUnlessMentioned('c', 'x', userId)}
-    WHERE m.org_id = ${orgId}::uuid AND m.user_id = ${userId}::uuid AND ${notSilent}
-      AND (c.kind = 'team' OR EXISTS (SELECT 1 FROM chat_conversation_members o
-        WHERE o.conversation_id = c.id AND o.user_id <> ${userId}::uuid))`.execute(db);
+  const { rows } = await unreadPerMember(
+    sql`m.org_id = ${orgId}::uuid AND m.user_id = ${userId}::uuid`,
+  ).execute(db);
   return rows[0]?.n ?? 0;
+}
+
+/** The unread count of each membership `m` that `whose` selects, by user; a user with nothing unread has no row. */
+const unreadPerMember = (whose: RawBuilder<unknown>) => sql<{ user_id: string; n: number }>`
+  SELECT m.user_id, count(*)::int AS n
+  FROM chat_conversation_members m
+  JOIN chat_conversations c ON c.id = m.conversation_id AND c.org_id = m.org_id
+  JOIN chat_messages x ON x.conversation_id = c.id AND x.org_id = c.org_id AND x.seq > m.last_read_seq
+    AND x.author_id IS DISTINCT FROM m.user_id AND ${notDeleted('x')}
+    AND ${quietUnlessMentioned('c', 'x', sql`m.user_id`)}
+  WHERE ${whose} AND ${notSilent}
+    AND (c.kind = 'team' OR EXISTS (SELECT 1 FROM chat_conversation_members o
+      WHERE o.conversation_id = c.id AND o.user_id <> m.user_id))
+  GROUP BY m.user_id`;
+
+/** `unreadTotal` of each of these users in their own org; absent: 0, or in no org. */
+export async function unreadTotalsOfUsers(
+  db: Database,
+  userIds: readonly string[],
+): Promise<Map<string, number>> {
+  const { rows } = await unreadPerMember(sql`m.user_id = ANY(${[...userIds]}::uuid[])
+    AND EXISTS (SELECT 1 FROM chat_org_people pl WHERE pl.user_id = m.user_id AND pl.org_id = m.org_id)`).execute(
+    db,
+  );
+  return new Map(rows.map((r) => [r.user_id, r.n]));
 }
 
 /** `unreadTotal` for the user's own org, 0 without one: what the pushes add to the unread mail for the app icon. */
 export async function unreadTotalOfUser(db: Database, userId: string): Promise<number> {
-  const seat = await placeOf(db, userId);
-  return seat ? unreadTotal(db, seat.orgId, userId) : 0;
+  return (await unreadTotalsOfUsers(db, [userId])).get(userId) ?? 0;
 }
 
 /** A conversation of the org by id (no membership check: for the webhook ingress, which has none). */

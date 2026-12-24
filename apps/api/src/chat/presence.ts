@@ -179,26 +179,34 @@ export class ChatPresenceTracker {
    * socket, whose effective status is `offline`. Never throws: a read that fails is not do-not-disturb.
    */
   async isDoNotDisturb(userId: string): Promise<boolean> {
+    return (await this.doNotDisturbAmong([userId])).has(userId);
+  }
+
+  /** `isDoNotDisturb` for many at once: those of `userIds` whose pushes should stay silent. */
+  async doNotDisturbAmong(userIds: readonly string[]): Promise<Set<string>> {
+    const out = new Set<string>();
     try {
       const { rows } = await sql<{
+        id: string;
         status: ChatPresenceStatus | null;
         calendar_dnd: boolean | null;
         tz: unknown;
       }>`
-        SELECT s.status, s.calendar_dnd, u.preferences->'calendarTimezone' AS tz
+        SELECT u.id, s.status, s.calendar_dnd, u.preferences->'calendarTimezone' AS tz
         FROM users u LEFT JOIN chat_presence_settings s ON s.user_id = u.id
-        WHERE u.id = ${userId}::uuid`.execute(this.db);
-      const r = rows[0];
-      if (!r) return false;
-      if (r.status === 'dnd') return true;
-      if (r.status === 'offline' || r.calendar_dnd === false) return false;
-      const tz = typeof r.tz === 'string' && r.tz.length < 100 ? r.tz : null;
-      const busy = await usersInEvent(this.db, [userId], this.now(), new Map([[userId, tz]]), this.deps.log);
-      return busy.has(userId);
+        WHERE u.id = ANY(${[...userIds]}::uuid[])`.execute(this.db);
+      const zones = new Map<string, string | null>();
+      for (const r of rows) {
+        if (r.status === 'dnd') out.add(r.id);
+        else if (r.status !== 'offline' && r.calendar_dnd !== false)
+          zones.set(r.id, typeof r.tz === 'string' && r.tz.length < 100 ? r.tz : null);
+      }
+      for (const id of await usersInEvent(this.db, [...zones.keys()], this.now(), zones, this.deps.log))
+        out.add(id);
     } catch (err) {
       this.deps.log.warn({ err }, 'chat presence: do-not-disturb not read');
-      return false;
     }
+    return out;
   }
 
   /** `ChatMember.online`: connected and not appearing offline. */

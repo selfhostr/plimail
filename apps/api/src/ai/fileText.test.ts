@@ -3,8 +3,8 @@
 import pngjs from 'pngjs';
 import { describe, expect, it } from 'vitest';
 import * as XLSX from 'xlsx';
-import { buildZip } from '../mail/body.ts';
-import { bombOf, docxOf, paragraph, pdfOf } from './fileFixtures.ts';
+
+import { bombOf, buildZip, docxOf, paragraph, pdfOf } from './fileFixtures.ts';
 import { type FileText, fileText } from './fileText.ts';
 
 const MAX = 80_000;

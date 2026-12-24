@@ -58,6 +58,7 @@ export {
   type ThreadIds,
 } from './rules.ts';
 export {
+  PUSH_TOTAL_TIMEOUT_MS,
   PUSH_TTL_SECONDS,
   PushEndpointRefused,
   type PushLookup,

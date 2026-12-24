@@ -3,6 +3,7 @@
 
 import type { Database } from '@plimail/core';
 import { sql } from 'kysely';
+import { folderCounts } from '../../readmodel/folderCounts.ts';
 import { applyThreadMerges, assignThreadIds } from '../../readmodel/threading.ts';
 import type { CachedFolder, CachedMessage, FlagUpdate, SyncCheckpointState } from '../plan.ts';
 import type { Uid } from '../uidSet.ts';
@@ -438,15 +439,6 @@ export async function repairReadState(
   return Number(res.numUpdatedRows);
 }
 
-/** The folder's cached counts, from its rows: what list totals and the old badges read, never proof of a sync. */
-function countsFromRows(accountId: string, path: string) {
-  const mine = sql`m.account_id = ${accountId} AND m.folder = ${path}`;
-  return {
-    total_count: sql<number>`(SELECT COUNT(*) FROM messages m WHERE ${mine} AND NOT m.is_deleted)`,
-    unread_count: sql<number>`(SELECT COUNT(*) FILTER (WHERE m.is_read = false) FROM messages m WHERE ${mine})`,
-  };
-}
-
 /**
  * Recomputes the cached counts of a folder whose sync is still under way or ended without a checkpoint, as
  * the old engine did after every pass: a large first sync shows its total as it fills, not 0 until its end.
@@ -454,7 +446,7 @@ function countsFromRows(accountId: string, path: string) {
 export async function refreshCachedCounts(db: Database, accountId: string, path: string): Promise<void> {
   await db
     .updateTable('folders')
-    .set(countsFromRows(accountId, path))
+    .set(folderCounts(sql`${accountId}`, sql`${path}`))
     .where('account_id', '=', accountId)
     .where('path', '=', path)
     .execute();
@@ -483,7 +475,7 @@ export async function recordCheckpoint(
         status_synced_uid_validity: next.uidValidity,
         status_synced_modseq: observedModSeq === null ? null : observedModSeq.toString(),
         status_synced_at: next.lastMembershipCheckAt === null ? null : new Date(next.lastMembershipCheckAt),
-        ...countsFromRows(accountId, path),
+        ...folderCounts(sql`${accountId}`, sql`${path}`),
         updated_at: sql`now()`,
       })
       .where('account_id', '=', accountId)

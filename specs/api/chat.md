@@ -662,7 +662,8 @@ conversation, in this order:
    this conversation open and an activity in the last 2 minutes holds back every push of it; on any other page of
    Plimail, only the browser pushes are held back (the page notifies by itself) and the phones ring. An open socket
    alone (a background tab, another computer, a client that sends no `activity`) holds nothing back.
-4. Not while the member is in do-not-disturb (chat presence, `specs/api/chat-presence.md`; without it,
+4. A member with no app install, no browser subscription and no open page that notifies by itself stops here, with the
+   outcome `none` (or `active`). Not while the member is in do-not-disturb (chat presence, `specs/api/chat-presence.md`; without it,
    nobody is).
 5. During the member's quiet hours (`quietHours` of the preferences, as for mail), only a message that mentions
    them.
@@ -674,7 +675,8 @@ A push never delays or fails the send: it runs after the answer, and an error is
 and user ids only. Each decision is logged at info level, `chat push`, with the user, conversation and message
 ids, the outcome (`sent`, `none` when no install nor browser was reached, or skipped: `muted`, `active`, `foreground`, `dnd`,
 `quiet`, `coalesced`) and, once sent, how many app installs (`apps`) and browsers (`web`) it reached, never the
-text or names. `PUSH_DISABLED` stops it like every push.
+text or names. `PUSH_DISABLED` stops it like every push. What the rules read of the members is read once for all of them,
+not once per member.
 
 ## Incoming webhooks
 

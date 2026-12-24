@@ -18,15 +18,23 @@ import { ScheduledSender } from './sender.ts';
 
 afterEach(() => vi.unstubAllEnvs());
 
-function recordingDb() {
+/** `lapsed`: rows an edit hold let go, answered to the statement that releases them. */
+function recordingDb(lapsed: Record<string, unknown>[] = []) {
   const statements: string[] = [];
   const connection: DatabaseConnection = {
     async executeQuery<R>(q: { sql: string }): Promise<QueryResult<R>> {
       if (/SELECT now\(\) AS now,\s+\(SELECT min\(due_at\)/.test(q.sql)) {
-        const row = { now: new Date(), next_due: new Date(Date.now() - 60_000), stale: true, lapsed: false };
+        const row = {
+          now: new Date(),
+          next_due: new Date(Date.now() - 60_000),
+          stale: true,
+          lapsed: lapsed.length > 0,
+        };
         return { rows: [{ ...row, purgeable: false } as R] };
       }
       statements.push(q.sql.replace(/\s+/g, ' ').trim());
+      if (/WHERE status = 'editing' AND edit_lease_until < now\(\)/.test(q.sql))
+        return { rows: lapsed as R[] };
       return { rows: [] };
     },
     // biome-ignore lint/correctness/useYield: never streamed
@@ -56,7 +64,11 @@ function recordingDb() {
   return { db, statements };
 }
 
-function sender(db: Kysely<DB>, sendingOff?: () => boolean) {
+function sender(
+  db: Kysely<DB>,
+  sendingOff?: () => boolean,
+  push: (userId: string) => Promise<unknown> = async () => {},
+) {
   const prepare = vi.fn(async () => {
     throw new Error('prepare must not be called');
   });
@@ -77,7 +89,7 @@ function sender(db: Kysely<DB>, sendingOff?: () => boolean) {
     },
     mailer: { prepare },
     changed: () => {},
-    push: async () => {},
+    push,
     later: () => {},
     ...(sendingOff ? { sendingOff } : {}),
   });
@@ -102,5 +114,42 @@ describe('ScheduledSender while sending is off', () => {
     await s.idle();
     expect(statements.some((q) => /^SELECT id, claim_token FROM scheduled_messages/.test(q))).toBe(true);
     expect(statements.some((q) => /UPDATE scheduled_messages s SET status = 'sending'/.test(q))).toBe(true);
+  });
+});
+
+describe('ScheduledSender notifications', () => {
+  const abandoned = (id: string, userId: string) => ({
+    id,
+    user_id: userId,
+    status: 'paused',
+    pause_reason: 'edit_abandoned',
+    summary_enc: null,
+    send_at: new Date(),
+    time_zone: null,
+  });
+
+  it('a push service that never answers holds neither the tick nor the other users', async () => {
+    const { db, statements } = recordingDb([
+      abandoned('m1', 'slow'),
+      abandoned('m2', 'slow'),
+      abandoned('m3', 'other'),
+    ]);
+    const pushed: string[] = [];
+    const { s } = sender(
+      db,
+      () => false,
+      (userId) => {
+        pushed.push(userId);
+        return userId === 'slow' ? new Promise(() => {}) : Promise.resolve();
+      },
+    );
+    const ended = await Promise.race([
+      s.tick().then(() => true),
+      new Promise((r) => setTimeout(r, 2000, false)),
+    ]);
+    expect(ended).toBe(true);
+    // The claims after the notifications were made, and the slow user has one push going out, not two.
+    expect(statements.some((q) => /UPDATE scheduled_messages s SET status = 'sending'/.test(q))).toBe(true);
+    expect(pushed).toEqual(['slow', 'other']);
   });
 });

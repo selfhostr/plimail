@@ -2,7 +2,7 @@
 // #mailgetattachmentscan). Pure functions; attachmentScanner.ts fetches the bytes and caches the verdicts.
 // A heuristic, not an antivirus: it reads names, magic bytes and container headers, never runs anything.
 import type { AttachmentScanReason, AttachmentScanVerdict } from '@plimail/contract';
-import { BLOCK_EXTENSIONS, WARN_EXTENSIONS } from '@plimail/imap';
+import { BLOCK_EXTENSIONS, WARN_EXTENSIONS } from '@plimail/imap/riskyExtensions';
 import {
   isOle,
   isPdf,
@@ -16,6 +16,7 @@ import {
   rarEncrypted,
   sevenZipEncrypted,
   startsWith,
+  trimNameEnd,
   zipEntries,
 } from './scanFormats.ts';
 
@@ -167,7 +168,7 @@ export type ScanResult = {
 /** The name without direction controls, and without the spaces and dots Windows drops at its end. */
 function cleanName(filename: string): string {
   const base = filename.replace(BIDI, '').split(/[/\\]/).pop() ?? '';
-  return base.replace(/[\s.]+$/u, '');
+  return trimNameEnd(base);
 }
 
 /** The last extension, lower case, or '' when there is none. */
@@ -187,7 +188,7 @@ export function nameReasons(filename: string): AttachmentScanReason[] {
   if (MACRO_EXTENSIONS.has(ext)) reasons.push('macros');
   if (BLOCK_EXTENSIONS.has(ext) || WARN_EXTENSIONS.has(ext)) {
     // `facture.pdf.exe`, `facture.pdf      .exe`, `facture.pdf..exe`: the padding pushes the real end out of sight.
-    const before = name.slice(0, name.lastIndexOf('.')).replace(/[\s.]+$/u, '');
+    const before = trimNameEnd(name.slice(0, name.lastIndexOf('.')));
     if (DECOY_EXTENSIONS.has(lastExtension(before))) reasons.push('doubleExtension');
   }
   return reasons;

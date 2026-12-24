@@ -3,7 +3,6 @@
 // route read for the caller; the routes check the caller is a member of the conversation first.
 import {
   CHAT_VOICE_MAX_MS,
-  CHAT_VOICE_SUMMARY_MIN_WORDS,
   CHAT_VOICE_WAVEFORM_MAX,
   type ChatVoice,
   type ChatVoiceTranscript,
@@ -222,9 +221,6 @@ export async function audioOf(
   const r = rows[0];
   return r ? { data: Buffer.from(r.data), contentType: r.content_type, filename: r.filename } : null;
 }
-
-/** Whether a transcription is long enough for a summary. */
-export const longEnough = (t: ChatVoiceTranscript): boolean => t.words >= CHAT_VOICE_SUMMARY_MIN_WORDS;
 
 /** The message a voice note was sent with. */
 export async function messageIdOfVoice(

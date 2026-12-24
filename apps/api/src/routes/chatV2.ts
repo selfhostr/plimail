@@ -19,7 +19,13 @@ import {
 } from '../chat/gifs.ts';
 import { previewImageUrl } from '../chat/linkPreviewStore.ts';
 import { linkPreviews } from '../chat/linkPreviews.ts';
-import { addReaction, ReactionLimitError, reactionsOf, removeReaction } from '../chat/reactions.ts';
+import {
+  addReaction,
+  ReactionLimitError,
+  reactionsForEach,
+  reactionsOf,
+  removeReaction,
+} from '../chat/reactions.ts';
 import {
   conversationMemberIds,
   conversationOf,
@@ -190,8 +196,7 @@ export function registerChatV2Routes(api: Api): void {
   /** Tells every member the message's reactions, each with their own `me`. */
   async function tellReactions(orgId: string, conversationId: string, messageId: string) {
     const memberIds = await conversationMemberIds(db, orgId, conversationId);
-    for (const userId of memberIds) {
-      const reactions = (await reactionsOf(db, orgId, [messageId], userId)).get(messageId) ?? [];
+    for (const [userId, reactions] of await reactionsForEach(db, orgId, messageId, memberIds)) {
       tell(deps, [userId], { type: 'chat', kind: 'reaction', conversationId, messageId, reactions });
     }
   }

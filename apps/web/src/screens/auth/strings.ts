@@ -28,9 +28,15 @@ export const a = defineStrings('screens.auth.strings.a', {
     expired: 'Votre session a expiré. Reconnectez-vous pour reprendre où vous en étiez.',
     lockedOut: 'Trop de codes PIN faux : la session a été fermée. Reconnectez-vous.',
     pinForgotten: 'Reconnectez-vous, puis choisissez un nouveau code PIN.',
-    reset: 'Mot de passe changé. Connectez-vous avec le nouveau.',
+    reset:
+      "Mot de passe changé. Connectez-vous avec le nouveau. Vos clés d'accès, vos navigateurs de confiance, vos applications et vos jetons d'API ont été déconnectés : ajoutez de nouveau vos clés d'accès dans Réglages > Sécurité.",
     signedOut: 'Vous êtes déconnecté.',
     sso: "La connexion unique n'est pas disponible sur ce serveur.",
+  },
+
+  signOutWaiting: {
+    title: 'Déconnexion en attente',
+    body: "Le serveur n'a pas répondu : votre session y est encore ouverte. Elle sera fermée dès que le réseau revient. Gardez cette page ouverte jusque-là, surtout si l'ordinateur n'est pas le vôtre.",
   },
 
   second: {

@@ -15,7 +15,7 @@ import { sql } from 'kysely';
 import { confirmIdentity } from '../auth/adminConfirmation.ts';
 import { logAuthEvent } from '../auth/events.ts';
 import { clientIp, completeSignIn, signInBudgetHit, TOO_MANY, tooMany, USER_COLUMNS } from '../auth/http.ts';
-import { consumeLoginAttempt, PASSKEY_OPTIONS_LIMIT, rateLimitAddress } from '../auth/limits.ts';
+import { PASSKEY_OPTIONS_LIMIT, rateLimitAddress } from '../auth/limits.ts';
 import { newUntil } from '../auth/newMeans.ts';
 import {
   CHALLENGE_TTL_MS,
@@ -29,7 +29,7 @@ import {
   userHandleBase64Url,
 } from '../auth/passkeys.ts';
 import { verifyPassword } from '../auth/password.ts';
-import { sessionEpochSql } from '../auth/sessionEpoch.ts';
+import { sessionEpochOf, sessionEpochSql } from '../auth/sessionEpoch.ts';
 import { passwordLoginDisabled } from '../auth/settings.ts';
 import type { Api } from '../route.ts';
 import { byId, type Ctx, loose, UUID_RE } from './helpers.ts';
@@ -252,13 +252,11 @@ export function registerPasskeyRoutes(api: Api): void {
       .executeTakeFirst();
     if (!user) return failed();
     const who = { username: user.username, userId: user.id };
-    const attempt = consumeLoginAttempt(deps.auth.limiter, user.username, ip);
-    if (attempt.limited) return tooMany(c, attempt.resetMs, { error: TOO_MANY });
+    // No limit on the account: a signature cannot be guessed, and wrong passwords must not hold a passkey back.
     const handle = response.response?.userHandle;
     if (handle && handle !== userHandleBase64Url(user.id)) return failed(who);
 
     if (!(await assertionHolds(p, challenge, response, passkey))) return failed(who);
-    attempt.succeeded();
     budget.release();
     return c.json(await completeSignIn(c, user, 'login_success', user.session_epoch));
   });
@@ -409,21 +407,40 @@ export function registerPasskeyRoutes(api: Api): void {
     const name = cleanPasskeyName(body.name) || 'Passkey';
     const { credential } = info;
     // The limit is checked in the INSERT itself, so two registrations at once cannot pass it.
-    const row = await sql<{
-      id: string;
-      name: string;
-      created_at: Date;
-      last_used_at: Date | null;
-      backed_up: boolean;
-    }>`
+    // The user's row is held, and the session looked at again: a passkey that is being added while a reset or an
+    // administrator ends every way in (auth/accessEnded.ts) is either removed by it or refused here.
+    const added = await deps.db.transaction().execute(async (trx) => {
+      const owner = await trx
+        .selectFrom('users')
+        .select('id')
+        .where('id', '=', userId)
+        .forUpdate()
+        .executeTakeFirst();
+      if (!owner) return 'signedOut' as const;
+      // A statement of its own, after the wait for the row: it sees what was committed meanwhile.
+      const { epoch } = await trx
+        .selectFrom('users')
+        .select(sessionEpochSql.as('epoch'))
+        .where('id', '=', userId)
+        .executeTakeFirstOrThrow();
+      if (epoch !== sessionEpochOf(c.get('session').data)) return 'signedOut' as const;
+      const row = await sql<{
+        id: string;
+        name: string;
+        created_at: Date;
+        last_used_at: Date | null;
+        backed_up: boolean;
+      }>`
       INSERT INTO passkeys (user_id, credential_id, public_key, counter, transports, device_type, backed_up, aaguid, name)
       SELECT ${userId}::uuid, ${credential.id}, ${Buffer.from(credential.publicKey)}, ${credential.counter},
              ${JSON.stringify(credential.transports ?? [])}::jsonb, ${info.credentialDeviceType},
              ${info.credentialBackedUp === true}, ${info.aaguid}, ${name}
        WHERE (SELECT COUNT(*) FROM passkeys WHERE user_id = ${userId}::uuid) < ${MAX_PASSKEYS}
       ON CONFLICT (credential_id) DO NOTHING
-      RETURNING id, name, created_at, last_used_at, backed_up`.execute(deps.db);
-    const added = row.rows[0];
+      RETURNING id, name, created_at, last_used_at, backed_up`.execute(trx);
+      return row.rows[0];
+    });
+    if (added === 'signedOut') return c.json({ error: 'Not authenticated' }, 401);
     if (!added) {
       return c.json(
         { error: 'This passkey is already added, or the account has as many as it can.', code: 'notAdded' },

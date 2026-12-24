@@ -15,6 +15,12 @@ export const sec: Shape<typeof fr> = {
     mismatch: 'Le due password non corrispondono.',
     submit: 'Cambia password',
     done: 'Password modificata.',
+    passkeysTitle: 'Rimuovere anche le passkey?',
+    passkeysBody:
+      'Password modificata. Queste passkey aprono ancora il tuo account, senza la password. Tienile se le riconosci tutte; altrimenti rimuovile.',
+    passkeysRemove: 'Rimuovi tutte le passkey',
+    passkeysError:
+      "Impossibile rimuovere tutte le passkey. Riprova, oppure rimuovile una per una nell'elenco.",
     errors: {
       wrong_password: 'La password attuale è errata.',
       password_changed: 'La password è cambiata nel frattempo. Ricomincia con la password aggiornata.',

@@ -1,7 +1,7 @@
 import { LockedError, SessionExpiredError } from '@plimail/client';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
-import { type ReactNode, Suspense, useEffect, useLayoutEffect, useState } from 'react';
+import { type ReactNode, Suspense, useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import { forgetOffline, useOfflineMode } from '../offline/offline.ts';
 import { usePreferencesQuery } from '../settings/prefs.ts';
 import { showChosenTheme } from '../theme.ts';
@@ -10,26 +10,49 @@ import { autoLockMs, lockNow, useAutoLock } from './autoLock.ts';
 import s from './Gate.module.css';
 import { LockScreen } from './lazy.ts';
 import { useLiveUpdates } from './live.ts';
+import { unfinishedLock, useMark, useRetry } from './unfinished.ts';
 
 /** Locks the session after the idle time of Réglages > Sécurité; mounted only while unlocked and a PIN exists. */
 function AutoLock() {
-  const queryClient = useQueryClient();
   const prefs = usePreferencesQuery();
   const ms = autoLockMs(prefs.data?.autoLockMinutes);
   useAutoLock({
     enabled: true,
     ms,
-    onLock: () => {
-      void lockNow().then(
-        () =>
-          queryClient.setQueryData<{ user: Me }>(['auth.me'], (old) =>
-            old ? { user: { ...old.user, locked: true } } : old,
-          ),
-        () => undefined,
-      );
-    },
+    // Here first, at once: on waking up there is often no network yet. `useUnfinishedLock` tells the server.
+    onLock: () => unfinishedLock.set('1'),
   });
   return null;
+}
+
+/** Whether this browser is locked while the server may not know yet; sends the lock until it does. */
+function useUnfinishedLock(): boolean {
+  const queryClient = useQueryClient();
+  const waiting = useMark(unfinishedLock) !== null;
+  const attempt = useCallback(
+    async (signal: AbortSignal, current: () => boolean) => {
+      try {
+        await lockNow(signal);
+      } catch (err) {
+        if (err instanceof SessionExpiredError) {
+          if (!current()) return;
+          await queryClient.resetQueries({ queryKey: ['auth.me'] });
+          unfinishedLock.clear();
+          return;
+        }
+        if (!(err instanceof LockedError)) throw err;
+      }
+      // The PIN was typed meanwhile (LockScreen.tsx): the server has the last word at the next call.
+      if (!current()) return;
+      queryClient.setQueryData<{ user: Me }>(['auth.me'], (old) =>
+        old ? { user: { ...old.user, locked: true } } : old,
+      );
+      unfinishedLock.clear();
+    },
+    [queryClient],
+  );
+  useRetry(waiting, attempt);
+  return waiting;
 }
 
 /**
@@ -39,7 +62,8 @@ function AutoLock() {
 export function Gate({ children }: { children: ReactNode }) {
   const me = useMe();
   const router = useRouter();
-  const locked = me.data?.user.locked === true || me.error instanceof LockedError;
+  const lockWaiting = useUnfinishedLock();
+  const locked = lockWaiting || me.data?.user.locked === true || me.error instanceof LockedError;
   const ready = me.isSuccess && !locked;
   const [opened, setOpened] = useState(false);
   useEffect(() => {

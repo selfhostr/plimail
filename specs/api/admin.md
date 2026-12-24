@@ -124,7 +124,8 @@ Source: `backend/src/routes/admin.js:81-98`
   their own first one without it: nothing could confirm them.
 - In one transaction: lock the user row, store `pgpKeys` when given (V1.1, see auth.md open
   question 4), set the hash, delete the user's trusted devices, reset tokens, email codes, linked
-  identities (V1.1), API tokens and the recovery address still waiting for its link.
+  identities (V1.1), API tokens, the recovery address still waiting for its link and, for another user, passkeys. A
+  mail then tells their recovery address.
 - After commit: end every session of the user and their sockets, except the admin's current session
   when the admin targets themselves. Events `admin_password_set` (and `identity_unlinked` per removed
   identity).
@@ -635,8 +636,8 @@ with the same fields as `admin.listUsers`. **400** `{ error }` for the name, the
 user out everywhere: the session epoch moves on (a session loading at that moment fails its next check), every
 session row is deleted, the user's trusted devices (the "skip the second factor on this browser" rows) are
 deleted in the same transaction as the epoch move, and so are the user's API tokens (they do not follow the
-epoch), their reset links, emailed codes and the recovery address still waiting for its link, and the user's
-WebSockets are closed. **200** `{ ok: true, revoked }`, the number of
+epoch), their passkeys, reset links, emailed codes and the recovery address still waiting for its link. A mail tells
+the recovery address, and the user's WebSockets are closed. **200** `{ ok: true, revoked }`, the number of
 sessions removed. **400** `Invalid id` for an id that is not a uuid, and `Use your account settings to end
 your own sessions.` for the admin's own id; **404** `User not found`. Logged as `admin_sessions_revoke`.
 

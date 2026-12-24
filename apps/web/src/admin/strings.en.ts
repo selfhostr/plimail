@@ -76,7 +76,7 @@ export const ad: Shape<typeof fr> = {
     }),
     logout: (name: string) => ({
       title: `Sign ${name} out?`,
-      body: 'All their sessions are closed, on all their devices. They will need to sign in again.',
+      body: 'All their sessions are closed, on all their devices. Their passkeys and API tokens are removed. They will need to sign in again with their password.',
       action: 'Sign out',
     }),
     remove: (name: string) => ({

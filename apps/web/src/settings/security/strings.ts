@@ -13,6 +13,12 @@ export const sec = defineStrings('settings.security.strings.sec', {
     mismatch: 'Les deux mots de passe ne sont pas identiques.',
     submit: 'Changer le mot de passe',
     done: 'Mot de passe changé.',
+    passkeysTitle: "Retirer aussi vos clés d'accès ?",
+    passkeysBody:
+      "Mot de passe changé. Ces clés d'accès ouvrent toujours votre compte, sans le mot de passe. Gardez-les si vous les reconnaissez toutes ; sinon, retirez-les.",
+    passkeysRemove: 'Retirer toutes les clés',
+    passkeysError:
+      "Impossible de retirer toutes les clés d'accès. Réessayez, ou retirez-les une par une dans la liste.",
     errors: {
       wrong_password: 'Le mot de passe actuel est faux.',
       password_changed: 'Le mot de passe a changé entre-temps. Recommencez avec le mot de passe à jour.',

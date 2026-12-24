@@ -15,6 +15,12 @@ export const sec: Shape<typeof fr> = {
     mismatch: 'Die beiden Passwörter stimmen nicht überein.',
     submit: 'Passwort ändern',
     done: 'Passwort geändert.',
+    passkeysTitle: 'Auch die Passkeys entfernen?',
+    passkeysBody:
+      'Passwort geändert. Diese Passkeys öffnen das Konto weiterhin, ohne Passwort. Behalten, wenn alle bekannt sind; andernfalls entfernen.',
+    passkeysRemove: 'Alle Passkeys entfernen',
+    passkeysError:
+      'Nicht alle Passkeys konnten entfernt werden. Erneut versuchen oder einzeln in der Liste entfernen.',
     errors: {
       wrong_password: 'Das aktuelle Passwort ist falsch.',
       password_changed:

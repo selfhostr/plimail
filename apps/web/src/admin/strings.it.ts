@@ -76,7 +76,7 @@ export const ad: Shape<typeof fr> = {
     }),
     logout: (name: string) => ({
       title: `Disconnettere ${name}?`,
-      body: 'Tutte le sue sessioni, su tutti i dispositivi, vengono chiuse. Dovrà accedere di nuovo.',
+      body: 'Tutte le sue sessioni, su tutti i dispositivi, vengono chiuse. Le sue passkey e i suoi token API vengono rimossi. Dovrà accedere di nuovo con la password.',
       action: 'Disconnetti',
     }),
     remove: (name: string) => ({

@@ -1,7 +1,7 @@
 // Admin backup and restore on real databases (PGlite, or the lab server with PLIMAIL_TEST_DATABASE_URL):
 // a backup of one instance restored into a fresh one under another ENCRYPTION_KEY gives the same logical
 // data, and every refusal (passphrase, checksum, bomb, rights, confirmation, concurrent job) holds.
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createLogger, decrypt, encrypt } from '@plimail/core';
 import { aad, open, seal } from '@plimail/smtp';
@@ -868,8 +868,44 @@ describe('admin backup refusals', () => {
     });
     expect(json.status).toBe(415);
     (B.deps.config as { backupMaxBytes: number }).backupMaxBytes = 100;
-    const big = await restore(br, file, 'dryRun=1');
+    const big = await br.call('POST', '/api/admin/backup/restore?dryRun=1', {
+      body: new Uint8Array(file),
+      headers: { 'Content-Type': 'application/gzip', 'Content-Length': String(file.length) },
+    });
     expect(big.status).toBe(413);
+    expect(await jsonOf(big)).toMatchObject({
+      code: 'too_large',
+      maxBytes: 100,
+      over: { what: 'file', size: file.length, max: 100, setting: 1048576 },
+      error: expect.stringContaining('BACKUP_MAX_BYTES=1048576'),
+    });
+    // Sent in pieces, its size is not known: the setting is still named.
+    const pieces = await jsonOf(await restore(br, file, 'dryRun=1'));
+    expect(pieces.error).toContain('BACKUP_MAX_BYTES');
+  });
+
+  it('says at the export that this server would refuse the file, with the value that takes it', async () => {
+    const admin = (await b.pool.query(`SELECT id FROM users WHERE username = 'rox'`)).rows[0].id;
+    // 1.5 MB that do not compress.
+    const noise = randomBytes(1_100_000).toString('base64');
+    await b.pool.query(`INSERT INTO signatures (user_id, name, html) VALUES ($1, 'Big', $2)`, [admin, noise]);
+    const config = B.deps.config as { backupMaxBytes: number };
+    const prepare = async () =>
+      jsonOf(await br.json('POST', '/api/admin/backup/prepare', { passphrase: PASSPHRASE }));
+    config.backupMaxBytes = 1048576;
+    const { warnings, size, token } = await prepare();
+    expect(warnings[0]).toMatchObject({
+      code: 'over_restore_limit',
+      over: { what: 'file', size, max: 1048576, setting: 2097152 },
+    });
+    // Made all the same, refused here, and taken with the value the warning gives.
+    const dl = await br.call('GET', `/api/admin/backup?token=${token}`);
+    const large = Buffer.from(await dl.arrayBuffer());
+    expect(await codeOf(await restore(br, large, 'dryRun=1'))).toBe('too_large');
+    config.backupMaxBytes = warnings[0].over.setting;
+    expect((await restore(br, large, 'dryRun=1')).status).toBe(200);
+    const again = await prepare();
+    expect(again.warnings.map((w: { code: string }) => w.code)).not.toContain('over_restore_limit');
   });
 });
 

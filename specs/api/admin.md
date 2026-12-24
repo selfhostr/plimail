@@ -423,7 +423,10 @@ they are included. It is never stored or logged.
 - `200 { "token", "expiresAt", "filename", "backupId", "size", "includesSecrets", "counts": { <kind>: n },
   "warnings": [{ "code", "message" }] }`. The front then navigates to `GET /api/admin/backup?token=<token>`
   within 60 seconds. Warning codes: `no_secrets`, `undecryptable_secrets` (stored values that do not decrypt
-  with `ENCRYPTION_KEY` were left out, the backup is still made), `passkeys_excluded` (always).
+  with `ENCRYPTION_KEY` were left out, the backup is still made), `passkeys_excluded` (always),
+  `over_restore_limit` (first; this server would refuse the file at a restore, see `BACKUP_MAX_BYTES` below: the backup
+  is still made), with `over: { "what": "file" | "content", "size", "max", "setting" }` in bytes, `setting` being the
+  smallest `BACKUP_MAX_BYTES` that takes it.
 - `400 { "code": "weak_passphrase" }`, `403 reauth_required`, `409 job_running`, `500 unclassified` or
   `500 { "code": "backup_failed" }`.
 
@@ -481,7 +484,8 @@ Refusals, all before any write (`{ "error", "code" }`):
   `wrong_passphrase`, `too_large` (unpacks past the limits below), `plan_required`.
 - `403 reauth_required` (body not read), `409 job_running`, `409 plan_changed` (the file or the instance is
   not what the dry run saw), `409 wipe_required` (users other than the restoring admin exist and `confirm=wipe`
-  is missing), `413 { "code": "too_large", "maxBytes" }`, `415 unsupported_type`, `500` unexpected
+  is missing), `413 { "code": "too_large", "maxBytes", "over"? }` (`over` as in the warning of `admin.backupPrepare`, also on a
+  `400 too_large` that a higher `BACKUP_MAX_BYTES` would take; the message names the setting and its value), `415 unsupported_type`, `500` unexpected
   (nothing changed).
 
 Execution, `replace`:
@@ -543,7 +547,7 @@ The archive (its own manifest keeps `"format": 1`):
 In `data`: dates are ISO text, a secret field is `{ "$secret": "<id>" }`, a file field `{ "$file": "<path>" }`,
 other bytes `{ "$bytes": base64 }`. A reader accepts `format` and record versions up to its own and refuses
 newer ones, unknown kinds, unknown fields and entries the manifest does not list. Limits: 4 MiB per line,
-8 MiB per file, 20 000 entries, unpacked size at most 256 MiB and at most 100 times the upload (a
+8 MiB per file, 20 000 entries, unpacked size at most 256 MiB, or five times `BACKUP_MAX_BYTES` when that is more, and at most 100 times the upload (a
 decompression bomb is refused while unzipping), paths of lower-case segments only (no `..`, no absolute
 path, no link or device entry).
 

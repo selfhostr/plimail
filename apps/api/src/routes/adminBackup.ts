@@ -19,7 +19,7 @@ import { verifyPassword } from '../auth/password.ts';
 import { markReauthenticated } from '../auth/sessionEpoch.ts';
 import { readSettings } from '../auth/settings.ts';
 import { decryptTotpSecret, normalizeCode, useTotpCode } from '../auth/totp.ts';
-import { BackupFileError } from '../backup/archive.ts';
+import { BackupFileError, overLimitText, overRestoreLimit, restoreLimits } from '../backup/archive.ts';
 import { DEFAULT_KDF_LOG_N } from '../backup/crypto.ts';
 import { BackupJobBusy, backupFilename, buildBackup } from '../backup/export.ts';
 import {
@@ -97,6 +97,8 @@ export function registerAdminBackupRoutes(api: Api): void {
     if (await mfaRequiredOf(deps.db, user.id, s)) return 'totpSetup';
     return 'password';
   };
+
+  const maxRestoreBytes = () => deps.config.backupMaxBytes ?? BACKUP_MAX_BYTES_DEFAULT;
 
   /** A schema table or column with no backup decision: no backup until a migration's author makes one. */
   const unclassifiedNow = async () => unclassified(await columnTypes(deps.db));
@@ -227,6 +229,11 @@ export function registerAdminBackupRoutes(api: Api): void {
           kdfLogN: deps.backup?.kdfLogN ?? DEFAULT_KDF_LOG_N,
           now,
         });
+        // Said now, while the server is there to be configured, and not on the day of the restore.
+        const over = overRestoreLimit(built.archive.length, built.contentBytes, maxRestoreBytes());
+        const warnings = over
+          ? [{ code: 'over_restore_limit', message: overLimitText(over), over }, ...built.warnings]
+          : built.warnings;
         const token = randomBytes(32).toString('base64url');
         const expiresAt = now() + BACKUP_TOKEN_MS;
         const filename = backupFilename(built.createdAt);
@@ -261,7 +268,7 @@ export function registerAdminBackupRoutes(api: Api): void {
           size: built.archive.length,
           includesSecrets: includeSecrets,
           counts: built.counts,
-          warnings: built.warnings,
+          warnings,
         });
       } catch (err) {
         if (err instanceof BackupJobBusy) return c.json(JOB_RUNNING, 409);
@@ -334,15 +341,24 @@ export function registerAdminBackupRoutes(api: Api): void {
       if (job) return c.json(JOB_RUNNING, 409);
       job = 'restore';
       try {
-        const max = deps.config.backupMaxBytes ?? BACKUP_MAX_BYTES_DEFAULT;
+        const max = maxRestoreBytes();
         const upload = await readUpload(c.req.raw, max);
         if (!upload) {
+          // A browser declares the size; an upload in pieces does not, and its size stays unknown.
+          const over = overRestoreLimit(Number(c.req.header('content-length')) || 0, 0, max);
           return c.json(
-            { error: `The backup file may be at most ${max} bytes.`, code: 'too_large', maxBytes: max },
+            {
+              error: over
+                ? overLimitText(over)
+                : `The backup file may be at most ${max} bytes (BACKUP_MAX_BYTES).`,
+              code: 'too_large',
+              maxBytes: max,
+              ...(over ? { over } : {}),
+            },
             413,
           );
         }
-        const backup = await readBackup(upload, passphrase);
+        const backup = await readBackup(upload, passphrase, restoreLimits(max));
         const admin = { id: c.get('userId'), username: String(c.get('session').data.username ?? '') };
         const state = await instanceState(deps.db);
         const plan = planRestore(backup, state, admin, deps.system.version);
@@ -460,7 +476,7 @@ export function registerAdminBackupRoutes(api: Api): void {
       } catch (err) {
         if (err instanceof BackupFileError) {
           deps.log.warn({ code: err.code }, `restore refused: ${err.message}`);
-          return c.json({ error: err.message, code: err.code }, 400);
+          return c.json({ error: err.message, code: err.code, ...(err.over ? { over: err.over } : {}) }, 400);
         }
         if (err instanceof BackupJobBusy) return c.json(JOB_RUNNING, 409);
         if (err instanceof PlanChanged) {

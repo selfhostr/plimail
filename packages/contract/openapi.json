@@ -9052,7 +9052,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CodedErrorBody"
+                  "$ref": "#/components/schemas/BackupRestoreRefusal"
                 }
               }
             }
@@ -9092,7 +9092,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CodedErrorBody"
+                  "$ref": "#/components/schemas/BackupRestoreRefusal"
                 }
               }
             }
@@ -49174,6 +49174,39 @@
           }
         }
       },
+      "BackupOverLimit": {
+        "type": "object",
+        "properties": {
+          "what": {
+            "type": "string",
+            "enum": [
+              "file",
+              "content"
+            ]
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "max": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "setting": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "what",
+          "size",
+          "max",
+          "setting"
+        ]
+      },
       "BackupPrepareBody": {
         "type": "object",
         "properties": {
@@ -49382,6 +49415,29 @@
           "planHash"
         ]
       },
+      "BackupRestoreRefusal": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "over": {
+            "$ref": "#/components/schemas/BackupOverLimit"
+          },
+          "maxBytes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "error",
+          "code"
+        ]
+      },
       "BackupRestoreResult": {
         "type": "object",
         "properties": {
@@ -49445,6 +49501,9 @@
             "items": {
               "type": "string"
             }
+          },
+          "over": {
+            "$ref": "#/components/schemas/BackupOverLimit"
           }
         },
         "required": [

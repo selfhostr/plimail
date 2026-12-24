@@ -237,6 +237,8 @@ export const ad: Shape<typeof fr> = {
     reload: 'Reload the app',
     signIn: 'Sign in again',
 
+    overLimit: (content: boolean, size: string, max: string, setting: string) =>
+      `${content ? 'The content of this backup' : 'This file'} is ${size}, and this server restores at most ${max}. To be able to restore it, set ${setting} (or more) in the server’s configuration (.env), then restart it.`,
     named: (text: string, names: string, more: number) =>
       `${text}: ${names}${more > 0 ? ` and ${more} more` : ''}.`,
     kinds: {

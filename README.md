@@ -93,6 +93,16 @@ docker compose up -d
 
 Put a reverse proxy with TLS in front of `127.0.0.1:3000`, then open the address you set in `APP_URL`.
 
+## Backups
+
+An administrator downloads and restores a backup in the settings (Administration, Backup). It holds the users, accounts,
+contacts, calendars, rules and settings, encrypted with the passphrase you choose. It holds no mail, which stays on your
+mail server, and no team chat.
+
+A server restores files up to 50 MiB. If a backup is larger, the page says so when it is made, with the value to give
+to `BACKUP_MAX_BYTES` in `.env`. Set the same value on a new server before you restore there, and check the upload limit
+of your reverse proxy. A restore of 200 MB of data needs about 1 GB of free memory.
+
 ## Contributing
 
 Pull requests are welcome against `main`. All checks must pass before a change is merged.

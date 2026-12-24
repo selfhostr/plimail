@@ -5,7 +5,7 @@ import { BACKUP_CONTENT_FORMAT, BACKUP_FORMAT } from '@plimail/contract';
 import { type Database, decrypt, decryptBytes, type Logger } from '@plimail/core';
 import { PURPOSE as SCHEDULED_PURPOSE } from '@plimail/smtp';
 import { sql } from 'kysely';
-import { packArchive, sha256Hex } from './archive.ts';
+import { type OverLimit, packArchive, sha256Hex, unpackedSize } from './archive.ts';
 import { deriveKeys, manifestMac, newKdf, seal, sealArchive, sealCheck } from './crypto.ts';
 import {
   type ColumnSpec,
@@ -34,7 +34,7 @@ export const BACKUP_LOCK_KEY = 0x706c696d;
 export class BackupJobBusy extends Error {}
 
 /** `items`: the people or addresses the message names, for a client that words it itself. */
-export type Warning = { code: string; message: string; items?: string[] };
+export type Warning = { code: string; message: string; items?: string[]; over?: OverLimit };
 
 /** A secret in clear inside the archive's sealed file: text (`s`) or bytes in base64 (`b`). */
 export type SecretValue = { s: string } | { b: string };
@@ -51,6 +51,8 @@ export type ExportOptions = {
 
 export type BuiltBackup = {
   archive: Buffer;
+  /** What the archive inside unpacks to: a restore limits it too. */
+  contentBytes: number;
   backupId: string;
   createdAt: string;
   counts: Record<string, number>;
@@ -314,6 +316,7 @@ export async function buildBackup(db: Database, opts: ExportOptions): Promise<Bu
     backupId,
     encryption: { kdf, aead: 'aes-256-gcm', file: ARCHIVE_FILE, check: sealCheck(keys, backupId) },
   };
+  const contentBytes = unpackedSize(entries);
   const packed = await packArchive(entries, now());
   entries.length = 0;
   const sealed = sealArchive(keys, backupId, packed);
@@ -326,6 +329,7 @@ export async function buildBackup(db: Database, opts: ExportOptions): Promise<Bu
       now(),
       0,
     ),
+    contentBytes,
     backupId,
     createdAt,
     counts: collected.counts,

@@ -159,15 +159,20 @@ export function subscribeLanguage(listener: () => void): () => void {
 /** Loads a language's catalogue; resolves once `setLanguage` can switch to it without waiting. */
 export async function loadLanguage(code: Language): Promise<void> {
   if (code === 'fr') return;
-  if (!english) english = (await import('./en.ts')).default;
-  if (code === 'de') {
-    if (!trees.has(code)) trees.set(code, (await import('./de.ts')).default);
-  } else if (code === 'it') {
-    if (!trees.has(code)) trees.set(code, (await import('./it.ts')).default);
-  } else if (code !== 'en' && !flats.has(code)) {
-    const mod = (await import(`./catalogues/${code}.json`)) as { default: Flat };
-    flats.set(code, mod.default);
-  }
+  // English stands in for what a language lacks: both come at once, since the first screen waits for them.
+  const base = english ?? import('./en.ts').then((m) => m.default);
+  const own = trees.has(code) || flats.has(code) ? undefined : importOwn(code);
+  const [en, mine] = await Promise.all([base, own]);
+  english = en;
+  if (mine && (code === 'de' || code === 'it')) trees.set(code, mine as EnglishTrees);
+  else if (mine) flats.set(code, mine as Flat);
+}
+
+async function importOwn(code: Language): Promise<object | undefined> {
+  if (code === 'de') return (await import('./de.ts')).default;
+  if (code === 'it') return (await import('./it.ts')).default;
+  if (code !== 'en') return ((await import(`./catalogues/${code}.json`)) as { default: Flat }).default;
+  return undefined;
 }
 
 /** Switches the language (loading it first), updates `<html lang>` and tells the subscribers. */

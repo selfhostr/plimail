@@ -48,6 +48,9 @@ final class AppModel {
     private var enrolledUser: User?
     /// The PIN screen covers the app.
     private(set) var locked = false
+    /// How many times the user unlocked (PIN or Face ID): a return that is still waiting for the server does not lock
+    /// again what was unlocked meanwhile.
+    @ObservationIgnored private var unlocks = 0
     private(set) var lockSettings: LockSettings?
     /// The mail opened on the kept session because the server could not be reached: it is checked once it can.
     private var unconfirmed = false
@@ -149,6 +152,20 @@ final class AppModel {
     }
 
     private func resume(_ client: PlimailClient) async {
+        // A kept session that the lock covers is shown at once, behind the PIN or Face ID, without waiting for the server
+        // (which may take 30 seconds to say it cannot be reached); the server confirms it afterwards.
+        if let kept = MailCache.session(root: MailCache.root), kept.serverURL == client.serverURL,
+            LockOnReturn.coversAtLaunch(kept: kept.lock, away: departure()?.away() ?? .infinity)
+        {
+            lockSettings = kept.lock
+            locked = true
+            unconfirmed = true
+            screen = .mail(kept.user)
+            await confirmSession()
+            // The server no longer asks for a PIN (removed on the web): nothing is left to unlock.
+            if !unconfirmed, locked, lockSettings?.hasPin != true { locked = false }
+            return
+        }
         // Asked alongside the user: the mail opens a round trip sooner.
         async let lock = try? client.lockSettings()
         do {
@@ -437,10 +454,12 @@ final class AppModel {
         // The lock the account had last applies at once: the mail does not show while the server is asked (up to
         // the request's timeout on a bad network). The server's answer then applies too.
         let left = departure()
-        lockIfAway(since: left)
+        let unlocksAtReturn = unlocks
+        lockIfAway(since: left, unlockedSinceReturn: false)
         await confirmSession()
         await loadLock()
-        lockIfAway(since: left)
+        // The server's lock settings may be stricter: they apply if nothing was unlocked while it was asked.
+        lockIfAway(since: left, unlockedSinceReturn: unlocks != unlocksAtReturn)
         // Left again while the server was asked: that departure is the next return's to count.
         if departure() == left { defaults.removeObject(forKey: Self.leftKey) }
         await refreshIfDue()
@@ -470,9 +489,12 @@ final class AppModel {
         defaults.data(forKey: Self.leftKey).flatMap { try? JSONDecoder().decode(Departure.self, from: $0) }
     }
 
-    private func lockIfAway(since left: Departure?) {
-        guard let left, !locked else { return }
-        locked = lockSettings?.locks(after: left.away()) ?? false
+    private func lockIfAway(since left: Departure?, unlockedSinceReturn: Bool) {
+        guard
+            LockOnReturn.shouldLock(
+                settings: lockSettings, away: left?.away(), locked: locked, unlockedSinceReturn: unlockedSinceReturn)
+        else { return }
+        locked = true
         forgetKeysIfLocked()
     }
 
@@ -489,6 +511,7 @@ final class AppModel {
             switch result {
             case .unlocked:
                 locked = false
+                unlocks += 1
                 // A PIN set before the server counted its digits: the server learns its length from this unlock.
                 if var settings = lockSettings, settings.pinLength == nil, (4...6).contains(pin.count) {
                     settings.pinLength = pin.count
@@ -508,6 +531,7 @@ final class AppModel {
     /// Face ID or Touch ID, on this device only.
     func unlockWithBiometrics() {
         locked = false
+        unlocks += 1
     }
 
     func signOut() async {

@@ -1,0 +1,38 @@
+import Foundation
+import Testing
+
+@testable import PlimailKit
+
+@Suite struct LockOnReturnDecisions {
+    private let pin = LockSettings(hasPin: true, minutes: 5)
+    private let away: TimeInterval = 600
+
+    @Test func awayLongEnoughLocks() {
+        #expect(LockOnReturn.shouldLock(settings: pin, away: away, locked: false, unlockedSinceReturn: false))
+    }
+
+    @Test func notAwayLongEnoughOrWithoutPinDoesNot() {
+        #expect(!LockOnReturn.shouldLock(settings: pin, away: 30, locked: false, unlockedSinceReturn: false))
+        #expect(!LockOnReturn.shouldLock(settings: LockSettings(hasPin: false, minutes: 5), away: away, locked: false, unlockedSinceReturn: false))
+        #expect(!LockOnReturn.shouldLock(settings: pin, away: nil, locked: false, unlockedSinceReturn: false))
+    }
+
+    /// Face ID opened the app while the server was slow: the second decision, with the same old departure, must not lock it again.
+    @Test func anUnlockMadeWhileTheServerWasAskedIsKept() {
+        #expect(!LockOnReturn.shouldLock(settings: pin, away: away, locked: false, unlockedSinceReturn: true))
+    }
+
+    /// Nothing was unlocked: the stricter delay the server sent applies.
+    @Test func aStricterSettingFromTheServerAppliesWhenNothingWasUnlocked() {
+        let before = LockSettings(hasPin: true, minutes: 20)
+        let after = LockSettings(hasPin: true, minutes: 5)
+        #expect(!LockOnReturn.shouldLock(settings: before, away: away, locked: false, unlockedSinceReturn: false))
+        #expect(LockOnReturn.shouldLock(settings: after, away: away, locked: false, unlockedSinceReturn: false))
+    }
+
+    @Test func aLaunchCoversTheAppFromTheKeptLockWithoutTheServer() {
+        #expect(LockOnReturn.coversAtLaunch(kept: pin, away: .infinity))
+        #expect(!LockOnReturn.coversAtLaunch(kept: pin, away: 30))
+        #expect(!LockOnReturn.coversAtLaunch(kept: LockSettings(hasPin: false, minutes: 5), away: .infinity))
+    }
+}

@@ -1,7 +1,7 @@
 // The decoration drawn around an avatar: a frame about twice the avatar, centred on it, taking no room and catching no
 // click. `Decoration` is the image, to put inside an avatar that is `position: relative`; `Frame` wraps an avatar that
-// is not (the rail, the mail list, the contacts...) and draws the decoration of a member (`userId`) or of the person
-// behind a mail address, with nothing at all around an avatar that has none.
+// is not (the rail) and draws the decoration of a member (`userId`), with nothing at all around an avatar that has none.
+// Only the Messagerie shows them: never a mail, a contact, the settings or another page.
 import type { ChatDecorationId } from '@plimail/contract';
 import type { CSSProperties, ReactNode } from 'react';
 import d from './Decoration.module.css';
@@ -61,19 +61,17 @@ export function Decoration({
 /** `size`: the avatar's diameter in px. Under `FRAME_MIN_SIZE` nothing is drawn (the avatar is returned as it is). */
 export function Frame({
   userId,
-  address,
   size,
   photo,
   children,
 }: {
   userId?: string | null | undefined;
-  address?: string | null | undefined;
   size: number;
   /** The share of the avatar's box the photo keeps (default 0.75): the frame takes the empty room around it. */
   photo?: number;
   children: ReactNode;
 }) {
-  const id = useDecorationOf({ userId, address });
+  const id = useDecorationOf({ userId });
   if (!id || size < FRAME_MIN_SIZE) return children;
   return (
     <span className={d.frame} style={photo === undefined ? undefined : ({ '--p': photo } as CSSProperties)}>

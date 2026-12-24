@@ -1,5 +1,4 @@
-// The decorations: drawn around the avatars of the members in the Messagerie, around the avatar of the sender of a
-// mail (by the address an admin gave), in the rail; the free choice in the profile menu, the card and the large photo
+// The decorations: drawn around the avatars of the members in the Messagerie and nowhere else; the free choice in the profile menu, the card and the large photo
 // of an author, and nothing at all on a server with no decoration.
 import { act, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
@@ -7,7 +6,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import '../../../mocks/chatDecorations.ts';
 import { chatProfileReady } from '../../../test/chatProfile.ts';
 import { renderApp } from '../../../test/renderApp.tsx';
-import { addressKey, resetDirectory, setDirectory, useDecorationOf } from './store.ts';
+import { resetDirectory, useDecorationVersion } from './store.ts';
 
 // The mail list draws the rows that fit its height: jsdom has none.
 const clientHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
@@ -68,38 +67,23 @@ describe('the decorations around a photo', () => {
   });
 });
 
-describe('the directory of the avatars outside the Messagerie', () => {
-  it('compares an address in lower case, and a person with none has no frame', () => {
-    expect(addressKey('  Ann@Example.ORG ')).toBe('ann@example.org');
-    setDirectory('v1', [{ userId: 'u1', address: 'Ann@Example.org', decoration: 'or' }]);
-    resetDirectory();
-  });
-
-  it('draws the frame of a sender the server vouches for, not of the same address when it does not', async () => {
-    await renderApp('/mail');
-    const list = await screen.findByRole('region', { name: 'Liste des mails' });
-    // The rail loads the directory (the mock gives the address of Mathieu a decoration).
-    await waitFor(() => expect(list.querySelector('[data-row] img[data-decoration]')).toBeTruthy(), {
-      timeout: 10_000,
-    });
-    // Two mails of the same address: the one the server vouches for wears it, the other one (nothing said) does not.
-    const rows = [...list.querySelectorAll('[data-row]')].filter((r) => /Mathieu/.test(r.textContent ?? ''));
-    const framed = rows.filter((r) => r.querySelector('img[data-decoration]'));
-    expect(framed.length).toBeGreaterThan(0);
-    expect(framed.length).toBeLessThan(rows.length);
-  });
-
-  it('draws no frame when the server says nothing, even for a known address: a sender can be spoofed', async () => {
+describe('outside the Messagerie', () => {
+  it('draws no decoration: not in the mails, the rail, the contacts or the settings', async () => {
     await renderApp('/mail');
     const list = await screen.findByRole('region', { name: 'Liste des mails' });
     await waitFor(() => expect(within(list).getAllByRole('link').length).toBeGreaterThan(1));
-    const known = renderHook(() => useDecorationOf({ address: 'mathieu@selfhostr.test' }));
+    // The directory is loaded (Théo wears one): the frames are absent because they are not drawn.
+    const known = renderHook(() => useDecorationVersion());
     await waitFor(() => expect(known.result.current).toBeTruthy(), { timeout: 10_000 });
-    const others = [...list.querySelectorAll('[data-row]')].filter(
-      (r) => !/Mathieu/.test(r.textContent ?? ''),
-    );
-    expect(others.length).toBeGreaterThan(0);
-    for (const r of others) expect(r.querySelector('[data-decoration]')).toBeNull();
+    expect(document.querySelector('[data-decoration]')).toBeNull();
+  });
+
+  it.each(['/settings', '/settings/admin/users', '/settings/admin/chat', '/contacts'])('nor on %s', async (path) => {
+    await renderApp(path);
+    const known = renderHook(() => useDecorationVersion());
+    await waitFor(() => expect(known.result.current).toBeTruthy(), { timeout: 10_000 });
+    await screen.findAllByRole('link');
+    expect(document.querySelector('[data-decoration]')).toBeNull();
   });
 });
 

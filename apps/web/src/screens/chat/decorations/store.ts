@@ -8,25 +8,18 @@ import { useDecorationsFeature } from '../me.ts';
 type State = {
   version: string | null;
   byUser: ReadonlyMap<string, ChatDecorationId>;
-  byAddress: ReadonlyMap<string, ChatDecorationId>;
 };
 
-let state: State = { version: null, byUser: new Map(), byAddress: new Map() };
+let state: State = { version: null, byUser: new Map() };
 const listeners = new Set<() => void>();
-
-/** The comparable form of an address: trimmed, lower case (the server stores its normalized form). */
-export const addressKey = (address: string): string => address.trim().toLowerCase();
 
 export function setDirectory(
   version: string | null,
-  entries: readonly { userId: string; address: string | null; decoration: ChatDecorationId }[],
+  entries: readonly { userId: string; decoration: ChatDecorationId }[],
 ): void {
   state = {
     version,
     byUser: new Map(entries.map((e) => [e.userId, e.decoration])),
-    byAddress: new Map(
-      entries.filter((e) => e.address).map((e) => [addressKey(e.address as string), e.decoration]),
-    ),
   };
   for (const l of listeners) l();
 }
@@ -39,15 +32,11 @@ const subscribe = (l: () => void) => {
 /** The version of the images (their URLs carry it); null while the directory is not loaded or the server has none. */
 export const useDecorationVersion = (): string | null => useSyncExternalStore(subscribe, () => state.version);
 
-/** The decoration of a member (by id) or of the person behind a mail address, null for none. */
-export function useDecorationOf(who: {
-  userId?: string | null;
-  address?: string | null;
-}): ChatDecorationId | null {
+/** The decoration of a member, null for none. */
+export function useDecorationOf(who: { userId?: string | null }): ChatDecorationId | null {
   return useSyncExternalStore(subscribe, () => {
     if (state.version === null) return null;
     if (who.userId) return state.byUser.get(who.userId) ?? null;
-    if (who.address) return state.byAddress.get(addressKey(who.address)) ?? null;
     return null;
   });
 }

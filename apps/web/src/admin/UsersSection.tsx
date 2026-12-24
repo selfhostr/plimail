@@ -2,7 +2,6 @@ import { Link } from '@tanstack/react-router';
 import { type Ref, useEffect, useMemo, useRef, useState } from 'react';
 import { useMe } from '../app/api.ts';
 import { avatarStyle } from '../avatarStyle.ts';
-import { Frame } from '../screens/chat/decorations/Decoration.tsx';
 import {
   Check,
   ConfirmDialog,
@@ -105,11 +104,9 @@ export function UserMenu({
 
 export function UserAvatar({ user }: { user: AdminUserX }) {
   return (
-    <Frame userId={user.id} size={28}>
-      <span aria-hidden="true" className={s.avatar} style={avatarStyle(user.avatarColor)}>
-        {user.username.charAt(0).toUpperCase()}
-      </span>
-    </Frame>
+    <span aria-hidden="true" className={s.avatar} style={avatarStyle(user.avatarColor)}>
+      {user.username.charAt(0).toUpperCase()}
+    </span>
   );
 }
 

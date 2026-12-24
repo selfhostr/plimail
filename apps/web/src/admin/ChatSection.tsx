@@ -42,8 +42,6 @@ const roleOptions = () =>
 const roleError = (err: unknown) => {
   const code = err instanceof ApiError ? err.code : undefined;
   if (code === 'chat_other_org') return adx.orgs.otherOrg;
-  if (code === 'chat_email_taken') return adx.orgs.emailTaken;
-  if (code === 'chat_email_invalid') return adx.orgs.emailInvalid;
   return code === 'chat_last_admin' ? adx.orgs.lastAdmin : adx.orgs.failed;
 };
 
@@ -102,58 +100,6 @@ function OrgDialog({ org, onClose }: { org?: ChatAdminOrg; onClose: () => void }
   );
 }
 
-/** The mail address of a member: how the others' mails tell who is who (specs/api/chat-decorations.md). */
-function AddressDialog({
-  orgId,
-  member,
-  onClose,
-}: {
-  orgId: string;
-  member: ChatAdminMember;
-  onClose: () => void;
-}) {
-  const g = adx.orgs;
-  const refresh = useRefresh();
-  const [email, setEmail] = useState(member.email ?? '');
-  const [error, setError] = useState<string | null>(null);
-  const save = useMutation({
-    mutationFn: () =>
-      api.call(route('chatAdmin.setMember'), {
-        params: { id: orgId, userId: member.userId },
-        body: { role: member.role, email: email.trim() || null },
-      }),
-    onSuccess: () => {
-      refresh();
-      onClose();
-    },
-    onError: (err) => setError(roleError(err)),
-  });
-  return (
-    <FormDialog
-      open
-      title={g.emailLabel(member.displayName ?? member.username)}
-      submitLabel={k.save}
-      pending={save.isPending}
-      canSubmit
-      error={error}
-      onClose={onClose}
-      onSubmit={() => save.mutate()}
-    >
-      <Field
-        label={g.email}
-        type="email"
-        value={email}
-        onChange={(v) => {
-          setEmail(v);
-          setError(null);
-        }}
-        hint={g.emailHint}
-        autoFocus
-      />
-    </FormDialog>
-  );
-}
-
 function AddMemberDialog({
   orgId,
   taken,
@@ -170,14 +116,13 @@ function AddMemberDialog({
   const free = all.filter((u) => !taken.has(u.id));
   const [userId, setUserId] = useState('');
   const [role, setRole] = useState<ChatAdminRole>('member');
-  const [email, setEmail] = useState('');
   const [error, setError] = useState<string | null>(null);
   const picked = userId || free[0]?.id || '';
   const add = useMutation({
     mutationFn: () =>
       api.call(route('chatAdmin.setMember'), {
         params: { id: orgId, userId: picked },
-        body: { role, ...(email.trim() ? { email: email.trim() } : {}) },
+        body: { role },
       }),
     onSuccess: () => {
       refresh();
@@ -218,7 +163,6 @@ function AddMemberDialog({
               <Select aria-label={g.role} value={role} options={roleOptions()} onChange={setRole} />
             </span>
           </Row>
-          <Field label={g.email} type="email" value={email} onChange={setEmail} hint={g.emailHint} />
         </>
       )}
     </FormDialog>
@@ -233,7 +177,6 @@ function OrgPage({ org }: { org: ChatAdminOrg }) {
   const refresh = useRefresh();
   const title = useRef<HTMLHeadingElement>(null);
   const [adding, setAdding] = useState(false);
-  const [addressOf, setAddressOf] = useState<ChatAdminMember | null>(null);
   const [renaming, setRenaming] = useState(false);
   const [deleting, setDeleting] = useState(false);
   /** The member about to become external, or to be removed with bots of theirs. */
@@ -300,7 +243,7 @@ function OrgPage({ org }: { org: ChatAdminOrg }) {
               const name = m.displayName ?? m.username;
               return (
                 <li key={m.userId}>
-                  <Row label={name} hint={m.email ? `@${m.username} · ${m.email}` : `@${m.username}`}>
+                  <Row label={name} hint={`@${m.username}`}>
                     <span className={s.pick}>
                       <Select
                         aria-label={g.roleLabel(name)}
@@ -313,9 +256,6 @@ function OrgPage({ org }: { org: ChatAdminOrg }) {
                         }}
                       />
                     </span>
-                    <TextButton aria-label={g.emailLabel(name)} onPress={() => setAddressOf(m)}>
-                      {g.email}
-                    </TextButton>
                     <TextButton
                       danger
                       aria-label={g.removeLabel(name)}
@@ -334,7 +274,6 @@ function OrgPage({ org }: { org: ChatAdminOrg }) {
           </List>
         )}
       </Group>
-      {addressOf && <AddressDialog orgId={org.id} member={addressOf} onClose={() => setAddressOf(null)} />}
       {adding && (
         <AddMemberDialog
           orgId={org.id}

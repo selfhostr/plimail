@@ -57,7 +57,7 @@ export function ProfileMenu({
   avatarClass?: string | undefined;
   /** In place of the initial (the chat photo with its status). Decorative: the name is said by the button. */
   avatar?: ReactNode;
-  /** Whose avatar it is: the decoration they wear is drawn around it. */
+  /** Whose avatar it is: the decoration they wear is drawn around it, in the Messagerie only (with the chat photo). */
   userId?: string | undefined;
   /** The colour of the avatar when it is the initial (`avatarColor` of the user). */
   color?: number | undefined;
@@ -81,7 +81,7 @@ export function ProfileMenu({
         {/* The name comes from this text, not from an aria-label: the label would have to contain the visible
             initial (axe label-content-name-mismatch). */}
         <span style={VISUALLY_HIDDEN}>{name ? `${name} ${label}` : label}</span>
-        <Frame userId={userId} size={30}>
+        <Frame userId={avatar ? userId : null} size={30}>
           {avatar ? (
             <span aria-hidden="true" className={avatarClass} data-photo="" title={name}>
               {avatar}

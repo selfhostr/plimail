@@ -194,12 +194,12 @@ for (const light of [false, true]) {
     await expectDecorationsClear(page, 2);
   });
 
-  test(`the mails: a sender wears no frame, for an address can be spoofed (${theme})`, async ({ page }) => {
+  test(`the mails: no decoration, on a sender or on the rail (${theme})`, async ({ page }) => {
     await start(page, light, 'phenix');
     await page.goto('/mail');
-    await expect(page.locator('[data-decoration="phenix"]').first()).toBeVisible({ timeout: 15_000 });
     await expect(page.locator('[data-row]').first()).toBeVisible();
-    await expect(page.locator('[data-row] [data-decoration]')).toHaveCount(0);
+    await page.waitForLoadState('networkidle');
+    await expect(page.locator('[data-decoration]')).toHaveCount(0);
     await shot(page, `mails-${theme}`);
   });
 

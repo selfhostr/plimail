@@ -100,7 +100,6 @@ import s from './ReadingPane.module.css';
 import { emptyClass, paneClass } from './ReadingPaneShell.tsx';
 import { ReadReceipt } from './Receipt.tsx';
 import { appBodyTheme, readReadingTheme, saveReadingTheme } from './readingTheme.ts';
-import { SenderFrame } from './SenderFrame.tsx';
 import { attachmentRisk, plainName, type Risk, saveFile } from './safety/attachments.ts';
 import { IconShieldCheck } from './safety/icons.tsx';
 import type { LinkInfo } from './safety/links.ts';
@@ -785,11 +784,9 @@ function ThreadMessage(
       onClick={onOpen}
       {...intent}
     >
-      <SenderFrame verified={m.sender_verified === true} email={m.from_email} size={28}>
-        <span aria-hidden="true" className={s.foldedAvatar}>
-          {initial(from)}
-        </span>
-      </SenderFrame>
+      <span aria-hidden="true" className={s.foldedAvatar}>
+        {initial(from)}
+      </span>
       <span className={s.foldedWho}>
         <span className={s.foldedFrom}>{from}</span>
         {together ? <FolderTag m={m} listFolder={props.listFolder} /> : null}

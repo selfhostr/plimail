@@ -1,6 +1,7 @@
 // Add and edit a mail account in Réglages. The logic is `useAccountForm`, shared with the first-run page.
 import { useEffect, useState } from 'react';
 import { ColorPicker } from '../../accounts/ColorPicker.tsx';
+import { plainMessage } from '../../app/plain/plain.ts';
 import { ProviderHelp } from '../../onboarding/ProviderHelp.tsx';
 import { helpProviderOf, takesAppPassword } from '../../onboarding/providerHelp.ts';
 import { Segmented, Select } from '../Controls.tsx';
@@ -10,6 +11,7 @@ import { AliasList } from './aliases.tsx';
 import { DavOfferFields, useDavOffer } from './DavOffer.tsx';
 import { codeText, encryptionText } from './errors.ts';
 import { googleStep } from './GoogleStep.tsx';
+import { jmapAddressNeeded } from './jmapAddress.ts';
 import { MicrosoftBlockedDialog, MicrosoftNewDialog } from './MicrosoftSignIn.tsx';
 import { ProviderChoice } from './ProviderChoice.tsx';
 import { BackButton, StepDialog } from './StepDialog.tsx';
@@ -99,6 +101,7 @@ function MailAccountDialog({
     redirecting,
   } = f;
   const { error, passwordError, setPasswordError, save, base, testRunning, failedTest, submit, runTest } = f;
+  const { jmapAddress } = f;
   // Adding an IMAP account starts with the address alone: the rest of the form follows the lookup.
   const addressStep = adding && step === 'address';
   const submitLabel = addressStep
@@ -282,6 +285,7 @@ function MailAccountDialog({
                   value={draft.jmapUrl}
                   onChange={(v) => set('jmapUrl', v)}
                   hint={a.form.jmapUrlHint}
+                  error={jmapAddress ? a.form.jmapUrlNeeded(jmapAddress.host, jmapAddress.url) : null}
                   autoComplete="off"
                 />
               )}
@@ -333,17 +337,30 @@ function probeLine(label: string, probe: Probe, okText?: string) {
             : a.test.ok(label)
           : a.test.failed(label, probe.code, codeText(probe.code))}
       </Status>
-      {!probe.ok && probe.error && <p className={s.hintBox}>{encryptionText(probe.error) ?? probe.error}</p>}
+      {!probe.ok && probe.error && (
+        <p className={s.hintBox}>{encryptionText(probe.error) ?? plainMessage(probe.error)}</p>
+      )}
     </li>
   );
 }
 
 function TestResult({ test }: { test: Test }) {
   if (test.state === 'jmap') {
+    const needsAddress = !test.probe.ok && jmapAddressNeeded(test.probe.error) !== null;
     return (
       <ul className={s.probes} aria-label={a.test.title}>
-        {probeLine(a.test.jmap, test.probe, a.test.jmapOk)}
-        {test.sessionUrl && <li className={s.hintBox}>{a.test.jmapSession(test.sessionUrl)}</li>}
+        {needsAddress ? (
+          <li className={s.probe}>
+            <Status tone="bad" text>
+              {a.test.jmapAddressNeeded}
+            </Status>
+          </li>
+        ) : (
+          probeLine(a.test.jmap, test.probe, a.test.jmapOk)
+        )}
+        {test.sessionUrl && !needsAddress && (
+          <li className={s.hintBox}>{a.test.jmapSession(test.sessionUrl)}</li>
+        )}
       </ul>
     );
   }

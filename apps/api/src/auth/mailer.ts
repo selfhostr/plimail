@@ -41,6 +41,10 @@ export interface SystemMailer {
   verify(): Promise<void>;
   /** Whether the system email is set up, without contacting the server. Absent: unknown, try to send. */
   configured?(): Promise<boolean>;
+  /** The last try with the system email that failed, since the server started, or null once one worked. Absent: unknown. */
+  lastFailure?(): { at: string; message: string } | null;
+  /** Forgets it: the configuration it was about has just been replaced. */
+  clearFailure?(): void;
 }
 
 /** `SMTP_DISABLED=1` (shadow run): the server contacts no SMTP server at all. */
@@ -106,6 +110,7 @@ export class SettingsMailer implements SystemMailer {
   private readonly createTransport: CreateTransport;
   private readonly resolve: Resolver | undefined;
   private readonly disabled: boolean;
+  private failure: { at: number; message: string } | null = null;
 
   constructor(
     db: Database,
@@ -243,21 +248,47 @@ export class SettingsMailer implements SystemMailer {
         this.log.warn({ err }, 'system email unusable, trying the admin account');
       }
     }
+    // Only a try with the system email says anything about it: the admin's own account (the fallback) does not.
+    const system = prepared !== null;
     if (!prepared && opts.fallbackUserId) prepared = await this.accountTransport(opts.fallbackUserId);
     if (!prepared) throw new SystemEmailNotConfigured();
     const transport = this.createTransport(prepared.options);
     try {
-      await transport.sendMail({
-        from: prepared.from,
-        to: mail.to,
-        subject: mail.subject,
-        text: mail.text,
-        html: mail.html,
-        ...(mail.messageId ? { messageId: `<${mail.messageId}>` } : {}),
-      });
+      await this.tried(system, () =>
+        transport.sendMail({
+          from: prepared.from,
+          to: mail.to,
+          subject: mail.subject,
+          text: mail.text,
+          html: mail.html,
+          ...(mail.messageId ? { messageId: `<${mail.messageId}>` } : {}),
+        }),
+      );
     } finally {
       transport.close();
     }
+  }
+
+  /** Runs a try with the system email and remembers whether it failed, for the admin page. */
+  private async tried(system: boolean, run: () => Promise<unknown>): Promise<void> {
+    try {
+      await run();
+    } catch (err) {
+      // A recipient or a message refused says nothing of the server itself.
+      const code = (err as { code?: unknown } | null)?.code;
+      if (system && code !== 'EENVELOPE' && code !== 'EMESSAGE')
+        this.failure = { at: Date.now(), message: String((err as Error)?.message ?? err).slice(0, 500) };
+      throw err;
+    }
+    if (system) this.failure = null;
+  }
+
+  lastFailure(): { at: string; message: string } | null {
+    return this.failure && { at: new Date(this.failure.at).toISOString(), message: this.failure.message };
+  }
+
+  clearFailure(): void {
+    this.failure = null;
   }
 
   async verify(): Promise<void> {
@@ -265,7 +296,7 @@ export class SettingsMailer implements SystemMailer {
     const prepared = await this.systemTransport();
     const transport = this.createTransport(prepared.options);
     try {
-      await transport.verify();
+      await this.tried(true, () => transport.verify());
     } finally {
       transport.close();
     }

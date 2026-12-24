@@ -164,6 +164,8 @@ export const a: Shape<typeof fr> = {
     protocol: 'Protokoll',
     jmapUrl: 'JMAP-Sitzungs-URL (optional)',
     jmapUrlHint: 'Leer lassen, um sie automatisch aus der Adresse zu ermitteln.',
+    jmapUrlNeeded: (host: string, url: string) =>
+      `Geben Sie die Adresse des Servers ein. Der für Ihre Adresse gefundene (${host}) gehört zu einer anderen Domain: Plimail sendet ihm ohne Ihre Zustimmung nichts. Ist es der Ihres Anbieters, geben Sie ${url} ein.`,
     jmapAuth: 'Anmeldung',
     jmapPassword: 'Benutzername und Passwort',
     jmapToken: 'API-Token',
@@ -238,6 +240,7 @@ export const a: Shape<typeof fr> = {
   test: {
     jmap: 'JMAP-Konto',
     jmapOk: 'Verbunden, der Server hat die Anmeldung akzeptiert.',
+    jmapAddressNeeded: 'JMAP-Konto: Die Serveradresse muss eingegeben werden.',
     jmapSession: (u: string) => `Sitzung gefunden: ${u}`,
     title: 'Verbindungstest',
     running: 'Verbindung wird getestet…',

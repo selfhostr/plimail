@@ -33,6 +33,11 @@ export const MessageInvitation = Invitation.extend({
   updated: z.boolean(),
   /** The start before the change, when `updated`. */
   previousStart: z.string().nullable(),
+  /** What the agenda's copy still holds when it is older than this mail; absent from an older server. */
+  agendaHas: z
+    .object({ start: z.string(), end: z.string(), location: z.string().nullable() })
+    .nullable()
+    .optional(),
   /** For a REPLY: who answered, with what. */
   replier: z.object({ name: z.string().nullable(), email: z.string(), status: z.string() }).nullable(),
 });

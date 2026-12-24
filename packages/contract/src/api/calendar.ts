@@ -220,6 +220,14 @@ export const MessageInvitation = PendingInvitation.extend({
   updated: z.boolean(),
   /** The start of the earlier revision, when `updated`. */
   previousStart: z.string().nullable(),
+  /**
+   * What the calendar's own copy still holds when it is of an older revision than this mail (it follows only when
+   * the person answers again); null when there is no copy or it is current. Absent from an older server.
+   */
+  agendaHas: z
+    .object({ start: z.string(), end: z.string(), location: z.string().nullable() })
+    .nullable()
+    .optional(),
   /** For a REPLY: who answered, with what. */
   replier: z.object({ name: z.string().nullable(), email: z.string(), status: z.string() }).nullable(),
 });

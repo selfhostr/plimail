@@ -103,7 +103,7 @@ describe('Réglages › Assistant IA', () => {
     await user.type(url, 'http://192.168.1.10:11434');
     await user.tab();
     expect((await within(main).findByRole('alert')).textContent).toBe(
-      'The address must be https and on a public host',
+      'L’adresse doit être en https et sur un hôte public.',
     );
     expect(aiSettings().baseUrl).toBeNull();
     await user.clear(url);

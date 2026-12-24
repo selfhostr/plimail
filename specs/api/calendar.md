@@ -915,6 +915,9 @@ part that reads as an iMIP `REQUEST`, `CANCEL` or `REPLY` with a UID.
 - `updated`, `previousStart`: for a `REQUEST`, `updated` is true when an earlier revision of the same UID
   is known (another mail of the user with a lower SEQUENCE, else the calendar's copy with a lower one), and
   `previousStart` is the start of that revision; otherwise `false` and `null`.
+- `agendaHas`: for a `REQUEST` that has a calendar copy (`eventId`) of a lower SEQUENCE than this mail, what that
+  copy still holds `{ start, end, location }` (the copy follows only when the person answers again; adding
+  leaves an existing copy alone); otherwise `null`. Absent from an older server.
 - `replier`: for a `REPLY` (the user organizes), the attendee who answered `{ name, email, status }`:
   the one who sent the mail, else (unverified) the first attendee not
   the user; otherwise `null`. A REPLY is only shown: nothing writes its PARTSTAT anywhere.

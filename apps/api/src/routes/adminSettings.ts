@@ -330,6 +330,7 @@ export function registerAdminSettingsRoutes(api: Api): void {
       const { cfg } = await storedSystemEmail();
       if (!cfg) return c.json({ config: null });
       return c.json({
+        lastFailure: deps.auth.mailer.lastFailure?.() ?? null,
         config: {
           host: str(cfg.host),
           port: Number(cfg.port) || 587,
@@ -392,6 +393,8 @@ export function registerAdminSettingsRoutes(api: Api): void {
         fromEmail: str(body.fromEmail).trim() || user,
       };
       await upsert('system_email_config', JSON.stringify(cfg));
+      // What failed was about the configuration just replaced.
+      deps.auth.mailer.clearFailure?.();
       const at = (s: StoredSystemEmail) => `${str(s.host)}:${Number(s.port) || 587}`;
       const moved = previous && at(previous) !== at(cfg) ? `${at(previous)} → ` : '';
       await audit(c, 'admin_system_email_update', `${moved}${at(cfg)}, ${user}`);
@@ -430,6 +433,7 @@ export function registerAdminSettingsRoutes(api: Api): void {
       const unconfirmed = unconfirmedAdmin(c);
       if (unconfirmed) return unconfirmed;
       await deps.db.deleteFrom('system_settings').where('key', '=', 'system_email_config').execute();
+      deps.auth.mailer.clearFailure?.();
       await audit(c, 'admin_system_email_delete');
       return c.json({ ok: true as const });
     },

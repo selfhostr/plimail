@@ -16,6 +16,13 @@ export const adu: Shape<typeof fr> = {
   totpSetup:
     'Questa istanza richiede l’autenticazione a due fattori: attiva prima la tua in Impostazioni, Sicurezza.',
   noPassword: 'Il tuo account non ha una password: da qui questa azione non è possibile.',
+  tooNew: {
+    password: (time: string) =>
+      `La tua password è stata cambiata meno di un'ora fa: non può ancora confermare la tua identità. Possibile dalle ${time}.`,
+    totp: (time: string) =>
+      `La tua app di autenticazione è stata aggiunta meno di un'ora fa: non può ancora confermare la tua identità. Possibile dalle ${time}.`,
+    passkey: 'Una passkey aggiunta prima funziona subito.',
+  },
   reasons: {
     auth_refused: 'Credenziali rifiutate.',
     unreachable: 'Il server non risponde.',

@@ -105,7 +105,7 @@ describe('mail accounts list', () => {
     expect(within(row).queryByText(/secure connection/)).toBeNull();
     // An older server without sync_status: the stored error, as before.
     const old = rowOf(list, second.name);
-    expect(within(old).getByText(/Invalid credentials/).textContent).toMatch(/Identifiants refusés/);
+    expect(within(old).getByText(/refusé le nom d’utilisateur/).textContent).toMatch(/Identifiants refusés/);
   });
 
   describe('address verification', () => {
@@ -363,6 +363,27 @@ describe('JMAP accounts', () => {
     expect(sent).not.toHaveProperty('auth_user');
   });
 
+  it('says at the URL field that the address of a server found by the DNS alone must be typed, and why', async () => {
+    const { user } = await open();
+    const dialog = await openJmap(user);
+    await user.type(within(dialog).getByRole('textbox', { name: 'Adresse e-mail' }), 'moi@ailleurs.test');
+    await user.type(within(dialog).getByLabelText('Mot de passe'), 'secret');
+    await user.click(within(dialog).getByRole('button', { name: 'Tester la connexion' }));
+    const result = await within(dialog).findByRole('list', { name: 'Test de connexion' });
+    expect(within(result).getByText('Compte JMAP : l’adresse du serveur est à saisir.')).toBeTruthy();
+    // Neither the code that reads « Impossible de joindre le serveur » nor the server's English.
+    expect(dialog.textContent).not.toContain('Impossible de joindre');
+    expect(dialog.textContent).not.toContain('nothing was sent to it');
+    const field = within(dialog).getByRole('textbox', { name: /URL de session JMAP/ });
+    expect(field.getAttribute('aria-invalid')).toBe('true');
+    expect(dialog.textContent).toContain(
+      'Saisissez l’adresse du serveur. Celui trouvé pour votre adresse (jmap.hosteur.test) est d’un autre domaine : Plimail ne lui envoie rien sans votre accord. Si c’est celui de votre fournisseur, saisissez https://jmap.hosteur.test/.well-known/jmap.',
+    );
+    // Typed, the warning goes away.
+    await user.type(field, 'https://jmap.hosteur.test/.well-known/jmap');
+    expect(dialog.textContent).not.toContain('Saisissez l’adresse du serveur');
+  });
+
   it('shows the server error when the account cannot be created', async () => {
     const { user } = await open();
     const dialog = await openJmap(user);
@@ -375,7 +396,7 @@ describe('JMAP accounts', () => {
     await user.type(within(dialog).getByLabelText('Mot de passe'), 'secret');
     // The test finds no session but signs in: pass it, then creation is refused.
     await user.click(within(dialog).getByRole('button', { name: 'Ajouter' }));
-    expect(await within(dialog).findByText(/JMAP: no session found/)).toBeTruthy();
+    expect(await within(dialog).findByText(/Aucun serveur JMAP trouvé à cette adresse/)).toBeTruthy();
   });
 });
 
@@ -537,7 +558,7 @@ describe('add an account', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Ajouter' }));
     expect(await within(dialog).findByText(/Réception \(IMAP\) : échec \(auth_failed\)/)).toBeTruthy();
     expect(within(dialog).getByText(/Identifiants refusés/)).toBeTruthy();
-    expect(within(dialog).getByText(/Invalid credentials/)).toBeTruthy();
+    expect(within(dialog).getByText(/refusé le nom d’utilisateur ou le mot de passe/)).toBeTruthy();
     expect(within(dialog).getByText(/Envoi \(SMTP\) : connecté/)).toBeTruthy();
     expect(calls('accounts.create')).toHaveLength(0);
 

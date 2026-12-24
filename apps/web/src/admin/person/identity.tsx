@@ -2,6 +2,7 @@
 // someone's account needs it: the action waits for the dialog, then goes on.
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useRef, useState } from 'react';
+import { formatDate } from '../../i18n/core.ts';
 import { codeOf } from '../../settings/accounts/errors.ts';
 import { Field, FormDialog, Loading } from '../../settings/kit/Kit.tsx';
 import { PasskeyConfirm } from '../../settings/security/PasskeyConfirm.tsx';
@@ -19,13 +20,15 @@ function IdentityDialog({ onDone, onCancel }: { onDone: () => void; onCancel: ()
   const kind = state.data?.reauth;
   const totp = kind === 'totp';
   const usable = totp || kind === 'password';
+  // Set less than an hour ago: it confirms nothing yet. Said before asking, with the hour, rather than after a refusal.
+  const waitUntil = usable ? state.data?.newUntil : undefined;
   return (
     <FormDialog
       open
       title={b.confirmTitle}
       submitLabel={b.confirm}
       pending={confirm.isPending}
-      canSubmit={usable && secret.trim() !== ''}
+      canSubmit={usable && !waitUntil && secret.trim() !== ''}
       error={confirm.error ? backupError(confirm.error) : null}
       onClose={onCancel}
       extraAction={kind && kind !== 'oidc' && <PasskeyConfirm onDone={onDone} />}
@@ -35,6 +38,8 @@ function IdentityDialog({ onDone, onCancel }: { onDone: () => void; onCancel: ()
     >
       {state.isPending ? (
         <Loading />
+      ) : waitUntil ? (
+        <p role="status">{tooNewText(kind === 'totp' ? 'totp' : 'password', waitUntil)}</p>
       ) : usable ? (
         <Field
           key={kind}
@@ -51,6 +56,12 @@ function IdentityDialog({ onDone, onCancel }: { onDone: () => void; onCancel: ()
       )}
     </FormDialog>
   );
+}
+
+/** « Possible à partir de 15:40 », and the means that works now: for a password or an authenticator set an hour ago. */
+export function tooNewText(kind: 'password' | 'totp', until: string): string {
+  const time = formatDate(until, { hour: '2-digit', minute: '2-digit' });
+  return `${adu.tooNew[kind](time)} ${adu.tooNew.passkey}`;
 }
 
 export type Guard = <T>(run: () => Promise<T>) => Promise<T>;

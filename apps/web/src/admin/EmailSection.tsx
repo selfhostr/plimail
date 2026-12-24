@@ -41,7 +41,19 @@ function relayText(err: unknown): string {
   return err instanceof Error && local.test(err.message) ? e.localRefused : errorText(err);
 }
 
-function SmtpForm({ config }: { config: Config | null }) {
+/** What the SMTP server said, in words: no encryption is the one that needs two ways out. Null: not a known one. */
+export function smtpReason(message: string | undefined): string | null {
+  return message && /starttls/i.test(message) ? `${e.noStarttls} ${e.noStarttlsOut}` : null;
+}
+
+function SmtpForm({
+  config,
+  failure,
+}: {
+  config: Config | null;
+  /** The last send or test with the stored settings that failed, as the server remembers it. */
+  failure: { message: string } | null;
+}) {
   const { guard, dialog } = useIdentity();
   const save = useSaveSystemEmail(guard);
   const test = useTestSystemEmail();
@@ -62,6 +74,8 @@ function SmtpForm({ config }: { config: Config | null }) {
   const portError = tried && !portOk ? e.badPort : null;
   const hasPassword = !!config?.pass;
   const c = e.removeConfirm;
+  // The state is not « Actif » while the last try with these settings failed: a test just now, or a send before.
+  const failing = !!config && !test.isSuccess && (test.isError || failure !== null);
 
   const submit = (ev: FormEvent) => {
     ev.preventDefault();
@@ -84,8 +98,8 @@ function SmtpForm({ config }: { config: Config | null }) {
     <>
       <form className={s.rows} onSubmit={submit} noValidate aria-label={e.title}>
         <Row label={x.state} hint={config ? x.inForce(config.host) : e.notConfigured}>
-          <Status tone={config ? 'ok' : 'warn'} text>
-            {config ? x.active : x.incomplete}
+          <Status tone={!config ? 'warn' : failing ? 'bad' : 'ok'} text>
+            {!config ? x.incomplete : failing ? x.failing : x.active}
           </Status>
           {config && (
             <TextButton onPress={runTest} isDisabled={test.isPending || save.isPending}>
@@ -93,14 +107,25 @@ function SmtpForm({ config }: { config: Config | null }) {
             </TextButton>
           )}
         </Row>
-        {(test.isSuccess || test.error) && (
+        {(test.isSuccess || test.error || failing) && (
           <div className={s.said}>
             {test.isSuccess ? (
               <Status tone="ok" live>
                 {e.testOk}
               </Status>
+            ) : test.error ? (
+              <ErrorText>
+                {e.testFailed(
+                  smtpReason(test.error instanceof Error ? test.error.message : undefined) ??
+                    relayText(test.error),
+                )}
+              </ErrorText>
             ) : (
-              <ErrorText>{e.testFailed(relayText(test.error))}</ErrorText>
+              <ErrorText>
+                {smtpReason(failure?.message)
+                  ? e.lastFailed(smtpReason(failure?.message) ?? '')
+                  : e.lastFailedOther}
+              </ErrorText>
             )}
           </div>
         )}
@@ -224,7 +249,11 @@ export function EmailSection({ onForbidden }: { onForbidden: () => void }) {
           )
         ) : (
           // Keyed on the stored config so a save or a removal reloads the fields from the server.
-          <SmtpForm key={mail.data.config ? 'set' : 'unset'} config={mail.data.config} />
+          <SmtpForm
+            key={mail.data.config ? 'set' : 'unset'}
+            config={mail.data.config}
+            failure={mail.data.lastFailure ?? null}
+          />
         )}
       </Group>
       <Group title={e.servers} wide>

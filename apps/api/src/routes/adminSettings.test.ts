@@ -256,6 +256,48 @@ describe('system email', () => {
     expect(await jsonOf(local)).toEqual({ error: 'Host cannot be a local address' });
   });
 
+  it('tells the admin page what the last try with it said, and forgets it when the configuration is replaced', async () => {
+    const t = await createTestDb();
+    try {
+      const deps = createTestDeps();
+      deps.db = t.db;
+      const { rows } = await t.pool.query(
+        "INSERT INTO users (username, password_hash, is_admin) VALUES ('root', 'x', true) RETURNING id",
+      );
+      deps.users.add(rows[0].id, true);
+      const { app } = createTestApp(deps);
+      const cookie = await loginCookie(deps, {
+        userId: rows[0].id,
+        username: 'root',
+        isAdmin: true,
+        backupConfirmation: { userId: rows[0].id, until: Date.now() + 60_000 },
+      });
+      const call = (method: string, body?: unknown) =>
+        app.request('/api/admin/system-email', {
+          method,
+          headers: { ...XRW, cookie },
+          body: body === undefined ? undefined : JSON.stringify(body),
+        });
+      const config = { host: 'smtp.example.com', user: 'robot', pass: 'pw' };
+      expect((await call('POST', config)).status).toBe(200);
+      expect(await jsonOf(await call('GET'))).toMatchObject({ lastFailure: null });
+      let failure: { at: string; message: string } | null = {
+        at: '2026-12-24T13:00:00.000Z',
+        message: 'Error upgrading connection with STARTTLS: 502 5.5.1 not implemented',
+      };
+      deps.auth.mailer.lastFailure = () => failure;
+      deps.auth.mailer.clearFailure = () => {
+        failure = null;
+      };
+      expect(await jsonOf(await call('GET'))).toMatchObject({ lastFailure: failure });
+      expect((await call('POST', { ...config, pass: 'pw2' })).status).toBe(200);
+      expect(failure).toBeNull();
+      expect(await jsonOf(await call('GET'))).toMatchObject({ lastFailure: null });
+    } finally {
+      await t.close();
+    }
+  });
+
   it('deletes the configuration', async () => {
     const { call } = await build();
     expect(await jsonOf(await call('DELETE', '/api/admin/system-email'))).toEqual({ ok: true });

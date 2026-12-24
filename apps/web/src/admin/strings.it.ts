@@ -171,6 +171,11 @@ export const ad: Shape<typeof fr> = {
     saved: 'Impostazioni salvate.',
     testOk: 'Connessione al server SMTP riuscita: credenziali accettate. Nessuna email inviata.',
     testFailed: (why: string) => `La verifica non è riuscita: ${why}`,
+    lastFailed: (why: string) => `L'ultimo invio non è riuscito: ${why}`,
+    lastFailedOther: 'L’ultimo invio non è riuscito. Avvia la verifica per vederne il motivo.',
+    noStarttls: 'questo server non offre la connessione cifrata (STARTTLS), quindi non viene inviato nulla.',
+    noStarttlsOut:
+      'Scegli un server che cifra (porta 587 o 465), oppure attiva più sotto «Accetta i server di posta senza cifratura» (solo per un server della tua rete).',
     notConfigured: 'Gli inviti e le reimpostazioni della password non partono.',
     remove: 'Rimuovi la configurazione',
     removeConfirm: {

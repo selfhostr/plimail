@@ -40,6 +40,7 @@ export const adx = defineStrings('admin.extra.adx', {
   setting: {
     state: 'État',
     active: 'Actif',
+    failing: 'En échec',
     incomplete: 'Incomplet',
     off: 'Inactif',
     model: 'Modèle',

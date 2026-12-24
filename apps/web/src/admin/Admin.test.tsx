@@ -265,7 +265,7 @@ describe('admin: users', () => {
     await user.type(within(d).getByLabelText("Nom d'utilisateur"), 'theo');
     await user.type(within(d).getByLabelText(/^Mot de passe/), 'un-mot-de-passe');
     await user.click(within(d).getByRole('button', { name: 'Créer' }));
-    expect(await within(d).findByText('Username already taken')).toBeTruthy();
+    expect(await within(d).findByText('Ce nom d’utilisateur est déjà pris.')).toBeTruthy();
     await user.clear(within(d).getByLabelText("Nom d'utilisateur"));
     await user.type(within(d).getByLabelText("Nom d'utilisateur"), 'Lea');
     await user.click(within(d).getByRole('button', { name: 'Créer' }));

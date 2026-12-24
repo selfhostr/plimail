@@ -54,7 +54,6 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.CompositionLocalProvider
@@ -161,6 +160,7 @@ fun InboxRoute(
         override fun closeMove() = viewModel.closeMove()
         override fun undo() = viewModel.undo()
         override fun dismissNotice() = viewModel.dismissNotice()
+        override fun topSeen() = viewModel.topSeen()
         override fun compose() = onCompose()
         override fun search() = onSearch()
     }
@@ -390,24 +390,23 @@ private fun MessageList(state: InboxUiState, actions: InboxActions) {
     LaunchedEffect(nearEnd, state.rows.size, state.endReached) {
         if (nearEnd && !state.endReached) actions.loadMore()
     }
-    // New mails above the first row: at the top, the list stays at the top and shows them; read lower, nothing moves and
-    // a pill says how many there are. Per mailbox: another one is not an arrival.
-    val arrivals = remember(state.title, state.selectedAccount) { Arrivals() }
-    var unseen by remember(state.title, state.selectedAccount) { mutableIntStateOf(0) }
-    val ids = if (state.loading) null else state.rows.map { it.id }
+    // At its top the list stays at its top, whatever comes in above (new mails, a mail given back by a refused archive);
+    // read lower, nothing moves and a pill says how many came in. The count lives in the view model: leaving the screen
+    // does not lose it, and only seeing the top clears it.
+    val firstId = state.rows.firstOrNull()?.id
+    val before = remember { arrayOfNulls<String>(1) }
+    val newMails = state.newMails
     SideEffect {
         // Before the new layout: the list still tells where it was.
-        val arrived = ids?.let(arrivals::observe) ?: 0
         val atTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
-        when (arrivalAction(arrived, atTop)) {
-            ArrivalAction.ScrollToTop -> listState.requestScrollToItem(0)
-            ArrivalAction.Announce -> unseen += arrived
-            ArrivalAction.None -> Unit
-        }
+        val changed = before[0] != null && firstId != null && firstId != before[0]
+        if (atTop && (changed || newMails > 0)) listState.requestScrollToItem(0)
+        if (atTop && newMails > 0) actions.topSeen()
+        if (firstId != null) before[0] = firstId
     }
     LaunchedEffect(listState) {
         snapshotFlow { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0 }
-            .collect { if (it) unseen = 0 }
+            .collect { if (it) actions.topSeen() }
     }
     val scope = rememberCoroutineScope()
     Box(Modifier.fillMaxSize()) {
@@ -444,8 +443,8 @@ private fun MessageList(state: InboxUiState, actions: InboxActions) {
                 }
             }
         }
-        if (unseen > 0) {
-            val text = pluralStringResource(R.plurals.mail_new_above, unseen, unseen)
+        if (newMails > 0) {
+            val text = pluralStringResource(if (state.newMailsMore) R.plurals.mail_new_above_more else R.plurals.mail_new_above, newMails, newMails)
             Box(
                 Modifier.align(Alignment.TopCenter).padding(top = 8.dp).heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(24.dp)).background(colors.primary)

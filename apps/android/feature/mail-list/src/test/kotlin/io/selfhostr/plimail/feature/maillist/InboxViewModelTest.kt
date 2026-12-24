@@ -606,6 +606,45 @@ class InboxViewModelTest {
     }
 
     @Test
+    fun `mails that arrive while the screen is away are counted until the top is seen`() = runBlocking<Unit> {
+        routes.on("GET /api/mail/messages", 200, list(today, yesterday))
+        val vm = vm()
+        vm.resumed() // the first showing
+        vm.state.await { it.rows.size == 2 }
+        assertEquals(0, vm.state.value.newMails)
+        // No screen is collecting or composed: the next read brings two mails above.
+        val a = row("33333333-0000-4000-8000-000000000003", "2026-12-04T09:00:00.000Z")
+        val b = row("44444444-0000-4000-8000-000000000004", "2026-12-04T10:00:00.000Z")
+        routes.on("GET /api/mail/messages", 200, list(b, a, today, yesterday))
+        // The answers queue: the next read still gets the first one, the one after it the new list.
+        vm.resumed()
+        kotlinx.coroutines.delay(300)
+        vm.resumed()
+        val s = vm.state.await { it.newMails == 2 }
+        assertFalse(s.newMailsMore)
+        // Only the user's seeing the top clears them.
+        vm.topSeen()
+        assertEquals(0, vm.state.await { it.newMails == 0 }.newMails)
+    }
+
+    @Test
+    fun `a whole page of unknown mails is at least that many`() = runBlocking<Unit> {
+        routes.on("GET /api/mail/messages", 200, list(today, yesterday))
+        val vm = vm()
+        vm.resumed()
+        vm.state.await { it.rows.size == 2 }
+        val a = row("33333333-0000-4000-8000-000000000003", "2026-12-04T09:00:00.000Z")
+        val b = row("44444444-0000-4000-8000-000000000004", "2026-12-04T10:00:00.000Z")
+        routes.on("GET /api/mail/messages", 200, list(b, a))
+        vm.resumed()
+        kotlinx.coroutines.delay(300)
+        vm.resumed()
+        val s = vm.state.await { it.newMails > 0 }
+        assertEquals(2, s.newMails)
+        assertTrue(s.newMailsMore)
+    }
+
+    @Test
     fun `a label's list cannot be marked read whole`() = runBlocking<Unit> {
         routes.on("GET /api/mail/messages", 200, list(today))
         repo.select(Mailbox.Label(LABEL_BILLS, "Factures"))

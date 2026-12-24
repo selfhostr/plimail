@@ -1,27 +1,35 @@
 package io.selfhostr.plimail.feature.maillist
 
 /**
- * What came in above the rows the list already knew, for one mailbox (one tracker per mailbox shown). A list that is
- * read again puts the new mails above the old first row; the list keeps its first row where it is, so they would sit
- * above the top, unseen. Rows that were known once stay known (an undone archive is not an arrival).
+ * What came in above the rows a mailbox's list already knew. A list read again puts the new mails above the old first
+ * row; the list keeps its first row where it is, so they would sit above the top, unseen. Rows that were known once
+ * stay known (an undone archive is not an arrival). The tracker of a mailbox lives in the view model, so a screen left
+ * and restored, or a rotation, does not forget what it saw.
  */
 internal class Arrivals {
     private val known = HashSet<String>()
 
-    /** The number of rows above the first row already known, among [ids] (newest first). The first reading is nothing. */
-    fun observe(ids: List<String>): Int {
+    /** What [ids] (newest first) add above the first known row. The first reading is nothing. */
+    fun observe(ids: List<String>): Arrived {
+        if (ids.isEmpty()) return Arrived.None
         val first = known.isEmpty()
-        val above = if (first) 0 else ids.indexOfFirst { it in known }.let { at -> if (at < 0) 0 else ids.subList(0, at).count { it !in known } }
+        val at = ids.indexOfFirst { it in known }
+        val arrived = when {
+            first -> Arrived.None
+            // None of these rows was seen: a whole page or more came in, and how many is not known.
+            at < 0 -> Arrived(ids.size, more = true)
+            else -> Arrived(ids.subList(0, at).count { it !in known }, more = false)
+        }
         known.addAll(ids)
-        return above
+        return arrived
     }
 }
 
-/** What to do with [arrived] new rows at the top: stay at the top showing them, or say there are new ones. */
-internal enum class ArrivalAction { None, ScrollToTop, Announce }
+/** New mails not seen yet: [count], or [count] and more when the page read was entirely new. */
+internal data class Arrived(val count: Int = 0, val more: Boolean = false) {
+    operator fun plus(other: Arrived) = Arrived(count + other.count, more || other.more)
 
-internal fun arrivalAction(arrived: Int, atTop: Boolean): ArrivalAction = when {
-    arrived <= 0 -> ArrivalAction.None
-    atTop -> ArrivalAction.ScrollToTop
-    else -> ArrivalAction.Announce
+    companion object {
+        val None = Arrived()
+    }
 }

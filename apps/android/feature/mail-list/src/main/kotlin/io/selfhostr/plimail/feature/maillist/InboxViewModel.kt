@@ -149,6 +149,9 @@ data class InboxUiState(
     val labelPicker: List<List<String>>? = null,
     /** The folder shown is a junk folder: the selection bar offers « Pas un spam » instead of « Indésirable ». */
     val inJunk: Boolean = false,
+    /** Mails that came in above the list since its top was last seen (see [Arrivals]); [newMailsMore]: at least that many. */
+    val newMails: Int = 0,
+    val newMailsMore: Boolean = false,
 ) {
     val selecting: Boolean get() = selectionMode || selection.isNotEmpty()
 
@@ -199,6 +202,9 @@ interface InboxActions {
     fun closeLabels() {}
     fun undo() {}
     fun dismissNotice() {}
+
+    /** The top of the list is on screen: what came in above it is seen. */
+    fun topSeen() {}
     fun compose() {}
     fun search() {}
 }
@@ -214,6 +220,8 @@ private data class Local(
     val stale: Boolean = false,
     val confirmMarkAll: Boolean = false,
     val moving: Boolean = false,
+    /** New mails not seen yet, by mailbox: kept here so that leaving the screen does not lose them. */
+    val arrived: Map<Mailbox, Arrived> = emptyMap(),
 )
 
 private data class Meta(
@@ -271,10 +279,28 @@ class InboxViewModel @Inject constructor(
             allLabels = labels.map { it.toOption() },
             labelPicker = if (l.labelPicker) rows.filter { it.id in l.selection.orEmpty() }.map { it.labelIds } else null,
             inJunk = (mailbox as? Mailbox.Folder)?.let { f -> folders[f.accountId]?.find { it.path == f.path }?.kind() == FolderKind.Junk } == true,
+            newMails = l.arrived[mailbox]?.count ?: 0,
+            newMailsMore = l.arrived[mailbox]?.more ?: false,
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, InboxUiState())
 
+    private val trackers = HashMap<Mailbox, Arrivals>()
+
+    /** The top of the list was seen: what came in above it is not new any more. */
+    fun topSeen() {
+        val mailbox = repo.current.value
+        local.update { if (mailbox in it.arrived) it.copy(arrived = it.arrived - mailbox) else it }
+    }
+
     init {
+        // What each list read adds above its first known row, kept apart from the screen (it may be away meanwhile).
+        viewModelScope.launch {
+            combine(repo.current, repo.pages) { mailbox, pages -> mailbox to pages[mailbox]?.rows?.map { it.id } }.collect { (mailbox, ids) ->
+                if (ids == null) return@collect
+                val arrived = trackers.getOrPut(mailbox) { Arrivals() }.observe(ids)
+                if (arrived.count > 0) local.update { it.copy(arrived = it.arrived + (mailbox to ((it.arrived[mailbox] ?: Arrived.None) + arrived))) }
+            }
+        }
         viewModelScope.launch {
             repo.current.collectLatest { mailbox ->
                 local.update { it.copy(selection = null, moving = false, confirmMarkAll = false, loading = true) }
@@ -289,6 +315,9 @@ class InboxViewModel @Inject constructor(
         // « Regrouper les mails par conversation » changed in Réglages: the list is read again in the other kind.
         viewModelScope.launch {
             repo.grouped.drop(1).collect {
+                // Rows of the other kind have other ids: nothing of before is known.
+                trackers.clear()
+                local.update { it.copy(arrived = emptyMap()) }
                 val mailbox = repo.current.value
                 repo.keepOnlyPage(mailbox)
                 local.update { it.copy(selection = null) }

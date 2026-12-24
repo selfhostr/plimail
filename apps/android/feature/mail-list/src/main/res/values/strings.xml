@@ -10,6 +10,11 @@
         <item quantity="many">%d nouveaux messages</item>
         <item quantity="other">%d nouveaux messages</item>
     </plurals>
+    <plurals name="mail_new_above_more">
+        <item quantity="one">%d nouveau message ou plus</item>
+        <item quantity="many">%d nouveaux messages ou plus</item>
+        <item quantity="other">%d nouveaux messages ou plus</item>
+    </plurals>
     <string name="mail_sync">Synchroniser</string>
     <string name="mail_search_prompt">Rechercher dans les mails</string>
     <string name="mail_yesterday">Hier</string>

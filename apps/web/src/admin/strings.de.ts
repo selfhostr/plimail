@@ -77,7 +77,7 @@ export const ad: Shape<typeof fr> = {
     }),
     logout: (name: string) => ({
       title: `${name} abmelden?`,
-      body: 'Alle Sitzungen auf allen Geräten werden beendet. Eine erneute Anmeldung ist nötig.',
+      body: 'Alle Sitzungen auf allen Geräten werden beendet. Passkeys und API-Token werden entfernt. Eine erneute Anmeldung mit dem Passwort ist nötig.',
       action: 'Abmelden',
     }),
     remove: (name: string) => ({
@@ -156,6 +156,7 @@ export const ad: Shape<typeof fr> = {
     user: 'Benutzername',
     pass: 'Passwort',
     passStored: 'Gespeichert',
+    passAgain: 'Geben Sie das Passwort erneut ein: Server, Port oder Benutzer haben sich geändert.',
     fromName: 'Name des Absenders',
     fromEmail: 'Adresse des Absenders',
     fromEmailHint: 'Standardmässig der Benutzername.',
@@ -260,10 +261,14 @@ export const ad: Shape<typeof fr> = {
         'Einige Werte lassen sich mit dem Schlüssel dieser Instanz nicht entschlüsseln: Sie wurden ausgelassen.',
       passkeys_excluded: 'Passkeys werden nie gesichert: Alle müssen neue registrieren.',
       signed_out: 'Sie werden nach der Wiederherstellung abgemeldet.',
+      chat_deleted:
+        'Backups enthalten den Chat nicht: Der Chat dieser Instanz wird mit allen Nachrichten gelöscht.',
       other_version: 'Dieses Backup stammt aus einer anderen Version von Plimail.',
     },
     errors: {
       reauth_required: 'Bestätigen Sie zuerst Ihre Identität.',
+      means_too_new:
+        'Dies wurde vor weniger als einer Stunde geändert und kann Ihre Identität noch nicht bestätigen. Verwenden Sie einen älteren Passkey oder versuchen Sie es später.',
       job_running:
         'Ein Backup oder eine Wiederherstellung läuft bereits. Versuchen Sie es nach Abschluss erneut.',
       weak_passphrase: 'Die Passphrase ist zu kurz: mindestens 12 Zeichen.',

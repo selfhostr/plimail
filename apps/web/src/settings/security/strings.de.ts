@@ -15,6 +15,12 @@ export const sec: Shape<typeof fr> = {
     mismatch: 'Die beiden Passwörter stimmen nicht überein.',
     submit: 'Passwort ändern',
     done: 'Passwort geändert.',
+    passkeysTitle: 'Auch die Passkeys entfernen?',
+    passkeysBody:
+      'Passwort geändert. Diese Passkeys öffnen das Konto weiterhin, ohne Passwort. Behalten, wenn alle bekannt sind; andernfalls entfernen.',
+    passkeysRemove: 'Alle Passkeys entfernen',
+    passkeysError:
+      'Nicht alle Passkeys konnten entfernt werden. Erneut versuchen oder einzeln in der Liste entfernen.',
     errors: {
       wrong_password: 'Das aktuelle Passwort ist falsch.',
       password_changed:
@@ -76,6 +82,10 @@ export const sec: Shape<typeof fr> = {
   },
   passkeys: {
     title: 'Passkeys',
+    confirm: 'Passkey verwenden',
+    confirmFailed: 'Dieser Passkey wurde nicht akzeptiert.',
+    tooNew:
+      'Dies wurde vor weniger als einer Stunde geändert und kann Ihre Identität noch nicht bestätigen. Verwenden Sie einen älteren Passkey oder versuchen Sie es später.',
     add: 'Hinzufügen',
     listLabel: 'Passkeys',
     menu: (name: string) => name,
@@ -167,6 +177,7 @@ export const sec: Shape<typeof fr> = {
       totp_fail: '6-stelliger Code abgelehnt',
       password_changed: 'Passwort geändert',
       password_change_fail: 'Passwortänderung abgelehnt',
+      totp_enabled: 'Zwei-Faktor-Authentifizierung aktiviert',
       passkey_added: 'Passkey hinzugefügt',
       passkey_removed: 'Passkey entfernt',
       session_revoked: 'Sitzung abgemeldet',
@@ -252,6 +263,8 @@ export const sec: Shape<typeof fr> = {
       wrong_code: 'Dieser Code stimmt nicht.',
       limit: 'Sie haben die Höchstzahl an Token erreicht. Widerrufen Sie eines.',
       tokens_off: 'Token wurden auf diesem Server deaktiviert.',
+      means_too_new:
+        'Dies wurde vor weniger als einer Stunde geändert und kann Ihre Identität noch nicht bestätigen. Verwenden Sie einen älteren Passkey oder versuchen Sie es später.',
       sign_in_changed: 'Ihre Anmeldeeinstellungen haben sich inzwischen geändert. Versuchen Sie es erneut.',
       rate_limited: 'Zu viele Versuche. Versuchen Sie es später erneut.',
       other: 'Das Token konnte nicht erstellt werden. Versuchen Sie es gleich noch einmal.',

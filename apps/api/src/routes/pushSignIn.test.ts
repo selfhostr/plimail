@@ -56,7 +56,17 @@ async function world() {
     ])
   )[0].id;
   const thiefId = `thief-${ann}`;
-  const signedIn = (userId: string, id: string) => loginCookie(deps, { userId, reauthAt: Date.now() }, id);
+  const signedIn = (userId: string, id: string) =>
+    loginCookie(
+      deps,
+      {
+        userId,
+        reauthAt: Date.now(),
+        // « Confirm it is you », which an administrator's change of a password asks.
+        backupConfirmation: { userId, until: Date.now() + 60_000 },
+      },
+      id,
+    );
   const thief = await signedIn(ann, thiefId);
   const own = await signedIn(ann, `own-${ann}`);
   const call = async (auth: string, method: string, path: string, body?: unknown) => {

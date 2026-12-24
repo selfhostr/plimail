@@ -10,6 +10,7 @@ import {
 } from '@tanstack/react-query';
 import { api } from '../app/api.ts';
 import { k } from '../settings/kit/strings.ts';
+import type { Guard } from './person/identity.tsx';
 import {
   type AdminUserX,
   createInviteRoute,
@@ -21,6 +22,7 @@ import {
   updateSettingsRoute,
   updateUserRoute,
 } from './proposedRoutes.ts';
+import { ad } from './strings.ts';
 
 const PAGE = 100;
 
@@ -33,6 +35,9 @@ export const isMissing = (err: unknown) => err instanceof ApiError && err.status
  */
 export function errorText(err: unknown, newRoute = false): string {
   if (newRoute && isMissing(err)) return k.unavailable;
+  if (err instanceof ApiError && err.code === 'reauth_required')
+    return ad.backup.errors.reauth_required as string;
+  if (err instanceof ApiError && err.code === 'password_required') return ad.email.passAgain;
   if (err instanceof ApiError && !err.message.startsWith('HTTP')) return err.message;
   return k.saveError;
 }
@@ -163,8 +168,8 @@ export type UserAction =
   | { kind: 'password'; user: AdminUserX; password: string };
 
 /** Runs one action on a user. `logout` answers how many sessions it closed. */
-export function useUserAction() {
-  return useUserMutation(async (a: UserAction): Promise<number | undefined> => {
+export function useUserAction(guard: Guard) {
+  const run = async (a: UserAction): Promise<number | undefined> => {
     const params = { id: a.user.id };
     switch (a.kind) {
       case 'adminOn':
@@ -187,12 +192,13 @@ export function useUserAction() {
         await api.call(route('admin.setUserPassword'), { params, body: { password: a.password } });
         return;
     }
-  });
+  };
+  return useUserMutation((a: UserAction) => guard(() => run(a)));
 }
 
-export function useCreateUser() {
+export function useCreateUser(guard: Guard) {
   return useUserMutation((body: { username: string; password: string; isAdmin: boolean }) =>
-    api.call(createUserRoute, { body }),
+    guard(() => api.call(createUserRoute, { body })),
   );
 }
 
@@ -231,21 +237,23 @@ export type SystemEmailForm = {
   fromEmail: string;
 };
 
-export function useSaveSystemEmail() {
+export function useSaveSystemEmail(guard: Guard) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (f: SystemEmailForm) =>
-      api.call(route('admin.saveSystemEmail'), {
-        body: {
-          host: f.host,
-          port: f.port,
-          user: f.user,
-          fromName: f.fromName,
-          fromEmail: f.fromEmail,
-          // Empty keeps the stored password.
-          ...(f.pass ? { pass: f.pass } : {}),
-        },
-      }),
+      guard(() =>
+        api.call(route('admin.saveSystemEmail'), {
+          body: {
+            host: f.host,
+            port: f.port,
+            user: f.user,
+            fromName: f.fromName,
+            fromEmail: f.fromEmail,
+            // Empty keeps the stored password, for the same server, port and user.
+            ...(f.pass ? { pass: f.pass } : {}),
+          },
+        }),
+      ),
     onSettled: () => qc.invalidateQueries({ queryKey: ['admin.getSystemEmail'] }),
   });
 }

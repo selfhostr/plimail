@@ -15,6 +15,12 @@ export const sec: Shape<typeof fr> = {
     mismatch: 'Le due password non corrispondono.',
     submit: 'Cambia password',
     done: 'Password modificata.',
+    passkeysTitle: 'Rimuovere anche le passkey?',
+    passkeysBody:
+      'Password modificata. Queste passkey aprono ancora il tuo account, senza la password. Tienile se le riconosci tutte; altrimenti rimuovile.',
+    passkeysRemove: 'Rimuovi tutte le passkey',
+    passkeysError:
+      "Impossibile rimuovere tutte le passkey. Riprova, oppure rimuovile una per una nell'elenco.",
     errors: {
       wrong_password: 'La password attuale è errata.',
       password_changed: 'La password è cambiata nel frattempo. Ricomincia con la password aggiornata.',
@@ -74,6 +80,10 @@ export const sec: Shape<typeof fr> = {
   },
   passkeys: {
     title: 'Passkey',
+    confirm: 'Usa una passkey',
+    confirmFailed: 'Questa passkey non è stata accettata.',
+    tooNew:
+      'È stato cambiato meno di un’ora fa: non può ancora confermare la sua identità. Usi una passkey più vecchia o riprovi più tardi.',
     add: 'Aggiungi',
     listLabel: 'Passkey',
     menu: (name: string) => name,
@@ -165,6 +175,7 @@ export const sec: Shape<typeof fr> = {
       totp_fail: 'Codice a 6 cifre rifiutato',
       password_changed: 'Password modificata',
       password_change_fail: 'Modifica della password rifiutata',
+      totp_enabled: 'Autenticazione a due fattori attivata',
       passkey_added: 'Passkey aggiunta',
       passkey_removed: 'Passkey rimossa',
       session_revoked: 'Sessione disconnessa',
@@ -248,6 +259,8 @@ export const sec: Shape<typeof fr> = {
       wrong_code: 'Questo codice non è corretto.',
       limit: 'Hai raggiunto il numero massimo di token. Revocane uno.',
       tokens_off: 'I token sono stati disattivati su questo server.',
+      means_too_new:
+        'È stato cambiato meno di un’ora fa: non può ancora confermare la sua identità. Usi una passkey più vecchia o riprovi più tardi.',
       sign_in_changed: 'Le impostazioni di accesso sono cambiate nel frattempo. Riprova.',
       rate_limited: 'Troppi tentativi. Riprova più tardi.',
       other: 'Impossibile creare il token. Riprova tra un attimo.',

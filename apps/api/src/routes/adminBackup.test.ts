@@ -38,7 +38,7 @@ function instance(t: TestDb, key: string): Instance {
 }
 
 async function wipe(t: TestDb) {
-  await sql`TRUNCATE users, oidc_providers, system_settings, instance_keys, auth_events, sessions CASCADE`.execute(
+  await sql`TRUNCATE users, oidc_providers, system_settings, instance_keys, auth_events, sessions, chat_orgs CASCADE`.execute(
     t.db,
   );
 }
@@ -345,6 +345,36 @@ describe('admin backup round trip', () => {
       .at(-1);
     expect(last).toMatchObject({ ok: true, alreadyRestored: true, rows: 0 });
     expect(await logical(b, KEY_B)).toEqual(lb);
+  });
+
+  it('deletes the team chat of the instance it replaces, and says so first', async () => {
+    const A = instance(a, KEY_A);
+    const file = await backupOf(await confirmed(A, await addUser(a, 'rox', true), 'rox'));
+    const B = instance(b, KEY_B);
+    const old = await addUser(b, 'rox', true);
+    const q = (text: string, values: unknown[] = []) => b.pool.query(text, values);
+    const [org, conv] = [randomUUID(), randomUUID()];
+    await q(`INSERT INTO chat_orgs (id, name) VALUES ($1, 'Previous')`, [org]);
+    await q(`INSERT INTO chat_org_members (org_id, user_id, role) VALUES ($1, $2, 'admin')`, [org, old]);
+    await q(`INSERT INTO chat_conversations (id, org_id, kind, name) VALUES ($1, $2, 'team', 'board')`, [
+      conv,
+      org,
+    ]);
+    await q(
+      `INSERT INTO chat_messages (org_id, conversation_id, author_id, author_name, body) VALUES ($1, $2, $3, 'rox', 'hi')`,
+      [org, conv, old],
+    );
+    await q(`INSERT INTO chat_bots (org_id, name, prefix, token_hash) VALUES ($1, 'bot', '!', 'h')`, [org]);
+
+    const br = await confirmed(B, old, 'rox');
+    const plan = await jsonOf(await restore(br, file, 'dryRun=1'));
+    expect(plan.warnings.map((w: { code: string }) => w.code)).toContain('chat_deleted');
+    expect((await q('SELECT 1 FROM chat_messages')).rows).toHaveLength(1);
+    await (await restore(br, file, `planHash=${plan.planHash}`)).text();
+    for (const table of ['chat_orgs', 'chat_conversations', 'chat_messages', 'chat_bots'])
+      expect((await q(`SELECT 1 FROM ${table}`)).rows, table).toHaveLength(0);
+    const after = await jsonOf(await restore(br, file, 'dryRun=1'));
+    expect(after.warnings.map((w: { code: string }) => w.code)).not.toContain('chat_deleted');
   });
 
   it('without secrets: no password leaves, accounts ask for theirs again', async () => {

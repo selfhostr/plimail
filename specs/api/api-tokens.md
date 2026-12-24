@@ -138,6 +138,8 @@ In this order:
      15 minutes per user. Wrong or missing: `400 { error, code: "wrong_code", reauth: "totp" }`; a wrong one is
      logged as `totp_fail`.
    - `totpSetup`: `403 { error, code: "totp_setup_required", reauth }`.
+   - `totp` or `password` set less than one hour ago ([admin.backupReauth](admin.md#adminbackupreauth)):
+     `403 { error, code: "means_too_new", reauth }`.
    - `oidc`: `403 { error, code: "sso_only", reauth }` (single sign-on cannot confirm a token in this version).
    - Over a limit: `429 { error, code: "rate_limited", reauth }` with `Retry-After`.
 5. Stored under the user row's lock: the row must still hold the password hash and two-factor state the

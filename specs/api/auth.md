@@ -124,14 +124,30 @@ The old backend kept them in Redis; the new one keeps them in memory or in Postg
 | Name               | Key                              | Limit                                                                   | Used by                                                                                                                                      |
 | ------------------ | -------------------------------- | ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | sign-in budget     | client address (IPv6 on its /64) | `auth_max_attempts` (default 10) per `auth_window_minutes` (default 15) | register, login, 2FA challenge and email code routes, forgot and reset password, passkey sign-in verify, password confirmations for passkeys |
-| login per account  | username + address               | 10 per 15 min                                                           | login, change password, recovery email change with a password, passkey sign-in, account deletion                                             |
-| login per account  | username                         | 30 per hour                                                             | same                                                                                                                                         |
+| login per account  | username + address               | 10 per 15 min                                                           | login, device login, CardDAV                                                                                                                 |
+| login per account  | username                         | 30 per hour, then slowed down (below)                                   | same                                                                                                                                         |
+| password again     | user id + session                | 10 per 15 min and 30 per hour                                           | change password, recovery email change, account deletion, QR pairing, recovery codes, API tokens, backup confirmation, PGP password check    |
 | second factor      | pending user id                  | 5 per 15 min                                                            | 2FA challenge (TOTP and recovery codes alike), verify email code, enrollment enable, account deletion                                        |
 | email code sending | pending user id                  | 3 per 5 min                                                             | send email code                                                                                                                              |
 | passkey options    | client address                   | 60 per 15 min                                                           | passkey sign-in options                                                                                                                      |
 | TOTP settings      | user id                          | 5 per 15 min, in memory                                                 | `/api/totp/enable`, `/api/totp/disable`, `POST /api/totp/recovery-codes` (new)                                                               |
 | TOTP setup         | user id                          | 10 per 15 min, in memory                                                | `/api/totp/setup` (new)                                                                                                                      |
-| unlock failures    | user id                          | 5 failures per 15 min                                                   | unlock                                                                                                                                       |
+| lock PIN, unlock   | user id + session                | 5 per 15 min and 15 per day, a right PIN clears them                    | unlock (the last one signs out)                                                                                                              |
+| lock PIN, asked    | user id + session                | same                                                                    | set and remove the lock PIN, QR sign-in approval                                                                                             |
+
+**Someone who only knows a username** must neither lock its owner out nor be let guess. When a limit of the
+login per account is reached (web, device login and CardDAV alike, `signInAttempt`):
+
+- a browser the account trusts (`mf_td`) has a budget of its own, 10 per 15 min, also when the limit of its
+  address is reached; at `auth.login` it has its own sign-in budget too;
+- an address with a completed sign-in of the account in the last 30 days (IPv6 by its /64; a browser signed in by QR
+  does not count) goes on when only the
+  30 per hour are reached;
+- any other place waits for its turn: one try a minute for all of them together, three per 15 min for one address.
+  `Retry-After` is then 60 s at most, unless the address has used its three.
+
+A passkey sign-in has no limit per account: a signature cannot be guessed. What a signed-in person types again
+(password, PIN) is counted per session, before it is compared, so one session never uses up the tries of another.
 
 The **client address** is Express's `req.ip` with `trust proxy` set to `TRUST_PROXY_HOPS` (default 1,
 `0` for none, anything but a whole number stops the server): the socket address, then the
@@ -166,7 +182,8 @@ fails the request). Rows older than 90 days are deleted every hour. Event types 
 `login_success`, `login_fail`, `totp_success`, `totp_fail`, `password_changed`,
 `password_change_fail`, `passkey_added`, `passkey_removed`, `identity_unlinked`.
 (Source: `backend/src/services/authEvents.js`)
-New: `recovery_codes_generated`, `recovery_code_used`, `recovery_code_fail` (see
+New: `totp_enabled` (written in the transaction that turns the authenticator on: its age decides whether it
+confirms, [admin.backupReauth](admin.md#adminbackupreauth)), `recovery_codes_generated`, `recovery_code_used`, `recovery_code_fail` (see
 [totp.recoveryCodes](#totprecoverycodes)). New: `account_deletion_scheduled`,
 `account_deletion_cancelled`, `account_deletion_fail`, `account_deleted` (see
 [Account deletion](#account-deletion)).
@@ -552,10 +569,8 @@ Body: `{ username: string, password: string }`. Either missing or not a string:
 Order:
 
 1. `internal_auth_disabled = 'true'`: `403 "Password login is disabled. Please sign in with your SSO provider."`.
-2. Login per account limit (counted for any username, existing or not): `429`. When only the account-wide
-   limit (30 per hour) is reached, a sign-in from a browser the account trusts (`mf_td`) or from an address with a
-   completed sign-in of that account in the last 30 days goes on (new backend): someone who knows only the
-   username cannot lock the owner out. The 10 per 15 min of that address still apply.
+2. Login per account limit (counted for any username, existing or not): `429`, but for known places
+   ([Rate limits](#rate-limits)).
 3. Look up `username` lower-cased and trimmed. Unknown user: compare against a dummy bcrypt hash to
    equalize timing, log `login_fail`, `401 "Invalid credentials"`.
 4. User without password: dummy compare, `login_fail`, `401 "Invalid credentials"`. The old backend
@@ -698,6 +713,9 @@ Body: `{ code: string }`.
 - `429 "Too many attempts. Please log in again."`.
 - Wrong code: `400 "Invalid code, check your device clock and try again."` (the old message separated
   the two parts with a long dash; the frontend only displays it, so the wording may follow our style).
+- New, under a lock on the user, as [the device enrollment](#authdeviceenrollmentenable): the password changed since
+  the first step: `400 "Session expired. Please log in again."`; two-factor turned on meanwhile:
+  `400 "Two-factor authentication is already on. Please log in again."`. Nothing is written.
 
 Success: store the encrypted secret, `totp_enabled = true`, regenerate the session, full sign-in,
 `totp_success`, `200 { "user": AuthUser, "recoveryCodes": string[] }` with `totpEnabled: true`. New:
@@ -1015,7 +1033,8 @@ Source: new.
 `POST /api/auth/lock`. Auth: session. No body.
 
 Sets `locked = true`, drops `reauthAt` (whoever unlocks types the PIN, which is not a sign-in: a sensitive
-change after the unlock asks for the password, or the PIN, again), saves the session, then closes the sockets
+change after the unlock asks for the password, or the PIN, again) and the
+[confirmation](admin.md#adminbackupreauth), saves the session, then closes the sockets
 of this session with reason `Locked`.
 New: with a [device token](#device-tokens), `403 { "error": "The screen lock is for browser sessions",
 "code": "device_session" }` (a device session is never stored, so it could not stay locked).
@@ -1036,10 +1055,11 @@ Body: `{ pin: string }`.
 - Wrong PIN: `401 "Incorrect PIN"`. The 5th failure within 15 minutes destroys the session and answers
   `401 { "error": "Too many attempts", "signedOut": true }`; the frontend reads `signedOut` and goes
   to the login page.
-- Right PIN: clear the failure counter, `locked = false`, `200 { "ok": true }`. This is the only
+- The PIN is counted before it is compared; one beyond the limit is not compared and signs out as well.
+- Right PIN: clear the counter, `locked = false`, `200 { "ok": true }`. This is the only
   write that may clear a stored lock (see [Storage in Postgres](#storage-in-postgres)).
 
-Only failures are counted, so a right PIN is never throttled.
+The counter is of this session: the mistakes made on another device do not count here.
 
 Source: `backend/src/routes/auth.js:662-689`, `frontend/src/utils/api.js:302-322`
 
@@ -1050,7 +1070,8 @@ Source: `backend/src/routes/auth.js:662-689`, `frontend/src/utils/api.js:302-322
 Body: `{ pin: string, currentPin?: string }`. `pin` must be 4 to 6 digits
 (`400 "PIN must be 4 to 6 digits"`). When a PIN exists:
 
-- `currentPin` given (not empty): it must match (`403 "Current PIN is incorrect"`).
+- `currentPin` given (not empty): it must match (`403 "Current PIN is incorrect"`). Limit reached (5 per 15 min, 15 per
+  day, per session), right or not: `429 { error, "code": "rate_limited" }` with `Retry-After`.
 - `currentPin` missing or empty (new, the forgotten PIN): allowed only when the session completed a sign-in
   (password, and the second factor when on; a passkey) or checked the password in the last 10 minutes
   (`reauthAt`, as `requireReauth`). A PIN unlock does not count ([auth.lock](#authlock) drops `reauthAt`), nor
@@ -1067,7 +1088,7 @@ Source: `backend/src/routes/auth.js:691-707`
 `DELETE /api/auth/lock-pin`. Auth: session.
 
 Body: `{ currentPin?: string }`. No PIN set: `200 { "ok": true }` without checking. Otherwise `currentPin`
-is checked as in [auth.setLockPin](#authsetlockpin): wrong, `403 "Current PIN is incorrect"`; missing outside
+is checked as in [auth.setLockPin](#authsetlockpin): limit reached, `429`; wrong, `403 "Current PIN is incorrect"`; missing outside
 the 10 minutes after a sign-in, `403 { "code": "reauth_required" }`. Else clears it, `200 { "ok": true }`.
 
 Source: `backend/src/routes/auth.js:709-720`
@@ -1347,9 +1368,8 @@ lower-cased; empty or null clears it. Not like `a@b.c`: `400 "Invalid email addr
 New, re-authentication (security audit, finding 4; the old backend took no proof). Any value other
 than the active address (a new one, or removal) needs one of:
 
-- a completed sign-in, or a current password checked by this route or `auth.changePassword`, less
-  than 10 minutes ago in this session (`reauthAt`): this is what lets the unchanged frontend, which
-  sends only `{ email }`, still save right after signing in;
+- a [confirmation](#passkeysconfirmverify) of the last five minutes in this session. A recent sign-in no longer
+  stands in for it: whoever receives the reset links can set the password that confirms everything else;
 - `currentPassword`, checked as [auth.changePassword](#authchangepassword) checks it, with the same
   answers: over 1024 characters or not a string `400 "currentPassword is required"`, account without
   password `400 { error, code: "no_password" }`, login per account limit
@@ -1447,6 +1467,7 @@ Body: `{ currentPassword: string, newPassword: string, pgpKeys?: array }`.
   device an intruder had marked kept skipping the second factor) and API tokens (the old backend kept
   them too, so a token an intruder had made outlived the change; a token cannot call this route) and bump the
   [session epoch](#session-epoch); this session takes the new epoch.
+  The passkeys stay, since the person knew the password: the web then lists them and offers to remove them all.
 - After commit: end every **other** session of the user and their sockets; `password_changed` event.
 
 `200 { "ok": true }`.
@@ -1496,8 +1517,9 @@ Body: `{ token: string, password: string }`.
 - In one transaction: delete the reset token row matching the trimmed token's SHA-256 with
   `expires_at > NOW()` (`DELETE ... RETURNING`, so two concurrent resets cannot both pass); none:
   `400 "Invalid or expired reset link"`. Set the new hash, delete all trusted devices, linked
-  identities (V1.1, while password sign-in is on) and API tokens of the user.
-- After commit: end **every** session of the user and all their sockets.
+  identities (V1.1, while password sign-in is on), API tokens and passkeys of the user.
+- After commit: end **every** session of the user and all their sockets; `passkey_removed` when there was one; a mail
+  to the recovery address says that every way in was ended.
 - Unexpected failure: `500 "Failed to reset password"`.
 
 `200 { "ok": true }`. The user is not signed in by this; the frontend shows the login form.
@@ -1671,18 +1693,27 @@ device.", "code": "device_session" }`, checked first (also on [totp.enable](#tot
 New: at most 10 per 15 minutes per user (in memory; each call rewrites the session, the old backend
 had no limit): `429 "Too many attempts. Try again later."` with `Retry-After`.
 
+New: while two-factor is on, `409 { "error": "Two-factor authentication is already on. Turn it off first to use
+another authenticator.", "code": "totp_on" }`, here and on [totp.enable](#totpenable). An authenticator is replaced by
+turning it off first ([totp.disable](#totpdisable): the password and a code, or a recovery code).
+
 Source: `backend/src/routes/totp.js:38-52`
 
 ## totp.enable
 
 `POST /api/totp/enable`. Auth: session. Rate limit: TOTP settings (`429 "Too many attempts. Try again later."`).
 
-Body: `{ code: string }`.
+Body: `{ code: string, password?: string }`.
 
 - With a device token: `400 ... "code": "device_session"`, first, as [totp.setup](#totpsetup).
 - `400 "Code required"`; no pending secret: `400 "No pending setup found. Start over."`;
   expired: `400 "Setup session expired. Start over."`.
 - Wrong code: `400 "Invalid code, check your device clock and try again."`.
+- Two-factor already on: `409 totp_on`, checked again under a lock on the user when it is stored.
+- `password`, the current one, checked as [auth.changePassword](#authchangepassword) checks it (same answers). It may be
+  left out after a [confirmation](#passkeysconfirmverify) of the last five minutes in this session. Neither:
+  `403 { error, code: "reauth_required" }`. A recent sign-in does not stand in for it: the codes of this authenticator
+  confirm sensitive actions afterwards.
 
 Stores the encrypted secret, `totp_enabled = true`, clears the pending secret. New: replaces the user's
 [recovery codes](#totprecoverycodes) in the same transaction (an earlier set belongs to an earlier secret
@@ -1831,7 +1862,7 @@ Source: `backend/src/routes/passkeys.js:103-113`
 
 ## passkeys.loginVerify
 
-`POST /api/passkeys/login/verify`. Auth: none. Rate limits: sign-in budget, then login per account.
+`POST /api/passkeys/login/verify`. Auth: none. Rate limit: sign-in budget.
 
 Body: `{ response: AuthenticationResponseJSON }`.
 
@@ -1853,6 +1884,32 @@ No second factor is asked, even when `mfa_enforcement` is `required`.
 `200 { "user": AuthUser }`.
 
 Source: `backend/src/routes/passkeys.js:115-184`
+
+## passkeys.confirmOptions
+
+`POST /api/passkeys/confirm/options`. Auth: session. No body. New: « confirm it is you » with a passkey, in place of
+the password or the two-factor code.
+
+- With a device token: `400 device_session`. Unavailable: `409` as [passkeys.loginOptions](#passkeysloginoptions).
+  Password sign-in disabled: `403` as above. No passkey: `409 { error, code: "noPasskey" }`; none older than one
+  hour: `409 means_too_new`.
+- At most as many per user as the sign-in options per address: `429`.
+
+`200 { "options": PublicKeyCredentialRequestOptionsJSON }`: only the user's own passkeys, user verification required.
+The challenge is kept in the session for 5 minutes, for this user and this purpose.
+
+## passkeys.confirmVerify
+
+`POST /api/passkeys/confirm/verify`. Auth: session. Rate limit: sign-in budget. Body:
+`{ response: AuthenticationResponseJSON }`.
+
+Checked as [passkeys.loginVerify](#passkeysloginverify) (single-use challenge, user verification, counter), with a
+passkey of the signed-in user only. Refused: `400 { "error": "The passkey could not be verified.", "code": "rejected" }`
+and `login_fail` (never `401`: the web app signs out on one). `400 challenge` as at sign-in. A passkey
+added less than one hour ago: `400 means_too_new`.
+
+`200 { "confirmedUntil": string }`: this session holds the confirmation of
+[admin.backupReauth](admin.md#adminbackupreauth) for five minutes, whoever the user is.
 
 ## passkeys.list
 
@@ -1900,6 +1957,7 @@ Body: `{ response: RegistrationResponseJSON, name?: string }`.
 
 - With a device token: `400 ... "code": "device_session"`. Unavailable `409`.
   `response` missing or not an object: `400 "Passkey response required"`.
+- The session was ended meanwhile (reset, administrator): `401`, nothing is added.
 - Challenge invalid (also when made for another user): `400 ... "code": "challenge"`.
 - Verification fails: `400 { "error": "The passkey could not be verified.", "code": "rejected" }`.
 - Already added, or the limit reached meanwhile:
@@ -2334,8 +2392,8 @@ Only the session that scanned the request (`404 "Sign-in request not found"` oth
 locked browser session `423` (gate); not `scanned` (already decided): `409 { "error": "Already decided",
 "code": "already_decided" }`; policy `403 mfa_required`; when the user has a lock PIN: missing
 `403 { "error": "Enter your lock PIN to approve", "code": "pin_required" }`, wrong
-`403 { "error": "Incorrect PIN", "code": "wrong_pin" }` (counts on `unlock:<userId>`; the fifth cancels the
-request and answers `429`). Otherwise the request becomes `approved` with the approving user and the
+`403 { "error": "Incorrect PIN", "code": "wrong_pin" }` (counted with the PINs of
+[auth.setLockPin](#authsetlockpin); the fifth, and any beyond, cancels the request and answers `429`). Otherwise the request becomes `approved` with the approving user and the
 session's epoch (`sessionEpoch`, or the device's), and 30 s more to complete; `qr_login_approved` is logged.
 `200 { "ok": true }`. The approval never signs the approver's own session out or changes it.
 
@@ -2369,15 +2427,12 @@ Source: new.
 5. **System email** (`system_email_config`) is needed by forgot password, email codes and invites,
    so its admin routes are V1 (see [admin.md](admin.md)).
 6. **Security audit, left for a decision** (each would change what the unchanged frontend does):
-   - _Re-authentication for sensitive changes._ `auth.updateRecoveryEmail` now takes the current
-     password or a sign-in of the last 10 minutes (see the route). The unchanged frontend sends only
-     `{ email }`, so after those 10 minutes it shows the `reauth_required` text and the user signs in
-     again. A new address is also confirmed by a link mailed to it, and the old one is told once it
-     changes. `totp.enable` (only `{ code }` of the new secret) and creating or editing a rule with a
-     `forward` action (the rule form sends no password and drops the error text) still take no
-     password or code: requiring one would break these screens. Still open: the admin user editor
-     sets a user's recovery address at once (an admin is trusted), and a password prompt in the
-     frontend.
+   - _Re-authentication for sensitive changes._ `auth.updateRecoveryEmail` and `totp.enable` take the
+     current password, or a confirmation of the last five minutes; the administrator's routes ask for the
+     same confirmation ([admin.backupReauth](admin.md#adminbackupreauth)). A new recovery address is also
+     confirmed by a link mailed to it, and the old one is told once it changes. Still open: creating or
+     editing a rule with a `forward` action takes no password or code (the rule form sends no password and
+     drops the error text).
    - _Unique recovery email in the schema._ Without an index, the write-time check above plus the
      reset that mails nobody on a shared address cover it; a unique index on `lower(recovery_email)`
      (after fixing existing duplicates) is proposed (issue #49).

@@ -29,9 +29,15 @@ export const a: Shape<typeof fr> = {
     expired: 'La sessione è scaduta. Accedi di nuovo per riprendere da dove avevi lasciato.',
     lockedOut: 'Troppi codici PIN errati: la sessione è stata chiusa. Accedi di nuovo.',
     pinForgotten: 'Accedi di nuovo, poi scegli un nuovo codice PIN.',
-    reset: 'Password modificata. Accedi con quella nuova.',
+    reset:
+      'Password modificata. Accedi con quella nuova. Passkey, browser attendibili, app e token API sono stati disconnessi: aggiungi di nuovo le passkey in Impostazioni > Sicurezza.',
     signedOut: 'Sei uscito.',
     sso: 'Il single sign-on non è disponibile su questo server.',
+  },
+
+  signOutWaiting: {
+    title: 'Uscita non completata',
+    body: 'Il server non ha risposto: la tua sessione è ancora aperta. Verrà chiusa appena torna la rete. Tieni aperta questa pagina fino ad allora, soprattutto se il computer non è tuo.',
   },
 
   second: {

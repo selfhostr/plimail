@@ -256,6 +256,8 @@ export const adminMock = {
   /** What the admin must confirm with, and until when the last confirmation counts. */
   reauth: 'password' as 'password' | 'totp' | 'totpSetup' | 'oidc',
   confirmedUntil: null as string | null,
+  /** Makes the writes on users and on the system email ask for the confirmation, as the server does. */
+  askIdentity: false,
   /** The secret a confirmation must carry (password or code). */
   reauthSecret: 'correct-horse',
   /** The bodies `backupPrepare` and the restore calls received, to check what leaves the browser. */
@@ -313,6 +315,7 @@ export function resetAdminMocks() {
   adminMock.systemEmailTests = 0;
   adminMock.reauth = 'password';
   adminMock.confirmedUntil = null;
+  adminMock.askIdentity = false;
   adminMock.prepareBodies = [];
   adminMock.restoreCalls = [];
 }
@@ -350,6 +353,12 @@ export const resetMicrosoftApp = () => {
 };
 const integrations = (): Integrations => ({ google: noApp('google'), microsoft: microsoftApp });
 
+/** The refusal of a sensitive write without a fresh confirmation, or null. */
+const unconfirmed = () =>
+  adminMock.askIdentity && !adminMock.confirmedUntil
+    ? fail(403, 'Confirm your identity first', { code: 'reauth_required' })
+    : null;
+
 export const adminHandlers: RequestHandler[] = [
   mockRoute(route('integrations.list'), integrations),
   mockRoute(route('integrations.saveMicrosoft'), async ({ request }) => {
@@ -382,6 +391,8 @@ export const adminHandlers: RequestHandler[] = [
     const b = await body<{ username: string; password: string; isAdmin?: boolean }>(request);
     if (b.password.length < 8) return fail(400, 'Password must be at least 8 characters');
     if (adminMock.users.some((u) => u.username === b.username)) return fail(409, 'Username already taken');
+    const refused = b.isAdmin && unconfirmed();
+    if (refused) return refused;
     const user: AdminUserX = {
       id: fx.id(980 + adminMock.users.length),
       username: b.username,
@@ -406,6 +417,8 @@ export const adminHandlers: RequestHandler[] = [
     const b = await body<{ isAdmin?: boolean; disabled?: boolean }>(request);
     if (self(id) && b.isAdmin === false) return fail(400, 'Cannot remove your own admin status');
     if (self(id) && b.disabled) return fail(400, 'Cannot disable your own account');
+    const refused = b.isAdmin !== undefined && unconfirmed();
+    if (refused) return refused;
     if (b.isAdmin !== undefined) user.isAdmin = b.isAdmin;
     if (b.disabled !== undefined) {
       user.disabledAt = b.disabled ? new Date().toISOString() : null;
@@ -427,6 +440,8 @@ export const adminHandlers: RequestHandler[] = [
     if (self(id)) return fail(400, 'Use your account settings to manage your own 2FA.');
     const user = findUser(id);
     if (!user) return fail(404, 'User not found');
+    const refused = unconfirmed();
+    if (refused) return refused;
     user.totpEnabled = false;
     log('admin_totp_disable', user.username);
     return { ok: true };
@@ -436,6 +451,8 @@ export const adminHandlers: RequestHandler[] = [
     if (!user) return fail(404, 'User not found');
     const b = await body<{ password: string }>(request);
     if (b.password.length < 8) return fail(400, 'Password must be at least 8 characters');
+    const refused = unconfirmed();
+    if (refused) return refused;
     log('admin_password_set', user.username);
     return { ok: true };
   }),
@@ -490,7 +507,16 @@ export const adminHandlers: RequestHandler[] = [
     const b = await body<Record<string, unknown>>(request);
     adminMock.systemEmailBodies.push(b);
     if (!b.host || !b.user) return fail(400, 'SMTP host and username are required');
+    const refused = unconfirmed();
+    if (refused) return refused;
     const user = String(b.user);
+    const stored = adminMock.systemEmail;
+    if (
+      !b.pass &&
+      stored?.pass &&
+      (b.host !== stored.host || Number(b.port) !== stored.port || user !== stored.user)
+    )
+      return fail(400, 'Enter the SMTP password again to change the server.', { code: 'password_required' });
     adminMock.systemEmail = {
       host: String(b.host),
       port: Number(b.port) || 587,

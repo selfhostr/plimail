@@ -27,6 +27,14 @@ describe('useAutoLock', () => {
     expect(onLock).toHaveBeenCalledTimes(1);
   });
 
+  it('locks on the first move of the mouse after a sleep in which no timer ran', () => {
+    const onLock = vi.fn();
+    renderHook(() => useAutoLock({ enabled: true, ms: 60_000, onLock }));
+    vi.setSystemTime(Date.now() + 8 * 60 * 60_000);
+    window.dispatchEvent(new Event('mousemove'));
+    expect(onLock).toHaveBeenCalledTimes(1);
+  });
+
   it('starts the count again on input', () => {
     const onLock = vi.fn();
     renderHook(() => useAutoLock({ enabled: true, ms: 60_000, onLock }));

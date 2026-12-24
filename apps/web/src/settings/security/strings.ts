@@ -13,6 +13,12 @@ export const sec = defineStrings('settings.security.strings.sec', {
     mismatch: 'Les deux mots de passe ne sont pas identiques.',
     submit: 'Changer le mot de passe',
     done: 'Mot de passe changé.',
+    passkeysTitle: "Retirer aussi vos clés d'accès ?",
+    passkeysBody:
+      "Mot de passe changé. Ces clés d'accès ouvrent toujours votre compte, sans le mot de passe. Gardez-les si vous les reconnaissez toutes ; sinon, retirez-les.",
+    passkeysRemove: 'Retirer toutes les clés',
+    passkeysError:
+      "Impossible de retirer toutes les clés d'accès. Réessayez, ou retirez-les une par une dans la liste.",
     errors: {
       wrong_password: 'Le mot de passe actuel est faux.',
       password_changed: 'Le mot de passe a changé entre-temps. Recommencez avec le mot de passe à jour.',
@@ -72,6 +78,10 @@ export const sec = defineStrings('settings.security.strings.sec', {
   },
   passkeys: {
     title: "Clés d'accès",
+    confirm: 'Utiliser une clé d’accès',
+    confirmFailed: 'Cette clé d’accès n’a pas été acceptée.',
+    tooNew:
+      'Ce moyen a été changé il y a moins d’une heure : il ne peut pas encore confirmer votre identité. Utilisez une clé d’accès plus ancienne ou réessayez plus tard.',
     add: 'Ajouter',
     listLabel: "Clés d'accès",
     menu: (name: string) => name,
@@ -163,6 +173,7 @@ export const sec = defineStrings('settings.security.strings.sec', {
       totp_fail: 'Code à 6 chiffres refusé',
       password_changed: 'Mot de passe changé',
       password_change_fail: 'Changement de mot de passe refusé',
+      totp_enabled: 'Double authentification activée',
       passkey_added: 'Clé d’accès ajoutée',
       passkey_removed: 'Clé d’accès retirée',
       session_revoked: 'Session déconnectée',
@@ -247,6 +258,8 @@ export const sec = defineStrings('settings.security.strings.sec', {
       wrong_code: "Ce code n'est pas bon.",
       limit: 'Vous avez atteint le nombre maximum de jetons. Révoquez-en un.',
       tokens_off: 'Les jetons ont été désactivés sur ce serveur.',
+      means_too_new:
+        'Ce moyen a été changé il y a moins d’une heure : il ne peut pas encore confirmer votre identité. Utilisez une clé d’accès plus ancienne ou réessayez plus tard.',
       sign_in_changed: 'Vos réglages de connexion ont changé entre-temps. Réessayez.',
       rate_limited: 'Trop de tentatives. Réessayez plus tard.',
       other: 'Impossible de créer le jeton. Réessayez dans un instant.',

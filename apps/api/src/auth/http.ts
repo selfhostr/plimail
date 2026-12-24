@@ -7,7 +7,14 @@ import type { AppEnv } from '../env.ts';
 import { requestIsSecure } from '../middleware.ts';
 import { readCookie } from '../session.ts';
 import { logAuthEvent } from './events.ts';
-import { rateLimitAddress } from './limits.ts';
+import {
+  consumeLoginAttempt,
+  consumeReauthAttempt,
+  consumeSlowLoginAttempt,
+  LOGIN_LIMITS,
+  type LoginAttempt,
+  rateLimitAddress,
+} from './limits.ts';
 import { markReauthenticated } from './sessionEpoch.ts';
 import { deviceTrustMs, readSetting, signInBudget } from './settings.ts';
 
@@ -144,44 +151,87 @@ export async function rememberDevice(c: Ctx, userId: string): Promise<void> {
   }
 }
 
-/** How long a completed sign-in keeps its address familiar to the account (familiarSignIn). */
+/** How long a completed sign-in keeps its address familiar to the account (knownPlace). */
 export const FAMILIAR_ADDRESS_MS = 30 * 24 * 3_600_000;
+/** Not `qr_login_success`: a QR approved by mistake would make a stranger's address a known one. */
+const SIGNED_IN = ['login_success', 'totp_success', 'oauth_success', 'device_login'];
 
-/**
- * Whether a sign-in comes from somewhere the account already knows: a browser it still trusts (`mf_td`), or an
- * address with a completed sign-in in the last 30 days. Read only while the account-wide limit is reached, so
- * that someone who knows nothing but the username cannot lock the owner out from their usual places.
- */
-export async function familiarSignIn(c: Ctx, username: string, ip: string): Promise<boolean> {
-  const { db, auth } = c.get('deps');
-  const user = await db.selectFrom('users').select('id').where('username', '=', username).executeTakeFirst();
-  if (!user) return false;
-  const now = auth.now();
+/** The id of the browser the account still trusts (`mf_td`), if this is one. */
+async function trustedBrowser(c: Ctx, username: string): Promise<string | null> {
   const token = deviceToken(c);
-  if (token) {
-    const device = await db
-      .selectFrom('trusted_devices')
-      .select('id')
-      .where('user_id', '=', user.id)
-      .where('token_hash', '=', sha256(token))
-      .where((eb) => eb.or([eb('expires_at', 'is', null), eb('expires_at', '>', new Date(now))]))
-      .executeTakeFirst();
-    if (device) return true;
-  }
-  const address = ip.slice(0, 45);
-  if (!address) return false;
+  if (!token) return null;
+  const { db, auth } = c.get('deps');
+  const device = await db
+    .selectFrom('trusted_devices')
+    .innerJoin('users', 'users.id', 'trusted_devices.user_id')
+    .select('trusted_devices.id')
+    .where('users.username', '=', username)
+    .where('trusted_devices.token_hash', '=', sha256(token))
+    .where((eb) =>
+      eb.or([
+        eb('trusted_devices.expires_at', 'is', null),
+        eb('trusted_devices.expires_at', '>', new Date(auth.now())),
+      ]),
+    )
+    .executeTakeFirst();
+  return device?.id ?? null;
+}
+
+/** Whether the address (an IPv6 one by its /64) completed a sign-in of the account in the last 30 days. */
+async function familiarAddress(c: Ctx, username: string, ip: string): Promise<boolean> {
+  if (!ip) return false;
+  const { db, auth } = c.get('deps');
   const seen = await db
     .selectFrom('auth_events')
-    .select('id')
-    .where('user_id', '=', user.id)
-    .where('ip', '=', address)
-    .where('success', '=', true)
-    .where('event_type', 'in', ['login_success', 'totp_success', 'oauth_success'])
-    .where('created_at', '>', new Date(now - FAMILIAR_ADDRESS_MS))
-    .limit(1)
-    .executeTakeFirst();
-  return Boolean(seen);
+    .innerJoin('users', 'users.id', 'auth_events.user_id')
+    .select('auth_events.ip')
+    .distinct()
+    .where('users.username', '=', username)
+    .where('auth_events.success', '=', true)
+    .where('auth_events.event_type', 'in', SIGNED_IN)
+    .where('auth_events.created_at', '>', new Date(auth.now() - FAMILIAR_ADDRESS_MS))
+    .execute();
+  const here = rateLimitAddress(ip);
+  return seen.some((e) => !!e.ip && rateLimitAddress(e.ip) === here);
 }
+
+/**
+ * One password attempt of a sign-in, web, app or CardDAV (auth/limits.ts). Someone who knows nothing but the
+ * username must not lock the owner out, nor be let guess:
+ * - a browser the account trusts has a budget of its own, whatever others do, at its own address too;
+ * - an address the account knows keeps its 10 per 15 minutes when the account-wide limit is reached;
+ * - any other place then waits for its turn (consumeSlowLoginAttempt).
+ * What is known is read only once a limit is reached.
+ */
+export async function signInAttempt(c: Ctx, username: string, ip: string): Promise<LoginAttempt> {
+  const { limiter } = c.get('deps').auth;
+  const attempt = consumeLoginAttempt(limiter, username, ip);
+  if (!attempt.limited) return attempt;
+  const browser = await trustedBrowser(c, username);
+  if (browser) {
+    const key = `login-device:${browser}`;
+    const { max, windowMs } = LOGIN_LIMITS.perUserAndAddress;
+    const own = limiter.consume(key, max, windowMs);
+    const succeeded = () => {
+      attempt.succeeded();
+      limiter.reset(key);
+    };
+    return { ...attempt, limited: own.limited, resetMs: own.resetMs, succeeded };
+  }
+  if (!attempt.accountWideOnly) return attempt;
+  if (await familiarAddress(c, username, ip)) return { ...attempt, limited: false };
+  const slow = consumeSlowLoginAttempt(limiter, username, ip);
+  return { ...attempt, limited: slow.limited, resetMs: slow.resetMs };
+}
+
+/** Who is asked for a password or a PIN again: the user, on this session or device (never the id itself in a log). */
+export function sessionKey(c: Ctx): string {
+  const { id } = c.get('session');
+  return `${c.get('userId')}:${sha256(id ?? '')}`;
+}
+
+/** One check of the present password of someone signed in (consumeReauthAttempt). */
+export const reauthAttempt = (c: Ctx) => consumeReauthAttempt(c.get('deps').auth.limiter, sessionKey(c));
 
 /**
  * True when the browser's `mf_td` cookie is a device of this user still trusted under the current
@@ -241,11 +291,19 @@ export type Budget = { release(): void };
 export async function signInBudgetHit(
   c: Ctx,
   limitedBody: Record<string, unknown> = { error: TOO_MANY },
+  /** The name typed, at the web sign-in: a browser that account trusts is not held by what others do at its address. */
+  username?: unknown,
 ): Promise<Response | Budget> {
   const { db, auth } = c.get('deps');
   const key = `auth:${rateLimitAddress(clientIp(c))}`;
   const { max, windowMs } = await signInBudget(db);
   const r = auth.limiter.consume(key, max, windowMs);
-  if (r.limited) return tooMany(c, r.resetMs, limitedBody);
+  if (r.limited) {
+    const browser = typeof username === 'string' && (await trustedBrowser(c, username.toLowerCase().trim()));
+    if (!browser) return tooMany(c, r.resetMs, limitedBody);
+    const own = auth.limiter.consume(`auth-device:${browser}`, max, windowMs);
+    if (own.limited) return tooMany(c, own.resetMs, limitedBody);
+    return { release: () => auth.limiter.release(`auth-device:${browser}`) };
+  }
   return { release: () => auth.limiter.release(key) };
 }

@@ -4,8 +4,8 @@
 // sign-in, so those get a 403.
 import type { Context } from 'hono';
 import { logAuthEvent } from '../auth/events.ts';
-import { clientIp, signInBudgetHit } from '../auth/http.ts';
-import { consumeLoginAttempt, rateLimitAddress } from '../auth/limits.ts';
+import { clientIp, signInAttempt, signInBudgetHit } from '../auth/http.ts';
+import { rateLimitAddress } from '../auth/limits.ts';
 import { mfaRequiredOf } from '../auth/mfaPolicy.ts';
 import { equalizeTiming, verifyPassword } from '../auth/password.ts';
 import { passwordLoginDisabled, signInBudget } from '../auth/settings.ts';
@@ -49,7 +49,7 @@ export async function authenticate(c: Context<AppEnv>): Promise<string | Respons
   // password hands them back, so a syncing client never uses the budget up.
   const budget = await signInBudgetHit(c);
   if (budget instanceof Response) return tooMany(c, retryMs(budget));
-  const attempt = consumeLoginAttempt(auth.limiter, username, ip);
+  const attempt = await signInAttempt(c, username, ip);
   if (attempt.limited) {
     budget.release();
     return tooMany(c, attempt.resetMs);

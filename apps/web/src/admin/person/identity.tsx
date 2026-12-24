@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useRef, useState } from 'react';
 import { codeOf } from '../../settings/accounts/errors.ts';
 import { Field, FormDialog, Loading } from '../../settings/kit/Kit.tsx';
+import { PasskeyConfirm } from '../../settings/security/PasskeyConfirm.tsx';
 import { backupError } from '../BackupSection.tsx';
 import { useBackupConfirm, useBackupReauth } from '../queries.ts';
 import { ad } from '../strings.ts';
@@ -27,6 +28,7 @@ function IdentityDialog({ onDone, onCancel }: { onDone: () => void; onCancel: ()
       canSubmit={usable && secret.trim() !== ''}
       error={confirm.error ? backupError(confirm.error) : null}
       onClose={onCancel}
+      extraAction={kind && kind !== 'oidc' && <PasskeyConfirm onDone={onDone} />}
       onSubmit={() =>
         confirm.mutate(totp ? { totpCode: secret.trim() } : { password: secret }, { onSuccess: onDone })
       }

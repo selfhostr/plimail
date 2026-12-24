@@ -7,6 +7,8 @@ import type { Database } from '@plimail/core';
 import { PushStore } from '@plimail/push';
 import { smtpDisabled } from '@plimail/smtp';
 import { sql } from 'kysely';
+import { notifyAccessEnded, removePasskeys } from '../auth/accessEnded.ts';
+import { adminConfirmedUntil } from '../auth/adminConfirmation.ts';
 import { BcryptBusyError } from '../auth/bcryptPool.ts';
 import { moveDeviceEpoch } from '../auth/deviceTokens.ts';
 import { logAuthEvent } from '../auth/events.ts';
@@ -15,9 +17,11 @@ import {
   clearDeviceCookie,
   clientIp,
   completeSignIn,
-  familiarSignIn,
   forgetDevice,
+  reauthAttempt,
   rememberDevice,
+  sessionKey,
+  signInAttempt,
   signInBudgetHit,
   TOO_MANY,
   tooMany,
@@ -25,13 +29,14 @@ import {
   USER_COLUMNS,
 } from '../auth/http.ts';
 import {
-  consumeLoginAttempt,
+  consumePinAttempt,
   EMAIL_CODE_SEND_LIMIT,
   RECOVERY_EMAIL_LINK_LIMIT,
   SECOND_FACTOR_LIMIT,
 } from '../auth/limits.ts';
 import { SystemEmailNotConfigured } from '../auth/mailer.ts';
 import { mfaRequiredOf } from '../auth/mfaPolicy.ts';
+import { logTotpEnabled } from '../auth/newMeans.ts';
 import {
   equalizeTiming,
   hashPassword,
@@ -91,8 +96,6 @@ export const SECOND_FACTOR_MS = 5 * 60 * 1000;
 export const EMAIL_CODE_MS = 10 * 60 * 1000;
 const SETUP_MS = 10 * 60 * 1000;
 const RESET_LINK_MS = 60 * 60 * 1000;
-const UNLOCK_FAILS = 5;
-const UNLOCK_WINDOW_MS = 15 * 60 * 1000;
 const LOCK_PIN_RE = /^\d{4,6}$/;
 /** Where the PIN's length is kept: `users.preferences`, no column of its own. Only the hash proves a PIN. */
 const PIN_LENGTH_KEY = 'lockPinLength';
@@ -252,18 +255,21 @@ export function secondFactorHit(c: Ctx, userId: string): Response | null {
  * The re-authentication a sensitive change needs: the current password when given (checked as
  * auth.changePassword checks it, same answers), else a sign-in or password check of the last
  * REAUTH_FRESH_MS. Null when it passes; a correct password also counts as a fresh re-authentication.
- * `field` names the body field in the 400 answer; `what` ends the `reauth_required` texts.
+ * `field` names the body field in the 400 answer; `what` ends the `reauth_required` texts. With
+ * `recentSignIn: false` the sign-in does not count, only the password or a confirmation of the last minutes
+ * (auth/adminConfirmation.ts): for the changes that give their author a way to confirm anything else afterwards.
  */
 export async function requireReauth(
   c: Ctx,
   user: { username: string; hash: string | null },
   given: unknown,
-  opts: { field: string; what: string },
+  opts: { field: string; what: string; recentSignIn?: boolean },
 ): Promise<Response | null> {
   const deps = c.get('deps');
   const session = c.get('session');
   if (given === undefined || given === null || given === '') {
-    if (reauthenticatedRecently(session.data, deps.auth.now())) return null;
+    if (adminConfirmedUntil(c, deps.auth.now()) !== null) return null;
+    if (opts.recentSignIn !== false && reauthenticatedRecently(session.data, deps.auth.now())) return null;
     return c.json(
       {
         error: user.hash
@@ -280,8 +286,7 @@ export async function requireReauth(
   if (!user.hash) {
     return c.json({ error: 'This account signs in without a password', code: 'no_password' }, 400);
   }
-  const ip = clientIp(c);
-  const attempt = consumeLoginAttempt(deps.auth.limiter, user.username.toLowerCase().trim(), ip);
+  const attempt = reauthAttempt(c);
   if (attempt.limited) {
     return tooMany(c, attempt.resetMs, {
       error: 'Too many attempts. Try again later.',
@@ -403,7 +408,7 @@ export function registerAuthRoutes(api: Api): void {
   });
 
   api.route(loose(R['auth.login']), async (c, { body }) => {
-    const budget = await signInBudgetHit(c);
+    const budget = await signInBudgetHit(c, undefined, body.username);
     if (budget instanceof Response) return budget;
     const { username, password } = body;
     if (!username || !password || typeof username !== 'string' || typeof password !== 'string') {
@@ -415,10 +420,8 @@ export function registerAuthRoutes(api: Api): void {
         return c.json({ error: 'Password login is disabled. Please sign in with your SSO provider.' }, 403);
       }
       const name = username.toLowerCase().trim();
-      const attempt = consumeLoginAttempt(deps.auth.limiter, name, ip);
-      if (attempt.limited && !(attempt.accountWideOnly && (await familiarSignIn(c, name, ip)))) {
-        return tooMany(c, attempt.resetMs, { error: TOO_MANY });
-      }
+      const attempt = await signInAttempt(c, name, ip);
+      if (attempt.limited) return tooMany(c, attempt.resetMs, { error: TOO_MANY });
 
       const user = await deps.db
         .selectFrom('users')
@@ -639,6 +642,18 @@ export function registerAuthRoutes(api: Api): void {
     const hmacKey = await recoveryKey(deps.db, deps.config.encryptionKey, deps.log, { create: true });
     if (!hmacKey) throw new Error('TOTP recovery code key missing after creation');
     const recoveryCodes = await deps.db.transaction().execute(async (trx) => {
+      // As auth.deviceEnrollmentEnable: locked, so a password change or a second factor turned on elsewhere
+      // waits for this or comes first.
+      const row = await trx
+        .selectFrom('users')
+        .select(['username', 'totp_enabled', sessionEpochSql.as('session_epoch')])
+        .where('id', '=', pending.userId)
+        .forUpdate()
+        .executeTakeFirst();
+      // A password changed since the first step: whoever held the old one may not enroll an authenticator.
+      if (!row || row.session_epoch !== pendingEpoch(c, row)) return 'expired' as const;
+      // Never replaces an authenticator the user turned on meanwhile.
+      if (row.totp_enabled) return 'on' as const;
       await trx
         .updateTable('users')
         .set({ totp_secret: encryptTotpSecret(secret, deps.config.encryptionKey), totp_enabled: true })
@@ -646,10 +661,15 @@ export function registerAuthRoutes(api: Api): void {
         .execute();
       // The code just typed cannot sign in again.
       await setTotpLastStep(trx, pending.userId, step);
+      await logTotpEnabled(trx, { id: pending.userId, username: row.username, ip: clientIp(c) });
       // Codes of an earlier secret would no longer match anyway; the new set replaces them and the
       // answer shows it this once.
       return replaceRecoveryCodes(trx, hmacKey, pending.userId, secret);
     });
+    if (recoveryCodes === 'expired') return c.json({ error: 'Session expired. Please log in again.' }, 400);
+    if (recoveryCodes === 'on') {
+      return c.json({ error: 'Two-factor authentication is already on. Please log in again.' }, 400);
+    }
     const user = await selectUser(c, pending.userId);
     if (!user) return c.json({ error: 'Authentication failed' }, 401);
     const answer = await completeSignIn(c, user, 'totp_success', pendingEpoch(c, user));
@@ -729,7 +749,9 @@ export function registerAuthRoutes(api: Api): void {
     }
     session.data.locked = true;
     // Whoever unlocks has typed the PIN, not signed in: the 10-minute grace of `requireReauth` ends here.
+    // So does the confirmation of auth/adminConfirmation.ts.
     delete session.data.reauthAt;
+    delete session.data.backupConfirmation;
     const id = session.id;
     // After the save: a socket that reconnects at once is then refused as locked.
     if (id) session.afterSave.push(() => deps.hub.closeSession(id, 'Locked'));
@@ -748,20 +770,18 @@ export function registerAuthRoutes(api: Api): void {
       .where('id', '=', userId)
       .executeTakeFirst();
     if (!row?.lock_pin_hash) return c.json({ error: 'No lock PIN set for this account' }, 400);
-    const failKey = `unlock:${userId}`;
-    if (!(await verifyPassword(pin, row.lock_pin_hash))) {
-      // Only failures count, so a right PIN is never throttled; the 5th failure signs out.
-      const fail = deps.auth.limiter.consume(failKey, UNLOCK_FAILS - 1, UNLOCK_WINDOW_MS);
-      if (fail.limited) {
-        deps.auth.limiter.reset(failKey);
+    // Counted before the PIN is compared; the last try allowed, when wrong, signs out, and so does one beyond it.
+    const attempt = consumePinAttempt(deps.auth.limiter, 'unlock', sessionKey(c));
+    if (attempt.limited || !(await verifyPassword(pin, row.lock_pin_hash))) {
+      if (attempt.limited || attempt.left === 0) {
         // Everyone signed in on this browser goes, or a switch would step around the lock.
         if (c.get('session').deviceId === null) await endBundle(c);
         c.get('session').signOut();
         return c.json({ error: 'Too many attempts', signedOut: true as const }, 401);
       }
-      return c.json({ error: 'Incorrect PIN', attemptsLeft: Math.max(0, UNLOCK_FAILS - fail.count) }, 401);
+      return c.json({ error: 'Incorrect PIN', attemptsLeft: attempt.left }, 401);
     }
-    deps.auth.limiter.reset(failKey);
+    attempt.succeeded();
     // A PIN set before the length was kept: the one just verified tells it.
     if (LOCK_PIN_RE.test(pin)) {
       await deps.db
@@ -781,7 +801,7 @@ export function registerAuthRoutes(api: Api): void {
    * Whether the PIN may be changed or removed: no PIN yet; the current PIN, when given, right; without it, a
    * full sign-in (password, and the second factor when on) of the last REAUTH_FRESH_MS in this session, so a
    * forgotten PIN is replaced by signing in again. A PIN unlock is not a sign-in: the lock drops `reauthAt`.
-   * `null` when there is no PIN; else the 403 to answer, or `undefined` when it may.
+   * `null` when there is no PIN; else the 403 or 429 to answer, or `undefined` when it may.
    */
   async function pinChangeRefusal(c: Ctx, given: unknown): Promise<Response | null | undefined> {
     const row = await deps.db
@@ -792,9 +812,18 @@ export function registerAuthRoutes(api: Api): void {
     if (!row?.lock_pin_hash) return null;
     const pin = str(given);
     if (pin) {
-      return (await verifyPassword(pin, row.lock_pin_hash))
-        ? undefined
-        : c.json({ error: 'Current PIN is incorrect' }, 403);
+      const attempt = consumePinAttempt(deps.auth.limiter, 'confirm', sessionKey(c));
+      if (attempt.limited) {
+        return tooMany(c, attempt.resetMs, {
+          error: 'Too many attempts. Try again later.',
+          code: 'rate_limited',
+        });
+      }
+      if (!(await verifyPassword(pin, row.lock_pin_hash))) {
+        return c.json({ error: 'Current PIN is incorrect' }, 403);
+      }
+      attempt.succeeded();
+      return undefined;
     }
     if (reauthenticatedRecently(c.get('session').data, deps.auth.now())) return undefined;
     return c.json(
@@ -990,14 +1019,14 @@ export function registerAuthRoutes(api: Api): void {
       .executeTakeFirst();
     if (!user) return c.json({ error: 'Not authenticated' }, 401);
     const active = user.recovery_email?.trim().toLowerCase() || null;
-    // Pointing reset links elsewhere, or removing them, takes the current password or a sign-in of the
-    // last minutes (specs/api/auth.md#authupdaterecoveryemail): a stolen session alone is not enough.
+    // Pointing reset links elsewhere, or removing them, takes the current password or a confirmation of the
+    // last minutes (specs/api/auth.md#authupdaterecoveryemail): a session alone is not enough.
     if (email !== active) {
       const refused = await requireReauth(
         c,
         { username: user.username, hash: user.password_hash },
         body.currentPassword,
-        { field: 'currentPassword', what: 'change the recovery email' },
+        { field: 'currentPassword', what: 'change the recovery email', recentSignIn: false },
       );
       if (refused) return refused;
     }
@@ -1132,7 +1161,7 @@ export function registerAuthRoutes(api: Api): void {
       return c.json({ error: 'This account signs in without a password', code: 'no_password' }, 400);
     }
     const ip = clientIp(c);
-    const attempt = consumeLoginAttempt(deps.auth.limiter, user.username.toLowerCase().trim(), ip);
+    const attempt = reauthAttempt(c);
     if (attempt.limited) {
       return tooMany(c, attempt.resetMs, {
         error: 'Too many attempts. Try again later.',
@@ -1167,6 +1196,7 @@ export function registerAuthRoutes(api: Api): void {
       // An API token an intruder made must not outlive the password change that answers the compromise
       // (as on a reset or an admin password set). A token cannot call this route, so none is in use here.
       await trx.deleteFrom('api_tokens').where('user_id', '=', userId).execute();
+      // The passkeys stay: whoever changes the password here knew it. The web shows them and offers to remove them.
       // A recovery address still waiting for its link may be an intruder's: the new password voids it.
       await dropPendingRecoveryEmail(trx, userId);
       const epoch = await bumpSessionEpoch(trx, userId);
@@ -1233,7 +1263,7 @@ export function registerAuthRoutes(api: Api): void {
         const id = row.user_id;
         const user = await trx
           .selectFrom('users')
-          .select('username')
+          .select(['username', 'recovery_email'])
           .where('id', '=', id)
           .forUpdate()
           .executeTakeFirst();
@@ -1244,9 +1274,17 @@ export function registerAuthRoutes(api: Api): void {
           ? await trx.deleteFrom('user_identities').where('user_id', '=', id).returning('id').execute()
           : [];
         await trx.deleteFrom('api_tokens').where('user_id', '=', id).execute();
+        // Nor a passkey: whoever had the old password may have added one, and it asks for no password.
+        const passkeys = await removePasskeys(trx, id);
         await dropPendingRecoveryEmail(trx, id);
         await bumpSessionEpoch(trx, id);
-        return { id, username: user?.username ?? null, unlinked: unlinked.length };
+        return {
+          id,
+          username: user?.username ?? null,
+          recoveryEmail: user?.recovery_email ?? null,
+          unlinked: unlinked.length,
+          passkeys,
+        };
       });
       if (!reset) return c.json({ error: 'Invalid or expired reset link' }, 400);
       await deps.sessions.destroyUser(reset.id);
@@ -1259,6 +1297,7 @@ export function registerAuthRoutes(api: Api): void {
           success: true,
         });
       }
+      notifyAccessEnded(c, { ...reset, why: 'reset' });
       budget.release();
       return c.json({ ok: true as const });
     } catch (err) {

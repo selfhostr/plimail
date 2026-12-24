@@ -15,11 +15,11 @@ export type PasswordCheck =
 
 /**
  * Checks `password` against the signed-in user's account password. The implementation is the auth
- * domain's (bcrypt, and the login limiter keyed by lowercase username and address): a wrong password
- * counts as a failed sign-in, a right one resets the budget.
+ * domain's (bcrypt, and the budget of a password asked again, keyed by `session`: auth/http.ts sessionKey): a
+ * wrong password counts, a right one resets the budget.
  */
 export interface PasswordVerifier {
-  verify(userId: string, password: string, address: string): Promise<PasswordCheck>;
+  verify(userId: string, password: string, address: string, session: string): Promise<PasswordCheck>;
 }
 
 export const newSalt = (): string => randomBytes(16).toString('base64');

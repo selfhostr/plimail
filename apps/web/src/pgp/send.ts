@@ -100,6 +100,7 @@ export async function pgpSendBody(d: ComposeDraft, undoSeconds: number, o: PgpSe
     quotedBody: _quotedBody,
     quotedBodyHtml: _quotedBodyHtml,
     attachments: _attachments,
+    uploadedAttachments: _uploaded,
     forwardedAttachments: _forwarded,
     editedSignature: _edited,
     ...rest

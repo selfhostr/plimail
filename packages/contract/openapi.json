@@ -58262,6 +58262,10 @@
           },
           "expiresAt": {
             "type": "string"
+          },
+          "inline": {
+            "type": "boolean",
+            "description": "Always `true`."
           }
         },
         "required": [
@@ -70291,6 +70295,14 @@
             }
           },
           "uploadedAttachments": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          },
+          "inlineUploads": {
             "maxItems": 100,
             "type": "array",
             "items": {

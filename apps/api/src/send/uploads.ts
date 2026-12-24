@@ -54,7 +54,12 @@ export type StoredUpload = {
   contentType: string;
   size: number;
   expiresAt: string;
+  /** `expandInlineUploads` takes it. */
+  inline?: true;
 };
+
+/** The types a picture of the text may have, as the composer pastes them. */
+const PICTURE = /^image\/(?:png|jpeg|gif|webp)$/;
 
 const view = (r: { id: string; filename: string; content_type: string; size: number; expires_at: Date }) => ({
   id: r.id,
@@ -62,6 +67,7 @@ const view = (r: { id: string; filename: string; content_type: string; size: num
   contentType: r.content_type,
   size: r.size,
   expiresAt: new Date(r.expires_at).toISOString(),
+  ...(PICTURE.test(r.content_type) ? { inline: true as const } : {}),
 });
 
 /** Namespace of the per-user advisory lock that makes the quota check and the insert one step. */
@@ -285,4 +291,57 @@ export async function expandUploads(
   });
   body.attachments = [...(Array.isArray(body.attachments) ? body.attachments : []), ...added];
   return added.length;
+}
+
+const INLINE_REF = /src="upload:([0-9a-f-]{36})"/g;
+
+/**
+ * Puts the pictures of `body.inlineUploads` back in the text, where it says `src="upload:<id>"`: the draft is then
+ * built as from the `data:` images the composer would have sent. One that is not the user's, not a picture or expired
+ * is `Attachment not found`. The same picture shown several times counts each time.
+ */
+export async function expandInlineUploads(
+  db: Database,
+  userId: string,
+  body: Record<string, unknown>,
+  now: Date,
+): Promise<void> {
+  const asked = body.inlineUploads;
+  if (asked === undefined) return;
+  delete body.inlineUploads;
+  if (!Array.isArray(asked)) throw new UploadsError(400, 'inlineUploads must be an array');
+  if (asked.length > 100) throw new UploadsError(400, 'Too many attachments (max 100)');
+  if (asked.some((id) => typeof id !== 'string' || !UUID.test(id))) {
+    throw new UploadsError(404, 'Attachment not found');
+  }
+  const ids = [...new Set((asked as string[]).map((id) => id.toLowerCase()))];
+  if (!ids.length || typeof body.body !== 'string') return;
+  const t = tables(db);
+  const known = await t
+    .selectFrom('mail_attachment_uploads')
+    .select(['id', 'size', 'content_type'])
+    .where('id', 'in', ids)
+    .where('user_id', '=', userId)
+    .where('expires_at', '>', now)
+    .execute();
+  const sizes = new Map(known.filter((r) => PICTURE.test(r.content_type)).map((r) => [r.id, r.size]));
+  if (sizes.size !== ids.length) throw new UploadsError(404, 'Attachment not found');
+  let total = 0;
+  for (const m of body.body.matchAll(INLINE_REF)) total += sizes.get(m[1] ?? '') ?? 0;
+  if (total > MAX_ATTACHMENT_BYTES) throw new UploadsError(400, 'Total attachment size exceeds 25 MB');
+  const rows = await t
+    .updateTable('mail_attachment_uploads')
+    .set({ expires_at: new Date(now.getTime() + UPLOAD_TTL_MS) })
+    .where('id', 'in', ids)
+    .where('user_id', '=', userId)
+    .returning(['id', 'content_type', 'data'])
+    .execute();
+  if (rows.length !== ids.length) throw new UploadsError(404, 'Attachment not found');
+  const data = new Map(
+    rows.map((r) => [r.id, `data:${r.content_type};base64,${Buffer.from(r.data).toString('base64')}`]),
+  );
+  body.body = body.body.replace(INLINE_REF, (all, id: string) => {
+    const src = data.get(id);
+    return src ? `src="${src}"` : all;
+  });
 }

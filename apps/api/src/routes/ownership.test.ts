@@ -355,8 +355,9 @@ async function owner(deps: TestDeps, app: Hono, dav: ReturnType<typeof fakeCalda
   });
   const uploadId = await insert('mail_attachment_uploads', {
     user_id: userId,
-    filename: 'a.txt',
-    content_type: 'text/plain',
+    filename: 'a.png',
+    // A picture: `inlineUploads` takes nothing else.
+    content_type: 'image/png',
     size: 1,
     data: Buffer.from('x'),
     expires_at: new Date(Date.now() + 3_600_000),
@@ -1788,6 +1789,7 @@ const NESTED: Record<string, NestedCase> = {
         existingFolder: 'Drafts',
         existingUid: mine.draftUid,
         uploadedAttachments: [id('body.uploadedAttachments[]', 'uploadId')],
+        inlineUploads: [id('body.inlineUploads[]', 'uploadId')],
         forwardedAttachments: [
           { messageId: id('body.forwardedAttachments[].messageId', 'messageId'), part: '2' },
         ],

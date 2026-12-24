@@ -23,6 +23,8 @@ export type Attachment = {
   size: number;
   /** Base64 of the file. */
   content: string;
+  /** Its name on the server once uploaded (uploads.ts): saves and sends then name it instead of carrying it. */
+  uploadId?: string;
 };
 
 /** Where the last saved copy of the draft is, so the next save or the send replaces it. */
@@ -241,8 +243,15 @@ function replyFields(d: ComposeDraft) {
   };
 }
 
+/** The files by their ids when the server has them all: some by id and some not would change their order. */
+function uploadIds(d: ComposeDraft): string[] | null {
+  const ids = d.attachments.flatMap((a) => (a.uploadId ? [a.uploadId] : []));
+  return ids.length > 0 && ids.length === d.attachments.length ? ids : null;
+}
+
 function sendInput(d: ComposeDraft) {
   const sender = senderOf(d.from);
+  const ids = uploadIds(d);
   return {
     ...sender,
     to: d.to.map(formatAddress),
@@ -256,16 +265,18 @@ function sendInput(d: ComposeDraft) {
     ...(d.reply?.handled ? { handled: d.reply.handled } : {}),
     ...(d.priority !== 'normal' ? { priority: d.priority } : {}),
     ...(d.readReceipt ? { readReceipt: true } : {}),
-    ...(d.attachments.length
-      ? {
-          attachments: d.attachments.map((a) => ({
-            filename: a.filename,
-            content: a.content,
-            contentType: a.contentType,
-            encoding: 'base64',
-          })),
-        }
-      : {}),
+    ...(ids
+      ? { uploadedAttachments: ids }
+      : d.attachments.length
+        ? {
+            attachments: d.attachments.map((a) => ({
+              filename: a.filename,
+              content: a.content,
+              contentType: a.contentType,
+              encoding: 'base64',
+            })),
+          }
+        : {}),
     ...forwardedParts(d),
   };
 }
@@ -301,6 +312,7 @@ export function draftKeepsFiles(d: ComposeDraft): boolean {
 export function draftBody(d: ComposeDraft): SaveDraftBody {
   const sender = senderOf(d.from);
   const files = d.attachments.length > 0 && draftKeepsFiles(d);
+  const ids = files ? uploadIds(d) : null;
   return withoutNul({
     ...sender,
     to: d.to.map(formatAddress),
@@ -319,15 +331,17 @@ export function draftBody(d: ComposeDraft): SaveDraftBody {
           ...(d.pointer.encrypted ? { existingEncrypted: true } : {}),
         }
       : {}),
-    ...(files
-      ? {
-          attachments: d.attachments.map((a) => ({
-            filename: a.filename,
-            contentBase64: a.content,
-            contentType: a.contentType,
-          })),
-        }
-      : {}),
+    ...(ids
+      ? { uploadedAttachments: ids }
+      : files
+        ? {
+            attachments: d.attachments.map((a) => ({
+              filename: a.filename,
+              contentBase64: a.content,
+              contentType: a.contentType,
+            })),
+          }
+        : {}),
     // A forward kept as a draft keeps the original's files and the quote's images: the server fetches them.
     ...forwardedParts(d),
   });

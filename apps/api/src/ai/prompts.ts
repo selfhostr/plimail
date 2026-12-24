@@ -339,15 +339,11 @@ const EventOut = z
 
 /** The JSON object of an answer: fences and text around it are tolerated, nothing else. */
 function jsonOf(answer: string): unknown {
-  const s = answer
-    .trim()
-    .replace(/^```(?:json)?\s*/i, '')
-    .replace(/\s*```$/, '');
-  const from = s.indexOf('{');
-  const to = s.lastIndexOf('}');
+  const from = answer.indexOf('{');
+  const to = answer.lastIndexOf('}');
   if (from === -1 || to < from) throw unusableAnswer();
   try {
-    return JSON.parse(s.slice(from, to + 1));
+    return JSON.parse(answer.slice(from, to + 1));
   } catch {
     throw unusableAnswer();
   }

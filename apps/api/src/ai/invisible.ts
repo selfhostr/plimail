@@ -53,9 +53,8 @@ export function withoutInvisibleIn<T>(value: T): T {
   return value;
 }
 
-/** Whether a piece ending with this code unit cannot be judged before the next piece. */
-const waits = (code: number) =>
-  (code >= 0xd800 && code <= 0xdbff) || code === 0x200c || code === 0x200d || code === 0xfe0f;
+const isHalf = (code: number) => code >= 0xd800 && code <= 0xdbff;
+const isJoiner = (code: number) => code === 0x200c || code === 0x200d || code === 0xfe0f;
 
 /** The same for a text that comes in pieces: what depends on the next character waits for it. */
 export class VisibleText {
@@ -65,7 +64,9 @@ export class VisibleText {
   push(piece: string): string {
     const text = this.held + piece;
     let end = text.length;
-    while (end > 0 && waits(text.charCodeAt(end - 1))) end--;
+    // Two code units at most wait: half a character, and the joiner before it.
+    if (isHalf(text.charCodeAt(end - 1))) end--;
+    if (isJoiner(text.charCodeAt(end - 1))) end--;
     this.held = text.slice(end);
     return this.take(text.slice(0, end), firstChar(this.held));
   }

@@ -2,6 +2,7 @@
 
 import { visibleText } from '@plimail/imap';
 import { describe, expect, it } from 'vitest';
+import { apart } from '../ai/mailText.ts';
 import { composeHtmlToText } from '../send/html.ts';
 import { type BodyRow, needsRepair } from './body.ts';
 
@@ -26,6 +27,17 @@ describe('a stored body', () => {
         expect(timed(() => visibleText(html, 1_000_000))).toBeLessThan(LIMIT_MS);
         expect(timed(() => composeHtmlToText(html))).toBeLessThan(LIMIT_MS);
       }
+    },
+    60_000,
+  );
+
+  it.each(['\r', '\n', '\u2028', '\u2029', '\r\n', ' ', '\u00a0', '-', '- ', ' \u2028', '\u2028-'])(
+    'is set apart from the other mails of its thread in linear time: %j',
+    (shape) => {
+      const x = run(shape).slice(0, 100_000);
+      for (const text of [x, `${x}x`, `a${x}`, `----${x}x`])
+        expect(timed(() => apart(text))).toBeLessThan(LIMIT_MS);
+      expect(apart(`a\n\n \t-----  \r\nb\u2028----\u2029c`)).toBe('a\n\n- - -\r\nb\u2028- - -\u2029c');
     },
     60_000,
   );

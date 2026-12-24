@@ -58,8 +58,12 @@ describe('withoutInvisible', () => {
   });
 
   it('is linear', () => {
-    const start = performance.now();
+    const start = process.cpuUsage();
     withoutInvisible(`a${'\u200d'.repeat(1_000_000)}b`);
-    expect(performance.now() - start).toBeLessThan(3000);
+    const v = new VisibleText();
+    for (let i = 0; i < 200_000; i++) v.push('\u200d\u200c');
+    expect(v.push('b') + v.end()).toBe('b');
+    const { user, system } = process.cpuUsage(start);
+    expect((user + system) / 1000).toBeLessThan(4000);
   });
 });

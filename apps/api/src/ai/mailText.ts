@@ -48,7 +48,9 @@ type Header = {
 /** Between two mails of a thread. */
 const BETWEEN = '----';
 /** A line of a mail that reads like it would make what follows a mail of its own, from whoever it says. */
-const apart = (text: string) => text.replace(/^[^\S\n]*-{4,}[^\S\n]*$/gm, '- - -');
+// Every line end `^` stops at is left out of the spaces: a run of one would be read again from each of them.
+export const apart = (text: string) =>
+  text.replace(/^[^\S\r\n\u2028\u2029]*-{4,}[^\S\r\n\u2028\u2029]*$/gm, '- - -');
 
 function block(h: Header, text: string): string {
   const from = h.from_name ? `${h.from_name} <${h.from_email ?? ''}>` : (h.from_email ?? '');

@@ -221,7 +221,7 @@ describe('chat presence: chosen status and sockets', () => {
     // Appear offline: offline everywhere, ChatMember.online included.
     await w.ok(me, 'PATCH', '/api/chat/presence/settings', { status: 'offline' });
     const { presence } = await w.ok(peer, 'GET', '/api/chat/presence');
-    expect(presence).toContainEqual({ userId: me, status: 'offline', source: 'manual' });
+    expect(presence).toContainEqual({ userId: me, status: 'offline', source: 'auto' });
     const { members } = await w.ok(peer, 'GET', '/api/chat/members');
     expect(members.find((m: Row) => m.id === me)?.online).toBe(false);
     // Back to automatic.
@@ -252,6 +252,35 @@ describe('chat presence: chosen status and sockets', () => {
       status: 'dnd',
       source: 'manual',
     });
+  });
+
+  it('says and sends nothing to the others when someone who appears offline comes or goes', async () => {
+    const w = await world();
+    const [me, peer] = (await w.org('PresHidden', 2)) as [string, string];
+    await w.connect(me);
+    await w.connect(peer);
+    w.sent.length = 0;
+    await w.ok(me, 'PATCH', '/api/chat/presence/settings', { status: 'offline' });
+    // To the others it is what a closed app looks like; to the person, their own choice.
+    expect(w.presenceEvents().map(([to, e]) => [to, e.presence?.source])).toEqual(
+      expect.arrayContaining([
+        [peer, 'auto'],
+        [me, 'manual'],
+      ]),
+    );
+    const seen = async () =>
+      (await w.ok(peer, 'GET', '/api/chat/presence')).presence.find((p: Row) => p.userId === me);
+    const connected = await seen();
+    w.sent.length = 0;
+    await w.disconnect(me);
+    expect(await seen()).toEqual(connected);
+    await w.connect(me);
+    await w.tracker.tick();
+    expect(await seen()).toEqual(connected);
+    expect(w.presenceEvents()).toEqual([]);
+    const own = { userId: me, status: 'offline', source: 'manual' };
+    expect((await w.ok(me, 'GET', '/api/chat/presence/settings')).effective).toEqual(own);
+    expect((await w.ok(me, 'GET', '/api/chat/presence')).presence).toContainEqual(own);
   });
 
   it('refuses an empty change or an unknown status', async () => {

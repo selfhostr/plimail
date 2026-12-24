@@ -197,6 +197,7 @@ export async function voiceForSummary(
   return rows[0] ? { transcript: transcriptOf(rows[0]) } : null;
 }
 
+/** The first summary of a note stays: a slower one does not take its place. */
 export async function saveSummary(
   db: Database,
   orgId: string,
@@ -204,7 +205,8 @@ export async function saveSummary(
   summary: string,
 ): Promise<void> {
   await sql`UPDATE chat_voice_notes SET summary = ${summary}
-    WHERE attachment_id = ${attachmentId}::uuid AND org_id = ${orgId}::uuid AND status = 'done'`.execute(db);
+    WHERE attachment_id = ${attachmentId}::uuid AND org_id = ${orgId}::uuid AND status = 'done'
+      AND summary IS NULL`.execute(db);
 }
 
 /** The audio of a note for the transcription job (no membership check: the job was queued by a member's send). */

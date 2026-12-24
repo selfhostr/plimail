@@ -710,6 +710,7 @@ export const t = defineStrings('shell', {
     } as Record<string, string>,
     noVerdict: '—',
     passText: (domain: string) => `Ce mail vient bien de ${domain}.`,
+    unconfirmed: 'Le serveur n’a pas pu confirmer que ce mail vient bien de cette adresse.',
     failText: (domain: string) =>
       `L'expéditeur n'a pas pu être authentifié : ce mail ne vient peut-être pas de ${domain}.`,
     relayedText: (domain: string) =>

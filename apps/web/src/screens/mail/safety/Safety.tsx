@@ -54,7 +54,7 @@ export type Sign = { key: string; tone: Tone; icon: ReactNode; label: string; te
 type SenderInput = {
   fromName: string | null;
   fromEmail: string | null;
-  body: Pick<SafeMessageBody, 'authentication' | 'firstContact' | 'pgp' | 'smime'> | null;
+  body: Pick<SafeMessageBody, 'authentication' | 'firstContact' | 'pgp' | 'smime' | 'senderWarning'> | null;
   ownAddresses: ReadonlySet<string>;
 };
 
@@ -91,7 +91,10 @@ export function useSenderSafety({ fromName, fromEmail, body, ownAddresses }: Sen
   const me = useMe();
   const contacts = useNamesakes(fromName, !own);
   const signs: Sign[] = [];
-  let notice: { tone: 'advisory' | 'warning'; text: string } | null = null;
+  // Said for the user's own address too: it is the easiest one to write in a From.
+  let notice: { tone: 'advisory' | 'warning'; text: string } | null = body?.senderWarning
+    ? { tone: 'advisory', text: st.unconfirmed }
+    : null;
   const domain = domainOf(fromEmail);
 
   if (!own) {

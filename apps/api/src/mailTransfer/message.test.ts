@@ -1,3 +1,4 @@
+import { judgeSender, stampOf } from '@plimail/mime';
 import { describe, expect, it } from 'vitest';
 import {
   flagsOf,
@@ -10,6 +11,13 @@ import {
 } from './message.ts';
 
 const b64 = (s: string | Buffer) => Buffer.from(s).toString('base64');
+
+/** The message after the header the import writes. */
+const withoutTop = (raw: Buffer) => {
+  const text = raw.toString();
+  expect(text).toMatch(/^X-Plimail-Imported: [^\r\n]+\r\n/);
+  return text.slice(text.indexOf('\n') + 1);
+};
 
 describe('mbox import: one message', () => {
   it('gives lone LF line ends a CR and leaves CRLF alone', () => {
@@ -41,12 +49,31 @@ describe('mbox import: one message', () => {
     expect(internalDateOf('Date: not a date')).toBeUndefined();
     expect(internalDateOf('Date: Thu, 01 Jan 1900 00:00:00 +0000')).toBeUndefined();
     expect(internalDateOf('Subject: x')).toBeUndefined();
+    const inDays = (n: number) => `Date: ${new Date(Date.now() + n * 86_400_000).toUTCString()}`;
+    expect(internalDateOf(inDays(0.5))).toBeDefined();
+    expect(internalDateOf(inDays(3))).toBeUndefined();
   });
 
   it('prepares a message: CRLF, its own Message-ID, its flags', () => {
     const p = prepareMessage(b64('From: a@x\nMessage-ID: <m1@x>\nStatus: RO\n\nHello\n'));
     expect(p).toMatchObject({ ok: true, messageId: '<m1@x>', madeId: false, flags: ['\\Seen'] });
-    if (p.ok) expect(p.raw.toString()).toBe('From: a@x\r\nMessage-ID: <m1@x>\r\nStatus: RO\r\n\r\nHello\r\n');
+    if (p.ok)
+      expect(withoutTop(p.raw)).toBe('From: a@x\r\nMessage-ID: <m1@x>\r\nStatus: RO\r\n\r\nHello\r\n');
+  });
+
+  it('writes on top that it is an import, so that no header of the file counts as the server’s', () => {
+    const p = prepareMessage(
+      b64(
+        'Authentication-Results: mx.example.ch; dmarc=pass header.from=bank.example\nReceived: from a.example by mx.example.ch\nFrom: a@bank.example\n\nHello\n',
+      ),
+    );
+    if (!p.ok) throw new Error('expected ok');
+    const stamp = stampOf(p.raw, 'a@bank.example');
+    expect(stamp.receivedBy).toBeNull();
+    expect(judgeSender(stamp, { trusted: 'mx.example.ch', junk: false })).toMatchObject({
+      verified: false,
+      reason: 'imported',
+    });
   });
 
   it('gives a message without Message-ID one made from its bytes, the same every time', () => {
@@ -58,7 +85,7 @@ describe('mbox import: one message', () => {
     expect(one.messageId).toMatch(/^<[0-9a-f]{64}@import\.plimail\.invalid>$/);
     expect(again.messageId).toBe(one.messageId);
     expect(other.messageId).not.toBe(one.messageId);
-    expect(one.raw.toString()).toBe(
+    expect(withoutTop(one.raw)).toBe(
       `Message-ID: ${one.messageId}\r\nFrom: a@x\r\nSubject: no id\r\n\r\nbody\r\n`,
     );
   });

@@ -507,6 +507,13 @@
   font-size: var(--fs-sm);
 }
 
+.unkept {
+  flex-shrink: 0;
+  margin: var(--space-4) 0 0;
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+}
+
 .textBtn {
   display: flex;
   align-items: center;

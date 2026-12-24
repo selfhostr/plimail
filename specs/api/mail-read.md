@@ -451,7 +451,9 @@ The message's sanitized HTML, text and attachment list, ready for the reading pa
   with `remoteImages=1`. A known sender is one the user has a contact for (`primary_email` or one of
   `emails`, compared lowercase; a contact only collected from received mail, `is_auto` with no
   `send_count`, does not count), which includes everyone the user wrote to from Plimail, or one of the
-  user's own account or alias addresses. The From address is what is compared. In a Junk
+  user's own account or alias addresses. The From address is what is compared, unless the
+  server reports a failure of the sender (`failed` of [mail-sender-verified.md](mail-sender-verified.md#three-states)):
+  then nobody is known, and only the whitelist counts. In a Junk
   folder neither a known sender nor the whitelist counts. A draft has no known sender: the
   remote images it quotes are those of the mail it answers. Exception: when the user's `remoteImages` preference is `never`
   (with `blockRemoteImages` not `false`, see auth.md#authgetpreferences), remote images stay blocked

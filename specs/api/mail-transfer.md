@@ -130,7 +130,8 @@ A failed message never fails the batch: the answer is still 200. A failed messag
 ### Each message, in order
 
 1. Decoded and checked (`invalid`, `too_large`). Lone LF line ends become CRLF, as IMAP wants; nothing else
-   of the bytes changes, except the Message-ID below.
+   of the bytes changes, except the headers added on top: `X-Plimail-Imported: <date>`, which tells the sync that
+   no server received this mail (specs/api/mail-sender-verified.md), and the Message-ID below.
 2. Its Message-ID is the `Message-ID` header. A message without one gets
    `Message-ID: <sha256@import.plimail.invalid>`, a header added on top, where `sha256` is the hex SHA-256 of
    its CRLF bytes: the same message always gets the same Message-ID, so a second import of it finds it. The
@@ -161,7 +162,7 @@ A message without any of these arrives unread.
 ### Date
 
 The date the server stores the message with (INTERNALDATE, which the lists show and sort by) is its `Date`
-header when that is a date between 1970 and 2099, else the time of the import. `MailEngine.append` takes it
+header when that is a date between 1970 and tomorrow, else the time of the import. `MailEngine.append` takes it
 as an optional `internalDate`.
 
 ### Limits

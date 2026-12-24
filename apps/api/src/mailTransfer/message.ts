@@ -3,6 +3,7 @@
 // the headers mbox writers keep them in. Pure: no IMAP, no database.
 import { createHash } from 'node:crypto';
 import type { Flag, MailTransferFailure } from '@plimail/contract';
+import { IMPORTED_HEADER } from '@plimail/mime';
 
 /** A message may weigh what a sent message may carry in attachments (`mail.uploadAttachment`): 25 MB. */
 export const MAX_IMPORT_MESSAGE_BYTES = 26_214_400;
@@ -13,7 +14,7 @@ export const MADE_ID_DOMAIN = 'import.plimail.invalid';
 export type Prepared =
   | {
       ok: true;
-      /** The bytes to APPEND: CRLF line ends, and a Message-ID header when the message had none. */
+      /** The bytes to APPEND: the import's own header on top, CRLF line ends, a Message-ID when there was none. */
       raw: Buffer;
       /** With angle brackets. */
       messageId: string;
@@ -102,13 +103,16 @@ export function flagsOf(headers: string): Flag[] {
   return flags;
 }
 
-/** The Date header when it is a plausible date (1970 to 2099), else undefined. */
+const DAY_MS = 86_400_000;
+
+/** The Date header when it is a plausible date (from 1970 to tomorrow), else undefined. */
 export function internalDateOf(headers: string): Date | undefined {
   const value = field(headers, 'date');
   if (!value) return undefined;
   const d = new Date(value);
-  const year = d.getUTCFullYear();
-  return Number.isNaN(d.getTime()) || year < 1970 || year > 2099 ? undefined : d;
+  return Number.isNaN(d.getTime()) || d.getUTCFullYear() < 1970 || d.getTime() > Date.now() + DAY_MS
+    ? undefined
+    : d;
 }
 
 /** The Message-ID given to a message without one: the SHA-256 of its CRLF bytes, so a retry finds it. */
@@ -129,12 +133,22 @@ export function prepareMessage(raw: string): Prepared {
   if (!looksLikeMessage(headers)) return refuse('invalid', 'Not a mail message: no header block');
   const flags = flagsOf(headers);
   const internalDate = internalDateOf(headers);
+  // Above whatever the file's headers claim: the sync then takes no server's word from them (senderAuth.ts).
+  const top = `${IMPORTED_HEADER}: ${new Date().toUTCString()}\r\n`;
   const own = messageIdOf(headers);
-  if (own) return { ok: true, raw: crlf, messageId: own, madeId: false, flags, internalDate };
+  if (own)
+    return {
+      ok: true,
+      raw: Buffer.concat([Buffer.from(top, 'latin1'), crlf]),
+      messageId: own,
+      madeId: false,
+      flags,
+      internalDate,
+    };
   const made = madeMessageId(crlf);
   return {
     ok: true,
-    raw: Buffer.concat([Buffer.from(`Message-ID: ${made}\r\n`, 'latin1'), crlf]),
+    raw: Buffer.concat([Buffer.from(`${top}Message-ID: ${made}\r\n`, 'latin1'), crlf]),
     messageId: made,
     madeId: true,
     flags,

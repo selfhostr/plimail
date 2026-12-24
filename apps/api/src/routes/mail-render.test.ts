@@ -215,8 +215,18 @@ describe('mail.renderBody', () => {
 
   it("shows a known sender's remote images: a contact or someone written to, an own address, not one only collected", async () => {
     const html = '<p><img src="https://cdn.example/a.png"></p>';
-    const shows = async (w: Awaited<ReturnType<typeof world>>, from: string) => {
+    const shows = async (
+      w: Awaited<ReturnType<typeof world>>,
+      from: string,
+      verified: boolean | null = null,
+      failed: boolean | null = null,
+    ) => {
       const id = await w.message({ html }, true, from);
+      await q('UPDATE messages SET sender_verified = $2, sender_failed = $3 WHERE id = $1', [
+        id,
+        verified,
+        failed,
+      ]);
       const page = await (await w.get(`/api/mail/messages/${id}/render`)).text();
       const body = await jsonOf(await w.get(`/api/mail/messages/${id}/body`));
       expect(body.hasBlockedRemoteImages, from).toBe(!page.includes('/image?u='));
@@ -228,6 +238,17 @@ describe('mail.renderBody', () => {
     // A card with the address among its emails, in another case.
     await w.contact({ display_name: 'Ann', emails: JSON.stringify([{ value: 'Ann@Known.example' }]) });
     expect(await shows(w, 'ann@known.example')).toBe(true);
+    // Her address in a mail the server reports as failed: asked for. When it says nothing, as before.
+    const states = [
+      [false, true, false],
+      [false, false, true],
+      [false, null, true],
+      [null, null, true],
+      [true, false, true],
+    ] as const;
+    for (const from of ['ann@known.example', w.address])
+      for (const [verified, failed, shown] of states)
+        expect(await shows(w, from, verified, failed), `${from} ${verified} ${failed}`).toBe(shown);
     // Someone written to: the send path's card, primary_email and send_count.
     await w.contact({ display_name: 'Bob', primary_email: 'bob@known.example', send_count: 2 });
     expect(await shows(w, 'BOB@known.example')).toBe(true);
@@ -248,6 +269,27 @@ describe('mail.renderBody', () => {
       await off.contact({ display_name: 'Ann', primary_email: 'ann@known.example' });
       expect(await shows(off, 'ann@known.example'), JSON.stringify(preferences)).toBe(false);
     }
+  });
+
+  it('has the reader told of a failure of the sender only, and not for a mailing list', async () => {
+    const w = await world();
+    const warns = async (verified: boolean | null, failed: boolean | null, bulk: boolean | null) => {
+      const id = await w.message({ html: '<p>Hi</p>' }, true, w.address);
+      await q('UPDATE messages SET sender_verified = $2, sender_failed = $3, is_bulk = $4 WHERE id = $1', [
+        id,
+        verified,
+        failed,
+        bulk,
+      ]);
+      return (await jsonOf(await w.get(`/api/mail/messages/${id}/body`))).senderWarning;
+    };
+    expect(await warns(false, true, false)).toBe(true);
+    expect(await warns(false, true, null)).toBe(true);
+    expect(await warns(false, true, true)).toBe(false);
+    expect(await warns(false, false, false)).toBe(false);
+    expect(await warns(false, null, false)).toBe(false);
+    expect(await warns(null, null, null)).toBe(false);
+    expect(await warns(true, false, false)).toBe(false);
   });
 
   it('believes no sender in the Junk folder', async () => {

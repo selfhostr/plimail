@@ -9,6 +9,7 @@ import * as fx from '../mocks/fixtures.ts';
 import { server } from '../mocks/server.ts';
 import { ACCOUNT_PASSWORD, pgpHandlers, resetPgpMocks } from '../mocks/settings/pgp.ts';
 import { AUTOSAVE_MS } from '../screens/compose/ComposePane.tsx';
+import { undoHeldSend } from '../screens/compose/held.ts';
 import { useCompose } from '../screens/compose/store.ts';
 import { findFromPicker, pickFrom } from '../test/fromPicker.ts';
 import { renderApp } from '../test/renderApp.tsx';
@@ -189,17 +190,86 @@ describe('Signer and the encryption lock in Écrire', () => {
     expect(sent).toMatchObject({ to: ['ann@example.org'], subject: 'Objet chiffré', body: '' });
   }, 40_000);
 
-  it('a copy saved in the clear goes with the send, which makes the server delete it', async () => {
+  it('deletes the copy saved in the clear when it is turned on, and saves no other', async () => {
     const { pane } = await openNew();
     await fromGmail(pane);
     await userEvent.type(within(pane).getByRole('combobox', { name: 'À' }), 'ann@example.org{Enter}');
     await userEvent.type(within(pane).getByRole('textbox', { name: 'Objet' }), 'Rendez-vous secret');
     await waitFor(() => expect(composeState.drafts).toHaveLength(1), { timeout: AUTOSAVE_MS + 5000 });
     await encryptOn(pane);
+    await waitFor(() => expect(composeState.deleted).toHaveLength(1));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Corps du message' }), 'Le code est 1234');
+    await new Promise((done) => setTimeout(done, AUTOSAVE_MS + 1000));
+    expect(composeState.drafts).toHaveLength(1);
+    expect(JSON.stringify({ ...localStorage })).not.toMatch(/1234|secret/);
+    expect(
+      within(pane).getByText(
+        'Ce brouillon n’est pas enregistré. Ce qui avait été enregistré en clair a été supprimé.',
+      ),
+    ).toBeTruthy();
+    // Leaving the page asks first: nothing else has the text.
+    expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(false);
     await userEvent.click(sendButton(pane));
     await waitFor(() => expect(composeState.sends).toHaveLength(1));
-    expect((composeState.sends[0] as { draft?: unknown }).draft).toBeDefined();
+    expect((composeState.sends[0] as { draft?: unknown }).draft).toBeUndefined();
+  }, 60_000);
+
+  it('says when a copy in the clear cannot be found to be deleted', async () => {
+    server.use(
+      http.post(`*${route('mailSend.saveDraft').path}`, async ({ request }) => {
+        composeState.drafts.push(await request.json());
+        return HttpResponse.json({ uid: null, folder: 'Drafts' });
+      }),
+    );
+    const { pane } = await openNew();
+    await fromGmail(pane);
+    await userEvent.type(within(pane).getByRole('combobox', { name: 'À' }), 'ann@example.org{Enter}');
+    await waitFor(() => expect(composeState.drafts).toHaveLength(1), { timeout: AUTOSAVE_MS + 5000 });
+    await encryptOn(pane);
+    expect((await within(pane).findByRole('alert')).textContent).toMatch(/supprimez-la vous-même/);
+    expect(within(pane).getByText('Ce brouillon n’est pas enregistré.')).toBeTruthy();
   }, 40_000);
+
+  it('asks before closing a message it does not keep', async () => {
+    const { pane } = await openNew();
+    await fromGmail(pane);
+    await write(pane, 'ann@example.org');
+    await encryptOn(pane);
+    await userEvent.click(within(pane).getByRole('button', { name: 'Fermer' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog.textContent).toMatch(/n’est enregistré nulle part/);
+    expect(useCompose.getState().sessions).toHaveLength(1);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Annuler' }));
+    expect(useCompose.getState().sessions).toHaveLength(1);
+  }, 40_000);
+
+  it('brought back by Annuler, a message is still to be encrypted', async () => {
+    server.use(
+      http.get(`*${route('auth.getPreferences').path}`, () =>
+        HttpResponse.json({ ...fx.preferences, undoSendDelay: 10 }),
+      ),
+    );
+    const { pane } = await openNew();
+    await fromGmail(pane);
+    await write(pane, 'ann@example.org');
+    await encryptOn(pane);
+    await userEvent.click(sendButton(pane));
+    await waitFor(() => expect(composeState.sends).toHaveLength(1));
+    await waitFor(() => expect(useCompose.getState().toast?.undo).toBeDefined());
+    // What Annuler, a send that fails later (held.ts) and a window of its own (popout.ts) all give back.
+    const undo = useCompose.getState().toast?.undo;
+    if (undo) await undoHeldSend(undo.pendingId, undo.draft);
+    const back = await screen.findByRole('region', { name: 'Nouveau message' });
+    expect(within(back.querySelector('footer') as HTMLElement).getByText('Chiffré')).toBeTruthy();
+    // The keys of the recipients are looked up again before it may go.
+    await waitFor(async () => {
+      if (composeState.sends.length < 2 && back.isConnected) await userEvent.click(sendButton(back));
+      expect(composeState.sends).toHaveLength(2);
+    });
+    const sent = composeState.sends[1] as Record<string, unknown>;
+    expect(sent.pgp).toEqual({ encrypted: expect.stringContaining('BEGIN PGP MESSAGE') });
+    expect(JSON.stringify(sent)).not.toContain('1234');
+  }, 60_000);
 
   it('asks for the key’s passphrase to sign, and sends a multipart/signed entity', async () => {
     const { pane } = await openNew();

@@ -50,7 +50,13 @@ export function analyzeLink(href: string, text: string): LinkInfo | null {
 }
 
 function mailtoHost(url: URL): string {
-  const to = decodeURIComponent(url.pathname.split(',')[0] ?? '').trim();
+  let to = url.pathname.split(',')[0] ?? '';
+  try {
+    to = decodeURIComponent(to);
+  } catch {
+    // a stray `%`: read as it is written
+  }
+  to = to.trim();
   const at = to.lastIndexOf('@');
   return at < 0 ? '' : (toAscii(to.slice(at + 1)) ?? '');
 }

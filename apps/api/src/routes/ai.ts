@@ -118,6 +118,9 @@ type Policy = {
   instance: Target | null;
 };
 
+/** A few short sentences are asked for; a provider that writes more is cut there. */
+const VOICE_SUMMARY_MAX_CHARS = 2000;
+
 /** `personal` when the user picked a provider of their own and may use one; else the instance's account. */
 function sourceOf(policy: Policy, s: StoredAiSettings): 'instance' | 'personal' {
   return s.provider !== null && policy.offer.length > 0 ? 'personal' : 'instance';
@@ -606,8 +609,15 @@ export function registerAiRoutes(api: Api): void {
     if (run instanceof Response) return run;
     const logFailure = logFailureOf(target, 'voice_summary', Date.now());
     try {
-      const answer = (await complete(r.services.http, target, buildVoiceSummary(t.text), run.signal)).trim();
+      const answer = (await complete(r.services.http, target, buildVoiceSummary(t.text), run.signal))
+        .trim()
+        .slice(0, VOICE_SUMMARY_MAX_CHARS);
       if (!answer) throw new AiFailure(502, 'ai_provider_error', 'The assistant answered with nothing');
+      // The address of the provider is this member's own: what it answers is theirs to read, not a summary that
+      // the others see under someone's voice.
+      if (sourceOf(r.policy, r.state.settings) === 'personal' && !target.provider.baseUrl) {
+        return c.json({ summary: answer, transcript: { ...t, summary: answer } }, 200);
+      }
       await saveSummary(deps.db, seat.orgId, params.attachmentId, answer);
       // What was saved is what everyone reads (a concurrent summary may have won: the cache is the truth).
       const saved = (await voiceForSummary(deps.db, seat.orgId, params.id, params.attachmentId))?.transcript;

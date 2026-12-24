@@ -117,6 +117,12 @@ describe('analyzeLink', () => {
     expect(link?.reasons).toEqual(['userinfo', 'ip']);
   });
 
+  it('reads a mail link whose address does not decode', () => {
+    expect(analyzeLink('mailto:100%zz', 'write')).toBeNull();
+    expect(analyzeLink('mailto:a%zz@b.example', 'write')?.host).toBe('b.example');
+    expect(reasons('mailto:a%@evil.test', 'help@paypal.com')).toEqual(['mismatch']);
+  });
+
   it('opens nothing but web and mail links', () => {
     for (const href of [
       'javascript:alert(1)',

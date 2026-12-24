@@ -53,9 +53,24 @@ export const isZip = (b: Uint8Array) =>
   startsWith(b, [0x50, 0x4b, 0x05, 0x06]) ||
   startsWith(b, [0x50, 0x4b, 0x07, 0x08]);
 
+/** Longest entry name kept. */
+export const MAX_ENTRY_NAME = 1024;
+
+/**
+ * What a file name ends with without showing it or counting: white space, dots (Windows drops both) and direction
+ * controls. Read from the end, character by character: a pattern anchored there starts again at each space.
+ */
+export function trimNameEnd(name: string): string {
+  let end = name.length;
+  while (end > 0 && /[\s.\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/.test(name[end - 1] as string)) end--;
+  return name.slice(0, end);
+}
+
+/** An entry's name; past MAX_ENTRY_NAME its end, which holds the extension, whatever pads it. */
 function entryName(b: Uint8Array, at: number, length: number, utf8: boolean): string {
   // Not UTF-8: code page 437 by the format, which shares ASCII (all an extension needs) with latin1.
-  return bytesView(b).toString(utf8 ? 'utf8' : 'latin1', at, at + length);
+  const name = bytesView(b).toString(utf8 ? 'utf8' : 'latin1', at, at + length);
+  return name.length > MAX_ENTRY_NAME ? trimNameEnd(name).slice(-MAX_ENTRY_NAME) : name;
 }
 
 /** The End Of Central Directory record, searched backwards over the longest comment a ZIP can have. */
@@ -251,6 +266,8 @@ export function sevenZipEncrypted(b: Uint8Array): boolean {
 const PDF_ACTIONS = new Set(['JavaScript', 'JS', 'OpenAction', 'AA', 'Launch']);
 /** A name: `/` then regular characters (anything but white space and delimiters). */
 const NAME = /\/([^\s\0()<>[\]{}/%]+)/g;
+const FLATE = '/FlateDecode';
+/** Object streams tried, read or not. */
 const MAX_OBJECT_STREAMS = 256;
 const MAX_INFLATED_STREAM = 8 * 1024 * 1024;
 const MAX_INFLATED_TOTAL = 32 * 1024 * 1024;
@@ -267,38 +284,88 @@ function decodeName(raw: string): string {
 }
 
 function hasActionName(text: string): boolean {
-  for (const m of text.matchAll(NAME)) if (PDF_ACTIONS.has(decodeName(m[1] as string))) return true;
+  for (const m of text.matchAll(NAME)) {
+    const name = m[1] as string;
+    // Longer than the longest action with every character escaped: not one of them.
+    if (name.length <= 30 && PDF_ACTIONS.has(name.includes('#') ? decodeName(name) : name)) return true;
+  }
   return false;
+}
+
+/** Finds `word` in `text` for positions asked in increasing order: the text is read once, however many asks. */
+class Finder {
+  private readonly text: string;
+  private readonly word: string;
+  private next: number;
+  private found = -1;
+
+  constructor(text: string, word: string) {
+    this.text = text;
+    this.word = word;
+    this.next = text.indexOf(word);
+  }
+
+  /** The first place at or after `at`, or -1. */
+  first(at: number): number {
+    if (this.next >= 0 && this.next < at) this.next = this.text.indexOf(this.word, at);
+    return this.next;
+  }
+
+  /** The last place at or before `at`, or -1. */
+  last(at: number): number {
+    while (this.next >= 0 && this.next <= at) {
+      this.found = this.next;
+      this.next = this.text.indexOf(this.word, this.next + 1);
+    }
+    return this.found;
+  }
 }
 
 /**
  * The decompressed object streams of a PDF (PDF 1.5+ packs dictionaries in them, `/OpenAction` included).
- * Only Flate, with a cap per stream and in all, so a small file cannot make the scan inflate gigabytes.
+ * Only Flate, with a cap per stream and in all, so a small file cannot make the scan inflate gigabytes. One pass
+ * over the file, and the streams that do not inflate count towards the caps like the others.
  */
 function objectStreams(b: Uint8Array, text: string): string[] {
   const out: string[] = [];
+  let tried = 0;
+  let read = 0;
   let total = 0;
+  let previous = -1;
+  const streams = new Finder(text, 'stream');
+  const ends = new Finder(text, 'endstream');
+  const objects = new Finder(text, 'obj');
+  const filters = new Finder(text, FLATE);
   const kinds = /\/Type\s*\/ObjStm\b/g;
   for (const m of text.matchAll(kinds)) {
-    if (out.length >= MAX_OBJECT_STREAMS || total >= MAX_INFLATED_TOTAL) break;
-    const keyword = text.indexOf('stream', m.index);
-    if (keyword < 0 || keyword - m.index > 4096) continue;
-    const dict = text.slice(Math.max(0, text.lastIndexOf('obj', m.index)), keyword);
-    if (!dict.includes('/FlateDecode')) continue;
+    if (tried >= MAX_OBJECT_STREAMS || total >= MAX_INFLATED_TOTAL || read > 2 * b.byteLength) break;
+    const keyword = streams.first(m.index);
+    if (keyword < 0) break;
+    // `previous`: several names before one stream are one stream.
+    if (keyword - m.index > 4096 || keyword === previous) continue;
+    // The dictionary, from its `obj` to the stream, names the filter.
+    const filter = filters.last(keyword - FLATE.length);
+    if (filter < 0 || filter < objects.last(m.index)) continue;
+    previous = keyword;
     let start = keyword + 'stream'.length;
     if (text[start] === '\r') start++;
     if (text[start] === '\n') start++;
-    const end = text.indexOf('endstream', start);
-    if (end < 0) continue;
+    const end = ends.first(start);
+    if (end < 0) break;
+    tried++;
+    read += end - start;
+    const cap = Math.min(MAX_INFLATED_STREAM, MAX_INFLATED_TOTAL - total);
     try {
       const inflated = inflateSync(b.subarray(start, end), {
-        maxOutputLength: Math.min(MAX_INFLATED_STREAM, MAX_INFLATED_TOTAL - total),
+        maxOutputLength: cap,
         finishFlush: constants.Z_SYNC_FLUSH,
       });
       total += inflated.byteLength;
       out.push(inflated.toString('latin1'));
     } catch {
-      // Not Flate after all, damaged, or over the cap: what is in it is not seen.
+      // Not Flate after all, damaged, or over the cap: what is in it is not seen, and what it may have unfolded to
+      // before it failed (a byte of Flate gives 1032 at most) is charged all the same.
+      total += Math.min(cap, (end - start) * 1032);
     }
   }
   return out;

@@ -7,6 +7,7 @@ export default defineConfig({
     server: 'src/main.ts',
     bcryptWorker: 'src/auth/bcryptWorker.ts',
     thumbnailWorker: 'src/mail/thumbnailWorker.ts',
+    attachmentScanWorker: 'src/mail/attachmentScanWorker.ts',
     fileTextWorker: 'src/ai/fileTextWorker.ts',
     embedderWorker: 'src/semantic/embedderWorker.ts',
   },

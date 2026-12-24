@@ -2386,7 +2386,11 @@ Source: new.
 
 ## auth.qrLoginApprove
 
-`POST /api/auth/qr/logins/:id/approve`. Auth: session. Body `{ "pin"?: string }`. Flow B, step 3.
+`POST /api/auth/qr/logins/:id/approve`. Auth: session. Body `{ "pin"?: string, "password"?: string }`. Flow B, step 3.
+
+From a browser session of a user without a lock PIN, it takes the password or a sign-in of the last 10 minutes, as
+[auth.qrPairCreate](#authqrpaircreate) does (`403 reauth_required`, `wrong_password`): a stolen cookie alone does not
+open another session. A device token needs nothing more: the app is behind the lock of its phone.
 
 Only the session that scanned the request (`404 "Sign-in request not found"` otherwise, INV-24). Order:
 locked browser session `423` (gate); not `scanned` (already decided): `409 { "error": "Already decided",

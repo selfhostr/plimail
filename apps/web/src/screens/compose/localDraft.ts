@@ -3,7 +3,8 @@
 // saved the draft or not. It is dropped when the message is sent, scheduled, closed once saved, or deleted.
 // Each window holds a Web Lock under its id while it is open, so another tab does not reopen it twice.
 import type { QueryClient } from '@tanstack/react-query';
-import { type ComposeDraft, isBlank } from './draft.ts';
+import { type Attachment, type ComposeDraft, isBlank } from './draft.ts';
+import { inlineImagesOf } from './files.ts';
 
 /** The messages to be encrypted: kept for this page only (the lock screen, another screen), never written down. */
 const inMemory = new Map<string, LocalEntry>();
@@ -28,6 +29,53 @@ export function composeUser(queryClient: QueryClient): string | undefined {
   return queryClient.getQueryData<{ user?: { id?: string } }>(['auth.me'])?.user?.id;
 }
 
+/** The files of a message as text, written once: they are megabytes long, and only the text changes at each pause. */
+const filesJson = new WeakMap<Attachment[], string>();
+
+/** `JSON.stringify(entry)`, its keys in another order. */
+function toJson(entry: LocalEntry): string {
+  const { draft, ...rest } = entry;
+  const { attachments, ...text } = draft;
+  let files = filesJson.get(attachments);
+  if (files === undefined) {
+    files = JSON.stringify(attachments);
+    filesJson.set(attachments, files);
+  }
+  return `{"draft":{"attachments":${files},${JSON.stringify(text).slice(1)},${JSON.stringify(rest).slice(1)}`;
+}
+
+/** More characters than any browser keeps for a site (5 million): not even tried. */
+const NEVER_FITS = 6_000_000;
+
+function write(key: string, entry: LocalEntry): boolean {
+  try {
+    localStorage.setItem(key, toJson(entry));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The text without its `data:` pictures, and their names. */
+function withoutPictures(html: string): { html: string; names: string[] } {
+  const found = inlineImagesOf(html);
+  if (found.length === 0) return { html, names: [] };
+  // Their addresses first, so that the parser has nothing long to read.
+  let bare = '';
+  let at = 0;
+  for (const i of found) {
+    bare += `${html.slice(at, i.from)}data:,`;
+    at = i.to;
+  }
+  const doc = new DOMParser().parseFromString(bare + html.slice(at), 'text/html');
+  const names: string[] = [];
+  for (const img of doc.querySelectorAll('img[src="data:,"]')) {
+    names.push(img.getAttribute('alt') || 'image');
+    img.remove();
+  }
+  return { html: doc.body.innerHTML, names };
+}
+
 /** Keeps `draft`; a blank one that was never saved leaves nothing. False when the browser refused it. */
 export function keepLocal(user: string, id: string, draft: ComposeDraft, saved = false): boolean {
   const key = keyOf(user, id);
@@ -46,26 +94,23 @@ export function keepLocal(user: string, id: string, draft: ComposeDraft, saved =
     return false;
   }
   const entry: LocalEntry = { draft, at: Date.now(), ...(saved ? { saved: true as const } : {}) };
-  try {
-    localStorage.setItem(key, JSON.stringify(entry));
+  const files = draft.attachments;
+  if (files.reduce((n, a) => n + a.content.length, draft.html.length) <= NEVER_FITS && write(key, entry))
     return true;
-  } catch {
-    // Over the quota: the text is what matters, the files are named so they can be attached again. The
-    // server copy may hold them, so this one must not replace it (no pointer).
-    if (draft.attachments.length === 0) return false;
-    const light: LocalEntry = {
-      draft: { ...draft, attachments: [], pointer: null },
-      at: entry.at,
-      ...(saved ? { saved: true as const } : {}),
-      missingFiles: draft.attachments.map((a) => a.filename),
-    };
-    try {
-      localStorage.setItem(key, JSON.stringify(light));
-      return true;
-    } catch {
-      return false;
-    }
+  // Over the quota: the text is what matters, the files, then the pictures, are named so they can be put in again. The
+  // server copy may hold them, so this one must not replace it (no pointer).
+  const names = files.map((a) => a.filename);
+  const bare = { ...draft, attachments: [], pointer: null };
+  if (names.length > 0 && draft.html.length <= NEVER_FITS) {
+    if (write(key, { ...entry, draft: bare, missingFiles: names })) return true;
   }
+  const text = withoutPictures(draft.html);
+  if (names.length + text.names.length === 0) return false;
+  return write(key, {
+    ...entry,
+    draft: { ...bare, html: text.html },
+    missingFiles: [...names, ...text.names],
+  });
 }
 
 export function readLocal(user: string, id: string): LocalEntry | null {

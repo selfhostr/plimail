@@ -78,6 +78,7 @@ import {
   IconPopOut,
   IconRestore,
 } from './icons.tsx';
+import { type LiveDraft, liveDraft, type Written } from './liveDraft.ts';
 import { composeUser, dropLocal, holdLocal, keepLocal, readLocal } from './localDraft.ts';
 import { EncryptedMark, OptionsButton } from './Options.tsx';
 import { Picker } from './Picker.tsx';
@@ -540,7 +541,7 @@ export function ComposeForm(props: {
   );
 
   // The latest content, read by saves and sends that start from timers and key handlers.
-  const draftRef = useRef(initial);
+  const [draftRef] = useState<LiveDraft>(() => liveDraft(initial));
   const dirty = useRef(!!unsaved);
   /** What the server may lack besides a change: a save on its way, a message that came back, files too large for a draft. */
   const lacking = useRef({ saving: false, cameBack: !!cameBack, files: false });
@@ -652,15 +653,26 @@ export function ComposeForm(props: {
     return chain.current;
   };
 
-  const update = (patch: Partial<ComposeDraft>) => {
-    draftRef.current = { ...draftRef.current, ...patch };
-    setDraft(draftRef.current);
+  const changed = () => {
     dirty.current = true;
     clearTimeout(timer.current);
     timer.current = setTimeout(() => void saveNow(), AUTOSAVE_MS);
     clearTimeout(localTimer.current);
     pending.current = true;
-    localTimer.current = setTimeout(keepNow, LOCAL_MS);
+    localTimer.current = setTimeout(() => {
+      keepNow();
+      setDraft(draftRef.current);
+    }, LOCAL_MS);
+  };
+  const update = (patch: Partial<ComposeDraft>) => {
+    draftRef.current = { ...draftRef.current, ...patch };
+    setDraft(draftRef.current);
+    changed();
+  };
+  /** The editor's text: read, and the form drawn again, once typing pauses. */
+  const typed = (read: () => Written) => {
+    draftRef.typed(read);
+    changed();
   };
 
   /** Turned on, what was saved in the clear goes, and it is said: the copy here with `keepNow`, the one in Drafts. */
@@ -707,6 +719,7 @@ export function ComposeForm(props: {
 
   // A message to be encrypted has no copy in this browser, and one in Drafts only under the user's key: the browser
   // asks before the page goes with what is saved nowhere, whether its tab is closed, reloaded or sent elsewhere.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: draftRef is one object for the life of the form.
   useEffect(() => {
     if (!encrypt) return;
     const ask = (e: BeforeUnloadEvent) => {
@@ -1102,7 +1115,7 @@ export function ComposeForm(props: {
     html: initial.html,
     images: initial.images,
     font: initial.font,
-    onChange: ({ html, text }) => update({ html, text }),
+    onChange: typed,
     onSend: () => request(null),
     onPasteImages: pasteImages,
     onPasteInline: pasteInline,

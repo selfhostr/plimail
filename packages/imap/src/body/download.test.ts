@@ -327,6 +327,39 @@ describe('downloadBody', () => {
     expect(body?.attachments.map((a) => a.filename)).toEqual(['attachment', 'attachment']);
   });
 
+  // A stranger writes this HTML and the server reads it on its only thread as soon as the mail arrives. Each token
+  // opens a reference that never closes: reading must stay linear, whatever is repeated.
+  it.each([
+    'url(',
+    'url( ',
+    'url(a',
+    'url("',
+    "url('",
+    'url("a\' ',
+    ' src=',
+    ' src="',
+    " src='",
+    ' src=url(',
+    ' background= ',
+    '(cid:',
+    '("cid:<',
+    '( cid:a(',
+    '"cid:',
+  ])('reads a mail made of %j repeated in linear time', async (token) => {
+    const time = async (size: number) => {
+      const html = `<p>${token.repeat(Math.ceil(size / token.length))}`;
+      const { client } = fakeBodyClient(related(html, [img('1.2', 'logo@x')]), {
+        '1.1': Buffer.from(html),
+        '1.2': PNG,
+      });
+      const start = performance.now();
+      await downloadBody(client, 1);
+      return performance.now() - start;
+    };
+    // 1 MB took minutes when it was quadratic; the limit leaves room for a loaded machine.
+    expect(await time(1_000_000)).toBeLessThan(3_000);
+  }, 20_000);
+
   it('returns null for a message that is gone', async () => {
     const { client } = fakeBodyClient({ type: 'text/plain' }, {});
     (client as unknown as { fetchOne: () => Promise<false> }).fetchOne = async () => false;

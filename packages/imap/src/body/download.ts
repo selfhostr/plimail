@@ -82,9 +82,11 @@ export async function downloadPart(client: ImapFlow, uid: number | string, part:
 // RFC 2392: a cid: URL is the Content-ID, percent-encoded, without its angle brackets; some senders
 // keep the brackets anyway. Content-IDs are compared case-insensitively, as mail clients do.
 const CID_REFERENCE = /(["'(]\s*)cid:(?:<([^"'\s)<>]+)>|([^"'\s)<>]+))/gi;
-// A URL an image is loaded from: src and background attributes, CSS url().
+// A URL an image is loaded from: src and background attributes, CSS url(). Runs on a stranger's raw HTML, up to
+// MAX_TEXT_PART_BYTES: every branch must stop at the character that opens another match. An unquoted url() holds no
+// "(" (CSS syntax); allowing it read to the end of the mail again from each "url(", which froze the process.
 const NAME_REFERENCE =
-  /(\s(?:src|background)\s*=\s*)(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))|(\burl\(\s*)(?:"([^"]*)"|'([^']*)'|([^\s"')]+))\s*\)/gi;
+  /(\s(?:src|background)\s*=\s*)(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))|(\burl\(\s*)(?:"([^"]*)"|'([^']*)'|([^\s"'()]+))\s*\)/gi;
 
 function cidKey(raw: string): string {
   try {

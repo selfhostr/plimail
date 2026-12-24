@@ -5,7 +5,7 @@ import { createLogger, type Database } from '@plimail/core';
 import { sql } from 'kysely';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { pruneExpiredCodes } from '../auth/expiredCodes.ts';
-import { hashPassword, PIN_COST } from '../auth/password.ts';
+import { hashPassword } from '../auth/password.ts';
 import { backgroundIdle } from '../background.ts';
 import { createTestDb, type TestDb } from '../testing/db.ts';
 import { createTestApp, createTestAuthServices, createTestDeps, jsonOf, type TestDeps } from '../testing.ts';
@@ -24,8 +24,10 @@ let now: number;
 beforeAll(async () => {
   testDb = await createTestDb();
   db = testDb.db;
-  hash = await hashPassword(PASSWORD);
-  pinHash = await hashPassword('4821', PIN_COST);
+  // The cheapest bcrypt: a comparison costs what the stored hash says, and these tests count over a hundred of them.
+  // At the real cost they took longer than a test may on a loaded machine.
+  hash = await hashPassword(PASSWORD, 4);
+  pinHash = await hashPassword('4821', 4);
 });
 afterAll(async () => {
   await testDb?.close();
@@ -304,8 +306,7 @@ describe('wrong passwords typed by strangers', () => {
     }
     // 30 in the first five minutes, then the 25 minutes left.
     expect(compared).toBe(55);
-    // Fifty-five password hashes: slow on purpose, and slower on a busy machine.
-  }, 120_000);
+  });
 
   it('are limited for someone signed in too, session by session', async () => {
     const { app } = build();

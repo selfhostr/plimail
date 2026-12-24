@@ -2,7 +2,9 @@ package io.selfhostr.plimail.feature.maillist
 
 import io.selfhostr.plimail.feature.maillist.data.MailPage
 import io.selfhostr.plimail.feature.maillist.data.MailRow
+import io.selfhostr.plimail.feature.maillist.data.PageStart
 import io.selfhostr.plimail.feature.maillist.data.mergeFirst
+import io.selfhostr.plimail.feature.maillist.data.mergePage
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Test
@@ -66,5 +68,19 @@ class MergeFirstTest {
         // A list from the phone alone: its end is not the server's.
         val fresh = page(mail("e", 50), mail("d", 40), next = "after d")
         assertSame(fresh, mergeFirst(known.copy(nextCursor = null, phone = known.ids().toSet()), fresh, grouped = false))
+    }
+
+    @Test
+    fun `the last page read again, one mail gone, explains the server's count though it brings an older one`() {
+        val start = PageStart("after d", "d", mail("d", 40).date)
+        // Five read of ten; the first page said nine. c left, and the page now ends with z, never read before.
+        val list = known.copy(total = 9, starts = listOf(start), unchecked = setOf("c", "b", "a"), owed = 1)
+        val merged = mergePage(list, start, page(mail("b", 20), mail("a", 10), mail("z", 5), next = "after z").copy(total = 9), grouped = false)
+        assertEquals(listOf("e", "d", "b", "a", "z"), merged.ids())
+        assertEquals("after z", merged.nextCursor)
+        assertEquals(0, merged.owed)
+        // The same with a page above still unread: nothing more is owed there.
+        val more = mergePage(list.copy(unchecked = list.unchecked + "e"), start, page(mail("b", 20), mail("a", 10), mail("z", 5), next = "after z").copy(total = 9), grouped = false)
+        assertEquals(setOf("e") to 0, more.unchecked to more.owed)
     }
 }

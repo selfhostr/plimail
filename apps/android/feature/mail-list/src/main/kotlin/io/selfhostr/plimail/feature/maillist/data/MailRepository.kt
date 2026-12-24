@@ -990,8 +990,11 @@ internal fun mergePage(known: MailPage, start: PageStart?, fresh: MailPage, grou
         starts += (if (start == null) known.starts else known.starts.dropWhile { it != start }.drop(1)).filter { epochMs(it.afterDate) < end }
     }
     val unchecked = if (start == null) older.mapTo(HashSet()) { it.id } else (above + older).mapNotNullTo(HashSet()) { row -> row.id.takeIf { it in known.unchecked } }
-    // Outside of what was just read, what the server counts less than the list did.
-    val owed = known.owed + (known.total - (rest.size - below.size)) - (fresh.total - fresh.rows.size)
+    // Outside of what was just read, what the server counts less than the list did. The last page read again may go further
+    // than the list did: those mails were outside of it, not new in it.
+    val end = served.lastOrNull()?.let { epochMs(it.date) } ?: 0
+    val further = if (below.isEmpty()) fresh.rows.count { epochMs(it.date) < end } else 0
+    val owed = known.owed + (known.total - (rest.size - below.size)) - (fresh.total - (fresh.rows.size - further))
     return MailPage(
         rows = above + fresh.rows + older,
         nextCursor = if (older.isEmpty()) fresh.nextCursor else known.nextCursor,

@@ -23,6 +23,7 @@ extension PlimailClient {
                 let row = try JSONDecoder().decode(Components.Schemas.MessageBody.self, from: data)
                 var kept = MessageBody(row)
                 kept.trackers = TrackerCount(total: Int(row.trackersBlocked), pixels: nil, links: nil)
+                kept.senderWarning = ServerSignals.parse(data, operationID: "mail_getBody").senderWarning
                 return .body(kept)
             case 204:
                 switch response.headerFields[HTTPField.Name("X-Prefetch")!]?.lowercased() {

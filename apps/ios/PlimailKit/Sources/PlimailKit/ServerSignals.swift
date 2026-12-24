@@ -159,10 +159,12 @@ struct ServerSignals: Sendable, Equatable {
     var syncStatus: [String: AccountSyncStatus] = [:]
     var marks: [String: ReplyMarks] = [:]
     var trackerKinds: (pixels: Int, links: Int)?
+    /// `senderWarning` of a body (specs/api/mail-sender-verified.md).
+    var senderWarning: Bool?
 
     static func == (a: ServerSignals, b: ServerSignals) -> Bool {
         a.syncStatus == b.syncStatus && a.marks == b.marks && a.trackerKinds?.pixels == b.trackerKinds?.pixels
-            && a.trackerKinds?.links == b.trackerKinds?.links
+            && a.trackerKinds?.links == b.trackerKinds?.links && a.senderWarning == b.senderWarning
     }
 
     /// The rows with the marks the answer gave them.
@@ -197,6 +199,7 @@ struct ServerSignals: Sendable, Equatable {
             {
                 out.trackerKinds = (pixels, links)
             }
+            out.senderWarning = (json as? [String: Any])?["senderWarning"] as? Bool
         default:
             collectMarks(json, into: &out.marks, depth: 0)
         }
@@ -232,6 +235,7 @@ final class SignalCapture: @unchecked Sendable {
             collected.syncStatus.merge(signals.syncStatus) { _, new in new }
             collected.marks.merge(signals.marks) { _, new in new }
             if let kinds = signals.trackerKinds { collected.trackerKinds = kinds }
+            if let warning = signals.senderWarning { collected.senderWarning = warning }
         }
     }
 }

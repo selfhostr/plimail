@@ -47,6 +47,7 @@ extension PlimailClient {
                 body.trackers = TrackerCount(
                     total: Int(row.trackersBlocked), pixels: signals.trackerKinds?.pixels,
                     links: signals.trackerKinds?.links)
+                body.senderWarning = signals.senderWarning
                 return body
             case .noContent: return MessageBody(html: nil, text: nil)
             case .unauthorized: throw PlimailError.unauthorized(nil)

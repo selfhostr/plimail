@@ -190,11 +190,16 @@ public struct MessageBody: Sendable, Hashable, Codable {
     public var pgp: PGPKind?
     /// The trackers the server kept from the reader; nil in a body this phone kept before it knew them.
     public var trackers: TrackerCount?
+    /// The server that received the mail reports a failure for its sender: said in one plain line. Nil or false (a server
+    /// before it, a body kept before it): nothing is said.
+    public var senderWarning: Bool?
 
     public init(
         html: String?, text: String?, darkCss: String? = nil, lightOnly: Bool = false, attachments: [Attachment] = [],
-        remoteImagesBlocked: Bool = false, bcc: [MailAddress] = [], pgp: PGPKind? = nil, trackers: TrackerCount? = nil
+        remoteImagesBlocked: Bool = false, bcc: [MailAddress] = [], pgp: PGPKind? = nil, trackers: TrackerCount? = nil,
+        senderWarning: Bool? = nil
     ) {
+        self.senderWarning = senderWarning
         self.trackers = trackers
         self.bcc = bcc
         self.pgp = pgp

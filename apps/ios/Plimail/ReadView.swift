@@ -357,6 +357,14 @@ struct ReadView: View {
         }
     }
 
+            // As on the web: said of the user's own address too, the easiest one to write as a sender.
+            if content?.senderWarning == true {
+                Text(MailWarning.senderNotConfirmed.text)
+                    .plimailFont(13)
+                    .foregroundStyle(Color.inkBody)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("senderWarning")
+            }
     /// "À  Anna Rey <anna@example.ch>, bob@x.ch": the name, then its address in the quieter colour.
     private func participantLine(_ label: String, _ people: [MailAddress]) -> some View {
         var text = AttributedString(label + "  ")

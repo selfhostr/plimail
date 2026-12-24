@@ -208,6 +208,9 @@ export function isBlank(d: ComposeDraft): boolean {
   );
 }
 
+/** Something would be lost with it: a picture alone counts, which `isBlank` does not see. */
+export const hasContent = (d: ComposeDraft): boolean => !isBlank(d) || /<img\b/i.test(d.html);
+
 /**
  * Without the NUL characters some apps put in copied text: the server refuses any input holding one (Postgres
  * cannot store it), so a draft with one would never save and a message never go.

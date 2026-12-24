@@ -40,6 +40,7 @@ import {
   draftBody,
   draftKeepsFiles,
   emptyDraft,
+  hasContent,
   isBlank,
   type Recipient,
   scheduledBody,
@@ -516,6 +517,10 @@ export function ComposeForm(props: {
   /** A change not yet in the copy here. */
   const pending = useRef(false);
   const chain = useRef<Promise<boolean>>(Promise.resolve(true));
+  /** A copy in Drafts whose place the server did not give: nothing here can delete it. */
+  const lostCopy = useRef(false);
+  /** The copies in the clear were deleted when « Chiffrer » was turned on: said under the text. */
+  const [cleared, setCleared] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const readers = useRef(new Map<string, AbortController>());
   const reserved = useRef(0);
@@ -564,6 +569,7 @@ export function ComposeForm(props: {
           res.uid === null
             ? null
             : { uid: res.uid, folder: res.folder, accountId: senderOf(d.from).accountId };
+        if (!pointer) lostCopy.current = true;
         draftRef.current = { ...draftRef.current, pointer };
         setDraft(draftRef.current);
         // The copy here points at the new server copy, so that one restored replaces it. Once the window is
@@ -600,20 +606,30 @@ export function ComposeForm(props: {
     localTimer.current = setTimeout(keepNow, LOCAL_MS);
   };
 
-  /** Turned on, what was saved in the clear goes: the copy here with `keepNow`, the one in Drafts now. */
+  /** Turned on, what was saved in the clear goes, and it is said: the copy here with `keepNow`, the one in Drafts. */
   const setEncrypt = (on: boolean) => {
+    const hadLocal = !!user && !!readLocal(user, localId);
     update({ encrypt: on });
+    setCleared(false);
     if (!on) return;
     setSave({ kind: 'idle' });
     keepNow();
     chain.current = chain.current.then(async () => {
       const { pointer, encrypt } = draftRef.current;
-      if (!pointer || !encrypt || finished.current) return true;
+      if (!encrypt || finished.current) return true;
+      if (!pointer) {
+        // Saved on a server that did not say where: the user is told rather than left to believe it is gone.
+        if (lostCopy.current) setError(pgp.compose.copyLeft);
+        else if (hadLocal) setCleared(true);
+        return true;
+      }
       try {
         await deleteCopy(pointer);
         draftRef.current = { ...draftRef.current, pointer: null };
         setDraft(draftRef.current);
         keepNow();
+        if (lostCopy.current) setError(pgp.compose.copyLeft);
+        else setCleared(true);
       } catch {
         // The pointer stays: the server deletes that copy when the message is sent.
         setError(pgp.compose.copyNotDeleted);
@@ -622,11 +638,16 @@ export function ComposeForm(props: {
     });
   };
 
-  // A message to be encrypted is written down nowhere: the browser asks before the page goes with it.
-  const unkept = encrypt && !isBlank(draft);
+  // A message to be encrypted is written down nowhere: the browser asks before the page goes with it, whether its
+  // tab is closed, reloaded or sent elsewhere.
+  const unkept = encrypt && hasContent(draft);
   useEffect(() => {
     if (!unkept) return;
-    const ask = (e: BeforeUnloadEvent) => e.preventDefault();
+    const ask = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      // What Chrome before 119 and Safari read.
+      e.returnValue = true;
+    };
     window.addEventListener('beforeunload', ask);
     return () => window.removeEventListener('beforeunload', ask);
   }, [unkept]);
@@ -756,7 +777,7 @@ export function ComposeForm(props: {
   // in the background; once saved, its copy here goes too. Still unsaved at the next load, it reopens.
   // One to be encrypted is kept nowhere: closing it loses it, so it is asked.
   const close = async () => {
-    if (draftRef.current.encrypt && !isBlank(draftRef.current)) return setConfirmDelete(true);
+    if (draftRef.current.encrypt && hasContent(draftRef.current)) return setConfirmDelete(true);
     for (const c of readers.current.values()) c.abort();
     if (!dirty.current || (await saveNow())) return closeCompose();
     keepNow();
@@ -1025,7 +1046,7 @@ export function ComposeForm(props: {
   );
 
   const status = encrypt
-    ? pgp.compose.notKept
+    ? ''
     : save.kind === 'saving'
       ? t.composer.saving
       : save.kind === 'failed'
@@ -1236,6 +1257,12 @@ export function ComposeForm(props: {
           {error ? (
             <p className={s.statusError} role="alert">
               {error}
+            </p>
+          ) : null}
+          {encrypt ? (
+            <p className={s.unkept} role="status">
+              {pgp.compose.notKept}
+              {cleared ? ` ${pgp.compose.copiesDeleted}` : ''}
             </p>
           ) : null}
           {formatBar ? editor ? <Toolbar editor={editor} /> : <div className={s.toolbar} /> : null}

@@ -135,7 +135,9 @@ export const pgp = defineStrings('pgp.strings.pgp', {
       'Prouve que le message vient de vous et n’a pas été modifié. Votre clé est créée au premier usage.',
     encryptNeedsRecipients: 'Ajoutez d’abord un destinataire.',
     close: 'Fermer',
-    notKept: 'Non enregistré',
+    notKept: 'Ce brouillon n’est pas enregistré.',
+    copiesDeleted: 'Ce qui avait été enregistré en clair a été supprimé.',
+    copyLeft: 'Une copie en clair est restée dans vos brouillons : supprimez-la vous-même.',
     closeLoses: 'Un message à chiffrer n’est enregistré nulle part : fermé, il est perdu.',
     copyNotDeleted:
       'La copie déjà enregistrée dans les brouillons n’a pas pu être supprimée. Elle le sera à l’envoi.',

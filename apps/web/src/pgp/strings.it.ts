@@ -133,7 +133,9 @@ export const pgp: Shape<typeof fr> = {
       'Dimostra che il messaggio proviene da te e non è stato alterato. La tua chiave viene creata al primo utilizzo.',
     encryptNeedsRecipients: 'Aggiungi prima un destinatario.',
     close: 'Chiudi',
-    notKept: 'Non salvato',
+    notKept: 'Questa bozza non viene salvata.',
+    copiesDeleted: 'Ciò che era stato salvato in chiaro è stato eliminato.',
+    copyLeft: 'Una copia in chiaro è rimasta nelle tue bozze: eliminala tu.',
     closeLoses: 'Un messaggio da cifrare non viene salvato da nessuna parte: se lo chiudi, va perso.',
     copyNotDeleted:
       'Non è stato possibile eliminare la copia già salvata nelle bozze. Verrà eliminata all’invio.',

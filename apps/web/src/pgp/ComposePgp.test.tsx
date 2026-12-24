@@ -202,13 +202,33 @@ describe('Signer and the encryption lock in Écrire', () => {
     await new Promise((done) => setTimeout(done, AUTOSAVE_MS + 1000));
     expect(composeState.drafts).toHaveLength(1);
     expect(JSON.stringify({ ...localStorage })).not.toMatch(/1234|secret/);
-    expect(within(pane).getByText('Non enregistré')).toBeTruthy();
+    expect(
+      within(pane).getByText(
+        'Ce brouillon n’est pas enregistré. Ce qui avait été enregistré en clair a été supprimé.',
+      ),
+    ).toBeTruthy();
     // Leaving the page asks first: nothing else has the text.
     expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(false);
     await userEvent.click(sendButton(pane));
     await waitFor(() => expect(composeState.sends).toHaveLength(1));
     expect((composeState.sends[0] as { draft?: unknown }).draft).toBeUndefined();
   }, 60_000);
+
+  it('says when a copy in the clear cannot be found to be deleted', async () => {
+    server.use(
+      http.post(`*${route('mailSend.saveDraft').path}`, async ({ request }) => {
+        composeState.drafts.push(await request.json());
+        return HttpResponse.json({ uid: null, folder: 'Drafts' });
+      }),
+    );
+    const { pane } = await openNew();
+    await fromGmail(pane);
+    await userEvent.type(within(pane).getByRole('combobox', { name: 'À' }), 'ann@example.org{Enter}');
+    await waitFor(() => expect(composeState.drafts).toHaveLength(1), { timeout: AUTOSAVE_MS + 5000 });
+    await encryptOn(pane);
+    expect((await within(pane).findByRole('alert')).textContent).toMatch(/supprimez-la vous-même/);
+    expect(within(pane).getByText('Ce brouillon n’est pas enregistré.')).toBeTruthy();
+  }, 40_000);
 
   it('asks before closing a message it does not keep', async () => {
     const { pane } = await openNew();

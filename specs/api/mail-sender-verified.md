@@ -26,11 +26,11 @@ column has null and stays so: no backfill.
 
 One function reads the two, `senderState(verified, failed)` of `packages/contract/src/senderState.ts`:
 
-| State | When | What a client or the server does |
-|---|---|---|
-| `verified` | `sender_verified` true | may say so |
-| `failed` | not verified, `sender_failed` true | the only one that refuses something or shows a warning |
-| `unknown` | anything else, null included | no badge, no warning, no refusal that was not there before |
+| State      | When                               | What a client or the server does                           |
+| ---------- | ---------------------------------- | ---------------------------------------------------------- |
+| `verified` | `sender_verified` true             | may say so                                                 |
+| `failed`   | not verified, `sender_failed` true | the only one that refuses something or shows a warning     |
+| `unknown`  | anything else, null included       | no badge, no warning, no refusal that was not there before |
 
 `mail.getBody` also gives `senderWarning`: true when the state is `failed` and the mail has no header of a mailing list
 or of bulk mail (`List-Id`, `List-Post`, `List-Unsubscribe`, `Precedence: list` or `bulk`). A list changes the mails it

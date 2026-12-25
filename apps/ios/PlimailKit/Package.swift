@@ -3,6 +3,9 @@ import PackageDescription
 
 let package = Package(
     name: "PlimailKit",
+    // French is the language of the texts in the code; each library target that has texts holds a String Catalog in its
+    // Resources/ (read with `bundle: .module`).
+    defaultLocalization: "fr",
     platforms: [.iOS(.v17), .macOS(.v14)],
     products: [
         .library(name: "PlimailKit", targets: ["PlimailKit"]),
@@ -34,6 +37,7 @@ let package = Package(
                 "PlimailWidgetData",
                 "PlimailShare",
             ],
+            resources: [.process("Resources")],
             plugins: [.plugin(name: "OpenAPIGenerator", package: "swift-openapi-generator")]
         ),
         .target(
@@ -44,9 +48,9 @@ let package = Package(
                 .product(name: "HTTPTypes", package: "swift-http-types"),
             ]
         ),
-        .target(name: "PlimailPush"),
+        .target(name: "PlimailPush", resources: [.process("Resources")]),
         .target(name: "PlimailWidgetData"),
-        .target(name: "PlimailShare"),
+        .target(name: "PlimailShare", resources: [.process("Resources")]),
         .testTarget(name: "PlimailShareTests", dependencies: ["PlimailShare"]),
         .testTarget(name: "PlimailWidgetDataTests", dependencies: ["PlimailWidgetData"]),
         .testTarget(name: "PlimailPushTests", dependencies: ["PlimailPush"]),

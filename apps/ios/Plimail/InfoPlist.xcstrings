@@ -1,0 +1,93 @@
+{
+  "sourceLanguage" : "fr",
+  "strings" : {
+    "NSCameraUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plimail utilise la caméra pour lire les QR codes de connexion affichés par Plimail sur ordinateur et pour montrer votre image dans les salons vocaux, quand vous activez la caméra."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plimail uses the camera to read the sign-in QR codes shown by Plimail on a computer and to show your image in voice rooms, when you turn the camera on."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plimail verwendet die Kamera, um die von Plimail am Computer angezeigten Anmelde-QR-Codes zu lesen und um Ihr Bild in Sprachräumen zu zeigen, wenn Sie die Kamera einschalten."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plimail usa la fotocamera per leggere i codici QR di accesso mostrati da Plimail sul computer e per mostrare la tua immagine nelle sale vocali, quando attivi la fotocamera."
+          }
+        }
+      }
+    },
+    "NSMicrophoneUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plimail utilise le micro pour enregistrer les notes vocales de la messagerie et pour parler dans les salons vocaux."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plimail uses the microphone to record voice notes in the chat and to speak in voice rooms."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plimail verwendet das Mikrofon, um Sprachnachrichten im Chat aufzunehmen und in Sprachräumen zu sprechen."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plimail usa il microfono per registrare le note vocali della chat e per parlare nelle sale vocali."
+          }
+        }
+      }
+    },
+    "NSFaceIDUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plimail utilise Face ID pour se déverrouiller sans votre code PIN."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plimail uses Face ID to unlock without your PIN code."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plimail verwendet Face ID, um sich ohne Ihren PIN-Code zu entsperren."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plimail usa Face ID per sbloccarsi senza il tuo codice PIN."
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

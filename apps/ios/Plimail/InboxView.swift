@@ -404,7 +404,8 @@ struct InboxView: View {
                     .task(id: feed.pages) { await loadMore() }
             }
             // Room for the bar and "Nouveau message" over the last row.
-            Color.clear.frame(height: 140).listRowStyle()
+            // The last mail stops above « Nouveau message », whether the header is folded or not: its swipe buttons stay in reach.
+            Color.clear.frame(height: 220).listRowStyle()
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)

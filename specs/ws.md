@@ -166,14 +166,15 @@ Source: `frontend/src/hooks/useWebSocket.js:15-27,61-118`.
 
 ## Server-initiated close
 
-| Trigger                                                              | Sockets closed                                                                    | Code and reason                   |
-| -------------------------------------------------------------------- | --------------------------------------------------------------------------------- | --------------------------------- |
-| `POST /api/auth/logout`                                              | sockets of that session                                                           | `1008` `Unauthorized`             |
-| `POST /api/auth/lock` (session saved as locked first)                | sockets of that session                                                           | `1008` `Locked`                   |
-| all sessions of a user destroyed (password change, admin reset, ...) | all sockets of the user, except the session that made the change when it keeps it | `1008` `Unauthorized`             |
-| re-check every 60 s (new): session expired, gone, revoked, locked    | the sockets of that session                                                       | `1008` `Unauthorized` or `Locked` |
-| process shutdown                                                     | all                                                                               | `1001` `Shutting down`            |
-| restart after a backup restore                                       | all                                                                               | `1012` `Restarting`               |
+| Trigger                                                                                             | Sockets closed                                                                    | Code and reason                                                    |
+| --------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| `POST /api/auth/logout`                                                                             | sockets of that session                                                           | `1008` `Unauthorized`                                              |
+| `POST /api/auth/lock` (session saved as locked first)                                               | sockets of that session                                                           | `1008` `Locked`                                                    |
+| all sessions of a user destroyed (password change, admin reset, ...)                                | all sockets of the user, except the session that made the change when it keeps it | `1008` `Unauthorized`                                              |
+| re-check every 60 s (new): session expired, gone, revoked, locked                                   | the sockets of that session                                                       | `1008` `Unauthorized` or `Locked`                                  |
+| re-check every 60 s (new): the device token it was opened with ended, the device is still signed in | that socket                                                                       | `1012` `Restarting`: the app connects again with its current token |
+| process shutdown                                                                                    | all                                                                               | `1001` `Shutting down`                                             |
+| restart after a backup restore                                                                      | all                                                                               | `1012` `Restarting`                                                |
 
 Details that matter:
 

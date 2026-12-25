@@ -10,7 +10,7 @@ import { sql } from 'kysely';
 import { notifyAccessEnded, removePasskeys } from '../auth/accessEnded.ts';
 import { adminConfirmedUntil } from '../auth/adminConfirmation.ts';
 import { BcryptBusyError } from '../auth/bcryptPool.ts';
-import { moveDeviceEpoch } from '../auth/deviceTokens.ts';
+import { keepRequestToken, moveDeviceEpoch } from '../auth/deviceTokens.ts';
 import { logAuthEvent } from '../auth/events.ts';
 import {
   authUser,
@@ -1221,10 +1221,11 @@ export function registerAuthRoutes(api: Api): void {
       // The passkeys stay: whoever changes the password here knew it. The web shows them and offers to remove them.
       // A recovery address still waiting for its link may be an intruder's: the new password voids it.
       await dropPendingRecoveryEmail(trx, userId);
+      const { deviceId, deviceTokenHash } = c.get('session');
+      if (deviceId && deviceTokenHash) await keepRequestToken(trx, deviceId, deviceTokenHash);
       const epoch = await bumpSessionEpoch(trx, userId);
       // A device token that made the change moves to the new epoch in the same transaction: no request can see
       // it dead in between (a sign-out sent meanwhile would fail with 401 and leave it valid once moved).
-      const deviceId = c.get('session').deviceId;
       if (deviceId) await moveDeviceEpoch(trx, deviceId, epoch);
       await logMeansSet(trx, 'password_changed', { id: userId, username: user.username, ip });
       return { epoch };

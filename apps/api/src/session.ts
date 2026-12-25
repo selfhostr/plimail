@@ -247,6 +247,8 @@ export class Session {
    * id. Such a session is never stored and sends no cookie; `id` is then `device:<deviceId>`.
    */
   deviceId: string | null = null;
+  /** With `deviceId`: SHA-256 of the token of this request, which may be one the device replaced. */
+  deviceTokenHash: string | null = null;
   /**
    * Set when a personal API token (`Authorization: Bearer plm_...`, auth/bearer.ts) authenticated the request.
    * Such a session is never stored and sends no cookie; `id` is then `api-token:<id>`. Only the routes of

@@ -110,22 +110,36 @@ export function forget(owner: string, localId: string, draft?: ComposeDraft) {
 
 /** The words of the server's own answer to an error it did not foresee (apps/api/src/middleware.ts). */
 const UNFORESEEN = 'Internal server error';
+/** The code of a 5xx after which nothing went, neither this request nor an earlier one with its key: the key is free. */
+export const NOT_SENT = 'not_sent';
 
 /**
- * Did the request of the send, once made, leave it unknown whether the message went? No answer (network, timeout, an
- * answer that cannot be read), a 409 (`check_sent`, or the first still going), 408, and a 5xx that does not say the
- * mail server refused: a 500 `check_sent` (the connection ended after the data), a 500 of an error the server did not
- * foresee, a 502 or 504 from a proxy. A 500 that carries a message of the mail server's refusal (the server frees the
- * key then) and a 503 (sending is off, or busy) are final, like any other refusal: nothing went.
+ * What an answer says of the message:
+ * - `free`: nothing went, and the key is free whatever an earlier try did. The server says so with `not_sent`; an older
+ *   one by the words of the mail server's refusal in a 500 (answered once the key was reserved).
+ * - `this`: nothing went for this request, but it may have been answered before the server read the key (busy, rate
+ *   limit, session, lock, a message too large or refused on its own): it says nothing of an earlier try.
+ * - `doubt`: the message may have gone (no answer, an answer that cannot be read, 408, 409, `check_sent`, a 5xx
+ *   that does not say otherwise).
  */
-export function isUncertain(err: unknown): boolean {
-  if (err instanceof NetworkError || err instanceof ResponseMismatchError) return true;
-  if (!(err instanceof ApiError)) return false;
-  if (err.code === SEND_CHANGED) return false;
-  if (err.status === 408 || err.status === 409) return true;
-  if (err.status === 500) return err.code === 'check_sent' || !isRefusalBody(err.body);
-  return err.status >= 500 && err.status !== 503;
+export type Verdict = 'free' | 'this' | 'doubt';
+
+export function verdictOf(err: unknown): Verdict {
+  if (err instanceof NetworkError || err instanceof ResponseMismatchError) return 'doubt';
+  if (!(err instanceof ApiError)) return 'this'; // failed here, before or without a request (PGP, a file)
+  if (err.code === SEND_CHANGED) return 'doubt';
+  if (err.status === 408 || err.status === 409) return 'doubt';
+  if (err.status >= 500 && err.code === NOT_SENT) return 'free';
+  if (err.status === 500) {
+    if (err.code === 'check_sent') return 'doubt';
+    return isRefusalBody(err.body) ? 'free' : 'doubt';
+  }
+  if (err.status === 503) return 'this';
+  return err.status > 500 ? 'doubt' : 'this';
 }
+
+/** Did the request leave it unknown whether the message went? */
+export const isUncertain = (err: unknown): boolean => verdictOf(err) === 'doubt';
 
 /** The body of a 500 the send route answers for a failed delivery: its own words, not the unforeseen error's. */
 function isRefusalBody(body: unknown): boolean {

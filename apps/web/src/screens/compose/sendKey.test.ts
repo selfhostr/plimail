@@ -1,8 +1,16 @@
-import { ApiError, NetworkError } from '@plimail/client';
+import { ApiError, LockedError, NetworkError, SessionExpiredError } from '@plimail/client';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { ComposeDraft } from './draft.ts';
 import { keepLocal } from './localDraft.ts';
-import { forget, isSendChanged, isUncertain, recall, remember, sendFingerprint } from './sendKey.ts';
+import {
+  forget,
+  isSendChanged,
+  isUncertain,
+  recall,
+  remember,
+  sendFingerprint,
+  verdictOf,
+} from './sendKey.ts';
 
 beforeEach(() => localStorage.clear());
 
@@ -85,6 +93,21 @@ describe('the fingerprint of a send', () => {
 });
 
 describe('what an answer says of the send', () => {
+  it('tells what an answer frees: not_sent frees the key, a busy or refused request says nothing of an earlier try', () => {
+    const e = (status: number, body: unknown) => new ApiError('mailSend.send', status, body);
+    expect(verdictOf(e(502, { error: 'x', code: 'not_sent' }))).toBe('free');
+    expect(verdictOf(e(500, { error: 'x', code: 'not_sent' }))).toBe('free');
+    expect(verdictOf(e(500, { error: 'Failed to send message. Please try again.' }))).toBe('free');
+    for (const status of [503, 429, 401, 403, 423, 400, 404, 413])
+      expect(verdictOf(e(status, { error: 'x' }))).toBe('this');
+    expect(verdictOf(e(503, { error: 'x', code: 'smtp_disabled' }))).toBe('this');
+    expect(verdictOf(new SessionExpiredError('mailSend.send', 401, { error: 'x' }))).toBe('this');
+    expect(verdictOf(new LockedError('mailSend.send', 423, { error: 'x' }))).toBe('this');
+    expect(verdictOf(e(500, { error: 'Internal server error' }))).toBe('doubt');
+    expect(verdictOf(e(502, 'Bad Gateway'))).toBe('doubt');
+    expect(verdictOf(new NetworkError('mailSend.send', new Error('x')))).toBe('doubt');
+  });
+
   it('is uncertain without an answer, on a server error and on 409, and final on a refusal', () => {
     expect(isUncertain(new NetworkError('mailSend.send', new Error('x')))).toBe(true);
     expect(isUncertain(new ApiError('mailSend.send', 500, { error: 'Internal server error' }))).toBe(true);

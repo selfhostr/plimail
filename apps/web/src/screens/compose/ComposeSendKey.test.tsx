@@ -37,7 +37,18 @@ afterEach(() => {
 });
 
 type Seen = { key: string | null; subject: string };
-type Outcome = 'lost' | 'hang' | 'refused' | 'changed' | 'busy' | 'refused500' | 'unforeseen' | 'ok';
+type Outcome =
+  | 'busy503'
+  | 'limited'
+  | 'notsent'
+  | 'lost'
+  | 'hang'
+  | 'refused'
+  | 'changed'
+  | 'busy'
+  | 'refused500'
+  | 'unforeseen'
+  | 'ok';
 
 /** `mailSend.send` answering as `outcomes` say, one per request; every request is written down. */
 function sendsAs(...outcomes: Outcome[]): Seen[] {
@@ -48,6 +59,12 @@ function sendsAs(...outcomes: Outcome[]): Seen[] {
       seen.push({ key: request.headers.get('x-idempotency-key'), subject: body.subject });
       const outcome = outcomes[seen.length - 1] ?? 'ok';
       if (outcome === 'lost') return HttpResponse.error();
+      if (outcome === 'busy503')
+        return HttpResponse.json({ error: 'Busy', code: 'server_busy' }, { status: 503 });
+      if (outcome === 'limited')
+        return HttpResponse.json({ error: 'Too many', code: 'rate_limited' }, { status: 429 });
+      if (outcome === 'notsent')
+        return HttpResponse.json({ error: 'Failed to send message.', code: 'not_sent' }, { status: 502 });
       if (outcome === 'hang') return new Promise<Response>(() => {});
       if (outcome === 'refused500')
         return HttpResponse.json({ error: 'Failed to send message. Please try again.' }, { status: 500 });
@@ -190,6 +207,66 @@ describe('the key of a send', () => {
     expect(seen[1]?.key).toBe(seen[0]?.key);
   });
 
+  it.each(['busy503', 'limited'] as const)(
+    'an answer %s before the key was read says nothing of the lost try: same key, still in doubt',
+    async (outcome) => {
+      const seen = sendsAs('lost', outcome, 'ok');
+      const { pane } = await openFilled();
+      await press(pane);
+      await within(pane).findByRole('alert');
+      await press(pane);
+      await waitFor(() => expect(seen).toHaveLength(2));
+      await within(pane).findByRole('alert');
+      // The doubt stays in the copy of the draft kept here, for a reload.
+      const kept = Object.entries(localStorage).find(([k]) => k.startsWith('plimail.compose.'));
+      expect(JSON.parse(kept?.[1] ?? '{}').send.key).toBe(seen[0]?.key);
+      await press(pane);
+      await waitFor(() => expect(seen).toHaveLength(3));
+      expect(seen[1]?.key).toBe(seen[0]?.key);
+      expect(seen[2]?.key).toBe(seen[0]?.key);
+    },
+  );
+
+  it('keeps the one question when a corrected message follows a busy answer after a lost one', async () => {
+    const seen = sendsAs('lost', 'busy503', 'ok');
+    const { pane } = await openFilled();
+    await press(pane);
+    await within(pane).findByRole('alert');
+    await press(pane);
+    await waitFor(() => expect(seen).toHaveLength(2));
+    await within(pane).findByRole('alert');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Objet' }), ' corrigé');
+    await press(pane);
+    expect(await screen.findByText('Envoyer cette version aussi ?')).toBeTruthy();
+    expect(seen).toHaveLength(2);
+  });
+
+  it('frees the key when the server says not_sent, even after a lost try', async () => {
+    const seen = sendsAs('lost', 'notsent', 'ok');
+    const { pane } = await openFilled();
+    await press(pane);
+    await within(pane).findByRole('alert');
+    await press(pane);
+    await waitFor(() => expect(seen).toHaveLength(2));
+    await within(pane).findByRole('alert');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Objet' }), ' corrigé');
+    await press(pane);
+    await waitFor(() => expect(seen).toHaveLength(3));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(seen[2]?.key).not.toBe(seen[0]?.key);
+  });
+
+  it('a first try answered busy frees the key: a corrected message goes with no question', async () => {
+    const seen = sendsAs('busy503', 'ok');
+    const { pane } = await openFilled();
+    await press(pane);
+    await within(pane).findByRole('alert');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Objet' }), ' corrigé');
+    await press(pane);
+    await waitFor(() => expect(seen).toHaveLength(2));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
   it('does not ask after a 500 that says the mail server refused, and asks after one it did not foresee', async () => {
     const seen = sendsAs('refused500', 'unforeseen', 'ok');
     const { pane } = await openFilled();
@@ -241,5 +318,27 @@ describe('the key of a send', () => {
     expect((await within(pane).findByRole('alert')).textContent).toBe(
       'Le message est peut-être déjà programmé : vérifiez Programmés.',
     );
+  });
+
+  it('a scheduled send keeps its key through a busy answer that follows a lost one', async () => {
+    const keys: string[] = [];
+    server.use(
+      http.post(`*${route('mailSend.createScheduled').path}`, async ({ request }) => {
+        const body = (await request.json()) as { clientKey: string };
+        keys.push(body.clientKey);
+        if (keys.length === 1) return HttpResponse.error();
+        return HttpResponse.json({ error: 'Busy', code: 'server_busy' }, { status: 503 });
+      }),
+    );
+    const { pane } = await openFilled();
+    await sendLater(pane, 'Demain matin, 8:00');
+    await within(pane).findByRole('alert');
+    await sendLater(pane, 'Demain matin, 8:00');
+    await waitFor(() => expect(keys).toHaveLength(2));
+    await within(pane).findByRole('alert');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Objet' }), ' corrigé');
+    await sendLater(pane, 'Demain matin, 8:00');
+    expect(await screen.findByText('Programmer cette version aussi ?')).toBeTruthy();
+    expect(keys[1]).toBe(keys[0]);
   });
 });

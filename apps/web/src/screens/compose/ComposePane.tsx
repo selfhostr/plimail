@@ -93,7 +93,7 @@ import { SendButton } from './SendButton.tsx';
 import { SignatureBlock } from './Signature.tsx';
 import { savedDraftOf } from './savedDraft.ts';
 import { pickSender } from './sender.ts';
-import { forget, isSendChanged, isUncertain, recall, remember, sendFingerprint } from './sendKey.ts';
+import { forget, isSendChanged, recall, remember, sendFingerprint, verdictOf } from './sendKey.ts';
 import { signatureOf } from './signature.ts';
 import { type ComposeSession, useCompose } from './store.ts';
 import { tc } from './strings.ts';
@@ -841,27 +841,30 @@ export function ComposeForm(props: {
   const recipientsOf = (d: ComposeDraft) => [...d.to, ...d.cc, ...d.bcc];
 
   /**
-   * The key of this send: the earlier one when the content is the same as then (the answer was lost), a new one
-   * otherwise. `null` when the content changed after an answer that never came and the person has not been asked.
+   * The key of this send: the earlier one when the content is the same as then (an answer is in doubt: `reused`), a
+   * new one otherwise. `null` when the content changed after an answer in doubt and the person has not been asked.
    */
-  const keyFor = (fp: string, asked: boolean): string | null => {
+  const keyFor = (fp: string, asked: boolean): { key: string; reused: boolean } | null => {
     const owner = user ?? '';
     const prior = recall(owner, localId);
-    if (prior && prior.fp === fp) return prior.key;
+    if (prior && prior.fp === fp) return { key: prior.key, reused: true };
     if (prior && !asked) return null;
     if (prior) forget(owner, localId);
-    return uuid();
+    return { key: uuid(), reused: false };
   };
 
   /**
    * What the end of a send says of its key. It was written down before the request left, so that a page closed
-   * meanwhile still knows it: it is kept when the message may have gone, freed on an answer or a refusal.
+   * meanwhile still knows it. Freed on an answer, and on a refusal when no earlier try is in doubt; when one is
+   * (`reused`), only an answer that says nothing went at all (`free`) frees it: a busy server, a rate limit or an
+   * expired session may have answered before the server read the key. A doubt stays with the copy of the draft.
    */
-  const settleKey = (draft: ComposeDraft, key: string, err?: unknown) => {
+  const settleKey = (draft: ComposeDraft, key: string, reused: boolean, err?: unknown) => {
     const owner = user ?? '';
     if (err === undefined) return forget(owner, localId, draft);
     if (isSendChanged(err)) return remember(owner, localId, draft, { key, fp: '' });
-    if (!isUncertain(err)) forget(owner, localId, draft);
+    const verdict = verdictOf(err);
+    if (verdict === 'free' || (verdict === 'this' && !reused)) forget(owner, localId, draft);
   };
 
   const doSend = async (encrypt = false, asked = false) => {
@@ -871,11 +874,12 @@ export function ComposeForm(props: {
     await chain.current; // a save in flight gives the pointer to the copy the server deletes once sent
     const ready = outgoing(draftRef.current);
     const fp = sendFingerprint(ready, `sign:${pgpc.sign}`);
-    const key = keyFor(fp, asked);
-    if (key === null) {
+    const found = keyFor(fp, asked);
+    if (found === null) {
       setBusy(false);
       return setAskNew({ at: null, encrypt });
     }
+    const { key, reused } = found;
     // Undo off: held for a second all the same, so that the window does not stay open on a mail server that takes
     // minutes to accept the message. A refusal brings the message back, as after an undo delay.
     const undo = Math.max(1, undoSeconds);
@@ -883,14 +887,14 @@ export function ComposeForm(props: {
     try {
       const send = (body: SendBody) => {
         reached = true;
-        remember(user ?? '', localId, ready, { key, fp });
+        if (!reused) remember(user ?? '', localId, ready, { key, fp });
         return api.call(route('mailSend.send'), { body }, { headers: { 'X-Idempotency-Key': key } });
       };
       const res =
         pgpc.sign || encrypt
           ? await send(await pgpc.build(ready, undo, encrypt))
           : await withFiles(ready, (d) => send(sendBody(d, undo)));
-      settleKey(ready, key);
+      settleKey(ready, key, reused);
       finished.current = true;
       if (user) rememberRecipients(user, recipientsOf(ready));
       dropUploads();
@@ -908,7 +912,7 @@ export function ComposeForm(props: {
         showToast({ text: t.composer.sent });
       }
     } catch (err) {
-      if (reached) settleKey(ready, key, err);
+      if (reached) settleKey(ready, key, reused, err);
       setBusy(false);
       if (reached && isSendChanged(err)) return setAskNew({ at: null, encrypt });
       // A 409 of an unknown kind (the first try still going, a code of a newer server) is not a failure to retry.
@@ -925,19 +929,20 @@ export function ComposeForm(props: {
     const ready = outgoing(draftRef.current);
     const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
     const fp = sendFingerprint(ready, `${at.toISOString()}@${timeZone}`);
-    const key = keyFor(fp, asked);
-    if (key === null) {
+    const found = keyFor(fp, asked);
+    if (found === null) {
       setBusy(false);
       return setAskNew({ at, encrypt: false });
     }
+    const { key, reused } = found;
     let reached = false;
     try {
       await withFiles(ready, (d) => {
         reached = true;
-        remember(user ?? '', localId, ready, { key, fp });
+        if (!reused) remember(user ?? '', localId, ready, { key, fp });
         return api.call(route('mailSend.createScheduled'), { body: scheduledBody(d, at, timeZone, key) });
       });
-      settleKey(ready, key);
+      settleKey(ready, key, reused);
       finished.current = true;
       if (user) rememberRecipients(user, recipientsOf(ready));
       dropUploads();
@@ -954,7 +959,7 @@ export function ComposeForm(props: {
         ),
       });
     } catch (err) {
-      if (reached) settleKey(ready, key, err);
+      if (reached) settleKey(ready, key, reused, err);
       setBusy(false);
       if (reached && isSendChanged(err)) return setAskNew({ at, encrypt: false });
       if (reached && err instanceof ApiError && err.status === 409)

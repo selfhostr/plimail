@@ -88,7 +88,7 @@
     <string name="compose_error_bad_recipient">Adresse non reconnue : %1$s</string>
     <string name="compose_error_wait_files">Attendez la fin de l\'ajout des pièces jointes.</string>
     <string name="compose_error_too_large">%1$s est trop lourd : 25 Mo de pièces jointes au plus par message.</string>
-    <string name="compose_error_storage_full">Vos fichiers en attente dépassent 100 Mo : retirez-en avant d\'en ajouter.</string>
+    <string name="compose_error_storage_full">Vos fichiers pas encore envoyés atteignent 100 Mo. La place revient quand leur message part, quand vous en retirez, ou au plus tard 24 heures après.</string>
     <string name="compose_error_upload">Impossible d\'ajouter %1$s.</string>
     <string name="compose_error_rate_limited">Plusieurs gros messages partent en ce moment. Le vôtre est gardé ici : réessayez dans une minute.</string>
     <string name="compose_error_draft_encrypted">Ce brouillon est chiffré. Ouvrez-le dans Plimail sur le web, avec votre clé.</string>

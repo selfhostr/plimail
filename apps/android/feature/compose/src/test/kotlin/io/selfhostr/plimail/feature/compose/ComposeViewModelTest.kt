@@ -812,6 +812,26 @@ class ComposeViewModelTest {
     }
 
     @Test
+    fun `leaving with a draft that has its files deletes their uploads`() {
+        baseRoutes()
+        on(
+            "POST /api/mail/attachments",
+            201,
+            """{"id":"33333333-3333-4333-8333-333333333333","filename":"plan.pdf","contentType":"application/pdf","size":4,"expiresAt":"2026-12-04T10:00:00Z"}""",
+        )
+        on("POST /api/mail/draft", 200, """{"uid":9,"folder":"Drafts"}""")
+        on("DELETE /api/mail/attachments/33333333-3333-4333-8333-333333333333", 200, """{"ok":true}""")
+        vm.start(ComposeMode.New, null)
+        until("accounts") { !it.loading }
+        vm.addFiles(listOf(PickedFile("plan.pdf", "application/pdf", 4) { ByteArray(4).inputStream() }))
+        until("uploaded") { s -> s.attachments.any { (it as ComposeAttachment.Upload).serverId != null } }
+        vm.saveAndClose()
+        until("saved and closed") { it.closed }
+        assertEquals("33333333-3333-4333-8333-333333333333", json(sent("POST /api/mail/draft").last())["uploadedAttachments"]!!.jsonArray.single().jsonPrimitive.content)
+        assertEquals(1, sent("DELETE /api/mail/attachments/33333333-3333-4333-8333-333333333333").size)
+    }
+
+    @Test
     fun `sending switched off, a dead server, and leaving with a draft`() {
         baseRoutes()
         on("POST /api/mail/send", 503, """{"error":"Sending mail is turned off on this server (SMTP_DISABLED).","code":"smtp_disabled"}""")

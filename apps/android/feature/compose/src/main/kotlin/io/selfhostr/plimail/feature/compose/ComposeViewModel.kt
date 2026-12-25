@@ -885,7 +885,12 @@ class ComposeViewModel @Inject constructor(
                 select { all.onAwait { it }; cut.onAwait { it } }.also { all.cancel(); cut.cancel() }
             }
             if (done && asksWithoutFiles(ComposeDialog.SaveWithoutFiles)) return@launch
-            if (done && saveDraft()) close() else _state.update { it.copy(error = if (it.error == ComposeError.DraftEncrypted) it.error else ComposeError.SaveFailed) }
+            if (!done || !saveDraft()) {
+                return@launch _state.update { it.copy(error = if (it.error == ComposeError.DraftEncrypted) it.error else ComposeError.SaveFailed) }
+            }
+            // The draft has its files now: the uploads would only fill the 100 MB.
+            _state.value.uploadIds().forEach { id -> quietly { repo.deleteUpload(id) } }
+            close()
         }
     }
 

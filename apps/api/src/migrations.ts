@@ -1753,7 +1753,7 @@ const APP_MIGRATIONS: Migration[] = [
         file_id     UUID NOT NULL,
         seq         INTEGER NOT NULL CHECK (seq >= 0),
         data        BYTEA NOT NULL,
-        created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        seen_at     TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
         PRIMARY KEY (file_id, seq)
       )`,
     ],

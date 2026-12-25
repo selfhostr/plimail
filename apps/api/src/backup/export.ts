@@ -69,6 +69,8 @@ export type ExportOptions = {
   appVersion: string;
   log: Logger;
   kdfLogN?: number;
+  /** The largest file made; tests lower it. */
+  maxFileBytes?: number;
   now?: () => number;
 };
 
@@ -280,9 +282,11 @@ export async function buildBackup(db: Database, opts: ExportOptions): Promise<Bu
         ok: boolean;
       }>`SELECT pg_try_advisory_xact_lock(${BACKUP_LOCK_KEY}) AS ok`.execute(trx);
       if (!rows[0]?.ok) throw new BackupJobBusy();
+      // The pool's limit is for the queries of a request (@plimail/core, db.ts).
+      await sql`SET LOCAL statement_timeout = 0`.execute(trx);
+      const maxFileBytes = opts.maxFileBytes ?? BACKUP_FILE_MAX_BYTES;
       const withFiles = opts.includeChatFiles !== false;
-      if (withFiles && (await chatFilesSize(trx)).bytes > BACKUP_FILE_MAX_BYTES)
-        throw new ChatFilesTooLarge();
+      if (withFiles && (await chatFilesSize(trx)).bytes > maxFileBytes) throw new ChatFilesTooLarge();
 
       const backupId = randomUUID();
       const createdAt = new Date(now()).toISOString();
@@ -309,7 +313,7 @@ export async function buildBackup(db: Database, opts: ExportOptions): Promise<Bu
             includeSecrets: opts.includeSecrets,
             types: await columnTypes(trx),
             onPart: () => {
-              if (stage.size > BACKUP_FILE_MAX_BYTES) throw new ChatFilesTooLarge();
+              if (stage.size > maxFileBytes) throw new ChatFilesTooLarge();
             },
           },
         );

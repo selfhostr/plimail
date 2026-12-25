@@ -145,9 +145,13 @@ no conversation, and those on the server are deleted.
 
 A server restores files up to 50 MiB. If a backup is larger, the page says so when it is made, with the value to give
 to `BACKUP_MAX_BYTES` in `.env`. Set the same value on a new server before you restore there, and check the upload limit
-of your reverse proxy, and how long it waits for an answer. If the files of the chat make the backup too large, leave them
-out: the messages then only give their names. The database needs free disk space for the whole file while a backup is
-made or restored. A restore of 200 MB of data other than the chat needs about 1 GB of free memory.
+of your reverse proxy, and how long it waits for an answer: a large backup takes minutes to make or restore, and plimail
+answers when it is done (with nginx, `proxy_read_timeout 900s`). If the files of the chat make the backup too large, leave
+them out: the messages then only give their names.
+
+While a backup is made or restored, its file waits in the database. Keep free disk space there of up to three times the
+size of the backup: the file, what is restored from it, and what it replaces, which goes only at the end. During the
+restore plimail answers slowly or not at all: some 20 seconds for 400 MB, several minutes for 2 GB. A restore of 200 MB of data other than the chat needs about 1 GB of free memory.
 
 ## Outgoing connections
 

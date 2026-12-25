@@ -212,6 +212,11 @@ export const ad: Shape<typeof fr> = {
     chatFiles: 'Include the Chat files',
     chatFilesHint:
       'Without them the backup is smaller. After the restore, each message will say which files are missing.',
+    chatFilesSize: (files: string, max: string) =>
+      `These files take ${files}, and this server restores at most ${max}.`,
+    chatFilesOver: (files: string, max: string) =>
+      `These files take ${files}, and this server restores at most ${max}: it could not restore this backup. Make it without them, or raise BACKUP_MAX_BYTES in the server configuration (.env).`,
+    orWithoutChatFiles: 'You can also make it again without the Chat files.',
     secrets: 'Include passwords and keys',
     secretsHint:
       'Without them, every mail password has to be typed again after the restore, and Chat webhooks and bots have to be made again or turned back on.',
@@ -223,7 +228,7 @@ export const ad: Shape<typeof fr> = {
     mismatch: 'The two passphrases do not match.',
     prepare: 'Prepare the backup',
     ready: 'Backup ready',
-    readyHint: (size: string, secs: number) => `${size}. The link works only once, for ${secs} seconds.`,
+    readyHint: (size: string, mins: number) => `${size}. The link works only once, for ${mins} minutes.`,
     download: 'Download the backup',
     contents: 'Contents',
     withSecrets: 'With secrets',
@@ -267,6 +272,7 @@ export const ad: Shape<typeof fr> = {
       "You were signed out: the backup has no administrator with your account's name. Sign in again with an account from the backup.",
     runningTitle: 'Restoring a backup',
     keepOpen: 'Keep this page open until it has finished.',
+    slow: 'The restore can take several minutes. Meanwhile, Plimail answers slowly or not at all, for everyone.',
     elsewhere: 'A backup is being restored in another tab. This page will reload by itself at the end.',
     lostTitle: 'No answer',
     lost: 'The connection to the server was cut: the restore may have been made. Continue to see the state of the server.',
@@ -330,6 +336,8 @@ export const ad: Shape<typeof fr> = {
       chat_absent: 'This backup is from before Chat was part of backups: it contains no conversations.',
       chat_goes_back:
         'Chat goes back to the day of the backup: messages and files sent since then will be deleted for good.',
+      chat_files_lost:
+        'All Chat files on this server will be deleted for good: this backup was made without the files, and none will come back.',
       chat_no_files:
         'The Chat files are not in this backup: after the restore, messages will only give their names.',
       chat_included:
@@ -343,6 +351,9 @@ export const ad: Shape<typeof fr> = {
       job_running: 'A backup or restore is already running. Try again once it has finished.',
       weak_passphrase: 'The passphrase is too short: at least 12 characters.',
       backup_failed: 'The backup failed. Nothing was changed.',
+      disk_full:
+        'The disk of the database is full: nothing was changed. It needs free space of up to three times the size of the backup. Free some space, or make the backup without the Chat files.',
+      upload_stalled: 'The file stopped arriving: nothing was changed. Check the connection and try again.',
       chat_files_too_large:
         'With the Chat files the backup would be over 2 GB, and no server could restore it. Make it without these files.',
       unclassified: 'A backup is not possible until a database update is applied (see the server logs).',

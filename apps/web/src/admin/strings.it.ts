@@ -214,6 +214,11 @@ export const ad: Shape<typeof fr> = {
     chatFiles: 'Includi i file della Chat',
     chatFilesHint:
       'Senza di essi il backup è più leggero. Dopo il ripristino, ogni messaggio dirà quali file mancano.',
+    chatFilesSize: (files: string, max: string) =>
+      `Questi file occupano ${files} e questo server ripristina al massimo ${max}.`,
+    chatFilesOver: (files: string, max: string) =>
+      `Questi file occupano ${files} e questo server ripristina al massimo ${max}: non potrebbe ripristinare questo backup. Fallo senza di essi, oppure aumenta BACKUP_MAX_BYTES nella configurazione del server (.env).`,
+    orWithoutChatFiles: 'Puoi anche rifarlo senza i file della Chat.',
     secrets: 'Includi password e chiavi',
     secretsHint:
       'Senza di essi, ogni password di posta andrà reinserita dopo il ripristino, e webhook e bot della Chat andranno ricreati o riattivati.',
@@ -225,8 +230,8 @@ export const ad: Shape<typeof fr> = {
     mismatch: 'Le due frasi non coincidono.',
     prepare: 'Prepara il backup',
     ready: 'Backup pronto',
-    readyHint: (size: string, secs: number) =>
-      `${size}. Il link funziona una sola volta, per ${secs} secondi.`,
+    readyHint: (size: string, mins: number) =>
+      `${size}. Il link funziona una sola volta, per ${mins} minuti.`,
     download: 'Scarica il backup',
     contents: 'Contenuto',
     withSecrets: 'Con i segreti',
@@ -270,6 +275,7 @@ export const ad: Shape<typeof fr> = {
       'Sei stato disconnesso: il backup non contiene un amministratore con il nome del tuo account. Accedi di nuovo con un account del backup.',
     runningTitle: 'Ripristino in corso',
     keepOpen: 'Tieni aperta questa pagina fino alla fine.',
+    slow: 'Il ripristino può richiedere alcuni minuti. Nel frattempo Plimail risponde lentamente o non risponde affatto, per tutti.',
     elsewhere:
       'In un’altra scheda è in corso il ripristino di un backup. Questa pagina si ricaricherà da sola alla fine.',
     lostTitle: 'Nessuna risposta',
@@ -336,6 +342,8 @@ export const ad: Shape<typeof fr> = {
         'Questo backup è precedente all’aggiunta della Chat ai backup: non contiene conversazioni.',
       chat_goes_back:
         'La Chat torna al giorno del backup: i messaggi e i file inviati da allora saranno eliminati definitivamente.',
+      chat_files_lost:
+        'Tutti i file della Chat presenti su questo server saranno eliminati definitivamente: questo backup è stato fatto senza i file e nessuno tornerà.',
       chat_no_files:
         'I file della Chat non sono in questo backup: dopo il ripristino i messaggi ne diranno solo il nome.',
       chat_included:
@@ -349,6 +357,10 @@ export const ad: Shape<typeof fr> = {
       job_running: 'Un backup o un ripristino è già in corso. Riprova quando è terminato.',
       weak_passphrase: 'La frase segreta è troppo corta: almeno 12 caratteri.',
       backup_failed: 'Il backup non è riuscito. Non è stato modificato nulla.',
+      disk_full:
+        'Il disco del database è pieno: non è stato modificato nulla. Deve avere libero fino al triplo della dimensione del backup. Libera spazio, oppure fai il backup senza i file della Chat.',
+      upload_stalled:
+        'Il file ha smesso di arrivare: non è stato modificato nulla. Controlla la connessione e riprova.',
       chat_files_too_large:
         'Con i file della Chat il backup supererebbe 2 GB e nessun server potrebbe ripristinarlo. Fallo senza questi file.',
       unclassified:

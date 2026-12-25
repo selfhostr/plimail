@@ -1,6 +1,6 @@
 // The streamed part of a backup: the messages of the team chat and what hangs from them, files included
 // (specs/api/admin.md#backup-team-chat). It may be far larger than the memory of the server, so it is sealed in parts of
-// about a megabyte, `chat/<n>.enc`, each made and opened by itself; one file of a conversation is the most a restore holds.
+// about a megabyte, `chat/<n>.enc`, each made and opened by itself; a file goes in slices, on the way out as on the way in.
 import { promisify } from 'node:util';
 import { constants, deflateRaw, inflateRaw } from 'node:zlib';
 import { BackupRecord } from '@plimail/contract';
@@ -48,13 +48,22 @@ const streamedBytes = (r: RecordSpec) =>
 
 const lineValue = (v: unknown) => (v instanceof Date ? v.toISOString() : v);
 
-/** A streamed record as it is restored: its line, and the bytes that followed it. */
-export type StreamedRow = { spec: RecordSpec; row: Row; bytes: Buffer | null };
+/** A streamed record as it is restored: its line, then, when `size` is not 0, that many bytes in slices. */
+export type StreamedRow = { spec: RecordSpec; row: Row; size: number };
+export type StreamedItem = StreamedRow | { slice: Buffer };
+
+/** The highest number a message may have: from there on the server still has numbers for as long as it runs. */
+const SEQ_MAX = 1e15;
+/**
+ * What the records of a file may open to, all together: a real one is far below (its ids do not compress), and one made
+ * to keep the server busy is stopped. Under the floor any ratio is taken.
+ */
+export const RECORDS_LIMIT = { ratio: 200, floor: 1024 * MIB };
 
 /** The files of the conversations: how many, and their bytes. */
 export async function chatFilesSize(db: Database): Promise<{ files: number; bytes: number }> {
   const { rows } = await sql<{ n: string; bytes: string }>`
-    SELECT count(*)::text AS n, coalesce(sum(size), 0)::text AS bytes FROM chat_attachments
+    SELECT count(*)::text AS n, coalesce(sum(octet_length(data)), 0)::text AS bytes FROM chat_attachments
     WHERE message_id IS NOT NULL AND octet_length(data) > 0`.execute(db);
   return { files: Number(rows[0]?.n ?? 0), bytes: Number(rows[0]?.bytes ?? 0) };
 }
@@ -124,6 +133,8 @@ export async function writeChat(
         if (there > 0 && opts.files) follows = there;
         else missingFiles++;
         data[bytes] = follows > 0 ? { $stream: follows } : null;
+        // What is said of it is what is there: a restore refuses anything else.
+        if (there > 0) data.size = String(there);
       }
       r.onExport?.(data, opts.includeSecrets);
       const line = JSON.stringify({ kind: r.kind, v: r.v, data });
@@ -168,7 +179,20 @@ function parseLine(text: string): StreamedRow {
   for (const col of Object.keys(rec.data.data)) {
     if (!(col in spec.columns)) throw invalid(`A ${spec.kind} record has an unknown field: ${col}.`);
   }
-  return { spec, row: rec.data.data, bytes: null };
+  checkRow(spec, rec.data.data);
+  return { spec, row: rec.data.data, size: 0 };
+}
+
+/** What the database would take and the server or a reader should not. */
+function checkRow(spec: RecordSpec, row: Row): void {
+  if (spec.identity) {
+    const n = Number(row[spec.identity]);
+    if (!Number.isInteger(n) || n < 1 || n > SEQ_MAX)
+      throw invalid(`A ${spec.kind} record has no valid number.`);
+  }
+  // The address a reader opens with a click: never a script.
+  if (spec.kind === 'chatLinkPreview' && !/^https?:\/\//i.test(String(row.url)))
+    throw invalid('A link preview of the team chat is not of a web page.');
 }
 
 /** The bytes a record says will follow it: 0 for none. */
@@ -180,6 +204,9 @@ function announced(rec: StreamedRow): number {
   const size = (v as { $stream?: unknown }).$stream;
   if (typeof size !== 'number' || !Number.isSafeInteger(size) || size < 1 || size > CHAT_FILE_MAX_BYTES)
     throw invalid(`A ${rec.spec.kind} record holds a file of no valid size.`);
+  // The size is what a download announces and what an organisation is counted.
+  if (Number(rec.row.size) !== size)
+    throw invalid(`A ${rec.spec.kind} record lies about the size of its file.`);
   return size;
 }
 
@@ -191,11 +218,15 @@ export async function* readChat(
   entries: AsyncIterable<{ path: string; data: Buffer }>,
   keys: BackupKeys,
   backupId: string,
-): AsyncGenerator<StreamedRow, Record<string, number>, undefined> {
+  limit = RECORDS_LIMIT,
+): AsyncGenerator<StreamedItem, Record<string, number>, undefined> {
   const counts: Record<string, number> = Object.fromEntries(STREAMED_RECORDS.map((r) => [r.kind, 0]));
   let n = 0;
   let ended = false;
-  let file: { rec: StreamedRow; into: Buffer; at: number } | null = null;
+  /** The bytes still to come of the last record. */
+  let left = 0;
+  let packed = 0;
+  let opened = 0;
   let order = 0;
   for await (const { path, data } of entries) {
     n++;
@@ -210,18 +241,12 @@ export async function* readChat(
     const kind = clear[0];
     const body = clear.subarray(1);
     if (kind === BYTES_PART) {
-      if (!file || file.at + body.length > file.into.length || body.length === 0)
-        throw invalid('The team chat holds bytes of no file.');
-      body.copy(file.into, file.at);
-      file.at += body.length;
-      if (file.at === file.into.length) {
-        const { rec, into } = file;
-        file = null;
-        yield { ...rec, bytes: into };
-      }
+      if (body.length > left || body.length === 0) throw invalid('The team chat holds bytes of no file.');
+      left -= body.length;
+      yield { slice: body };
       continue;
     }
-    if (file) throw invalid('A file of the team chat is cut short.');
+    if (left > 0) throw invalid('A file of the team chat is cut short.');
     if (kind === END_PART) {
       let end: { counts?: Record<string, unknown> } | null = null;
       try {
@@ -242,19 +267,22 @@ export async function* readChat(
     } catch {
       throw invalid('A part of the team chat cannot be read.');
     }
+    packed += body.length;
+    opened += text.length;
+    if (opened > limit.floor && opened > packed * limit.ratio)
+      throw new BackupFileError('too_large', 'The team chat unpacks to more than this server accepts.');
     for (let start = 0; start < text.length; ) {
       let stop = text.indexOf(0x0a, start);
       if (stop === -1) stop = text.length;
-      if (file) throw invalid('A file of the team chat does not follow its record.');
+      if (left > 0) throw invalid('A file of the team chat does not follow its record.');
       const rec = parseLine(text.toString('utf8', start, stop));
       start = stop + 1;
       const place = STREAMED_RECORDS.indexOf(rec.spec);
       if (place < order) throw invalid('The records of the team chat are out of order.');
       order = place;
       counts[rec.spec.kind] = (counts[rec.spec.kind] ?? 0) + 1;
-      const size = announced(rec);
-      if (size > 0) file = { rec, into: Buffer.allocUnsafe(size), at: 0 };
-      else yield rec;
+      left = announced(rec);
+      yield { ...rec, size: left };
     }
   }
   if (!ended) throw invalid('The team chat of the backup is cut short.');

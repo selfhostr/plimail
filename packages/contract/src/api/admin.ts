@@ -133,6 +133,13 @@ export const BackupReauthRefusal = ErrorBody.extend({
   code: z.string().optional(),
 });
 
+/** What a backup made now would meet: `chatFiles`, the files of the team chat, `maxBytes`, the largest file this server restores. */
+export const BackupChecked = z.object({
+  ok: z.literal(true),
+  chatFiles: z.object({ count: Count, bytes: Count }).optional(),
+  maxBytes: Count.optional(),
+});
+
 export const BackupPrepareBody = z.object({
   /** Default true. False: no password, key or token leaves the server (see the spec for what is lost). */
   includeSecrets: z.boolean().optional(),
@@ -170,7 +177,7 @@ export const BackupRestoreRefusal = CodedErrorBody.extend({
   maxBytes: Count.optional(),
 });
 
-/** One-time download of the archive `prepare` built: `GET /api/admin/backup?token=` within 60 seconds. */
+/** One-time download of the archive `prepare` built: `GET /api/admin/backup?token=` within 10 minutes. */
 export const BackupPrepared = z.object({
   token: z.string(),
   expiresAt: z.string(),
@@ -644,7 +651,13 @@ export const adminRoutes = defineRoutes([
     path: '/api/admin/backup/check',
     auth: 'session',
     query: z.object({ scope: z.string().optional() }),
-    responses: { 200: OkBody, 401: ErrorBody, 403: ErrorBody, 409: CodedErrorBody, 500: CodedErrorBody },
+    responses: {
+      200: BackupChecked,
+      401: ErrorBody,
+      403: ErrorBody,
+      409: CodedErrorBody,
+      500: CodedErrorBody,
+    },
     spec: `${SPEC}#adminbackupcheck`,
   },
   {
@@ -684,6 +697,7 @@ export const adminRoutes = defineRoutes([
       400: BackupRestoreRefusal,
       401: ErrorBody,
       403: ErrorBody,
+      408: CodedErrorBody,
       409: CodedErrorBody,
       413: BackupRestoreRefusal,
       415: CodedErrorBody,

@@ -7,13 +7,16 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { hashPassword } from '../auth/password.ts';
 import { backgroundIdle } from '../background.ts';
 import { packArchive, unpackArchive } from '../backup/archive.ts';
-import { chatEntryPath } from '../backup/chat.ts';
-import { deriveKeys, openArchive, sealArchive } from '../backup/crypto.ts';
+import { chatEntryPath, readChat } from '../backup/chat.ts';
+import { deriveKeys, newKdf, openArchive, sealArchive } from '../backup/crypto.ts';
+import { dropStaged, keepStaged, pruneStaged, StageWriter } from '../backup/stage.ts';
 import { STREAMED_RECORDS } from '../backup/tables.ts';
+import { UploadStalledError } from '../chat/fileTransfer.ts';
 import { PgSessionStore } from '../pgSessionStore.ts';
 import { createTestDb, type TestDb } from '../testing/db.ts';
 import { createTestApp, createTestDeps, jsonOf, loginCookie, type TestDeps } from '../testing.ts';
 import { PgUserDirectory } from '../users.ts';
+import { receiveUpload } from './adminBackup.ts';
 
 const KEY_A = 'aa'.repeat(32);
 const KEY_B = 'bb'.repeat(32);
@@ -431,6 +434,9 @@ describe('the team chat in a backup', () => {
     await backgroundIdle();
     expect([await count(a, 'backup_chunks'), await count(b, 'backup_chunks')]).toEqual([0, 0]);
     expect((await planOf(br, file)).alreadyRestored).toBe(true);
+    const check = await jsonOf(await br.call('GET', '/api/admin/backup/check'));
+    expect(check.chatFiles).toEqual({ count: 3, bytes: LARGE.length + PNG.length + VOICE.length });
+    expect(check.maxBytes).toBe(50 * 1024 * 1024);
 
     // People find it as it was, and write on.
     const alice = await browser(B, ids.alice, 'alice', false);
@@ -536,6 +542,12 @@ describe('the team chat in a backup', () => {
     const orgs = await jsonOf(await br.call('GET', '/api/admin/chat/orgs'));
     expect(orgs.orgs[0].fileBytes).toBe(0);
 
+    // Over a server that has files: they all go, and the plan says so apart.
+    const over = await admin(instance(a, KEY_A), ids.rox);
+    await a.pool.query(`DELETE FROM chat_messages WHERE id = $1`, [ids.id.first]);
+    expect((await planOf(over, file)).codes).toContain('chat_files_lost');
+    expect((await planOf(br, file)).codes).not.toContain('chat_files_lost');
+
     // A backup of this server, files asked for: it has none to give, and does not fail for it.
     const again = await backupOf(await admin(B, ids.rox));
     const C = instance(a, KEY_A);
@@ -585,8 +597,9 @@ describe('the team chat in a backup', () => {
 
   it('refuses at once what no server could restore, and makes it without the files', async () => {
     const ids = await seed(a);
-    await a.pool.query('UPDATE chat_attachments SET size = 1000000000 WHERE message_id IS NOT NULL');
-    const br = await admin(instance(a, KEY_A), ids.rox);
+    const A = instance(a, KEY_A);
+    (A.deps as { backup: unknown }).backup = { kdfLogN: 10, maxFileBytes: 1024 * 1024 };
+    const br = await admin(A, ids.rox);
     const res = await prepare(br);
     expect([res.status, (await jsonOf(res)).code]).toEqual([400, 'chat_files_too_large']);
     expect(await count(a, 'backup_chunks')).toBe(0);
@@ -702,6 +715,15 @@ describe('a damaged team chat', () => {
     expect(await codeOf(kind)).toBe('invalid_backup');
     const field = await resealed((l) => ({ ...l, data: { ...l.data, is_admin: true } }));
     expect(await codeOf(field)).toBe('invalid_backup');
+    const with_ = (kind: string, data: object) =>
+      resealed((l) => (l.kind === kind ? { ...l, data: { ...l.data, ...data } } : l));
+    for (const url of ['javascript:alert(1)', ' javascript:alert(1)', 'data:text/html,x', null])
+      expect(await codeOf(await with_('chatLinkPreview', { url })), String(url)).toBe('invalid_backup');
+    for (const seq of ['9223372036854775807', '0', '-1', '1.5', null, 'x'])
+      expect(await codeOf(await with_('chatMessage', { seq })), String(seq)).toBe('invalid_backup');
+    // A size that is not the one of the bytes, smaller or larger.
+    for (const s of [1, 1e9])
+      expect(await codeOf(await with_('chatFile', { size: s }))).toBe('invalid_backup');
     const size = await resealed((l) =>
       l.kind === 'chatFile' ? { ...l, data: { ...l.data, data: { $stream: 1e12 } } } : l,
     );
@@ -719,7 +741,126 @@ describe('a damaged team chat', () => {
   });
 });
 
+describe('the file while it waits in the database', () => {
+  const chunks = async () =>
+    (await a.pool.query('SELECT file_id, count(*)::int AS n FROM backup_chunks GROUP BY 1')).rows;
+  const staged = async (bytes = 10) => {
+    const w = new StageWriter(a.db);
+    await w.write(Buffer.alloc(bytes, 1));
+    return w.end();
+  };
+  const room = async () =>
+    Number((await a.pool.query(`SELECT pg_total_relation_size('backup_chunks') AS n`)).rows[0].n);
+
+  it('gives its room back at once, but never takes another file with it', async () => {
+    const empty = await room();
+    const [mine, other] = [await staged(3_000_000), await staged()];
+    await dropStaged(a.db, mine.id);
+    expect(await chunks()).toEqual([{ file_id: other.id, n: 1 }]);
+    await dropStaged(a.db, other.id);
+    expect(await room()).toBeLessThanOrEqual(empty);
+  });
+
+  it('is deleted when its process died, not while a process speaks for it', async () => {
+    const [dead, alive] = [await staged(2_000_000), await staged(2_000_000)];
+    await a.pool.query(`UPDATE backup_chunks SET seen_at = now() - interval '3 minutes'`);
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const stop = keepStaged(a.db, alive.id);
+    vi.advanceTimersByTime(20_000);
+    stop();
+    vi.useRealTimers();
+    await pruneStaged(a.db);
+    expect(await chunks()).toEqual([{ file_id: alive.id, n: 2 }]);
+    expect(dead.id).not.toBe(alive.id);
+  });
+
+  it('says that the disk is full in words, and leaves everything as it was', async () => {
+    const ids = await seed(a);
+    const br = await admin(instance(a, KEY_A), ids.rox);
+    const { file } = await backupOf(br);
+    const before = await chatOf(a);
+    const full = async (table: string) => {
+      await a.pool.query(`CREATE OR REPLACE FUNCTION zz_full() RETURNS trigger LANGUAGE plpgsql AS $f$
+        BEGIN RAISE EXCEPTION 'could not extend file: No space left on device' USING ERRCODE = '53100'; END $f$`);
+      await a.pool.query(
+        `CREATE TRIGGER zz_full BEFORE INSERT ON ${table} FOR EACH ROW EXECUTE FUNCTION zz_full()`,
+      );
+      return () => a.pool.query(`DROP TRIGGER zz_full ON ${table}`);
+    };
+    const free = await full('backup_chunks');
+    for (const res of [await prepare(br), await restore(br, file, 'dryRun=1')]) {
+      expect(res.status).toBe(500);
+      const body = await jsonOf(res);
+      expect(body.code).toBe('disk_full');
+      expect(body.error).not.toContain('device');
+    }
+    await free();
+    const plan = await planOf(br, file);
+    const freeToo = await full('chat_attachments');
+    const run = await restore(br, file, `planHash=${plan.planHash}&confirm=wipe`);
+    expect([run.status, (await jsonOf(run)).code]).toEqual([500, 'disk_full']);
+    await freeToo();
+    expect(await chatOf(a)).toEqual(before);
+  });
+
+  it('stops waiting for an upload that sends nothing', async () => {
+    const got: number[] = [];
+    const stage = {
+      size: 0,
+      write: async (d: Uint8Array) => {
+        got.push(d.byteLength);
+      },
+    };
+    const silent = new ReadableStream<Uint8Array>({ start: (c) => c.enqueue(new Uint8Array(3)) });
+    const req = new Request('http://x/', { method: 'POST', body: silent, duplex: 'half' } as RequestInit);
+    await expect(receiveUpload(req, 100, stage, 50)).rejects.toBeInstanceOf(UploadStalledError);
+    expect(got).toEqual([3]);
+  });
+
+  it('is offered for ten minutes', async () => {
+    const ids = await seed(a);
+    const A = instance(a, KEY_A);
+    const br = await admin(A, ids.rox);
+    const { token } = await jsonOf(await prepare(br));
+    const at = Date.now();
+    A.deps.auth.now = () => at + 9 * 60_000;
+    expect((await br.call('GET', `/api/admin/backup?token=${token}`)).status).toBe(200);
+  });
+});
+
 describe('the streamed records', () => {
+  it('open to a bounded size, all together', async () => {
+    const keys = await deriveKeys(PASSPHRASE, newKdf(10));
+    const id = randomUUID();
+    const { deflateRawSync } = await import('node:zlib');
+    const row = { kind: 'chatMessage', v: 1, data: { seq: '1', body: 'a'.repeat(1_000_000) } };
+    const parts = [1, 2, 3].map((n) => ({
+      path: chatEntryPath(n),
+      data: sealArchive(
+        keys,
+        id,
+        Buffer.concat([Buffer.from([1]), deflateRawSync(`${JSON.stringify(row)}\n`)]),
+        `chat:${n}`,
+      ),
+    }));
+    const read = async (limit: { ratio: number; floor: number }) => {
+      let n = 0;
+      for await (const _ of readChat(
+        (async function* () {
+          yield* parts;
+        })(),
+        keys,
+        id,
+        limit,
+      ))
+        n++;
+      return n;
+    };
+    await expect(read({ ratio: 200, floor: 1_500_000 })).rejects.toMatchObject({ code: 'too_large' });
+    // Under the floor the ratio does not count: only the missing end is wrong.
+    await expect(read({ ratio: 200, floor: 5_000_000 })).rejects.toMatchObject({ code: 'invalid_backup' });
+  });
+
   it('hold no secret column and know their order', () => {
     for (const r of STREAMED_RECORDS) {
       expect(r.entity, r.table).toBe('chat');

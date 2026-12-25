@@ -15,7 +15,7 @@ export function RestoreScreen({ state }: { state: Restoring }) {
     return (
       <AuthPage title={b.runningTitle}>
         <Notice>{`${b.running} ${state.progress}`}</Notice>
-        <p className={s.hint}>{b.keepOpen}</p>
+        <p className={s.hint}>{`${b.keepOpen} ${b.slow}`}</p>
       </AuthPage>
     );
   if (state.at === 'elsewhere')

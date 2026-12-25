@@ -216,6 +216,11 @@ export const ad = defineStrings('admin.strings.ad', {
     chatFiles: 'Inclure les fichiers de la Messagerie',
     chatFilesHint:
       'Sans eux, la sauvegarde est plus légère. Après la restauration, chaque message dira quels fichiers manquent.',
+    chatFilesSize: (files: string, max: string) =>
+      `Ces fichiers font ${files}, et ce serveur restaure ${max} au plus.`,
+    chatFilesOver: (files: string, max: string) =>
+      `Ces fichiers font ${files}, et ce serveur restaure ${max} au plus : il ne pourrait pas restaurer cette sauvegarde. Faites-la sans eux, ou augmentez BACKUP_MAX_BYTES dans la configuration du serveur (.env).`,
+    orWithoutChatFiles: 'Vous pouvez aussi la refaire sans les fichiers de la Messagerie.',
     secrets: 'Inclure mots de passe et clés',
     secretsHint:
       'Sans eux, chaque mot de passe mail sera à ressaisir après la restauration, et les webhooks et bots de la Messagerie seront à refaire ou à réactiver.',
@@ -227,8 +232,8 @@ export const ad = defineStrings('admin.strings.ad', {
     mismatch: 'Les deux phrases ne correspondent pas.',
     prepare: 'Préparer la sauvegarde',
     ready: 'Sauvegarde prête',
-    readyHint: (size: string, secs: number) =>
-      `${size}. Le lien ne marche qu'une fois, pendant ${secs} secondes.`,
+    readyHint: (size: string, mins: number) =>
+      `${size}. Le lien ne marche qu'une fois, pendant ${mins} minutes.`,
     download: 'Télécharger la sauvegarde',
     contents: 'Contenu',
     withSecrets: 'Avec secrets',
@@ -271,6 +276,7 @@ export const ad = defineStrings('admin.strings.ad', {
       "Vous avez été déconnecté : la sauvegarde ne contient pas d'administrateur du nom de votre compte. Reconnectez-vous avec un compte de la sauvegarde.",
     runningTitle: 'Restauration en cours',
     keepOpen: 'Gardez cette page ouverte jusqu’à la fin.',
+    slow: 'La restauration peut prendre plusieurs minutes. Pendant ce temps, Plimail répond mal ou pas du tout, pour tout le monde.',
     elsewhere:
       'Une sauvegarde est en cours de restauration dans un autre onglet. Cette page se rechargera d’elle-même à la fin.',
     lostTitle: 'Réponse perdue',
@@ -338,6 +344,8 @@ export const ad = defineStrings('admin.strings.ad', {
         'Cette sauvegarde date d’avant l’ajout de la Messagerie aux sauvegardes : elle ne contient aucune conversation.',
       chat_goes_back:
         'La Messagerie revient au jour de la sauvegarde : les messages et les fichiers envoyés depuis seront supprimés définitivement.',
+      chat_files_lost:
+        'Tous les fichiers de la Messagerie qui sont sur ce serveur seront supprimés définitivement : cette sauvegarde a été faite sans les fichiers, aucun ne reviendra.',
       chat_no_files:
         'Les fichiers de la Messagerie ne sont pas dans cette sauvegarde : après la restauration, les messages n’en donneront que le nom.',
       chat_included:
@@ -351,6 +359,10 @@ export const ad = defineStrings('admin.strings.ad', {
       job_running: 'Une sauvegarde ou une restauration est déjà en cours. Réessayez quand elle est finie.',
       weak_passphrase: 'La phrase secrète est trop courte : 12 caractères au moins.',
       backup_failed: "La sauvegarde a échoué. Rien n'a été modifié.",
+      disk_full:
+        'Le disque de la base de données est plein : rien n’a été modifié. Il faut y garder libre jusqu’à trois fois la taille de la sauvegarde. Libérez de la place, ou faites la sauvegarde sans les fichiers de la Messagerie.',
+      upload_stalled:
+        'Le fichier a cessé d’arriver : rien n’a été modifié. Vérifiez la connexion et recommencez.',
       chat_files_too_large:
         'Avec les fichiers de la Messagerie, la sauvegarde dépasserait 2 Go : aucun serveur ne pourrait la restaurer. Faites-la sans ces fichiers.',
       unclassified:

@@ -15,7 +15,7 @@ import {
   sha256Hex,
   unpackArchive,
 } from './archive.ts';
-import { CHAT_ENTRY_MAX_BYTES, isChatEntry, readChat, type StreamedRow } from './chat.ts';
+import { CHAT_ENTRY_MAX_BYTES, chatFilesSize, isChatEntry, readChat, type StreamedItem } from './chat.ts';
 import {
   type BackupKeys,
   checkPassphrase,
@@ -70,7 +70,7 @@ export type ParsedBackup = {
   counts: Record<string, number>;
   /** The messages of the team chat and what hangs from them, read from the file as they are asked for; null in a file
    * from before the team chat was in backups. */
-  chat: { files: boolean; read(db: Database): AsyncGenerator<StreamedRow, unknown, undefined> } | null;
+  chat: { files: boolean; read(db: Database): AsyncGenerator<StreamedItem, unknown, undefined> } | null;
 };
 
 const tampered = (what: string) =>
@@ -506,6 +506,8 @@ export type InstanceState = {
   marker: RestoreMarker | null;
   /** The system settings (the restore marker aside): the plan warns about the sensitive ones it changes. */
   settings: Record<string, string>;
+  /** Files of the team chat that are here with their bytes. */
+  chatFiles: number;
   /** Everything here: whether a backup already restored is still what the server holds. */
   fingerprint: string;
   /** What people did: whether the plan they were shown still holds. */
@@ -570,6 +572,7 @@ export async function instanceState(db: Database): Promise<InstanceState> {
     forwards,
     marker,
     settings,
+    chatFiles: (await chatFilesSize(db)).files,
     fingerprint,
     planFingerprint,
   };
@@ -721,7 +724,7 @@ function comesBack(backup: ParsedBackup, state: InstanceState): Warning[] {
 }
 
 /** What becomes of the conversations: those of this server, and those of the backup. */
-function chatWarnings(backup: ParsedBackup, chatHere: boolean): Warning[] {
+function chatWarnings(backup: ParsedBackup, chatHere: boolean, filesHere: number): Warning[] {
   if (!backup.chat) {
     return [
       chatHere
@@ -745,10 +748,16 @@ function chatWarnings(backup: ParsedBackup, chatHere: boolean): Warning[] {
         'The team chat goes back to the day of the backup: the messages and files sent since are deleted for good.',
     });
   }
+  if (!backup.chat.files && filesHere > 0) {
+    out.push({
+      code: 'chat_files_lost',
+      message: `This backup was made without the files of the team chat: every file of the conversations on this server (${filesHere}) is deleted for good, and none comes back.`,
+    });
+  }
   if (!backup.chat.files && (backup.counts.chatFile ?? 0) > 0) {
     out.push({
       code: 'chat_no_files',
-      message: `This backup was made without the files of the team chat (${backup.counts.chatFile}): their messages come back with their names only, and those on this server are deleted.`,
+      message: `This backup was made without the files of the team chat (${backup.counts.chatFile}): their messages come back with their names only.`,
     });
   }
   return out;
@@ -824,7 +833,8 @@ export function planRestore(
     code: 'passkeys_excluded',
     message: 'Passkeys are not in backups: users sign in with their password and add their passkeys again.',
   });
-  if (!alreadyRestored) warnings.push(...chatWarnings(backup, (state.counts.chat_orgs ?? 0) > 0));
+  if (!alreadyRestored)
+    warnings.push(...chatWarnings(backup, (state.counts.chat_orgs ?? 0) > 0, state.chatFiles));
   if (!staysSignedIn) {
     warnings.push({
       code: 'signed_out',
@@ -909,6 +919,16 @@ class Unfit extends BackupFileError {
   }
 }
 
+/**
+ * The bytes of a file larger than one slice wait here, and the database puts them together: this process never holds more
+ * than a slice of it. A table of the transaction alone, emptied after each file.
+ */
+const SLICES = 'backup_file_slices';
+const SLICES_JOINED = `(SELECT string_agg(data, ''::bytea ORDER BY seq) FROM pg_temp.${SLICES})`;
+const SLICED = Symbol('in the table of slices');
+type FileBytes = Buffer | typeof SLICED | null;
+type RowToWrite = { row: Row; bytes: FileBytes };
+
 type Resolver = {
   secret(id: unknown, kind: string): SecretValue;
   file(path: unknown): Buffer;
@@ -923,11 +943,11 @@ function columnValue(
   key: string,
   res: Resolver,
   versionOf: (id: string) => number | undefined,
-  bytes: Buffer | null,
+  bytes: FileBytes,
 ): unknown {
   const c: ColumnSpec = r.columns[col] === true ? {} : (r.columns[col] as ColumnSpec);
   // None: the file was not in the backup. No stored file is empty, so its row says it is missing.
-  if (c.bytes) return bytes ?? Buffer.alloc(0);
+  if (c.bytes) return bytes === SLICED ? sql.raw(SLICES_JOINED) : (bytes ?? Buffer.alloc(0));
   if (value === null || value === undefined) return null;
   if (typeof value === 'object' && !Array.isArray(value)) {
     const marker = value as { $secret?: unknown; $file?: unknown; $bytes?: unknown };
@@ -983,8 +1003,8 @@ async function insertRows(
   trx: Database,
   r: RecordSpec,
   types: Map<string, string>,
-  rows: ReadonlyArray<{ row: Row; bytes: Buffer | null }>,
-  cell: (col: string, row: Row, bytes: Buffer | null) => unknown,
+  rows: readonly RowToWrite[],
+  cell: (col: string, row: Row, bytes: FileBytes) => unknown,
 ): Promise<void> {
   const cols = Object.keys(r.columns).filter((c) => types.has(c));
   const values: RawBuilder<unknown>[] = rows.map(
@@ -1044,6 +1064,8 @@ export async function executeRestore(
       }>`SELECT pg_try_advisory_xact_lock(${BACKUP_LOCK_KEY}) AS ok`.execute(trx);
       if (!lock[0]?.ok) throw new BackupJobBusy();
       await sql`SET LOCAL lock_timeout = '30s'`.execute(trx);
+      // The pool's limit is for the queries of a request (@plimail/core, db.ts).
+      await sql`SET LOCAL statement_timeout = 0`.execute(trx);
       const state = await instanceState(trx);
       if (planHashOf(backup, state) !== opts.planHash) throw new PlanChanged();
       if (isRestored(backup, state)) {
@@ -1077,7 +1099,7 @@ export async function executeRestore(
           return f;
         },
       };
-      const insert = async (r: RecordSpec, rows: Array<{ row: Row; bytes: Buffer | null }>) => {
+      const insert = async (r: RecordSpec, rows: RowToWrite[]) => {
         const tableTypes = types.get(r.table);
         if (!rows.length || !tableTypes) return;
         await insertRows(
@@ -1114,22 +1136,48 @@ export async function executeRestore(
       }
       if (backup.chat) {
         let spec: RecordSpec | null = null;
-        let batch: Array<{ row: Row; bytes: Buffer | null }> = [];
+        let batch: RowToWrite[] = [];
         const flush = async () => {
           const rows = batch;
           batch = [];
           if (spec) await insert(spec, rows);
           total += rows.length;
         };
-        for await (const { spec: of, row, bytes } of backup.chat.read(trx)) {
-          if (spec && of !== spec) {
+        await sql`CREATE TEMPORARY TABLE ${sql.raw(SLICES)} (seq INTEGER NOT NULL, data BYTEA NOT NULL) ON COMMIT DROP`.execute(
+          trx,
+        );
+        /** The record whose bytes are coming. */
+        let file: { row: Row; left: number; slices: number } | null = null;
+        for await (const item of backup.chat.read(trx)) {
+          if ('slice' in item) {
+            if (!file) throw new Unfit('The team chat holds bytes of no file.');
+            file.left -= item.slice.length;
+            const whole = file.slices === 0 && file.left === 0;
+            if (!whole) {
+              await sql`INSERT INTO ${sql.raw(SLICES)} (seq, data) VALUES (${file.slices}, ${item.slice})`.execute(
+                trx,
+              );
+              file.slices++;
+            }
+            if (file.left > 0) continue;
+            batch.push({ row: file.row, bytes: whole ? item.slice : SLICED });
+            file = null;
+            await flush();
+            if (!whole) await sql`TRUNCATE ${sql.raw(SLICES)}`.execute(trx);
+            continue;
+          }
+          if (spec && item.spec !== spec) {
             await flush();
             opts.onProgress?.(spec.kind, total);
           }
-          spec = of;
-          batch.push({ row, bytes });
-          // One file at a time in memory.
-          if (bytes || batch.length >= ROWS_PER_INSERT) await flush();
+          spec = item.spec;
+          if (item.size > 0) {
+            await flush();
+            file = { row: item.row, left: item.size, slices: 0 };
+            continue;
+          }
+          batch.push({ row: item.row, bytes: null });
+          if (batch.length >= ROWS_PER_INSERT) await flush();
         }
         await flush();
         if (spec) opts.onProgress?.((spec as RecordSpec).kind, total);

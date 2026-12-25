@@ -26,7 +26,14 @@ import { PasskeyConfirm } from '../settings/security/PasskeyConfirm.tsx';
 import s from './Admin.module.css';
 import { executeRestore, isRefusal, planRestore, type RestorePlan } from './backupApi.ts';
 import { tooNewText } from './person/identity.tsx';
-import { errorText, isForbidden, useBackupConfirm, useBackupPrepare, useBackupReauth } from './queries.ts';
+import {
+  errorText,
+  isForbidden,
+  useBackupCheck,
+  useBackupConfirm,
+  useBackupPrepare,
+  useBackupReauth,
+} from './queries.ts';
 import { Setting, TextInput } from './Setting.tsx';
 import { ad, bytes, dayTime } from './strings.ts';
 
@@ -150,12 +157,15 @@ function warningText(w: Warning): string {
   return b.named(text, w.items.slice(0, NAMED_MAX).join(', '), w.items.length - NAMED_MAX);
 }
 
-function Warnings({ list }: { list: readonly Warning[] }) {
+function Warnings({ list, offerWithout }: { list: readonly Warning[]; offerWithout?: boolean }) {
   if (list.length === 0) return null;
   return (
     <ul className={s.warnings}>
       {list.map((w) => (
-        <li key={w.code}>{warningText(w)}</li>
+        <li key={w.code}>
+          {warningText(w)}
+          {offerWithout && w.over && ` ${b.orWithoutChatFiles}`}
+        </li>
       ))}
     </ul>
   );
@@ -163,6 +173,7 @@ function Warnings({ list }: { list: readonly Warning[] }) {
 
 function Export() {
   const prepare = useBackupPrepare();
+  const check = useBackupCheck().data;
   const [secrets, setSecrets] = useState(true);
   const [chatFiles, setChatFiles] = useState(true);
   const [pass, setPass] = useState('');
@@ -178,13 +189,25 @@ function Export() {
     prepare.mutate({ includeSecrets: secrets, includeChatFiles: chatFiles, passphrase: pass });
   };
   const ready = prepare.data;
+  const files = check?.chatFiles?.bytes ?? 0;
+  const max = check?.maxBytes ?? 0;
+  const over = max > 0 && files > max;
+  const filesHint = !chatFiles
+    ? b.chatFilesHint
+    : files > 0 && max > 0 && !over
+      ? b.chatFilesSize(bytes(files), bytes(max))
+      : undefined;
   return (
     <>
       <form className={s.rows} onSubmit={submit} noValidate aria-label={b.exportTitle}>
         <Setting label={b.secrets} hint={secrets ? undefined : b.secretsHint}>
           {(aria) => <Toggle {...aria} checked={secrets} onChange={setSecrets} />}
         </Setting>
-        <Setting label={b.chatFiles} hint={chatFiles ? undefined : b.chatFilesHint}>
+        <Setting
+          label={b.chatFiles}
+          hint={filesHint}
+          error={chatFiles && over ? b.chatFilesOver(bytes(files), bytes(max)) : null}
+        >
           {(aria) => <Toggle {...aria} checked={chatFiles} onChange={setChatFiles} />}
         </Setting>
         <Note>{b.chatInside}</Note>
@@ -222,7 +245,7 @@ function Export() {
         <div className={s.rows} role="status">
           <Row
             label={b.ready}
-            hint={`${b.readyHint(bytes(ready.size), 60)} ${ready.includesSecrets ? b.withSecrets : b.withoutSecrets}.`}
+            hint={`${b.readyHint(bytes(ready.size), 10)} ${ready.includesSecrets ? b.withSecrets : b.withoutSecrets}.`}
           >
             <a
               className={kit.textBtn}
@@ -233,7 +256,10 @@ function Export() {
             </a>
           </Row>
           <Note>{`${b.contents} : ${countsText(ready.counts)}`}</Note>
-          <Warnings list={ready.warnings} />
+          <Warnings
+            list={ready.warnings}
+            offerWithout={prepare.variables?.includeChatFiles && (ready.counts.chatFile ?? 0) > 0}
+          />
         </div>
       )}
     </>
@@ -258,8 +284,8 @@ function Counts({ counts, empty }: { counts: Record<string, number>; empty: stri
   );
 }
 
-/** What becomes of the conversations of this server: one of them at most. */
-const CHAT_LOST = ['chat_deleted', 'chat_goes_back'];
+/** What this server loses of its conversations for good. */
+const CHAT_LOST = ['chat_deleted', 'chat_goes_back', 'chat_files_lost'];
 /** The warnings shown apart from the list. */
 const ALONE = [...CHAT_LOST, 'only_you'];
 
@@ -337,8 +363,9 @@ function Restore({ last }: { last: Attempt | null }) {
   };
 
   // Nothing brings it back: apart from the other warnings, and said again where the restore is confirmed.
-  const chatWarning = plan?.warnings.find((w) => CHAT_LOST.includes(w.code));
-  const chatLost = chatWarning ? warningText(chatWarning) : null;
+  const chatLost = (plan?.warnings ?? [])
+    .filter((w) => CHAT_LOST.includes(w.code))
+    .map((w) => <ErrorText key={w.code}>{warningText(w)}</ErrorText>);
   const onlyYou = plan?.warnings.find((w) => w.code === 'only_you');
   // The admin who restores is one of them.
   const others = plan?.needsWipeConfirm ? Math.max(1, (plan.existing.users ?? 0) - 1) : 0;
@@ -387,7 +414,7 @@ function Restore({ last }: { last: Attempt | null }) {
         <div className={s.rows}>
           <h3 className={s.sub}>{b.previewTitle}</h3>
           <Note>{b.previewHint}</Note>
-          {chatLost && <ErrorText>{chatLost}</ErrorText>}
+          {chatLost}
           {onlyYou && <ErrorText>{warningText(onlyYou)}</ErrorText>}
           <Row
             label={b.createdAt}
@@ -404,6 +431,7 @@ function Restore({ last }: { last: Attempt | null }) {
           <Counts counts={plan.existing} empty={b.nothingToRemove} />
           <Warnings list={plan.warnings.filter((w) => !ALONE.includes(w.code))} />
           <Note>{plan.staysSignedIn ? b.staysSignedIn : b.signsOut}</Note>
+          {!plan.alreadyRestored && <Note>{b.slow}</Note>}
           {plan.alreadyRestored && <Note>{b.alreadyRestored}</Note>}
           <div className={s.actions}>
             <TextButton danger onPress={() => setAsking(true)} isDisabled={plan.alreadyRestored}>
@@ -428,7 +456,7 @@ function Restore({ last }: { last: Attempt | null }) {
         }}
         onConfirm={run}
       >
-        {chatLost && <ErrorText>{chatLost}</ErrorText>}
+        {chatLost}
         <Field label={c.typeLabel} value={typed} onChange={setTyped} autoComplete="off" />
       </ConfirmDialog>
     </>

@@ -3,14 +3,26 @@
 // kept is the file as it leaves or came: encrypted, but for one made by an old version.
 import { createHash, randomUUID } from 'node:crypto';
 import type { Database } from '@plimail/core';
-import { sql } from 'kysely';
+import { type RawBuilder, sql } from 'kysely';
 
 /** Bytes of a row. */
 export const STAGE_CHUNK_BYTES = 1024 * 1024;
-/** What a process that died left behind; far longer than a download or a restore takes. */
-const LEFT_BEHIND_MS = 6 * 3_600_000;
+/** A file its process says nothing of for this long was left behind: that process says so every KEEP_MS. */
+export const STAGE_STALE_MS = 2 * 60_000;
+const KEEP_MS = 20_000;
+/** A slice is a megabyte; the pool's own limit is for the queries of a request. */
+const WRITE_TIMEOUT = '5min';
 
 export type StagedFile = { id: string; size: number; sha256: string };
+
+/** Runs `work` with more time than a request has; in the transaction of a job, which has lifted the limit itself. */
+async function unhurried<T>(db: Database, work: (db: Database) => Promise<T>): Promise<T> {
+  if (db.isTransaction) return work(db);
+  return db.transaction().execute(async (trx) => {
+    await sql`SELECT set_config('statement_timeout', ${WRITE_TIMEOUT}, true)`.execute(trx);
+    return work(trx);
+  });
+}
 
 /** Writes a file into rows of one size. Holds at most one slice. */
 export class StageWriter {
@@ -44,8 +56,10 @@ export class StageWriter {
   }
 
   private async flush(): Promise<void> {
-    await sql`INSERT INTO backup_chunks (file_id, seq, data)
-      VALUES (${this.id}::uuid, ${this.seq}, ${this.held.subarray(0, this.filled)})`.execute(this.db);
+    await unhurried(this.db, (db) =>
+      sql`INSERT INTO backup_chunks (file_id, seq, data)
+        VALUES (${this.id}::uuid, ${this.seq}, ${this.held.subarray(0, this.filled)})`.execute(db),
+    );
     this.seq++;
     this.filled = 0;
   }
@@ -65,11 +79,50 @@ export async function* readStaged(db: Database, file: StagedFile): AsyncGenerato
   }
 }
 
-export async function dropStaged(db: Database, id: string): Promise<void> {
-  await sql`DELETE FROM backup_chunks WHERE file_id = ${id}::uuid`.execute(db);
+/** Says that the file is still wanted, until the returned function is called. */
+export function keepStaged(db: Database, id: string): () => void {
+  const timer = setInterval(() => {
+    sql`UPDATE backup_chunks SET seen_at = clock_timestamp() WHERE file_id = ${id}::uuid AND seq = 0`
+      .execute(db)
+      // Said again in a moment; a file lost for good fails where it is read.
+      .catch(() => {});
+  }, KEEP_MS);
+  timer.unref();
+  return () => clearInterval(timer);
 }
 
-/** Deletes what no request will come back for. */
-export async function pruneStaged(db: Database, now = Date.now()): Promise<void> {
-  await sql`DELETE FROM backup_chunks WHERE created_at < ${new Date(now - LEFT_BEHIND_MS)}`.execute(db);
+/**
+ * Deletes these files. A DELETE gives the room back only when the autovacuum comes, and the next file would need as much
+ * again: when no other file is there the table is emptied instead, which gives it back at once.
+ */
+async function release(db: Database, these: RawBuilder<unknown>): Promise<void> {
+  try {
+    await db.transaction().execute(async (trx) => {
+      await sql`SELECT set_config('statement_timeout', ${WRITE_TIMEOUT}, true),
+        set_config('lock_timeout', '2s', true)`.execute(trx);
+      // Nobody writes a slice between the look and the TRUNCATE.
+      await sql`LOCK TABLE backup_chunks IN ACCESS EXCLUSIVE MODE`.execute(trx);
+      const { rows } = await sql`SELECT 1 FROM backup_chunks WHERE NOT (${these}) LIMIT 1`.execute(trx);
+      if (rows.length === 0) await sql`TRUNCATE backup_chunks`.execute(trx);
+      else await sql`DELETE FROM backup_chunks WHERE ${these}`.execute(trx);
+    });
+  } catch (err) {
+    // Another process is writing its file.
+    if ((err as { code?: unknown }).code !== '55P03') throw err;
+    await unhurried(db, (trx) => sql`DELETE FROM backup_chunks WHERE ${these}`.execute(trx));
+  }
 }
+
+export const dropStaged = (db: Database, id: string): Promise<void> =>
+  release(db, sql`file_id = ${id}::uuid`);
+
+/** Deletes the files of processes that died, and only those: another process may be sending or receiving its own. */
+export async function pruneStaged(db: Database, staleMs = STAGE_STALE_MS): Promise<void> {
+  const { rows } = await sql<{ id: string }>`
+    SELECT file_id AS id FROM backup_chunks GROUP BY file_id
+    HAVING max(seen_at) < clock_timestamp() - make_interval(secs => ${staleMs / 1000})`.execute(db);
+  if (rows.length > 0) await release(db, sql`file_id = ANY(${rows.map((r) => r.id)}::uuid[])`);
+}
+
+/** The disk of the database is full. */
+export const isDiskFull = (err: unknown): boolean => (err as { code?: unknown } | null)?.code === '53100';

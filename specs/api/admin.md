@@ -423,7 +423,8 @@ Source: `backend/src/routes/backup.js:39-51`, `backend/src/services/backupConfir
 `GET /api/admin/backup/check?scope=`, admin. Asked before a download or a restore so a problem shows on the
 page. `scope` is read and ignored: there is only one scope, the setup (no mail: it syncs again from IMAP).
 
-- `200 { "ok": true }`.
+- `200 { "ok": true, "chatFiles": { "count", "bytes" }, "maxBytes" }`: the files of the team chat there are now, and the
+  largest file this server restores (`BACKUP_MAX_BYTES`). The page shows both next to the choice of the files.
 - `403 { "error": "Confirm it is you before a backup or a restore.", "code": "reauth_required" }`.
 - `409 { "error", "code": "job_running" }`: an export or a restore is running.
 - `500 { "error": "Tables not classified for backup: <names>", "code": "unclassified" }`: a migration added a
@@ -444,7 +445,7 @@ they are included. It is never stored or logged.
 
 - `200 { "token", "expiresAt", "filename", "backupId", "size", "includesSecrets", "counts": { <kind>: n },
   "warnings": [{ "code", "message" }] }`. The front then navigates to `GET /api/admin/backup?token=<token>`
-  within 60 seconds. Warning codes: `no_secrets`, `undecryptable_secrets` (stored values that do not decrypt
+  within 10 minutes. Warning codes: `no_secrets`, `undecryptable_secrets` (stored values that do not decrypt
   with `ENCRYPTION_KEY` were left out, the backup is still made), `passkeys_excluded` (always),
   `chat_included` (the server has a team chat: its private conversations are in the file), `chat_no_files` (they are,
   without their files, and there are some), `over_restore_limit` (first; this server would refuse the file at a restore, see `BACKUP_MAX_BYTES` below: the backup
@@ -452,7 +453,7 @@ they are included. It is never stored or logged.
   smallest `BACKUP_MAX_BYTES` that takes it.
 - `400 { "code": "weak_passphrase" }`, `400 { "code": "chat_files_too_large" }` (with its files the backup would be over
   2 GiB, the most `BACKUP_MAX_BYTES` can allow: no server could restore it; without them it can be made), `403 reauth_required`, `409 job_running`, `500 unclassified` or
-  `500 { "code": "backup_failed" }`.
+  `500 { "code": "backup_failed" }`, `500 { "code": "disk_full" }` (the disk of the database; also from a restore).
 
 Effects: one snapshot in a `REPEATABLE READ` transaction holding the backup advisory lock; the finished file, encrypted,
 waits in the database (`backup_chunks`, 1 MiB a row) until downloaded, replaced by the next prepare (one at a time) or
@@ -464,7 +465,7 @@ expired; `auth_events` row
 `GET /api/admin/backup?token=`, admin. Replaces the V1.1-empty `backup.download`.
 
 - `200` `application/gzip`, `Content-Disposition: attachment; filename="plimail-backup-<time>.tar.gz"`,
-  `Cache-Control: no-store`. The token works once, for the admin who prepared it, for 60 seconds; the
+  `Cache-Control: no-store`. The token works once, for the admin who prepared it, for 10 minutes; the
   file is deleted when it expires or once it has left. It is read a slice at a time, each once the one before has left;
   a client that takes nothing for 180 s is cut off. The token travels in the query string, so a reverse proxy
   may log it: it is 256 random bits, single use, bound to the admin's session and short-lived.
@@ -500,6 +501,7 @@ Two calls, the same file each time:
    `chat_deleted` (this server has a team chat and the backup is from before the chat was in backups: the restore
    deletes it and brings none back), `chat_absent` (same backup, on a server without a chat: it holds no conversation),
    `chat_goes_back` (this server has a team chat and so has the backup: what was written since is deleted),
+   `chat_files_lost` (it was made without the files, and this server has some: all of them are deleted for good),
    `chat_no_files` (the backup was made without the files of the chat), `other_version`.
 2. **Execution** (`planHash` of the dry run): `200` `application/x-ndjson`, one progress line per record kind
    `{ "kind", "rows" }` (rows so far), then the result line `{ "ok": true, "mode": "replace", "backupId",
@@ -517,6 +519,8 @@ Refusals, all before any write (`{ "error", "code" }`):
   without it who has a recovery address also needs the system email of the backup. When the restoring admin stays
   signed in the plan says it instead: `no_secrets`, `only_you` (no administrator could sign in again),
   `admins_no_way` (some could not). `internal_auth_disabled` is restored as `false`: there is no single sign-on.
+- `408 upload_stalled`: nothing came for 180 s. The 300 s a request has to arrive whole, on every other route, do not
+  hold for this one once the administrator is known (`apps/api/src/requestTime.ts`).
 - `403 reauth_required` (body not read), `409 job_running`, `409 plan_changed` (the file or the instance is
   not what the dry run saw), `409 wipe_required` (users other than the restoring admin exist and `confirm=wipe`
   is missing), `413 { "code": "too_large", "maxBytes", "over"? }` (`over` as in the warning of `admin.backupPrepare`, also on a
@@ -672,14 +676,22 @@ webhook addresses and bots work again after a restore; without, webhooks are gon
 
 **Size.** Nothing of the streamed part is held whole in memory, on either side: rows are read 200 at a time, a file in
 slices of 1 MiB, and what is made or received waits, encrypted, in `backup_chunks` (migration 0107, an unlogged table: the
-container has no disk of its own). A restore holds one chat file at a time, as its upload did. `BACKUP_MAX_BYTES`
-bounds the upload as for the rest; the database needs free room for the file while it is made or restored.
+container has no disk of its own). A restored file is put together by the database, from a temporary table.
+`BACKUP_MAX_BYTES` bounds the upload as for the rest. The database needs free room of up to three times the file: the file,
+what is restored from it, and what it replaces until the transaction ends. The table is emptied with TRUNCATE when no
+other file is in it, which gives its room back at once. Its process says every 20 s that a file is wanted; one nobody
+spoke for in 2 minutes was left by a process that died, and is deleted (looked for at the start and every 2 minutes).
+
+**Time.** The chat's tables are locked for the whole write: some 20 s for 400 MB, minutes for 2 GB, and the page says so.
+The answer comes at the end, its status and the new session's cookie with it: a proxy has to wait that long.
 
 **Parts.** Each `chat/<n>.enc` is nonce (12 bytes), tag (16), ciphertext under the key of the backup, additional data
 `plimail-backup:1:<backupId>:chat:<n>`: none can be changed, moved, repeated or taken from another backup. Its first byte
 once open says what it is: `1` records, raw deflate of lines as in `data/<entity>.jsonl`; `2` a slice of the file announced by the
 last record before it (`"data": { "$stream": <bytes> }`); `3` the end, `{ "counts": { <kind>: n } }`: a file cut
-short, or whose counts differ, is refused. A part opens to at most 8 MiB.
+short, or whose counts differ, is refused. A part opens to at most 8 MiB, and all the records together to at most 200 times
+their size in the file once over 1 GiB. Refused too: a file whose record gives another size than its bytes, a message
+numbered outside 1 to 10^15, a link preview that is not of an `http` or `https` address.
 
 **One moment.** Everything is read in the snapshot of the rest of the backup: a message written meanwhile is not in it, and
 none is in it without its conversation or its author.

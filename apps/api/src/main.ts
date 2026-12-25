@@ -29,7 +29,7 @@ import { AuthPasswordVerifier } from './auth/passwordVerifier.ts';
 import { createAuthServices, EngineMailConnections } from './auth/services.ts';
 import { SIEVE_RETRY_MS, startAutoreplyResponder } from './autoreply/responder.ts';
 import { maintainSieve } from './autoreply/service.ts';
-import { pruneStaged } from './backup/stage.ts';
+import { pruneStaged, STAGE_STALE_MS } from './backup/stage.ts';
 import {
   ensureBaseSchema,
   openSchemaCheckDb,
@@ -93,6 +93,7 @@ import { startBusPush } from './push/notifier.ts';
 import { startReminderPusher } from './push/reminderPush.ts';
 import { reminderPusherDeps } from './push/reminderWiring.ts';
 import { scheduledPush } from './push/scheduledPush.ts';
+import { limitRequestTime } from './requestTime.ts';
 import { addressBookRuntime } from './routes/addressBooks.ts';
 import { categoryTasks, exportBuilds, mailRuntime } from './routes/index.ts';
 import { notificationsOf } from './routes/notifications.ts';
@@ -575,6 +576,10 @@ const inlineImagesCleanup = startInlineImagesCleanup(db, log);
 // too many connections is only understood with numbers).
 netMeter.start(log, NET_METER_LOG_MS);
 
+const pruneBackupFiles = () =>
+  void pruneStaged(db).catch((err) => log.error({ err }, 'left backup files not pruned'));
+pruneBackupFiles();
+
 const housekeeping = [
   setInterval(
     () => {
@@ -591,11 +596,8 @@ const housekeeping = [
     () => pruneAuthEvents(db).catch((err) => log.error({ err }, 'auth events not pruned')),
     60 * 60 * 1000,
   ),
-  // specs/api/admin.md#backup-team-chat: a backup file left by a process that died while it was made, sent or received.
-  setInterval(
-    () => pruneStaged(db).catch((err) => log.error({ err }, 'left backup files not pruned')),
-    60 * 60 * 1000,
-  ),
+  // specs/api/admin.md#backup-team-chat: a backup file left by a process that died; at the start too, below.
+  setInterval(pruneBackupFiles, STAGE_STALE_MS),
   setInterval(
     () => pruneExpiredCodes(db).catch((err) => log.error({ err }, 'expired codes and links not pruned')),
     60 * 60 * 1000,
@@ -646,6 +648,8 @@ for (const t of housekeeping) t.unref();
 const server = serve({ fetch: app.fetch, port: config.port }, () =>
   log.info({ port: config.port }, 'plimail api listening'),
 );
+// Same limit as Node's own, which one route needs to lift (requestTime.ts).
+limitRequestTime(server as Server);
 hub.attach(server as Server);
 void warnPlainTextRelay(auth.mailer, log);
 

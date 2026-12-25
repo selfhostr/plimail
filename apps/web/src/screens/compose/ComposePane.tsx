@@ -620,15 +620,18 @@ export function ComposeForm(props: {
   };
   /** For the next sign-in of `owner`. Never a message to be encrypted: nothing of it is written in the clear. */
   const keep = (owner: string) => !draftRef.current.encrypt && keepLocal(owner, localId, draftRef.current);
+  /** A send still in doubt goes with its draft, which can be opened again from Drafts (not one to be encrypted). */
+  const parkDoubt = (pointer: DraftPointer | null) => {
+    if (!user || !pointer || draftRef.current.encrypt) return;
+    const mark = recall(user, localId);
+    if (mark) parkSend(user, pointer, mark);
+  };
   /** The message is done with (sent, scheduled, saved and closed, deleted): its copy here goes with it. */
   const closeCompose = () => {
     finished.current = true;
     clearTimeout(localTimer.current);
     if (user) {
-      // A send still in doubt goes with its draft, which can be opened again from Drafts (not one to be encrypted).
-      const mark = recall(user, localId);
-      const { pointer, encrypt: sealed } = draftRef.current;
-      if (mark && pointer && !sealed) parkSend(user, pointer, mark);
+      parkDoubt(draftRef.current.pointer);
       dropLocal(user, localId);
     }
     closeSession(sessionKey);
@@ -1062,9 +1065,17 @@ export function ComposeForm(props: {
       chain.current = chain.current.then(async () => {
         if (done) return true;
         try {
-          await saveDraft(outgoing(draftRef.current), pics, live);
+          const saved = await saveDraft(outgoing(draftRef.current), pics, live);
           done = true;
           dropUploads();
+          // The server took it late: a send still in doubt waits under the address of that copy.
+          if (saved && saved.uid !== null) {
+            parkDoubt({
+              uid: saved.uid,
+              folder: saved.folder,
+              accountId: senderOf(draftRef.current.from).accountId,
+            });
+          }
           if (user) dropLocal(user, localId);
         } catch {
           if (++tries < CLOSED_RETRIES) next = setTimeout(attempt, SAVE_RETRY_MS);

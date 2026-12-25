@@ -38,6 +38,7 @@ afterEach(() => {
 
 type Seen = { key: string | null; subject: string };
 type Outcome =
+  | 'held'
   | 'cut'
   | 'checksent'
   | 'busysending'
@@ -62,6 +63,15 @@ function sendsAs(...outcomes: Outcome[]): Seen[] {
       const body = (await request.json()) as { subject: string };
       seen.push({ key: request.headers.get('x-idempotency-key'), subject: body.subject });
       const outcome = outcomes[seen.length - 1] ?? 'ok';
+      if (outcome === 'held') {
+        const pendingId = crypto.randomUUID();
+        const sendAt = Date.now() + 10_000;
+        composeState.held.set(pendingId, { status: 'pending', sendAt });
+        return HttpResponse.json(
+          { ok: true, pending: true, pendingId, sendAt: new Date(sendAt).toISOString(), remainingMs: 10_000 },
+          { status: 202 },
+        );
+      }
       if (outcome === 'lost') return HttpResponse.error();
       if (outcome === 'cut')
         return new HttpResponse(
@@ -373,6 +383,85 @@ describe('the key of a send', () => {
     expect(seen[1]?.key).toBe(seen[0]?.key);
   });
 
+  it('a held send undone comes back whole and goes again with no question', async () => {
+    const seen = sendsAs('held', 'ok');
+    const { pane } = await openFilled();
+    await press(pane);
+    await screen.findByText('Message envoyé');
+    await userEvent.click(screen.getByRole('button', { name: "Annuler l'envoi" }));
+    const back = await screen.findByRole('region', { name: 'Nouveau message' });
+    await findFromPicker(document.body, 5000);
+    expect((within(back).getByRole('textbox', { name: 'Objet' }) as HTMLInputElement).value).toBe('Point');
+    expect(within(back).getByRole('button', { name: 'Retirer mathieu@selfhostr.test' })).toBeTruthy();
+    await press(back);
+    await waitFor(() => expect(seen).toHaveLength(2));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
+  it('a draft opened in a window of its own with the doubt of a lost answer goes under the same key', async () => {
+    const seen = sendsAs('lost', 'ok');
+    const { pane } = await openFilled();
+    await press(pane);
+    await within(pane).findByRole('alert');
+    const mark = JSON.parse(
+      Object.entries(localStorage).find(([k]) => k.startsWith('plimail.compose.'))?.[1] ?? '{}',
+    ).send;
+    expect(mark.key).toBe(seen[0]?.key);
+    // What the window of its own receives: the draft with its doubt (popout.ts), opened by `reopen`.
+    useCompose.setState({ sessions: [], toast: null });
+    localStorage.clear();
+    const draft = {
+      from: `account:${fx.accounts[1]?.id}`,
+      to: [{ email: 'mathieu@selfhostr.test', name: null }],
+      cc: [],
+      bcc: [],
+      subject: 'Point',
+      html: '',
+      text: '',
+      attachments: [],
+      reply: null,
+      pointer: null,
+      signature: 'auto',
+      priority: 'normal',
+      readReceipt: false,
+      send: mark,
+    };
+    act(() => useCompose.getState().reopen(draft as never));
+    await findFromPicker(document.body, 5000);
+    const there = screen.getByRole('region', { name: 'Nouveau message' });
+    await within(there).findByRole('button', { name: /^Envoyer/ });
+    await press(there);
+    await waitFor(() => expect(seen).toHaveLength(2));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(seen[1]?.key).toBe(seen[0]?.key);
+  });
+
+  it('a draft closed while the server does not take it parks its doubt when the save finally goes', async () => {
+    const seen = sendsAs('lost');
+    let up = false;
+    server.use(
+      http.post(`*${route('mailSend.saveDraft').path}`, () =>
+        up
+          ? HttpResponse.json({ uid: 910, folder: 'Drafts' })
+          : HttpResponse.json({ error: 'down' }, { status: 500 }),
+      ),
+    );
+    const { pane } = await openFilled();
+    await press(pane);
+    await within(pane).findByRole('alert');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Objet' }), ' b');
+    await userEvent.click(within(pane).getByRole('button', { name: /^Fermer/ }));
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Nouveau message' })).toBeNull());
+    expect(Object.keys(localStorage).some((k) => k.includes('.sent.'))).toBe(false);
+    up = true;
+    await waitFor(() => expect(Object.keys(localStorage).some((k) => k.includes('.sent.'))).toBe(true), {
+      timeout: 25_000,
+    });
+    const parked = Object.entries(localStorage).find(([k]) => k.includes('.sent.'));
+    expect(decodeURIComponent((parked?.[0] ?? '').split('.sent.')[1] ?? '')).toMatch(/\/Drafts\/910$/);
+    expect(JSON.parse(parked?.[1] ?? '{}').send.key).toBe(seen[0]?.key);
+  }, 40_000);
+
   it('the draft given to a window of its own carries the doubt', async () => {
     const seen = sendsAs('lost');
     const { pane } = await openFilled();
@@ -474,7 +563,7 @@ describe('the key of a send', () => {
     const { pane } = await openFilled();
     await sendLater(pane, 'Demain matin, 8:00');
     const dialog = await screen.findByRole('alertdialog');
-    expect(within(dialog).getByText('Une version est déjà programmée')).toBeTruthy();
+    expect(within(dialog).getByText('Une version est déjà programmée ou partie')).toBeTruthy();
     expect(within(dialog).getByRole('button', { name: 'Voir les envois programmés' })).toBeTruthy();
     expect(within(dialog).queryByRole('button', { name: 'Programmer' })).toBeNull();
     expect(keys).toHaveLength(1);

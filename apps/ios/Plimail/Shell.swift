@@ -109,13 +109,16 @@ private struct ScrollReporter: ViewModifier {
     @State private var anchor: CGFloat = 0
     @State private var last: CGFloat = 0
     /// Folding needs this much to scroll with the bar shown, and only less than `unfoldBelow` with it folded
-    /// brings it back: the gap is more than the bar and the search capsule give back to the list.
-    private static let foldFrom: CGFloat = 240
+    /// brings it back: the gap is more than the bar and Courrier's header (about 270 pt) give back to the list.
+    /// The header grows with the text size.
+    @ScaledMetric private var foldFrom: CGFloat = 340
     private static let unfoldBelow: CGFloat = 40
 
     private struct Metrics: Equatable {
         var offset: CGFloat
         var maxOffset: CGFloat
+        /// The height the list has on screen: it grows when the bar and the header fold.
+        var viewport: CGFloat
     }
 
     func body(content: Content) -> some View {
@@ -135,8 +138,9 @@ private struct ScrollReporter: ViewModifier {
         .onScrollGeometryChange(for: Metrics.self) { geometry in
             let top = geometry.contentOffset.y + geometry.contentInsets.top
             let travel = geometry.contentSize.height - geometry.containerSize.height + geometry.contentInsets.bottom
-            return Metrics(offset: top, maxOffset: travel)
-        } action: { _, now in
+            let viewport = geometry.containerSize.height - geometry.contentInsets.top - geometry.contentInsets.bottom
+            return Metrics(offset: top, maxOffset: travel, viewport: viewport)
+        } action: { before, now in
             guard let page, tabActive, !page.covered else {
                 anchor = now.offset
                 last = now.offset
@@ -159,14 +163,25 @@ private struct ScrollReporter: ViewModifier {
             // A list barely taller than the screen does not fold the bar: hiding it grows the list's frame,
             // which shrinks the travel to nothing and bounces the offset, and the bar would come and go.
             // Two thresholds, further apart than the bar is tall, so folding it cannot unfold it again.
-            if now.maxOffset < (page.scrolledDown ? Self.unfoldBelow : Self.foldFrom) {
+            if now.maxOffset < (page.scrolledDown ? Self.unfoldBelow : max(foldFrom, 340)) {
                 anchor = now.offset
                 last = now.offset
                 if page.scrolledDown { page.scrolledDown = false }
                 return
             }
-            // The rubber band at the bottom is not a scroll back.
-            if now.offset > now.maxOffset { return }
+            // The bar and the header folding or coming back resize the list, which near its end moves what it shows:
+            // that is not the reader scrolling back.
+            if now.viewport != before.viewport {
+                anchor = now.offset
+                last = now.offset
+                return
+            }
+            // Nor is the rubber band at the bottom, or what it settles on.
+            if now.offset >= now.maxOffset - 1 {
+                anchor = now.offset
+                last = now.offset
+                return
+            }
             let down = now.offset > last
             last = now.offset
             if down != page.scrolledDown {

@@ -320,6 +320,35 @@ final class ShellBarUITests: XCTestCase {
         assertBar(app, "back from the conversation")
     }
 
+    /// Read down and nothing else, to the end and against it: what is folded stays folded, whatever the list's length.
+    @MainActor
+    private func assertReadingDownNeverUnfolds(_ app: XCUIApplication, line: UInt = #line) {
+        usleep(900_000)
+        for _ in 0..<6 { app.swipeUp() }
+        sleep(1)
+        screenshot("fin-de-liste")
+        let after = trace(app).drop { $0 != "gone" }.dropFirst()
+        XCTAssertTrue(after.isEmpty, "the bar came back on its own: \(trace(app))", line: line)
+    }
+
+    /// A few mails more than the screen holds: the room the folding gives back is most of what there is to scroll.
+    @MainActor
+    func testTheEndOfAShortListDoesNotMoveTheBar() throws {
+        let app = launchSignedIn()
+        assertReadingDownNeverUnfolds(app)
+    }
+
+    @MainActor
+    func testTheEndOfALongListDoesNotMoveTheBar() throws {
+        XCTAssertTrue(MockServerControl.addManyChatSalons())
+        let app = launchSignedIn()
+        tapWhenReady(app.buttons["tab-chat"])
+        XCTAssertTrue(app.descendants(matching: .any)["chat-salon-01"].waitForExistence(timeout: 20))
+        assertReadingDownNeverUnfolds(app)
+        app.swipeDown(velocity: .slow)
+        assertBar(app, "the list is scrolled up")
+    }
+
     /// The list gets short while the app is away: nothing is left to scroll up.
     @MainActor
     func testAFoldedBarComesBackWhenTheListGetsShort() throws {

@@ -410,16 +410,54 @@ class ComposeViewModel @Inject constructor(
     private fun addFiles(files: List<PickedFile>, keep: Boolean) {
         if (!_state.value.editable) return
         for (file in files) {
-            val size = file.size
-            if (size != null && _state.value.attachedBytes + size > MAX_ATTACHMENT_BYTES) {
-                _state.update { it.copy(error = ComposeError.TooLarge(file.name)) }
-                continue
-            }
             val key = "u${keys.incrementAndGet()}"
-            val item = ComposeAttachment.Upload(key, file.name, size, progress = if (size != null && size > 0) 0f else null)
-            _state.update { it.copy(attachments = it.attachments + item, edited = true) }
-            uploads[key] = viewModelScope.launch { upload(key, file, keep) }
+            _state.update { it.copy(attachments = it.attachments + ComposeAttachment.Upload(key, file.name, file.size, failed = true), edited = true) }
+            attach(key, file, keep)
         }
+    }
+
+    /** Uploads the file of the chip [key], unless the message would be too heavy: then it stays, marked. */
+    private fun attach(key: String, file: PickedFile, keep: Boolean) {
+        val size = file.size
+        if (size != null && _state.value.attachedBytes + size > MAX_ATTACHMENT_BYTES) return notAttached(key, file, ComposeError.TooLarge(file.name))
+        updateUpload(key) { it.copy(failed = false, progress = if (size != null && size > 0) 0f else null) }
+        uploads[key] = viewModelScope.launch { upload(key, file, keep) }
+    }
+
+    /** How to read again the files of [ComposeUiState.missing], by key. */
+    private val readers = mutableMapOf<String, PickedFile>()
+
+    private fun notAttached(key: String, file: PickedFile, error: ComposeError) {
+        readers[key] = file
+        updateUpload(key) { it.copy(failed = true) }
+        _state.update { it.copy(error = error) }
+    }
+
+    /** « Réessayer »: the files that could not be attached, once more. */
+    fun retryFiles() {
+        _state.update { it.copy(dialog = null, error = null) }
+        _state.value.missing.forEach { item -> readers.remove(item.key)?.let { attach(item.key, it, keep = false) } }
+    }
+
+    /** « Continuer sans »: the person decided, the message goes on without them. */
+    fun withoutFiles() {
+        val asked = _state.value.dialog
+        _state.update { it.copy(dialog = null) }
+        readers.clear()
+        edit { s -> s.copy(attachments = s.attachments - s.missing.toSet()) }
+        when (asked) {
+            ComposeDialog.SendWithoutFiles -> send()
+            ComposeDialog.ScheduleWithoutFiles -> openSchedule()
+            ComposeDialog.SaveWithoutFiles -> saveAndClose()
+            else -> Unit
+        }
+    }
+
+    /** True when a file is missing: the question is asked instead of going on. */
+    private fun asksWithoutFiles(question: ComposeDialog): Boolean {
+        if (_state.value.missing.isEmpty()) return false
+        _state.update { it.copy(dialog = question) }
+        return true
     }
 
     private suspend fun upload(key: String, file: PickedFile, keep: Boolean) {
@@ -436,7 +474,7 @@ class ComposeViewModel @Inject constructor(
                 e is ApiException && e.status == 429 -> ComposeError.RateLimited
                 else -> ComposeError.UploadFailed(file.name)
             }
-            _state.update { s -> s.copy(attachments = s.attachments.filterNot { it.key == key }, error = error) }
+            notAttached(key, file, error)
         } finally {
             uploads.remove(key)
         }
@@ -474,6 +512,7 @@ class ComposeViewModel @Inject constructor(
     fun removeAttachment(key: String) {
         val item = _state.value.attachments.firstOrNull { it.key == key } ?: return
         uploads.remove(key)?.cancel()
+        readers.remove(key)
         val serverId = (item as? ComposeAttachment.Upload)?.serverId
         if (serverId != null) viewModelScope.launch { quietly { repo.deleteUpload(serverId) } }
         edit { s -> s.copy(attachments = s.attachments.filterNot { it.key == key }) }
@@ -500,6 +539,11 @@ class ComposeViewModel @Inject constructor(
         val from = s.from ?: return@withLock false
         // Files still uploading have no id yet: the next autosave (when they are done) takes them.
         if (s.uploading) return@withLock true
+        // The copy in Drafts may still have the file that is missing here: it stays until the person has decided.
+        if (s.missing.isNotEmpty()) {
+            _state.update { it.copy(draftStatus = DraftStatus.Failed) }
+            return@withLock false
+        }
         _state.update { it.copy(draftStatus = DraftStatus.Saving) }
         try {
             val ref = s.draft
@@ -567,6 +611,7 @@ class ComposeViewModel @Inject constructor(
                 val cut = async { cutUploads.first { it > 0 }; false }
                 select { all.onAwait { it }; cut.onAwait { it } }.also { all.cancel(); cut.cancel() }
             }
+            if (done && asksWithoutFiles(ComposeDialog.SaveWithoutFiles)) return@launch
             if (done && saveDraft()) close() else _state.update { it.copy(error = if (it.error == ComposeError.DraftEncrypted) it.error else ComposeError.SaveFailed) }
         }
     }
@@ -621,6 +666,7 @@ class ComposeViewModel @Inject constructor(
             _state.update { it.copy(error = error) }
             return
         }
+        if (asksWithoutFiles(ComposeDialog.SendWithoutFiles)) return
         if (_state.value.subject.isBlank() && !noSubjectConfirmed) {
             _state.update { it.copy(dialog = ComposeDialog.NoSubject) }
             return
@@ -637,7 +683,7 @@ class ComposeViewModel @Inject constructor(
 
     /** "Envoyer plus tard" in the options: asks for the time (`ComposeDialog.Schedule`). */
     fun openSchedule() {
-        if (!_state.value.editable) return
+        if (!_state.value.editable || asksWithoutFiles(ComposeDialog.ScheduleWithoutFiles)) return
         _state.update { it.copy(dialog = ComposeDialog.Schedule) }
     }
 
@@ -654,6 +700,7 @@ class ComposeViewModel @Inject constructor(
             _state.update { it.copy(error = error) }
             return
         }
+        if (asksWithoutFiles(ComposeDialog.ScheduleWithoutFiles)) return
         autosaveJob?.cancel()
         _state.update { it.copy(phase = SendPhase.Sending, error = null, suggestions = emptyList()) }
         viewModelScope.launch {

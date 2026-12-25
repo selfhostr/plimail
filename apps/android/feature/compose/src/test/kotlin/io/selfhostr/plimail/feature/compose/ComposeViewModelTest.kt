@@ -53,6 +53,7 @@ private const val BODY = """{"lightOnly":false,"inlineImagesFitted":false,"hasBl
 "attachments":[{"part":"2","filename":"ordre-du-jour.pdf","type":"application/pdf","size":98304,"disposition":"attachment"}]}"""
 
 private const val HELD = """{"ok":true,"pending":true,"pendingId":"22222222-2222-4222-8222-222222222222","sendAt":"2026-12-03T10:00:10Z","remainingMs":10000}"""
+private const val LOST_FILE = "/api/mail/messages/33333333-3333-4333-8333-333333333333/attachments/2"
 private const val PENDING_ID = "22222222-2222-4222-8222-222222222222"
 
 class ComposeViewModelTest {
@@ -487,11 +488,78 @@ class ComposeViewModelTest {
         vm.addFiles(listOf(PickedFile("film.mov", "video/quicktime", 1_000L) { ByteArray(1_000).inputStream() }))
         until("refused") { it.error != null }
         assertEquals(ComposeError.TooLarge("film.mov"), vm.state.value.error)
-        assertTrue(vm.state.value.attachments.isEmpty())
+        // It stays, marked, until it is taken out or tried again.
+        assertEquals(listOf("film.mov"), vm.state.value.missing.map { it.name })
+        assertFalse(vm.state.value.uploading)
 
         // Over 25 MB together: refused before any upload.
         vm.addFiles(listOf(PickedFile("gros.zip", "application/zip", MAX_ATTACHMENT_BYTES + 1) { error("not read") }))
         assertEquals(ComposeError.TooLarge("gros.zip"), vm.state.value.error)
+        assertEquals(0L, vm.state.value.attachedBytes)
+        vm.onRecipientInput(RecipientField.To, "luc@exemple.ch ")
+        vm.send()
+        assertEquals(ComposeDialog.SendWithoutFiles, vm.state.value.dialog)
+        vm.dismissDialog()
+        vm.state.value.missing.forEach { vm.removeAttachment(it.key) }
+        assertTrue(vm.state.value.missing.isEmpty())
+    }
+
+    /** A reply draft (41) with a file of 16 bytes, 24 in base64, that the server does not give for now. */
+    private fun replyWithLostFile() {
+        val id = "11111111-1111-4111-8111-111111111111"
+        baseRoutes("""{"undoSend":false}""")
+        on("GET /api/mail/messages/$id", 200, MESSAGE)
+        on("GET /api/mail/messages/$id/body", 200, BODY)
+        on(
+            "GET /api/mail/messages/$id/reply-draft", 200,
+            """{"draft":{"id":"33333333-3333-4333-8333-333333333333","account_id":"a1","folder":"Drafts","uid":41,"message_id":"<d@exemple.ch>","subject":"Re: Réunion de jeudi",
+            "from_email":"noe@exemple.ch","to_addresses":[{"name":"","email":"camille@exemple.ch"}],"cc_addresses":[],"bcc_addresses":[],"has_attachments":true},
+            "body":{"html":null,"text":"Oui.","attachments":[{"part":"2","filename":"doc1.txt","type":"text/plain","size":24,"encoding":"base64"}]}}""",
+        )
+        on("GET $LOST_FILE", 502, """{"error":"Could not read the attachment"}""")
+        on("POST /api/mail/attachments", 201, """{"id":"55555555-5555-4555-8555-555555555555","filename":"doc1.txt","contentType":"text/plain","size":16,"expiresAt":"2026-12-05T10:00:00Z"}""")
+        on("POST /api/mail/draft", 200, """{"uid":42,"folder":"Drafts"}""")
+        on("POST /api/mail/send", 200, """{"ok":true,"sentFolder":"Sent"}""")
+        vm.start(ComposeMode.Reply, id)
+        until("not back") { it.missing.size == 1 && it.error != null }
+    }
+
+    @Test
+    fun `a file of the draft that did not come back stops the mail and the draft, and comes back when tried again`() {
+        replyWithLostFile()
+        assertEquals(ComposeError.UploadFailed("doc1.txt"), vm.state.value.error)
+        // Written on: the copy in Drafts, which has the file, is not replaced.
+        vm.onBody(TextFieldValue("Oui, voir le document.", TextRange(22)))
+        advance(10_000)
+        vm.send()
+        assertEquals(ComposeDialog.SendWithoutFiles, vm.state.value.dialog)
+        vm.dismissDialog()
+        vm.openSchedule()
+        assertEquals(ComposeDialog.ScheduleWithoutFiles, vm.state.value.dialog)
+        vm.dismissDialog()
+        vm.saveAndClose()
+        until("asked") { it.dialog == ComposeDialog.SaveWithoutFiles }
+        assertTrue(sent("POST /api/mail/send").isEmpty())
+        assertTrue(sent("POST /api/mail/draft").isEmpty())
+
+        reset("GET $LOST_FILE")
+        on("GET $LOST_FILE", 200, "0123456789abcdef")
+        vm.retryFiles()
+        until("back") { it.missing.isEmpty() && !it.uploading }
+        assertEquals("0123456789abcdef", sent("POST /api/mail/attachments").last().body.readUtf8())
+        vm.send()
+        until("sent") { it.closed }
+        assertEquals(1, json(sent("POST /api/mail/send").single())["uploadedAttachments"]!!.jsonArray.size)
+    }
+
+    @Test
+    fun `the mail goes without its file on the person's word only`() {
+        replyWithLostFile()
+        vm.send()
+        assertTrue(sent("POST /api/mail/send").isEmpty())
+        vm.withoutFiles()
+        until("sent") { it.closed }
+        assertNull(json(sent("POST /api/mail/send").single())["uploadedAttachments"])
     }
 
     @Test

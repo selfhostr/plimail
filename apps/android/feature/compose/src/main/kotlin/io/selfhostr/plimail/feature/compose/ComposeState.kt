@@ -16,8 +16,10 @@ sealed interface ComposeAttachment {
         val progress: Float? = 0f,
         /** The server id once uploaded (`uploadedAttachments`). */
         val serverId: String? = null,
+        /** It could not be attached: the message neither goes nor replaces its draft without it until the person decides. */
+        val failed: Boolean = false,
     ) : ComposeAttachment {
-        val uploading: Boolean get() = serverId == null
+        val uploading: Boolean get() = serverId == null && !failed
     }
 
     data class Forwarded(override val key: String, val file: ForwardedFile) : ComposeAttachment {
@@ -78,7 +80,16 @@ sealed interface SendPhase {
 }
 
 /** A question in a dialog before going on. */
-enum class ComposeDialog { NoSubject, Discard, Schedule }
+enum class ComposeDialog {
+    NoSubject,
+    Discard,
+    Schedule,
+
+    /** Files could not be attached ([ComposeUiState.missing]): go on without them? */
+    SendWithoutFiles,
+    ScheduleWithoutFiles,
+    SaveWithoutFiles,
+}
 
 /** The autosave line next to the toolbar. */
 sealed interface DraftStatus {
@@ -149,7 +160,10 @@ data class ComposeUiState(
 
     val uploading: Boolean get() = attachments.any { it is ComposeAttachment.Upload && it.uploading }
 
-    val attachedBytes: Long get() = attachments.sumOf { it.size ?: 0L }
+    /** The files that could not be attached. */
+    val missing: List<ComposeAttachment.Upload> get() = attachments.filterIsInstance<ComposeAttachment.Upload>().filter { it.failed }
+
+    val attachedBytes: Long get() = (attachments - missing.toSet()).sumOf { it.size ?: 0L }
 
     /** Nothing changed by the user and no draft saved: leaving needs no question. */
     val pristine: Boolean get() = !edited && draft == null

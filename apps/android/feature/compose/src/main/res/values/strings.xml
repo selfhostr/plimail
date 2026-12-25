@@ -97,5 +97,23 @@
     <string name="compose_error_unknown">Le message est peut-être parti : vérifiez Envoyés.</string>
     <string name="compose_error_undo_late">Trop tard : le message est parti.</string>
     <string name="compose_error_undo_failed">L\'annulation a échoué : vérifiez Envoyés.</string>
+    <!-- Files that could not be attached. -->
+    <string name="compose_file_missing">non joint</string>
+    <string name="compose_go_without">Continuer sans</string>
+    <plurals name="compose_send_without">
+        <item quantity="one">Envoyer sans ce fichier ?</item>
+        <item quantity="many">Envoyer sans ces fichiers ?</item>
+        <item quantity="other">Envoyer sans ces fichiers ?</item>
+    </plurals>
+    <plurals name="compose_save_without">
+        <item quantity="one">Enregistrer le brouillon sans ce fichier ?</item>
+        <item quantity="many">Enregistrer le brouillon sans ces fichiers ?</item>
+        <item quantity="other">Enregistrer le brouillon sans ces fichiers ?</item>
+    </plurals>
+    <plurals name="compose_files_missing">
+        <item quantity="one">%1$s n\'a pas pu être joint.</item>
+        <item quantity="many">Ces fichiers n\'ont pas pu être joints : %1$s.</item>
+        <item quantity="other">Ces fichiers n\'ont pas pu être joints : %1$s.</item>
+    </plurals>
     <string name="compose_error_delete">Le brouillon n\'a pas pu être supprimé.</string>
 </resources>

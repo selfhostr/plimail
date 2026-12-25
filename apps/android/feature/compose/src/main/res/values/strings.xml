@@ -105,15 +105,15 @@
     <string name="compose_error_undo_failed">L\'annulation a échoué : vérifiez Envoyés.</string>
     <!-- A message taken back after the app was closed. -->
     <string name="compose_error_draft_incomplete">Ce brouillon n\'a pas pu être lu en entier. Il reste tel quel dans Brouillons ; ce message sera enregistré à part.</string>
-    <!-- Files that could not be attached. -->
+    <!-- Files that could not be attached: one or more, never none. -->
     <string name="compose_file_missing">non joint</string>
     <string name="compose_go_without">Continuer sans</string>
-    <plurals name="compose_send_without">
+    <plurals name="compose_send_without" tools:ignore="ImpliedQuantity">
         <item quantity="one">Envoyer sans ce fichier ?</item>
         <item quantity="many">Envoyer sans ces fichiers ?</item>
         <item quantity="other">Envoyer sans ces fichiers ?</item>
     </plurals>
-    <plurals name="compose_save_without">
+    <plurals name="compose_save_without" tools:ignore="ImpliedQuantity">
         <item quantity="one">Enregistrer le brouillon sans ce fichier ?</item>
         <item quantity="many">Enregistrer le brouillon sans ces fichiers ?</item>
         <item quantity="other">Enregistrer le brouillon sans ces fichiers ?</item>

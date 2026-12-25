@@ -90,6 +90,10 @@ internal class ChatRepository @Inject constructor(private val api: ChatApi, priv
     suspend fun messages(conversationId: String, before: String? = null, limit: Int = PAGE): MessagesPage =
         api.messages(conversationId, before, limit).bodyOrThrow()
 
+    /**
+     * Written to the network once at most: OkHttp would send it again by itself when a kept connection drops before the
+     * answer, even one the server already took. A lost answer comes back as an error, never as a second message.
+     */
     suspend fun send(
         conversationId: String,
         text: String,
@@ -97,8 +101,10 @@ internal class ChatRepository @Inject constructor(private val api: ChatApi, priv
         title: String? = null,
         parentId: String? = null,
         replyTo: String? = null,
-    ): ChatMessage =
-        api.send(conversationId, SendBody(text, attachmentIds.takeIf { it.isNotEmpty() }, title, parentId, replyTo)).bodyOrThrow().message
+    ): ChatMessage {
+        val json = PlimailHttp.requestJson.encodeToString(SendBody.serializer(), SendBody(text, attachmentIds.takeIf { it.isNotEmpty() }, title, parentId, replyTo))
+        return api.send(conversationId, OneShotBody(json.encodeToByteArray())).bodyOrThrow().message
+    }
 
     /** The page centred on [seq] (how a reply opens its original), with whether older and newer messages exist. */
     suspend fun messagesAround(conversationId: String, seq: String, limit: Int = PAGE): MessagesPage =
@@ -107,12 +113,6 @@ internal class ChatRepository @Inject constructor(private val api: ChatApi, priv
     /** The [limit] messages just after [seq], oldest first (scrolling down from a page that is not the newest). */
     suspend fun messagesAfter(conversationId: String, seq: String, limit: Int = PAGE): MessagesPage =
         api.messages(conversationId, limit = limit, after = seq).bodyOrThrow()
-
-    /** [send], but written to the network once at most: a lost answer comes back as an error, never as a second message. */
-    suspend fun sendOnce(conversationId: String, text: String, attachmentIds: List<String>): ChatMessage {
-        val json = PlimailHttp.requestJson.encodeToString(SendBody.serializer(), SendBody(text, attachmentIds.takeIf { it.isNotEmpty() }))
-        return api.sendRaw(conversationId, OneShotBody(json.encodeToByteArray())).bodyOrThrow().message
-    }
 
     suspend fun posts(conversationId: String, before: String? = null): PostsPage = api.posts(conversationId, before, POSTS_PAGE).bodyOrThrow()
 

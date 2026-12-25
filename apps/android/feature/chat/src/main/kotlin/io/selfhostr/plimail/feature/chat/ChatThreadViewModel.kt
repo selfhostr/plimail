@@ -1,5 +1,6 @@
 package io.selfhostr.plimail.feature.chat
 
+import io.selfhostr.plimail.core.network.ApiException
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -912,7 +913,7 @@ internal class ChatThreadViewModel @Inject constructor(
         _state.update { it.copy(sending = true, notice = null) }
         viewModelScope.launch {
             try {
-                val message = repository.send(id, text, ids, title = if (s.postsList) s.postTitle.trim() else null, parentId = postId, replyTo = reply?.id)
+                val message = deliver(Wanted(text, ids, title = if (s.postsList) s.postTitle.trim() else null, replyTo = reply?.id))
                 if (s.postsList) {
                     // The post is written: the screen opens it, and the list is read again behind it.
                     _state.update {
@@ -945,6 +946,67 @@ internal class ChatThreadViewModel @Inject constructor(
                 // The message answered is gone: the answer goes as an ordinary message next time, the text is kept.
                 _state.update { it.copy(sending = false, notice = error, replyingTo = if (error == ChatError.ReplyGone) null else it.replyingTo) }
             }
+        }
+    }
+
+    /** What a tap sends. */
+    private data class Wanted(val text: String, val ids: List<String> = emptyList(), val title: String? = null, val replyTo: String? = null)
+
+    /** A send whose answer was lost, and what was there before it: the newest [seq], or the [posts] of a list of posts. */
+    private class Doubt(val wanted: Wanted, val seq: Long, val posts: Set<String>) {
+        /** The server said, after the last try, that it does not have it. */
+        var absent = false
+    }
+
+    private var doubt: Doubt? = null
+    private var unsureVoice: Pair<File, ChatAttachment>? = null
+
+    /**
+     * Sends [wanted], never twice. After a lost answer nobody knows whether the server took it: it is looked for at once, and
+     * again before the next tap sends the same (which sends nothing while the server cannot say).
+     */
+    private suspend fun deliver(wanted: Wanted): ChatMessage {
+        val asked = doubt?.takeIf { it.wanted == wanted }
+        if (asked != null) arrived(asked)?.let { return it.also { doubt = null } }
+        val s = _state.value
+        // A page of the middle of the conversation does not say what the newest message is.
+        val newest = if (s.detached) repository.messages(id, limit = 1).messages else s.messages
+        val sending = asked ?: Doubt(wanted, newest.maxOfOrNull { it.order } ?: 0L, s.postList.mapTo(HashSet()) { it.id })
+        doubt = sending
+        try {
+            return repository.send(id, wanted.text, wanted.ids, wanted.title, postId, wanted.replyTo).also { doubt = null }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Refused: nothing was stored.
+            if (e is ApiException && e.status in 400..499) {
+                doubt = null
+                throw e
+            }
+            sending.absent = false
+            val there = try {
+                arrived(sending).also { sending.absent = it == null }
+            } catch (c: CancellationException) {
+                throw c
+            } catch (_: Exception) {
+                null
+            }
+            return there?.also { doubt = null } ?: throw e
+        }
+    }
+
+    /** The message of [doubt], when the server has it. Throws when it cannot say. */
+    private suspend fun arrived(doubt: Doubt): ChatMessage? {
+        val me = repository.myId()
+        val wanted = doubt.wanted
+        if (wanted.title != null) {
+            val mine = repository.posts(id).posts.firstOrNull { it.id !in doubt.posts && it.authorId == me && it.title == wanted.title && !it.deleted }
+            return mine?.let { repository.post(id, it.id).post }
+        }
+        val since = if (postId != null) repository.post(id, postId).replies else repository.messagesAfter(id, doubt.seq.toString()).messages
+        return since.firstOrNull { m ->
+            m.order > doubt.seq && m.authorId == me && !m.deleted &&
+                if (wanted.ids.isEmpty()) m.attachments.isEmpty() && m.text.trim() == wanted.text else m.attachments.any { it.id in wanted.ids }
         }
     }
 
@@ -1264,9 +1326,10 @@ internal class ChatThreadViewModel @Inject constructor(
             var uploaded: ChatAttachment? = null
             try {
                 val body = UploadBody("audio/mp4".toMediaTypeOrNull(), take.file.length(), { take.file.inputStream() })
-                uploaded = repository.uploadVoice(id, VOICE_FILENAME, body, take.durationMs, take.waveform)
+                // One sent before whose answer was lost: the same file, which the server takes in one message only.
+                uploaded = unsureVoice?.takeIf { it.first == take.file }?.second ?: repository.uploadVoice(id, VOICE_FILENAME, body, take.durationMs, take.waveform)
                 val reply = _state.value.replyingTo?.takeIf { !_state.value.inPosts }
-                val message = repository.send(id, "", listOf(uploaded.id), replyTo = reply?.id)
+                val message = deliver(Wanted("", listOf(uploaded.id), replyTo = reply?.id))
                 recorder.cancel()
                 _state.update {
                     it.copy(
@@ -1279,7 +1342,9 @@ internal class ChatThreadViewModel @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 // The take stays, to send again; a file the server holds but no message uses is given back.
-                uploaded?.let { u -> runCatching { repository.deleteAttachment(id, u.id) } }
+                val unsure = uploaded?.takeIf { u -> doubt?.let { it.wanted.ids == listOf(u.id) && !it.absent } == true }
+                unsureVoice = unsure?.let { take.file to it }
+                if (unsure == null) uploaded?.let { u -> runCatching { repository.deleteAttachment(id, u.id) } }
                 val error = e.toChatError(ChatError.VoiceSend)
                 _state.update { it.copy(voiceSending = false, notice = error) }
             }
@@ -1432,7 +1497,7 @@ internal class ChatThreadViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 val reply = _state.value.replyingTo?.takeIf { !_state.value.inPosts }
-                val message = repository.send(id, gif.url, replyTo = reply?.id)
+                val message = deliver(Wanted(gif.url, replyTo = reply?.id))
                 _state.update {
                     it.copy(
                         messages = mergeMessages(it.messages, listOf(message)), sending = false, loading = false,

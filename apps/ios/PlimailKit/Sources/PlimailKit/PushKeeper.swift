@@ -93,12 +93,12 @@ public struct PushMemory: Codable, Sendable, Equatable {
                 Translated(
                     fr: "Cet iPhone a été retiré des notifications depuis un autre appareil.",
                     en: "This iPhone was removed from the notifications on another device.",
-                    de: "Dieses iPhone wurde auf einem anderen Gerät aus den Mitteilungen entfernt.",
+                    de: "Dieses iPhone wurde auf einem anderen Gerät aus den Benachrichtigungen entfernt.",
                     it: "Questo iPhone è stato rimosso dalle notifiche da un altro dispositivo.")
             case .notRegistered:
                 Translated(
                     fr: "Cet iPhone ne reçoit plus les notifications.", en: "This iPhone no longer receives notifications.",
-                    de: "Dieses iPhone erhält keine Mitteilungen mehr.", it: "Questo iPhone non riceve più le notifiche.")
+                    de: "Dieses iPhone erhält keine Benachrichtigungen mehr.", it: "Questo iPhone non riceve più le notifiche.")
             }
         }
 
@@ -106,7 +106,7 @@ public struct PushMemory: Codable, Sendable, Equatable {
         public static let notReactivated = Translated(
             fr: "Les notifications n'ont pas pu être réactivées. Vérifiez la connexion, et qu'elles sont autorisées pour Plimail dans les réglages de l'iPhone.",
             en: "Notifications could not be turned back on. Check the connection, and that they are allowed for Plimail in the iPhone settings.",
-            de: "Die Mitteilungen konnten nicht wieder aktiviert werden. Prüfen Sie die Verbindung und ob sie für Plimail in den iPhone-Einstellungen erlaubt sind.",
+            de: "Die Benachrichtigungen konnten nicht wieder aktiviert werden. Prüfen Sie die Verbindung und ob sie für Plimail in den iPhone-Einstellungen erlaubt sind.",
             it: "Non è stato possibile riattivare le notifiche. Controlla la connessione e che siano consentite per Plimail nelle impostazioni dell'iPhone.")
     }
 

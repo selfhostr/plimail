@@ -312,13 +312,13 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Teilen"
+            "value" : "Freigabe"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Condividi"
+            "value" : "Condivisione"
           }
         }
       }

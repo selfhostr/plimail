@@ -276,7 +276,7 @@ public struct SendQuestion: Sendable, Equatable {
     public static let seeScheduled = Translated(
         fr: "Voir les envois programmés", en: "See scheduled messages", de: "Geplante Nachrichten ansehen", it: "Vedi i messaggi programmati")
 
-    private static let send = Translated(fr: "Envoyer aussi", en: "Send this one too", de: "Diese auch senden", it: "Invia anche questo")
+    private static let send = Translated(fr: "Envoyer aussi", en: "Send this one too", de: "Diese auch senden", it: "Invia anche questa")
     private static let schedule = Translated(
         fr: "Programmer aussi celle-ci", en: "Schedule this one too", de: "Diese auch planen", it: "Programma anche questa")
 

@@ -2407,19 +2407,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Undo edit"
+            "value" : "Cancel the edit"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bearbeitung rückgängig"
+            "value" : "Bearbeitung abbrechen"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Annulla modifica"
+            "value" : "Annulla la modifica"
           }
         }
       }
@@ -2942,13 +2942,13 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Keiner"
+            "value" : "Keine"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nessuno"
+            "value" : "Nessuna"
           }
         }
       }
@@ -5041,7 +5041,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Questo colore non è più disponibile per questo calendario: sceglierne un altro."
+            "value" : "Questo colore non è più disponibile per questo calendario: scegline un altro."
           }
         }
       }
@@ -13269,13 +13269,13 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Standort"
+            "value" : "Ort"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Posizione"
+            "value" : "Luogo"
           }
         }
       }
@@ -14781,19 +14781,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Unstar"
+            "value" : "Stop following"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Markierung entfernen"
+            "value" : "Nicht mehr folgen"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Rimuovi dai preferiti"
+            "value" : "Non seguire più"
           }
         }
       }
@@ -18116,19 +18116,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Search for a person or a room"
+            "value" : "Search for a person or a channel"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Person oder Raum suchen"
+            "value" : "Person oder Kanal suchen"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cerca una persona o una sala"
+            "value" : "Cerca una persona o un canale"
           }
         }
       }
@@ -18323,7 +18323,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Deny"
+            "value" : "Decline"
           }
         },
         "de" : {
@@ -18622,7 +18622,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Answer"
+            "value" : "Reply"
           }
         },
         "de" : {

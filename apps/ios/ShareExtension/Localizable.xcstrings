@@ -444,19 +444,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Search for a person or a room"
+            "value" : "Search for a person or a channel"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Person oder Raum suchen"
+            "value" : "Person oder Kanal suchen"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cerca una persona o una sala"
+            "value" : "Cerca una persona o un canale"
           }
         }
       }

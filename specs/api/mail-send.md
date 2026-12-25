@@ -336,6 +336,7 @@ send lost before it left, the key is free and the corrected message goes.
   pictures of the quote, `references`, file types, `composeFont`, `draft`, `undoSeconds`.
 - A `pgp` message has no content kept (its bytes change at each encryption): it is always answered as a retry, as is a key
   kept by a version of the server that hashed in another way.
+
 Source: `routes/send.js` l. 43-67, 85-110, 127-139.
 
 ### PGP field

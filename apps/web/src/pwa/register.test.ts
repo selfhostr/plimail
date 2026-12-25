@@ -57,6 +57,25 @@ describe('update banner', () => {
     expect(updateWaiting()).toBe(w);
   });
 
+  it('is offered for a version that was already on its way when the page began to listen', () => {
+    setReloadGuard(() => false);
+    const w = {
+      state: 'installed',
+      addEventListener: vi.fn(),
+      postMessage: vi.fn(),
+    } as unknown as ServiceWorker;
+    const { reg } = fakeReg();
+    reg.installing = w;
+    watchRegistration(reg as unknown as ServiceWorkerRegistration, true);
+    expect(updateWaiting()).not.toBe(w);
+    const change = vi.mocked(w.addEventListener).mock.calls[0]?.[1] as () => void;
+    change();
+    expect(updateWaiting()).toBe(w);
+    // Nothing of it is left waiting for a safe moment in the next test.
+    setReloadGuard(() => true);
+    recheckReload();
+  });
+
   it('reloads once when the new worker takes over, and not on the first claim', async () => {
     const listeners: Record<string, () => void> = {};
     const reg = fakeReg().reg;

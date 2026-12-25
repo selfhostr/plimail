@@ -3,7 +3,7 @@
 // saved the draft or not. It is dropped when the message is sent, scheduled, closed once saved, or deleted.
 // Each window holds a Web Lock under its id while it is open, so another tab does not reopen it twice.
 import type { QueryClient } from '@tanstack/react-query';
-import { type Attachment, type ComposeDraft, isBlank } from './draft.ts';
+import { type Attachment, type ComposeDraft, type DraftPointer, isBlank, type SentMark } from './draft.ts';
 import { shownImagesOf } from './files.ts';
 
 /** The messages to be encrypted: kept for this page only (the lock screen, another screen), never written down. */
@@ -26,8 +26,7 @@ export type LocalEntry = {
   send?: SentMark;
 };
 
-/** The idempotency key of a send under way or uncertain, and what the message was then (a hash, not the text). */
-export type SentMark = { key: string; fp: string; at: number };
+export type { SentMark };
 
 const keyOf = (user: string, id: string) => `${PREFIX}${user}.${id}`;
 const lockOf = (id: string) => `${PREFIX}${id}`;
@@ -85,9 +84,30 @@ function withoutPictures(html: string): { html: string; names: string[] } {
 }
 
 /** Keeps `draft`; a blank one that was never saved leaves nothing. False when the browser refused it. */
-export function keepLocal(user: string, id: string, draft: ComposeDraft, saved = false): boolean {
-  const key = keyOf(user, id);
+/** A draft without the send it came with from another window: the copy holds that itself, and may have let it go. */
+const bare = (d: ComposeDraft): ComposeDraft => {
+  if (!d.send) return d;
+  const { send: _s, ...rest } = d;
+  return rest;
+};
+
+export function keepLocal(user: string, id: string, given: ComposeDraft, saved = false): boolean {
+  const draft = bare(given);
   const send = readLocal(user, id)?.send;
+  const kept = writeLocal(user, id, draft, saved, send);
+  // Nothing fits any more: the doubt about a send stays in this page, with the text still being typed.
+  if (!kept && send) inMemory.set(keyOf(user, id), { draft, at: Date.now(), send });
+  return kept;
+}
+
+function writeLocal(
+  user: string,
+  id: string,
+  draft: ComposeDraft,
+  saved: boolean,
+  send: SentMark | undefined,
+): boolean {
+  const key = keyOf(user, id);
   inMemory.delete(key);
   if (draft.encrypt) {
     dropLocal(user, id);
@@ -147,11 +167,49 @@ export function readLocal(user: string, id: string): LocalEntry | null {
 export function markSend(user: string, id: string, draft: ComposeDraft, mark: SentMark | null): void {
   const held = readLocal(user, id);
   if (!held && !mark) return;
-  const { send: _old, ...rest } = held ?? { draft, at: Date.now() };
+  const { send: _old, ...rest } = held ?? { draft: bare(draft), at: Date.now() };
   const entry: LocalEntry = { ...rest, ...(mark ? { send: mark } : {}) };
   const key = keyOf(user, id);
   if (inMemory.has(key) || draft.encrypt) inMemory.set(key, entry);
   else if (!write(key, entry)) inMemory.set(key, entry);
+}
+
+/** What a draft saved on the server carries of a send in doubt, by where the server keeps it. */
+const parkedKey = (user: string, p: DraftPointer) =>
+  `${PREFIX}${user}.sent.${encodeURIComponent(`${p.accountId}/${p.folder}/${p.uid}`)}`;
+const PARKED_DAY = 24 * 60 * 60 * 1000;
+
+/**
+ * A draft closed, or given to another window, with a send in doubt: the doubt waits under the address of its saved
+ * copy, for whoever opens that draft again in this browser (`takeParked`). Never for a message to be encrypted.
+ */
+export function parkSend(user: string, pointer: DraftPointer, mark: SentMark, now = Date.now()): void {
+  try {
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i) ?? '';
+      if (!k.startsWith(`${PREFIX}${user}.sent.`)) continue;
+      const old = JSON.parse(localStorage.getItem(k) ?? 'null') as { send?: SentMark } | null;
+      if (!old?.send || now - old.send.at > PARKED_DAY) localStorage.removeItem(k);
+    }
+    // `saved`: the server has the text; this holds the doubt only.
+    localStorage.setItem(parkedKey(user, pointer), JSON.stringify({ at: now, saved: true, send: mark }));
+  } catch {
+    // Storage full or blocked: the doubt is lost with this page.
+  }
+}
+
+/** The doubt parked under the address of this draft, taken out; null when there is none or it is too old. */
+export function takeParked(user: string, pointer: DraftPointer, now = Date.now()): SentMark | null {
+  const k = parkedKey(user, pointer);
+  try {
+    const raw = localStorage.getItem(k);
+    if (raw === null) return null;
+    localStorage.removeItem(k);
+    const send = (JSON.parse(raw) as { send?: SentMark }).send;
+    return send && now - send.at <= PARKED_DAY ? send : null;
+  } catch {
+    return null;
+  }
 }
 
 export function dropLocal(user: string, id: string): void {

@@ -4,6 +4,7 @@
 import { ApiError, route } from '@plimail/client';
 import { IconClose, IconTrash, Skeleton } from '@plimail/ui';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
 import { type DragEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { Button, Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import { type Identity, identitiesOf, identityOption } from '../../accounts/identities.ts';
@@ -33,7 +34,7 @@ import {
 import { remoteImagesMode } from '../mail/queries.ts';
 import { Attachments, type Upload } from './Attachments.tsx';
 import s from './Compose.module.css';
-import { ConfirmChanged, ConfirmSend } from './ConfirmSend.tsx';
+import { type AskKind, ConfirmChanged, ConfirmSend } from './ConfirmSend.tsx';
 import { preSendWarnings, type Warning } from './checks.ts';
 import { useChrome } from './chrome.ts';
 import { composeFontOf } from './defaults.ts';
@@ -79,7 +80,16 @@ import {
   IconRestore,
 } from './icons.tsx';
 import { type LiveDraft, liveDraft, type Written } from './liveDraft.ts';
-import { composeUser, dropLocal, holdLocal, keepLocal, readLocal } from './localDraft.ts';
+import {
+  composeUser,
+  dropLocal,
+  holdLocal,
+  keepLocal,
+  markSend,
+  parkSend,
+  readLocal,
+  takeParked,
+} from './localDraft.ts';
 import { EncryptedMark, OptionsButton } from './Options.tsx';
 import { Picker } from './Picker.tsx';
 import { cleanPastedHtml } from './paste.ts';
@@ -93,7 +103,15 @@ import { SendButton } from './SendButton.tsx';
 import { SignatureBlock } from './Signature.tsx';
 import { savedDraftOf } from './savedDraft.ts';
 import { pickSender } from './sender.ts';
-import { forget, isSendChanged, recall, remember, sendFingerprint, verdictOf } from './sendKey.ts';
+import {
+  forget,
+  isMaybeSent,
+  isSendChanged,
+  recall,
+  remember,
+  sendFingerprint,
+  verdictOf,
+} from './sendKey.ts';
 import { signatureOf } from './signature.ts';
 import { type ComposeSession, useCompose } from './store.ts';
 import { tc } from './strings.ts';
@@ -527,6 +545,7 @@ export function ComposeForm(props: {
     cameBack,
   } = props;
   const closeSession = useCompose((st) => st.closeCompose);
+  const navigate = useNavigate();
   const showToast = useCompose((st) => st.showToast);
   const queryClient = useQueryClient();
   const user = composeUser(queryClient);
@@ -551,10 +570,17 @@ export function ComposeForm(props: {
     null,
   );
   /** The earlier version may have gone (no answer came), and this one is not it: asked before it takes a new key. */
-  const [askNew, setAskNew] = useState<{ at: Date | null; encrypt: boolean } | null>(null);
+  const [askNew, setAskNew] = useState<{ at: Date | null; encrypt: boolean; kind: AskKind } | null>(null);
 
   // The latest content, read by saves and sends that start from timers and key handlers.
   const [draftRef] = useState<LiveDraft>(() => liveDraft(initial));
+  // A send in doubt that came with this draft (from another window, or parked when it was closed) goes on with it.
+  useState(() => {
+    if (!user || initial.encrypt || recall(user, localId)) return null;
+    const mark = initial.send ?? (initial.pointer ? takeParked(user, initial.pointer) : null);
+    if (mark) markSend(user, localId, initial, mark);
+    return null;
+  });
   /** The pictures of the text that the server already has. */
   const [pics] = useState(pictures);
   const dirty = useRef(!!unsaved);
@@ -598,7 +624,13 @@ export function ComposeForm(props: {
   const closeCompose = () => {
     finished.current = true;
     clearTimeout(localTimer.current);
-    if (user) dropLocal(user, localId);
+    if (user) {
+      // A send still in doubt goes with its draft, which can be opened again from Drafts (not one to be encrypted).
+      const mark = recall(user, localId);
+      const { pointer, encrypt: sealed } = draftRef.current;
+      if (mark && pointer && !sealed) parkSend(user, pointer, mark);
+      dropLocal(user, localId);
+    }
     closeSession(sessionKey);
   };
 
@@ -844,12 +876,15 @@ export function ComposeForm(props: {
    * The key of this send: the earlier one when the content is the same as then (an answer is in doubt: `reused`), a
    * new one otherwise. `null` when the content changed after an answer in doubt and the person has not been asked.
    */
-  const keyFor = (fp: string, asked: boolean): { key: string; reused: boolean } | null => {
+  const keyFor = (fp: string, asked: boolean): { key: string; reused: boolean } | { ask: AskKind } => {
     const owner = user ?? '';
     const prior = recall(owner, localId);
-    if (prior && prior.fp === fp) return { key: prior.key, reused: true };
-    if (prior && !asked) return null;
-    if (prior) forget(owner, localId);
+    if (prior && asked) forget(owner, localId);
+    else if (prior && prior.fp === fp) {
+      // The server said it may have gone: the person is told so, and decides at the next « Envoyer ».
+      if (prior.maybe) return { ask: 'again' };
+      return { key: prior.key, reused: true };
+    } else if (prior) return { ask: 'changed' };
     return { key: uuid(), reused: false };
   };
 
@@ -859,10 +894,11 @@ export function ComposeForm(props: {
    * (`reused`), only an answer that says nothing went at all (`free`) frees it: a busy server, a rate limit or an
    * expired session may have answered before the server read the key. A doubt stays with the copy of the draft.
    */
-  const settleKey = (draft: ComposeDraft, key: string, reused: boolean, err?: unknown) => {
+  const settleKey = (draft: ComposeDraft, key: string, fp: string, reused: boolean, err?: unknown) => {
     const owner = user ?? '';
     if (err === undefined) return forget(owner, localId, draft);
     if (isSendChanged(err)) return remember(owner, localId, draft, { key, fp: '' });
+    if (isMaybeSent(err)) return remember(owner, localId, draft, { key, fp, maybe: true });
     const verdict = verdictOf(err);
     if (verdict === 'free' || (verdict === 'this' && !reused)) forget(owner, localId, draft);
   };
@@ -875,9 +911,9 @@ export function ComposeForm(props: {
     const ready = outgoing(draftRef.current);
     const fp = sendFingerprint(ready, `sign:${pgpc.sign}`);
     const found = keyFor(fp, asked);
-    if (found === null) {
+    if ('ask' in found) {
       setBusy(false);
-      return setAskNew({ at: null, encrypt });
+      return setAskNew({ at: null, encrypt, kind: found.ask });
     }
     const { key, reused } = found;
     // Undo off: held for a second all the same, so that the window does not stay open on a mail server that takes
@@ -894,7 +930,7 @@ export function ComposeForm(props: {
         pgpc.sign || encrypt
           ? await send(await pgpc.build(ready, undo, encrypt))
           : await withFiles(ready, (d) => send(sendBody(d, undo)));
-      settleKey(ready, key, reused);
+      settleKey(ready, key, fp, reused);
       finished.current = true;
       if (user) rememberRecipients(user, recipientsOf(ready));
       dropUploads();
@@ -912,9 +948,9 @@ export function ComposeForm(props: {
         showToast({ text: t.composer.sent });
       }
     } catch (err) {
-      if (reached) settleKey(ready, key, reused, err);
+      if (reached) settleKey(ready, key, fp, reused, err);
       setBusy(false);
-      if (reached && isSendChanged(err)) return setAskNew({ at: null, encrypt });
+      if (reached && isSendChanged(err)) return setAskNew({ at: null, encrypt, kind: 'changed' });
       // A 409 of an unknown kind (the first try still going, a code of a newer server) is not a failure to retry.
       if (reached && err instanceof ApiError && err.status === 409) return setError(t.composer.sendUnknown);
       setError(pgpErrorText(err) ?? errorText(err, t.composer.sendFailed));
@@ -930,9 +966,9 @@ export function ComposeForm(props: {
     const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
     const fp = sendFingerprint(ready, `${at.toISOString()}@${timeZone}`);
     const found = keyFor(fp, asked);
-    if (found === null) {
+    if ('ask' in found) {
       setBusy(false);
-      return setAskNew({ at, encrypt: false });
+      return setAskNew({ at, encrypt: false, kind: found.ask });
     }
     const { key, reused } = found;
     let reached = false;
@@ -942,7 +978,7 @@ export function ComposeForm(props: {
         if (!reused) remember(user ?? '', localId, ready, { key, fp });
         return api.call(route('mailSend.createScheduled'), { body: scheduledBody(d, at, timeZone, key) });
       });
-      settleKey(ready, key, reused);
+      settleKey(ready, key, fp, reused);
       finished.current = true;
       if (user) rememberRecipients(user, recipientsOf(ready));
       dropUploads();
@@ -959,9 +995,9 @@ export function ComposeForm(props: {
         ),
       });
     } catch (err) {
-      if (reached) settleKey(ready, key, reused, err);
+      if (reached) settleKey(ready, key, fp, reused, err);
       setBusy(false);
-      if (reached && isSendChanged(err)) return setAskNew({ at, encrypt: false });
+      if (reached && isSendChanged(err)) return setAskNew({ at, encrypt: false, kind: 'scheduled' });
       if (reached && err instanceof ApiError && err.status === 409)
         return setError(t.composer.scheduleUnknown);
       setError(errorText(err, t.composer.scheduleFailed));
@@ -1075,8 +1111,9 @@ export function ComposeForm(props: {
       if (!(await saveNow())) return null;
       finished.current = true;
       dropUploads();
+      const mark = user && !draftRef.current.encrypt ? recall(user, localId) : null;
       closeCompose();
-      return withoutUploads(draftRef.current);
+      return { ...withoutUploads(draftRef.current), ...(mark ? { send: mark } : {}) };
     });
     const win = window.open(url, '_blank', 'popup=yes,width=820,height=860');
     if (!win) setError(t.composer.popOutBlocked);
@@ -1588,8 +1625,12 @@ export function ComposeForm(props: {
         onConfirm={confirmed}
       />
       <ConfirmChanged
-        open={askNew !== null}
+        kind={askNew?.kind ?? null}
         schedule={!!askNew?.at}
+        onList={() => {
+          setAskNew(null);
+          void navigate({ to: '/mail/scheduled' });
+        }}
         onCancel={() => setAskNew(null)}
         onConfirm={changedConfirmed}
       />

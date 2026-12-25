@@ -4,8 +4,8 @@
 // answer that never came takes a new key, but only once the person has been asked (the earlier message may have
 // gone), and a definite refusal or a send that was answered frees the key (nothing is left to guard).
 import { ApiError, NetworkError, ResponseMismatchError } from '@plimail/client';
-import { type ComposeDraft, sendInput } from './draft.ts';
-import { markSend, readLocal, type SentMark } from './localDraft.ts';
+import { type ComposeDraft, type SentMark, sendInput } from './draft.ts';
+import { markSend, readLocal } from './localDraft.ts';
 
 /** The code of the server for a key it knows under another content (409). */
 export const SEND_CHANGED = 'send_changed';
@@ -91,7 +91,7 @@ export function remember(
   owner: string,
   localId: string,
   draft: ComposeDraft,
-  p: { key: string; fp: string },
+  p: { key: string; fp: string; maybe?: true },
   now = Date.now(),
 ) {
   const mark = { ...p, at: now };
@@ -115,8 +115,7 @@ export const NOT_SENT = 'not_sent';
 
 /**
  * What an answer says of the message:
- * - `free`: nothing went, and the key is free whatever an earlier try did. The server says so with `not_sent`; an older
- *   one by the words of the mail server's refusal in a 500 (answered once the key was reserved).
+ * - `free`: nothing went, and the key is free whatever an earlier try did: the server says so with `not_sent`.
  * - `this`: nothing went for this request, but it may have been answered before the server read the key (busy, rate
  *   limit, session, lock, a message too large or refused on its own): it says nothing of an earlier try.
  * - `doubt`: the message may have gone (no answer, an answer that cannot be read, 408, 409, `check_sent`, a 5xx
@@ -125,18 +124,26 @@ export const NOT_SENT = 'not_sent';
 export type Verdict = 'free' | 'this' | 'doubt';
 
 export function verdictOf(err: unknown): Verdict {
-  if (err instanceof NetworkError || err instanceof ResponseMismatchError) return 'doubt';
-  if (!(err instanceof ApiError)) return 'this'; // failed here, before or without a request (PGP, a file)
+  // The request left (the caller only asks once it has): what is not known to come before it, or listed as final
+  // below, leaves the message in doubt. An answer cut on its way, an error of ours reading it, anything unforeseen.
+  if (!(err instanceof ApiError)) return 'doubt';
   if (err.code === SEND_CHANGED) return 'doubt';
   if (err.status === 408 || err.status === 409) return 'doubt';
   if (err.status >= 500 && err.code === NOT_SENT) return 'free';
   if (err.status === 500) {
-    if (err.code === 'check_sent') return 'doubt';
-    return isRefusalBody(err.body) ? 'free' : 'doubt';
+    if (err.code === CHECK_SENT) return 'doubt';
+    // Without the code the sentence says nothing of an earlier try: it may be an answer of a server that does not
+    // know the key, or of one that does not say.
+    return isRefusalBody(err.body) ? 'this' : 'doubt';
   }
   if (err.status === 503) return 'this';
   return err.status > 500 ? 'doubt' : 'this';
 }
+
+export const CHECK_SENT = 'check_sent';
+
+/** The server says the message may have gone: sending it again is for the person to decide. */
+export const isMaybeSent = (err: unknown): boolean => err instanceof ApiError && err.code === CHECK_SENT;
 
 /** Did the request leave it unknown whether the message went? */
 export const isUncertain = (err: unknown): boolean => verdictOf(err) === 'doubt';

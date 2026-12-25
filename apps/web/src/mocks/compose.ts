@@ -175,6 +175,19 @@ export const composeHandlers = [
   on('mailSend.send', async ({ request }) => {
     const body = (await request.json()) as { undoSeconds?: number };
     composeState.sends.push(body);
+    // A browser test sets `window.__mockSendOutcomes` before the page loads: one word for each request, in order.
+    const word = (globalThis as { __mockSendOutcomes?: string[] }).__mockSendOutcomes?.shift();
+    if (word === 'lost') return HttpResponse.error();
+    if (word === 'cut') {
+      const stream = new ReadableStream({
+        start(c) {
+          c.error(new TypeError('terminated'));
+        },
+      });
+      return new HttpResponse(stream, { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    if (word === 'checksent')
+      return HttpResponse.json({ error: 'May have been sent.', code: 'check_sent' }, { status: 409 });
     const undo = Math.min(body.undoSeconds ?? 0, 30);
     if (undo <= 0) return HttpResponse.json({ ok: true, sentFolder: 'Sent' });
     const pendingId = uuid();

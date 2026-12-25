@@ -306,6 +306,8 @@ error before delivery is a `500`, and one after delivery is logged without chang
 is then not replayed). After a crash a held send that was still pending reads `unknown`, not `lost`; a retry
 sends it once it is 60 s past its time (above), and a marker left in flight by a crash lapses after 32 min.
 
+The tries under one key are counted inside one API process (the in-flight marker, the rate limits and the memory budget of a send are per process): run one API process; with several, two tries of one message can reach two of them.
+
 **What a failure says**: `code: "not_sent"` on a `500` of `mailSend.send` says that nothing went under this key, and that
 the key is free. Only the delivery itself says it: the mail server refused the message, or was not reached. It is left
 out, with the same sentence, when that is not known of the key: another try with it is on its way in this process, or it

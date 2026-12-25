@@ -76,7 +76,18 @@ function forwardedParts(d: ComposeDraft) {
     : {};
 }
 
+/** The idempotency key of a send under way or in doubt, and what the message was then (a hash, not the text). */
+export type SentMark = {
+  key: string;
+  fp: string;
+  at: number;
+  /** The server said `check_sent`: it may have gone, and sending it again is for the person to decide. */
+  maybe?: true;
+};
+
 export type ComposeDraft = {
+  /** Only on the way from one window to another (popout.ts): the send in doubt goes with its draft. */
+  send?: SentMark;
   /** The writing defaults of the preferences when the message was opened: the style of the editor and of the sent body. */
   font?: ComposeFontValue;
   /** `account:<id>` or `alias:<aliasId>:<accountId>`, the format of the `defaultSender` preference. */

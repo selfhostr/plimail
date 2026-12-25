@@ -1,7 +1,7 @@
 // The idempotency key of a send: kept while the content is the same, a new one only after a question when the
 // content changed after an answer that never came (sendKey.ts).
 import { route } from '@plimail/client';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -38,6 +38,10 @@ afterEach(() => {
 
 type Seen = { key: string | null; subject: string };
 type Outcome =
+  | 'cut'
+  | 'checksent'
+  | 'busysending'
+  | 'plain500'
   | 'busy503'
   | 'limited'
   | 'notsent'
@@ -59,6 +63,21 @@ function sendsAs(...outcomes: Outcome[]): Seen[] {
       seen.push({ key: request.headers.get('x-idempotency-key'), subject: body.subject });
       const outcome = outcomes[seen.length - 1] ?? 'ok';
       if (outcome === 'lost') return HttpResponse.error();
+      if (outcome === 'cut')
+        return new HttpResponse(
+          new ReadableStream({
+            start(c) {
+              c.error(new TypeError('terminated'));
+            },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      if (outcome === 'checksent')
+        return HttpResponse.json({ error: 'May have been sent.', code: 'check_sent' }, { status: 409 });
+      if (outcome === 'busysending')
+        return HttpResponse.json({ error: 'This message is already being sent.' }, { status: 409 });
+      if (outcome === 'plain500')
+        return HttpResponse.json({ error: 'Failed to send message. Please try again.' }, { status: 500 });
       if (outcome === 'busy503')
         return HttpResponse.json({ error: 'Busy', code: 'server_busy' }, { status: 503 });
       if (outcome === 'limited')
@@ -267,6 +286,108 @@ describe('the key of a send', () => {
     expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 
+  it('an answer cut on its way is a doubt: the corrected message is asked about, not sent', async () => {
+    const seen = sendsAs('cut', 'ok');
+    const { pane } = await openFilled();
+    await press(pane);
+    await within(pane).findByRole('alert');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Objet' }), ' corrigé');
+    await press(pane);
+    expect(await screen.findByText('Envoyer cette version aussi ?')).toBeTruthy();
+    expect(seen).toHaveLength(1);
+  });
+
+  it('a 500 with no code after a doubt is still a doubt', async () => {
+    const seen = sendsAs('lost', 'plain500', 'ok');
+    const { pane } = await openFilled();
+    await press(pane);
+    await within(pane).findByRole('alert');
+    await press(pane);
+    await waitFor(() => expect(seen).toHaveLength(2));
+    await within(pane).findByRole('alert');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Objet' }), ' corrigé');
+    await press(pane);
+    expect(await screen.findByText('Envoyer cette version aussi ?')).toBeTruthy();
+    expect(seen[1]?.key).toBe(seen[0]?.key);
+  });
+
+  it('after check_sent the unchanged message can be sent again, after saying to look in Sent, under a new key', async () => {
+    const seen = sendsAs('checksent', 'ok');
+    const { pane } = await openFilled();
+    await press(pane);
+    expect((await within(pane).findByRole('alert')).textContent).toBe(
+      'Le message est peut-être parti : vérifiez Envoyés.',
+    );
+    await press(pane);
+    const dialog = await screen.findByRole('alertdialog');
+    expect(within(dialog).getByText('Envoyer encore une fois ?')).toBeTruthy();
+    expect(seen).toHaveLength(1);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Envoyer encore' }));
+    await waitFor(() => expect(seen).toHaveLength(2));
+    expect(seen[1]?.key).not.toBe(seen[0]?.key);
+  });
+
+  it('does not offer to send again when the first try is only still going', async () => {
+    const seen = sendsAs('busysending', 'ok');
+    const { pane } = await openFilled();
+    await press(pane);
+    await within(pane).findByRole('alert');
+    await press(pane);
+    await waitFor(() => expect(seen).toHaveLength(2));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(seen[1]?.key).toBe(seen[0]?.key);
+  });
+
+  it('a draft closed with a send in doubt, then opened again, goes under the same key', async () => {
+    const seen = sendsAs('lost', 'ok');
+    const { pane } = await openFilled();
+    await press(pane);
+    await within(pane).findByRole('alert');
+    await userEvent.click(within(pane).getByRole('button', { name: /^Fermer/ }));
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Nouveau message' })).toBeNull());
+    const parked = Object.keys(localStorage).find((k) => k.includes('.sent.'));
+    expect(parked).toBeTruthy();
+    const [accountId, folder, uid] = decodeURIComponent((parked ?? '').split('.sent.')[1] ?? '').split('/');
+    const draft = {
+      from: `account:${fx.accounts[1]?.id}`,
+      to: [{ email: 'mathieu@selfhostr.test', name: null }],
+      cc: [],
+      bcc: [],
+      subject: 'Point',
+      html: '',
+      text: '',
+      attachments: [],
+      reply: null,
+      pointer: { uid: Number(uid), folder, accountId },
+      signature: 'auto',
+      priority: 'normal',
+      readReceipt: false,
+    };
+    act(() => useCompose.getState().reopen(draft as never));
+    await findFromPicker(document.body, 5000);
+    const back = screen.getByRole('region', { name: 'Nouveau message' });
+    await within(back).findByRole('button', { name: /^Envoyer/ });
+    await press(back);
+    await waitFor(() => expect(seen).toHaveLength(2));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(seen[1]?.key).toBe(seen[0]?.key);
+  });
+
+  it('the draft given to a window of its own carries the doubt', async () => {
+    const seen = sendsAs('lost');
+    const { pane } = await openFilled();
+    await press(pane);
+    await within(pane).findByRole('alert');
+    const open = vi.spyOn(window, 'open').mockReturnValue({} as Window);
+    await userEvent.click(within(pane).getByRole('button', { name: 'Ouvrir dans une nouvelle fenêtre' }));
+    const url = String(open.mock.calls[0]?.[0]);
+    const given = await (
+      window as unknown as { __plimailCompose: (k: string) => Promise<{ send?: { key: string } }> }
+    ).__plimailCompose(new URL(url, 'http://x').searchParams.get('k') ?? '');
+    open.mockRestore();
+    expect(given?.send?.key).toBe(seen[0]?.key);
+  });
+
   it('does not ask after a 500 that says the mail server refused, and asks after one it did not foresee', async () => {
     const seen = sendsAs('refused500', 'unforeseen', 'ok');
     const { pane } = await openFilled();
@@ -340,5 +461,22 @@ describe('the key of a send', () => {
     await sendLater(pane, 'Demain matin, 8:00');
     expect(await screen.findByText('Programmer cette version aussi ?')).toBeTruthy();
     expect(keys[1]).toBe(keys[0]);
+  });
+
+  it('a scheduled send the server knows under another content says an earlier version is scheduled', async () => {
+    const keys: string[] = [];
+    server.use(
+      http.post(`*${route('mailSend.createScheduled').path}`, async ({ request }) => {
+        keys.push(((await request.json()) as { clientKey: string }).clientKey);
+        return HttpResponse.json({ error: 'changed', code: 'send_changed' }, { status: 409 });
+      }),
+    );
+    const { pane } = await openFilled();
+    await sendLater(pane, 'Demain matin, 8:00');
+    const dialog = await screen.findByRole('alertdialog');
+    expect(within(dialog).getByText('Une version est déjà programmée')).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: 'Voir les envois programmés' })).toBeTruthy();
+    expect(within(dialog).queryByRole('button', { name: 'Programmer' })).toBeNull();
+    expect(keys).toHaveLength(1);
   });
 });

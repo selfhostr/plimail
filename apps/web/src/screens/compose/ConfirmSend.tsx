@@ -44,31 +44,63 @@ export function ConfirmSend(props: {
 }
 
 /**
- * The answer to a send never came and the message was changed since: the earlier version may have gone. Asked before
- * this one goes too, under a new key; the text stays as it is until then.
+ * `changed`: the answer to a send never came and the message was changed since, so the earlier version may have gone.
+ * `again`: the server said the message may have gone and it is unchanged. `scheduled`: the server knows the key under
+ * another content, an earlier version is already scheduled. The text stays as it is until the person decides.
  */
+export type AskKind = 'changed' | 'again' | 'scheduled';
+
 export function ConfirmChanged(props: {
-  open: boolean;
+  kind: AskKind | null;
   schedule: boolean;
   onCancel: () => void;
   onConfirm: () => void;
+  /** To the scheduled messages, where the earlier version can be changed, moved or deleted. */
+  onList: () => void;
 }) {
-  const { open, schedule, onCancel, onConfirm } = props;
+  const { kind, schedule, onCancel, onConfirm, onList } = props;
+  const title =
+    kind === 'again'
+      ? tc.againTitle
+      : kind === 'scheduled'
+        ? tc.alreadyScheduledTitle
+        : schedule
+          ? tc.changedScheduleTitle
+          : tc.changedSendTitle;
+  const text =
+    kind === 'again'
+      ? tc.againText
+      : kind === 'scheduled'
+        ? tc.alreadyScheduledText
+        : schedule
+          ? tc.changedScheduleText
+          : tc.changedSendText;
   return (
-    <ModalOverlay isOpen={open} onOpenChange={(o) => !o && onCancel()} isDismissable className={s.overlay}>
+    <ModalOverlay
+      isOpen={kind !== null}
+      onOpenChange={(o) => !o && onCancel()}
+      isDismissable
+      className={s.overlay}
+    >
       <Modal className={s.modal}>
         <Dialog role="alertdialog" className={s.dialog}>
           <Heading slot="title" className={s.dialogTitle}>
-            {schedule ? tc.changedScheduleTitle : tc.changedSendTitle}
+            {title}
           </Heading>
-          <p className={s.dialogText}>{schedule ? tc.changedScheduleText : tc.changedSendText}</p>
+          <p className={s.dialogText}>{text}</p>
           <div className={s.dialogActions}>
             <Button className={s.textBtn} onPress={onCancel} autoFocus>
               {tc.backToMessage}
             </Button>
-            <Button className={s.primaryBtn} onPress={onConfirm}>
-              {schedule ? tc.scheduleAnyway : tc.sendAnyway}
-            </Button>
+            {kind === 'scheduled' ? (
+              <Button className={s.primaryBtn} onPress={onList}>
+                {tc.seeScheduled}
+              </Button>
+            ) : (
+              <Button className={s.primaryBtn} onPress={onConfirm}>
+                {kind === 'again' ? tc.sendAgain : schedule ? tc.scheduleAnyway : tc.sendAnyway}
+              </Button>
+            )}
           </div>
         </Dialog>
       </Modal>

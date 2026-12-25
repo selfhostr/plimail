@@ -212,7 +212,15 @@ export function createClient(options: ClientOptions = {}): Client {
     }
 
     const schema = route.responses[res.status];
-    const data = await readBody(res, schema === BinaryBody);
+    // An answer cut on its way (the body does not arrive whole, or is not what it says): the request left and its
+    // outcome is not known, as with no answer at all.
+    let data: unknown;
+    try {
+      data = await readBody(res, schema === BinaryBody);
+    } catch (err) {
+      if ((err as { name?: string })?.name === 'AbortError') throw err;
+      throw new NetworkError(route.id, err);
+    }
 
     if (res.status === 401 && saysError(data)) throw new SessionExpiredError(route.id, res.status, data);
     if (res.status === 423) throw new LockedError(route.id, res.status, data);

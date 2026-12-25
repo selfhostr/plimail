@@ -40,6 +40,14 @@ export const tc: Shape<typeof fr> = {
   confirmMissingAttachment: 'Il testo menziona un allegato, ma nessun file è allegato.',
   sendAnyway: 'Invia',
   scheduleAnyway: 'Programma',
+  againTitle: 'Inviare ancora una volta?',
+  againText:
+    'Il server dice che questo messaggio potrebbe essere già partito. Controlla prima Posta inviata. Vuoi inviarlo ancora una volta?',
+  sendAgain: 'Invia ancora',
+  alreadyScheduledTitle: 'Una versione è già programmata',
+  alreadyScheduledText:
+    'Una versione precedente di questo messaggio è già programmata. Puoi modificarla, spostarla o eliminarla nei messaggi programmati.',
+  seeScheduled: 'Vedi i messaggi programmati',
   changedSendTitle: 'Inviare anche questa versione?',
   changedSendText:
     "Il server non ha confermato l'invio della versione precedente: potrebbe essere già partita. Hai modificato il messaggio da allora. Vuoi inviare anche questa versione?",

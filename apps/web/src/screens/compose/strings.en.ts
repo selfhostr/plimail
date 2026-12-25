@@ -39,6 +39,14 @@ export const tc: Shape<typeof fr> = {
   confirmMissingAttachment: 'The text mentions an attachment, but no file is attached.',
   sendAnyway: 'Send',
   scheduleAnyway: 'Schedule',
+  againTitle: 'Send again?',
+  againText:
+    'The server says this message may already have gone. Look in Sent first. Do you want to send it once more?',
+  sendAgain: 'Send again',
+  alreadyScheduledTitle: 'A version is already scheduled',
+  alreadyScheduledText:
+    'An earlier version of this message is already scheduled. You can change it, move it or delete it in the scheduled messages.',
+  seeScheduled: 'See scheduled messages',
   changedSendTitle: 'Send this version too?',
   changedSendText:
     'The server did not confirm that the previous version was sent: it may already have gone. You have changed the message since. Do you want to send this version as well?',

@@ -1,7 +1,7 @@
 import { ApiError, LockedError, NetworkError, SessionExpiredError } from '@plimail/client';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ComposeDraft } from './draft.ts';
-import { keepLocal } from './localDraft.ts';
+import { keepLocal, parkSend, takeParked } from './localDraft.ts';
 import {
   forget,
   isSendChanged,
@@ -97,7 +97,11 @@ describe('what an answer says of the send', () => {
     const e = (status: number, body: unknown) => new ApiError('mailSend.send', status, body);
     expect(verdictOf(e(502, { error: 'x', code: 'not_sent' }))).toBe('free');
     expect(verdictOf(e(500, { error: 'x', code: 'not_sent' }))).toBe('free');
-    expect(verdictOf(e(500, { error: 'Failed to send message. Please try again.' }))).toBe('free');
+    // Without the code the sentence says nothing of an earlier try.
+    expect(verdictOf(e(500, { error: 'Failed to send message. Please try again.' }))).toBe('this');
+    expect(verdictOf(new SyntaxError('cut'))).toBe('doubt');
+    expect(verdictOf(new TypeError('terminated'))).toBe('doubt');
+    expect(verdictOf(new Error('anything unforeseen'))).toBe('doubt');
     for (const status of [503, 429, 401, 403, 423, 400, 404, 413])
       expect(verdictOf(e(status, { error: 'x' }))).toBe('this');
     expect(verdictOf(e(503, { error: 'x', code: 'smtp_disabled' }))).toBe('this');
@@ -122,10 +126,47 @@ describe('what an answer says of the send', () => {
     expect(isUncertain(new ApiError('mailSend.send', 500, 'Internal Server Error'))).toBe(true);
     expect(isUncertain(new ApiError('mailSend.send', 502, 'Bad Gateway'))).toBe(true);
     expect(isUncertain(new ApiError('mailSend.send', 503, { error: 'x' }))).toBe(false);
-    expect(isUncertain(new Error('pgp'))).toBe(false);
+    expect(isUncertain(new Error('unforeseen'))).toBe(true);
     expect(isSendChanged(new ApiError('mailSend.send', 409, { error: 'x', code: 'send_changed' }))).toBe(
       true,
     );
+  });
+});
+
+describe('a doubt that goes with its draft', () => {
+  const pointer = { uid: 7, folder: 'Drafts', accountId: 'acc' };
+  const mark = { key: 'k', fp: 'f', at: 1000 };
+
+  it('waits under the address of the saved copy, once, and lapses after a day', () => {
+    parkSend('u', pointer, mark, 1000);
+    expect(takeParked('u', { ...pointer, uid: 8 }, 2000)).toBeNull();
+    expect(takeParked('v', pointer, 2000)).toBeNull();
+    expect(takeParked('u', pointer, 2000)).toEqual(mark);
+    expect(takeParked('u', pointer, 2000)).toBeNull();
+    parkSend('u', pointer, mark, 1000);
+    expect(takeParked('u', pointer, 1000 + 25 * 3600_000)).toBeNull();
+  });
+
+  it('old ones do not pile up', () => {
+    parkSend('u', pointer, mark, 1000);
+    parkSend('u', { ...pointer, uid: 9 }, { ...mark, at: 1000 + 25 * 3600_000 }, 1000 + 25 * 3600_000);
+    expect(Object.keys(localStorage).filter((k) => k.includes('.sent.'))).toHaveLength(1);
+  });
+
+  it('is not lost at the next keystroke when the storage is full', () => {
+    const d = draft();
+    keepLocal('u', 'full', d);
+    remember('u', 'full', d, { key: 'k2', fp: 'f' });
+    const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    try {
+      keepLocal('u', 'full', draft({ subject: 'typed' }));
+      keepLocal('u', 'full', draft({ subject: 'typed more' }));
+      expect(recall('u', 'full')?.key).toBe('k2');
+    } finally {
+      set.mockRestore();
+    }
   });
 });
 

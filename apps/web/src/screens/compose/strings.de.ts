@@ -41,6 +41,14 @@ export const tc: Shape<typeof fr> = {
   confirmMissingAttachment: 'Der Text erwähnt einen Anhang, aber es ist keine Datei angehängt.',
   sendAnyway: 'Senden',
   scheduleAnyway: 'Planen',
+  againTitle: 'Noch einmal senden?',
+  againText:
+    'Der Server meldet, dass diese Nachricht möglicherweise schon gesendet wurde. Prüfen Sie zuerst den Ordner Gesendet. Möchten Sie sie noch einmal senden?',
+  sendAgain: 'Noch einmal senden',
+  alreadyScheduledTitle: 'Eine Version ist schon geplant',
+  alreadyScheduledText:
+    'Eine frühere Version dieser Nachricht ist schon geplant. Sie können sie unter den geplanten Nachrichten ändern, verschieben oder löschen.',
+  seeScheduled: 'Geplante Nachrichten ansehen',
   changedSendTitle: 'Diese Version auch senden?',
   changedSendText:
     'Der Server hat den Versand der vorherigen Version nicht bestätigt: Sie wurde möglicherweise schon gesendet. Sie haben die Nachricht seitdem geändert. Möchten Sie auch diese Version senden?',

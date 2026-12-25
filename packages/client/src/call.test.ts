@@ -142,6 +142,25 @@ describe('call', () => {
     await expect(c.call(route('accounts.list'))).rejects.toBeInstanceOf(NetworkError);
   });
 
+  it('takes an answer cut on its way for no answer: NetworkError, not a bare parse error', async () => {
+    const cut = createClient({ fetch: fakeFetch(() => respond(200, '{"id":"7f1c')) });
+    await expect(cut.call(route('accounts.list'))).rejects.toBeInstanceOf(NetworkError);
+    const broken = createClient({
+      fetch: vi.fn<typeof fetch>(
+        async () =>
+          new Response(
+            new ReadableStream({
+              start(c) {
+                c.error(new TypeError('terminated'));
+              },
+            }),
+            { status: 201, headers: { 'content-type': 'application/json' } },
+          ),
+      ),
+    });
+    await expect(broken.call(route('accounts.list'))).rejects.toBeInstanceOf(NetworkError);
+  });
+
   it('throws on a body that breaks the contract by default', async () => {
     const c = createClient({ fetch: fakeFetch(() => respond(200, [{ id: 'not-a-uuid' }])) });
     const err = (await c.call(route('accounts.list')).catch((e: unknown) => e)) as ResponseMismatchError;

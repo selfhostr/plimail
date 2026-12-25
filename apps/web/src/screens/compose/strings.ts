@@ -43,6 +43,14 @@ export const tc = defineStrings('screens.compose.strings.tc', {
   confirmMissingAttachment: 'Le texte parle d’une pièce jointe, mais aucun fichier n’est joint.',
   sendAnyway: 'Envoyer',
   scheduleAnyway: 'Programmer',
+  againTitle: 'Envoyer encore une fois ?',
+  againText:
+    'Le serveur dit que ce message est peut-être déjà parti. Regardez d’abord dans Envoyés. Voulez-vous l’envoyer encore une fois ?',
+  sendAgain: 'Envoyer encore',
+  alreadyScheduledTitle: 'Une version est déjà programmée',
+  alreadyScheduledText:
+    'Une version précédente de ce message est déjà programmée. Vous pouvez la modifier, la déplacer ou la supprimer dans les envois programmés.',
+  seeScheduled: 'Voir les envois programmés',
   changedSendTitle: 'Envoyer cette version aussi ?',
   changedSendText:
     'Le serveur n’a pas confirmé l’envoi de la version précédente : elle est peut-être déjà partie. Vous avez modifié le message depuis. Voulez-vous envoyer aussi cette version ?',

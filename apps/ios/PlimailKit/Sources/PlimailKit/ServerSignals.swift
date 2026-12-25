@@ -29,16 +29,16 @@ public struct AccountSyncStatus: Sendable, Hashable, Codable {
         /// What the app says of the failure.
         public var text: String {
             switch self {
-            case .authRefused: "Le serveur a refusé la connexion : vérifiez l'identifiant et le mot de passe."
-            case .oauthSignIn: "La connexion avec le fournisseur ne fonctionne plus : reconnectez le compte."
-            case .oauthApp: "Le fournisseur refuse l'application elle-même : un administrateur doit corriger sa configuration."
-            case .imapDisabled: "Le fournisseur accepte la connexion, mais l'accès IMAP est désactivé pour cette boîte."
-            case .unreachable: "Le serveur est injoignable : hôte inconnu, connexion refusée ou réseau indisponible."
-            case .connectionLost: "La connexion au serveur a été fermée ou interrompue."
-            case .timeout: "Le serveur n'a pas répondu à temps."
-            case .tls: "La connexion sécurisée a échoué : certificat ou protocole TLS."
-            case .serverBusy: "Le serveur refuse la connexion pour l'instant : trop de connexions ou limite atteinte."
-            case .unknown: "La synchronisation a échoué pour une autre raison."
+            case .authRefused: String(localized: "Le serveur a refusé la connexion : vérifiez l'identifiant et le mot de passe.", bundle: .module)
+            case .oauthSignIn: String(localized: "La connexion avec le fournisseur ne fonctionne plus : reconnectez le compte.", bundle: .module)
+            case .oauthApp: String(localized: "Le fournisseur refuse l'application elle-même : un administrateur doit corriger sa configuration.", bundle: .module)
+            case .imapDisabled: String(localized: "Le fournisseur accepte la connexion, mais l'accès IMAP est désactivé pour cette boîte.", bundle: .module)
+            case .unreachable: String(localized: "Le serveur est injoignable : hôte inconnu, connexion refusée ou réseau indisponible.", bundle: .module)
+            case .connectionLost: String(localized: "La connexion au serveur a été fermée ou interrompue.", bundle: .module)
+            case .timeout: String(localized: "Le serveur n'a pas répondu à temps.", bundle: .module)
+            case .tls: String(localized: "La connexion sécurisée a échoué : certificat ou protocole TLS.", bundle: .module)
+            case .serverBusy: String(localized: "Le serveur refuse la connexion pour l'instant : trop de connexions ou limite atteinte.", bundle: .module)
+            case .unknown: String(localized: "La synchronisation a échoué pour une autre raison.", bundle: .module)
             }
         }
     }
@@ -97,11 +97,11 @@ public struct ReplyMarks: Sendable, Hashable, Codable {
 
     /// "Répondu", "Répondu à tous", "Transféré", "Répondu et transféré"...; nil for none.
     public var label: String? {
-        let reply: String? = repliedAll ? "Répondu à tous" : answered ? "Répondu" : nil
+        let reply: String? = repliedAll ? String(localized: "Répondu à tous", bundle: .module) : answered ? String(localized: "Répondu", bundle: .module) : nil
         switch (reply, forwarded) {
-        case (let reply?, true): return reply + " et transféré"
+        case (let reply?, true): return reply + String(localized: " et transféré", bundle: .module)
         case (let reply?, false): return reply
-        case (nil, true): return "Transféré"
+        case (nil, true): return String(localized: "Transféré", bundle: .module)
         case (nil, false): return nil
         }
     }
@@ -141,15 +141,15 @@ public struct TrackerCount: Sendable, Hashable, Codable {
     /// "1 traceur bloqué", "3 traceurs bloqués"; nil for none.
     public var label: String? {
         guard total > 0 else { return nil }
-        return total == 1 ? "1 traceur bloqué" : "\(total) traceurs bloqués"
+        return total == 1 ? String(localized: "1 traceur bloqué", bundle: .module) : String(localized: "\(total) traceurs bloqués", bundle: .module)
     }
 
     /// The split, when the server gives it: "2 images espions, 1 lien de suivi".
     public var detail: String? {
         guard let pixels, let links, pixels + links > 0 else { return nil }
         var parts: [String] = []
-        if pixels > 0 { parts.append(pixels == 1 ? "1 image espion" : "\(pixels) images espions") }
-        if links > 0 { parts.append(links == 1 ? "1 lien de suivi" : "\(links) liens de suivi") }
+        if pixels > 0 { parts.append(pixels == 1 ? String(localized: "1 image espion", bundle: .module) : String(localized: "\(pixels) images espions", bundle: .module)) }
+        if links > 0 { parts.append(links == 1 ? String(localized: "1 lien de suivi", bundle: .module) : String(localized: "\(links) liens de suivi", bundle: .module)) }
         return parts.joined(separator: ", ")
     }
 }

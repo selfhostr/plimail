@@ -16,15 +16,15 @@ public enum EventPalette {
     /// What VoiceOver says of a swatch: the palette's colours by name, any other by its hex.
     public static func name(of hex: String) -> String {
         switch hex.lowercased() {
-        case "#4b6bff": "Bleu"
-        case "#2fd17c": "Vert"
-        case "#f2b033": "Jaune"
-        case "#ef5b5b": "Rouge"
-        case "#a36bff": "Violet"
-        case "#2cc4d6": "Turquoise"
-        case "#ff7ab8": "Rose"
-        case "#c9cdd3": "Gris"
-        default: "Couleur \(hex.lowercased())"
+        case "#4b6bff": String(localized: "Bleu", bundle: .module)
+        case "#2fd17c": String(localized: "Vert", bundle: .module)
+        case "#f2b033": String(localized: "Jaune", bundle: .module)
+        case "#ef5b5b": String(localized: "Rouge", bundle: .module)
+        case "#a36bff": String(localized: "Violet", bundle: .module)
+        case "#2cc4d6": String(localized: "Turquoise", bundle: .module)
+        case "#ff7ab8": String(localized: "Rose", bundle: .module)
+        case "#c9cdd3": String(localized: "Gris", bundle: .module)
+        default: String(localized: "Couleur \(hex.lowercased())", bundle: .module)
         }
     }
 

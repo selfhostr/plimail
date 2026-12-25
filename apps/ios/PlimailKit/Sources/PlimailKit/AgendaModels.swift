@@ -89,7 +89,7 @@ public struct CalendarEvent: Sendable, Hashable, Identifiable {
     public func timeLabel(
         in calendar: Calendar = .current, format: TimeFormat = .auto, locale: Locale = .autoupdatingCurrent
     ) -> String {
-        let time = allDay ? "Toute la journée" : format.range(start, end, locale: locale, timeZone: calendar.timeZone)
+        let time = allDay ? String(localized: "Toute la journée", bundle: .module) : format.range(start, end, locale: locale, timeZone: calendar.timeZone)
         guard let location = location?.trimmingCharacters(in: .whitespaces), !location.isEmpty else { return time }
         return "\(time) · \(location)"
     }
@@ -252,7 +252,7 @@ public struct DeviceSession: Sendable, Hashable, Identifiable {
 
     /// "Safari sur iPhone", "Firefox sur Linux"...: enough to recognise it, from the user agent.
     public var label: String {
-        guard let agent = userAgent, !agent.isEmpty else { return "Appareil inconnu" }
+        guard let agent = userAgent, !agent.isEmpty else { return String(localized: "Appareil inconnu", bundle: .module) }
         let browsers = [("Edg/", "Edge"), ("Firefox/", "Firefox"), ("Chrome/", "Chrome"), ("Safari/", "Safari")]
         let systems = [
             ("iPhone", "iPhone"), ("iPad", "iPad"), ("Android", "Android"), ("Mac OS X", "macOS"),

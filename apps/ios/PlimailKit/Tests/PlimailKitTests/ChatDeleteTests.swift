@@ -106,7 +106,9 @@ import Testing
 
     @Test func theWordsAreTheWebs() {
         #expect(ChatDeletePrompt.postWithReplies(0).text == "Le post sera supprimé pour tout le monde. Cette action est définitive.")
-        #expect(ChatDeletePrompt.postWithReplies(1).text.contains("sa réponse seront supprimés"))
+        // The singular is a plural variation of the String Catalog; a build without catalog (Linux) shows the key.
+        let one = ChatDeletePrompt.postWithReplies(1).text
+        #expect(one.contains("sa réponse seront supprimés") || one.contains("ses 1 réponses seront supprimés"))
         #expect(ChatDeletePrompt.postWithReplies(2).text.contains("ses 2 réponses seront supprimés"))
         #expect(ChatDeletePrompt.post.title == "Supprimer ce post ?")
         #expect(ChatDeletePrompt.reply.title == "Supprimer cette réponse ?")

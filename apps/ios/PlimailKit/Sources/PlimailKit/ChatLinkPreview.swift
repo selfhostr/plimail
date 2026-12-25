@@ -94,7 +94,7 @@ public struct ChatLinkPreview: Codable, Equatable, Sendable, Identifiable {
     /// What a screen reader says for the whole card: where it goes and the title.
     public var spoken: String { "\(place), \(title)" }
 
-    public var removeLabel: String { "Retirer l’aperçu de \(title)" }
+    public var removeLabel: String { String(localized: "Retirer l’aperçu de \(title)", bundle: .module) }
 }
 
 /// How a card is drawn, decided from the data: the picture's place is fixed by its size, so nothing jumps when it loads.

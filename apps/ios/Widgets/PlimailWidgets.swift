@@ -44,7 +44,7 @@ struct CalendarAccountEntity: AppEntity {
         var result: [CalendarAccountEntity] = []
         for calendar in WidgetSnapshotStore.main.load()?.calendars ?? [] where !calendar.shared {
             guard let id = calendar.accountId, seen.insert(id.lowercased()).inserted else { continue }
-            result.append(CalendarAccountEntity(id: id, name: calendar.accountName ?? "Agenda"))
+            result.append(CalendarAccountEntity(id: id, name: calendar.accountName ?? String(localized: "Agenda")))
         }
         return result
     }
@@ -100,7 +100,7 @@ struct CalendarQuery: EntityQuery {
         var accounts: [String] = []
         var byAccount: [String: [CalendarEntity]] = [:]
         for calendar in choices where !calendar.shared {
-            let account = calendar.detail ?? "Agenda"
+            let account = calendar.detail ?? String(localized: "Agenda")
             if byAccount[account] == nil { accounts.append(account) }
             byAccount[account, default: []].append(calendar)
         }

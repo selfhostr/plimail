@@ -6,11 +6,11 @@ import Foundation
 public enum ChatPostEdit {
     public static let textLimit = 4000
 
-    public static let failed = "La modification a échoué."
-    public static let title = "Modifier le post"
-    public static let editReply = "Modifier la réponse"
-    public static let content = "Contenu"
-    public static let tooLong = "Le message dépasse 4000 caractères."
+    public static let failed = String(localized: "La modification a échoué.", bundle: .module)
+    public static let title = String(localized: "Modifier le post", bundle: .module)
+    public static let editReply = String(localized: "Modifier la réponse", bundle: .module)
+    public static let content = String(localized: "Contenu", bundle: .module)
+    public static let tooLong = String(localized: "Le message dépasse 4000 caractères.", bundle: .module)
 
     /// Who may edit what: the contract's `mayEditChatMessage` (packages/contract/src/chatRights.ts), word for word.
     /// The author, anywhere (never as a webhook's); in a posts channel every member for any post, a webhook's or a bot's
@@ -35,9 +35,9 @@ public enum ChatPostEdit {
         message.editedStamp.map(ChatEditStamp.at) ?? .never
     }
 
-    public static let conflict = "Quelqu’un a modifié ce post entre-temps. Votre texte est gardé : enregistrez pour le remplacer."
-    public static let seeCurrent = "Voir la version actuelle"
-    public static let current = "Version actuelle"
+    public static let conflict = String(localized: "Quelqu’un a modifié ce post entre-temps. Votre texte est gardé : enregistrez pour le remplacer.", bundle: .module)
+    public static let seeCurrent = String(localized: "Voir la version actuelle", bundle: .module)
+    public static let current = String(localized: "Version actuelle", bundle: .module)
 
     /// What a refused save is: the post changed meanwhile (the typed text stays, a second save replaces), or any failure.
     public static func isConflict(_ error: any Error) -> Bool { (error as? ChatAPIError)?.code == "chat_edit_conflict" }

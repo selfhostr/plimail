@@ -49,12 +49,12 @@ public enum FileFetchError: Error, Equatable, Sendable {
 
     public var text: String {
         switch self {
-        case .notFound: "Ce fichier est introuvable : le message a peut-être été déplacé ou supprimé."
-        case .tooLarge: "Ce fichier est trop volumineux pour être ouvert ici."
-        case .unsupported: "Ce type de fichier ne peut pas être ouvert."
-        case .mailServerUnreachable: "Le serveur de messagerie est injoignable. Réessayez dans un instant."
-        case .mailServerSlow: "Le serveur de messagerie met trop de temps à répondre. Réessayez dans un instant."
-        case .other: "Le fichier n'a pas pu être récupéré."
+        case .notFound: String(localized: "Ce fichier est introuvable : le message a peut-être été déplacé ou supprimé.", bundle: .module)
+        case .tooLarge: String(localized: "Ce fichier est trop volumineux pour être ouvert ici.", bundle: .module)
+        case .unsupported: String(localized: "Ce type de fichier ne peut pas être ouvert.", bundle: .module)
+        case .mailServerUnreachable: String(localized: "Le serveur de messagerie est injoignable. Réessayez dans un instant.", bundle: .module)
+        case .mailServerSlow: String(localized: "Le serveur de messagerie met trop de temps à répondre. Réessayez dans un instant.", bundle: .module)
+        case .other: String(localized: "Le fichier n'a pas pu être récupéré.", bundle: .module)
         }
     }
 

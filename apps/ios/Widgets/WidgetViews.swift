@@ -93,9 +93,9 @@ enum Words {
 
     /// "Toute la journée", "En cours · jusqu'à 10:30", "13:30 – 15:00".
     static func span(_ event: WidgetSnapshot.Event, now: Date, format: TimeFormat) -> String {
-        if event.allDay { return "Toute la journée" }
+        if event.allDay { return String(localized: "Toute la journée") }
         let end = endLabel(event, now: now, format: format)
-        if isUnderWay(event, now: now) { return "En cours · jusqu'à \(end)" }
+        if isUnderWay(event, now: now) { return String(localized: "En cours · jusqu'à \(end)") }
         return "\(format.time(event.start)) – \(end)"
     }
 
@@ -107,13 +107,13 @@ enum Words {
         let text = span(event, now: now, format: format)
         if calendar.isDate(day, inSameDayAs: now) { return text }
         if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now), calendar.isDate(day, inSameDayAs: tomorrow) {
-            return "Demain · \(text)"
+            return String(localized: "Demain · \(text)")
         }
         return "\(day.formatted(.dateTime.weekday(.abbreviated)).capitalizedFirst) · \(text)"
     }
 
     static func title(_ event: WidgetSnapshot.Event) -> String {
-        event.title.isEmpty ? "(sans titre)" : event.title
+        event.title.isEmpty ? String(localized: "(sans titre)") : event.title
     }
 
     /// "Lundi", "Lundi 14 décembre" spoken.
@@ -125,9 +125,9 @@ enum Words {
     static func column(_ day: WidgetWeekDay) -> String {
         let count = day.allDay.count + day.bars.count + day.hidden
         let events = switch count {
-        case 0: "aucun événement"
-        case 1: "1 événement"
-        default: "\(count) événements"
+        case 0: String(localized: "aucun événement")
+        case 1: String(localized: "1 événement")
+        default: String(localized: "\(count) événements")
         }
         return "\(day.day.formatted(.dateTime.weekday(.wide).day().month(.wide)).capitalizedFirst), \(events)"
     }
@@ -159,17 +159,17 @@ struct NoticeView: View {
 
     static var openApp: NoticeView {
         NoticeView(
-            symbol: "calendar", title: "Ouvrez Plimail", detail: "Connectez-vous dans l'app pour afficher votre agenda ici.")
+            symbol: "calendar", title: String(localized: "Ouvrez Plimail"), detail: String(localized: "Connectez-vous dans l'app pour afficher votre agenda ici."))
     }
 
     static var unavailable: NoticeView {
         NoticeView(
-            symbol: "calendar", title: "Ouvrez Plimail",
-            detail: "Cette installation ne partage pas encore son agenda avec les widgets.")
+            symbol: "calendar", title: String(localized: "Ouvrez Plimail"),
+            detail: String(localized: "Cette installation ne partage pas encore son agenda avec les widgets."))
     }
 
     static var unread: NoticeView {
-        NoticeView(symbol: "calendar", title: "Ouvrez Plimail", detail: "L'agenda n'a pas encore pu être lu.")
+        NoticeView(symbol: "calendar", title: String(localized: "Ouvrez Plimail"), detail: String(localized: "L'agenda n'a pas encore pu être lu."))
     }
 
     /// The user chose to hide the widgets' content (Réglages › Verrouillage).

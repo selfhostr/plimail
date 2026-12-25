@@ -416,7 +416,7 @@ struct RecoveryCodesView: View {
                             Clipboard.copy(text)
                             copied = true
                         } label: {
-                            Label(copied ? "Copié" : "Copier", systemImage: copied ? "checkmark" : "doc.on.doc")
+                            Label(copied ? String(localized: "Copié") : String(localized: "Copier"), systemImage: copied ? "checkmark" : "doc.on.doc")
                         }
                         .buttonStyle(SecondaryButtonStyle())
                         ShareLink(item: text) {

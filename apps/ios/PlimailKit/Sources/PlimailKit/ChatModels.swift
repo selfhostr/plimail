@@ -372,19 +372,19 @@ public struct ChatReaction: Codable, Equatable, Sendable, Identifiable {
 
     /// "Claire, Julien et 3 autres", for the long press on a chip; "Vous" for the user themselves.
     public func names(me userId: String?) -> String {
-        var names = users.map { $0.userId == userId ? "Vous" : $0.name }
+        var names = users.map { $0.userId == userId ? String(localized: "Vous", bundle: .module) : $0.name }
         // The user first, as the web puts them.
         if let index = users.firstIndex(where: { $0.userId == userId }), index > 0 {
             let mine = names.remove(at: index)
             names.insert(mine, at: 0)
         }
         let more = max(0, count - users.count)
-        if names.isEmpty { return count == 1 ? "1 personne" : "\(count) personnes" }
+        if names.isEmpty { return count == 1 ? String(localized: "1 personne", bundle: .module) : String(localized: "\(count) personnes", bundle: .module) }
         let head: String
         if more > 0 {
-            head = names.joined(separator: ", ") + " et \(more) autre\(more > 1 ? "s" : "")"
+            head = names.joined(separator: ", ") + String(localized: " et \(more) autres", bundle: .module)
         } else if names.count > 1 {
-            head = names.dropLast().joined(separator: ", ") + " et " + names.last!
+            head = names.dropLast().joined(separator: ", ") + String(localized: " et ", bundle: .module) + names.last!
         } else {
             head = names[0]
         }
@@ -562,8 +562,8 @@ public struct ChatMessage: Codable, Equatable, Sendable, Identifiable {
 
     /// The mark under an edited message: « (modifié) », or « (modifié par Name) » when somebody else than the author did.
     public var editedLabel: String {
-        guard let name = editedBy?.name, !name.isEmpty else { return "(modifié)" }
-        return "(modifié par \(name))"
+        guard let name = editedBy?.name, !name.isEmpty else { return String(localized: "(modifié)", bundle: .module) }
+        return String(localized: "(modifié par \(name))", bundle: .module)
     }
 
     /// `seq` as a number, for comparing (the digits fit in an Int64).
@@ -815,43 +815,43 @@ public struct ChatAPIError: Error, Equatable, Sendable {
     /// What the app tells the user.
     public var text: String {
         switch code {
-        case "chat_team_manager_required": "Seul le créateur du groupe ou un administrateur de l'organisation peut le modifier."
-        case "chat_admin_required": "Seul un administrateur de l'organisation peut le faire."
-        case "chat_team_exists": "Un groupe porte déjà ce nom."
-        case "chat_not_author": "Vous ne pouvez modifier ou supprimer que vos propres messages."
-        case "chat_message_webhook": "Ce message vient d'un webhook : il ne peut pas être modifié."
-        case "chat_message_deleted": "Ce message a été supprimé."
-        case "chat_edit_conflict": "Quelqu’un a modifié ce message entre-temps."
-        case "chat_message_empty": "Le message ne peut pas être vide."
-        case "chat_reply_to_invalid": "Le message auquel vous répondiez n'existe plus. Votre texte est gardé."
-        case "chat_reply_in_posts": "On ne répond pas à un message dans un canal de posts : répondez au post."
-        case "chat_voice_invalid": "Cette note vocale n'a pas pu être lue par le serveur."
-        case "chat_voice_too_large": "La note vocale est trop volumineuse : 8 Mio au plus."
-        case "chat_voice_type": "Le serveur n'accepte pas ce format audio."
-        case "chat_voice_no_transcript": "La transcription n'est pas encore prête."
-        case "chat_voice_too_short": "La note est assez courte : la transcription suffit."
-        case "ai_disabled": "Activez l'assistant IA dans vos réglages pour résumer."
-        case "ai_not_configured": "L'assistant IA n'est pas configuré sur ce serveur."
-        case "ai_quota": "Limite de l'assistant atteinte, réessayez plus tard."
-        case "ai_provider_error", "ai_unreachable": "Le service d'IA ne répond pas. Réessayez plus tard."
+        case "chat_team_manager_required": String(localized: "Seul le créateur du groupe ou un administrateur de l'organisation peut le modifier.", bundle: .module)
+        case "chat_admin_required": String(localized: "Seul un administrateur de l'organisation peut le faire.", bundle: .module)
+        case "chat_team_exists": String(localized: "Un groupe porte déjà ce nom.", bundle: .module)
+        case "chat_not_author": String(localized: "Vous ne pouvez modifier ou supprimer que vos propres messages.", bundle: .module)
+        case "chat_message_webhook": String(localized: "Ce message vient d'un webhook : il ne peut pas être modifié.", bundle: .module)
+        case "chat_message_deleted": String(localized: "Ce message a été supprimé.", bundle: .module)
+        case "chat_edit_conflict": String(localized: "Quelqu’un a modifié ce message entre-temps.", bundle: .module)
+        case "chat_message_empty": String(localized: "Le message ne peut pas être vide.", bundle: .module)
+        case "chat_reply_to_invalid": String(localized: "Le message auquel vous répondiez n'existe plus. Votre texte est gardé.", bundle: .module)
+        case "chat_reply_in_posts": String(localized: "On ne répond pas à un message dans un canal de posts : répondez au post.", bundle: .module)
+        case "chat_voice_invalid": String(localized: "Cette note vocale n'a pas pu être lue par le serveur.", bundle: .module)
+        case "chat_voice_too_large": String(localized: "La note vocale est trop volumineuse : 8 Mio au plus.", bundle: .module)
+        case "chat_voice_type": String(localized: "Le serveur n'accepte pas ce format audio.", bundle: .module)
+        case "chat_voice_no_transcript": String(localized: "La transcription n'est pas encore prête.", bundle: .module)
+        case "chat_voice_too_short": String(localized: "La note est assez courte : la transcription suffit.", bundle: .module)
+        case "ai_disabled": String(localized: "Activez l'assistant IA dans vos réglages pour résumer.", bundle: .module)
+        case "ai_not_configured": String(localized: "L'assistant IA n'est pas configuré sur ce serveur.", bundle: .module)
+        case "ai_quota": String(localized: "Limite de l'assistant atteinte, réessayez plus tard.", bundle: .module)
+        case "ai_provider_error", "ai_unreachable": String(localized: "Le service d'IA ne répond pas. Réessayez plus tard.", bundle: .module)
         case "chat_room_manager_required":
-            "Seuls le créateur du salon et les administrateurs peuvent le modifier."
-        case "chat_room_exists": "Un salon porte déjà ce nom."
-        case "chat_room_limit": "Le nombre maximal de salons est atteint."
-        case "chat_room_forbidden": "Ce salon est réservé à ses membres."
-        case "chat_room_full": "Le salon est plein."
-        case "chat_rooms_unreachable": "Le serveur audio ne répond pas. Réessayez dans un instant."
-        case "chat_rooms_unavailable": "Les salons vocaux ne sont pas disponibles."
-        case "chat_not_found": "Introuvable : il a peut-être été supprimé."
-        case "rate_limited": "Trop de demandes. Réessayez dans un instant."
+            String(localized: "Seuls le créateur du salon et les administrateurs peuvent le modifier.", bundle: .module)
+        case "chat_room_exists": String(localized: "Un salon porte déjà ce nom.", bundle: .module)
+        case "chat_room_limit": String(localized: "Le nombre maximal de salons est atteint.", bundle: .module)
+        case "chat_room_forbidden": String(localized: "Ce salon est réservé à ses membres.", bundle: .module)
+        case "chat_room_full": String(localized: "Le salon est plein.", bundle: .module)
+        case "chat_rooms_unreachable": String(localized: "Le serveur audio ne répond pas. Réessayez dans un instant.", bundle: .module)
+        case "chat_rooms_unavailable": String(localized: "Les salons vocaux ne sont pas disponibles.", bundle: .module)
+        case "chat_not_found": String(localized: "Introuvable : il a peut-être été supprimé.", bundle: .module)
+        case "rate_limited": String(localized: "Trop de demandes. Réessayez dans un instant.", bundle: .module)
         default:
             switch status {
-            case 400: "Le serveur a refusé ces valeurs."
-            case 403: "Vous n'avez pas le droit de faire cela."
-            case 404: "Introuvable : il a peut-être été supprimé."
-            case 409: "Un conflit : la demande ne peut pas aboutir."
-            case 429: "Trop de demandes. Réessayez dans un instant."
-            default: "Le serveur a refusé la demande."
+            case 400: String(localized: "Le serveur a refusé ces valeurs.", bundle: .module)
+            case 403: String(localized: "Vous n'avez pas le droit de faire cela.", bundle: .module)
+            case 404: String(localized: "Introuvable : il a peut-être été supprimé.", bundle: .module)
+            case 409: String(localized: "Un conflit : la demande ne peut pas aboutir.", bundle: .module)
+            case 429: String(localized: "Trop de demandes. Réessayez dans un instant.", bundle: .module)
+            default: String(localized: "Le serveur a refusé la demande.", bundle: .module)
             }
         }
     }

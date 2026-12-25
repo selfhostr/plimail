@@ -351,7 +351,7 @@ struct ToastView: View {
                         withAnimation(.spring(duration: 0.25)) { drag = 0 }
                     }
                 })
-        .accessibilityAction(named: "Fermer") { dismiss() }
+        .accessibilityAction(named: String(localized: "Fermer")) { dismiss() }
     }
 }
 

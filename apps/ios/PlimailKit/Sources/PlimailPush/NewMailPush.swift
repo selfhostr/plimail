@@ -78,14 +78,14 @@ public struct MailNotification: Equatable, Sendable {
     /// `UNNotificationCategory` of a new mail: its "Marquer comme lu" action.
     public static let category = NotificationKind.mail.category
     public static let markReadAction = "mark_read"
-    public static let markReadTitle = "Marquer comme lu"
+    public static let markReadTitle = String(localized: "Marquer comme lu", bundle: .module)
     /// What a locked screen shows when the system hides previews.
-    public static let hiddenPreview = "Nouveau message"
+    public static let hiddenPreview = String(localized: "Nouveau message", bundle: .module)
 
     /// When the push cannot be read (other keys, damaged, a payload this version does not know): the words of a
     /// new mail, nothing else.
     public static let generic = MailNotification(
-        title: "Nouveau message", subtitle: "", body: "", threadIdentifier: "plimail", badge: nil, link: nil,
+        title: String(localized: "Nouveau message", bundle: .module), subtitle: "", body: "", threadIdentifier: "plimail", badge: nil, link: nil,
         kind: nil)
 
     /// The sender as title when the push carries it, else the count ("Nouveau message", "3 nouveaux messages");
@@ -94,7 +94,7 @@ public struct MailNotification: Equatable, Sendable {
     /// `.sender`, everything of the mail with `.hidden`, whatever the push carries.
     public init(_ push: NewMailPush, preview: NotificationPreview = .standard) {
         let count = max(push.count, 1)
-        let countTitle = count == 1 ? "Nouveau message" : "\(count) nouveaux messages"
+        let countTitle = count == 1 ? String(localized: "Nouveau message", bundle: .module) : String(localized: "\(count) nouveaux messages", bundle: .module)
         let sender = preview == .hidden ? nil : push.from?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty
         title = sender ?? countTitle
         // The kind first ("Mail"), then the count when the title is the sender and several mails came.

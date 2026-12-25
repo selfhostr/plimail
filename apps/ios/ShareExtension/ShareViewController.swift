@@ -452,7 +452,7 @@ struct ShareForm: View {
                         Button("Annuler") { model.cancel() }.accessibilityIdentifier("shareCancel")
                     }
                     ToolbarItem(placement: .confirmationAction) {
-                        Button(model.destination == .undecided ? "Garder" : "Envoyer") { model.send() }
+                        Button(model.destination == .undecided ? String(localized: "Garder") : String(localized: "Envoyer")) { model.send() }
                             .disabled(!model.canSend)
                             .accessibilityIdentifier("shareSend")
                     }

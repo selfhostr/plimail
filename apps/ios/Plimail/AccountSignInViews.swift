@@ -79,7 +79,7 @@ struct AccountSignInFlow: View {
             }
             if let failure { Section { ErrorText(message: failure) } }
             Section {
-                Button(account == nil ? "Continuer" : "Réessayer") { Task { await look() } }
+                Button(account == nil ? String(localized: "Continuer") : String(localized: "Réessayer")) { Task { await look() } }
                     .disabled(busy || !address.contains("@"))
                     .accessibilityIdentifier("continueAccount")
                 if canType {
@@ -326,7 +326,7 @@ private struct CodeBox: View {
                 copied = true
                 UIAccessibility.post(notification: .announcement, argument: String(localized: "Code copié"))
             } label: {
-                Label(copied ? "Copié" : "Copier", systemImage: copied ? "checkmark" : "doc.on.doc")
+                Label(copied ? String(localized: "Copié") : String(localized: "Copier"), systemImage: copied ? "checkmark" : "doc.on.doc")
             }
             .buttonStyle(SecondaryButtonStyle())
             .accessibilityIdentifier("copyCode")

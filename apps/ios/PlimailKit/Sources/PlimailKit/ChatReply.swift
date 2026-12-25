@@ -81,17 +81,17 @@ public struct ChatShownReply: Equatable, Sendable {
 
     /// What is said of the original: its start, or what stands for it when it has no text.
     public var start: String {
-        if deleted { return "Message supprimé" }
+        if deleted { return String(localized: "Message supprimé", bundle: .module) }
         if !excerpt.isEmpty { return excerpt }
         switch attachment {
-        case .voice: return "Message vocal"
-        case .file: return "Pièce jointe"
+        case .voice: return String(localized: "Message vocal", bundle: .module)
+        case .file: return String(localized: "Pièce jointe", bundle: .module)
         case nil: return ""
         }
     }
 
     /// What VoiceOver reads for a reply line (and nothing else of it): « En réponse à X : start ».
-    public var spoken: String { start.isEmpty ? "En réponse à \(authorName)" : "En réponse à \(authorName) : \(start)" }
+    public var spoken: String { start.isEmpty ? String(localized: "En réponse à \(authorName)", bundle: .module) : String(localized: "En réponse à \(authorName) : \(start)", bundle: .module) }
 }
 
 /// The quote an older app put at the start of an answer.

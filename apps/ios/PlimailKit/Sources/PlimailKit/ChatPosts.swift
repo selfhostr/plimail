@@ -11,8 +11,8 @@ public enum ChatPostStatus: String, Codable, Equatable, Sendable {
     public var words: String {
         switch self {
         case .ok: "OK"
-        case .warn: "Attention"
-        case .bad: "Échec"
+        case .warn: String(localized: "Attention", bundle: .module)
+        case .bad: String(localized: "Échec", bundle: .module)
         }
     }
 }
@@ -171,21 +171,21 @@ public struct ChatPostDetail: Decodable, Equatable, Sendable {
 }
 
 public enum ChatPostWords {
-    public static let noTitle = "Sans titre"
-    public static let deleted = "Message supprimé"
-    public static let none = "Aucun post pour le moment."
-    public static let more = "Posts plus anciens"
-    public static let titleField = "Titre"
-    public static let publish = "Publier"
-    public static let loadError = "Impossible de charger les messages."
-    public static let titleRequired = "Donnez un titre au post."
-    public static let bodyRequired = "Écrivez le texte du post."
-    public static let failed = "Le post n’a pas pu être publié."
-    public static let deletePost = "Supprimer le post"
-    public static let deleteReply = "Supprimer la réponse"
+    public static let noTitle = String(localized: "Sans titre", bundle: .module)
+    public static let deleted = String(localized: "Message supprimé", bundle: .module)
+    public static let none = String(localized: "Aucun post pour le moment.", bundle: .module)
+    public static let more = String(localized: "Posts plus anciens", bundle: .module)
+    public static let titleField = String(localized: "Titre", bundle: .module)
+    public static let publish = String(localized: "Publier", bundle: .module)
+    public static let loadError = String(localized: "Impossible de charger les messages.", bundle: .module)
+    public static let titleRequired = String(localized: "Donnez un titre au post.", bundle: .module)
+    public static let bodyRequired = String(localized: "Écrivez le texte du post.", bundle: .module)
+    public static let failed = String(localized: "Le post n’a pas pu être publié.", bundle: .module)
+    public static let deletePost = String(localized: "Supprimer le post", bundle: .module)
+    public static let deleteReply = String(localized: "Supprimer la réponse", bundle: .module)
 
-    public static func replies(_ n: Int) -> String { n == 0 ? "Aucune réponse" : "\(n) réponse\(n > 1 ? "s" : "")" }
-    public static func composer(_ name: String) -> String { "Écrire un post dans \(name)" }
+    public static func replies(_ n: Int) -> String { n == 0 ? String(localized: "Aucune réponse", bundle: .module) : String(localized: "\(n) réponses", bundle: .module) }
+    public static func composer(_ name: String) -> String { String(localized: "Écrire un post dans \(name)", bundle: .module) }
 }
 
 /// The mark that may open a post's name: the webhook's state, or the emoji the title starts with. Nothing else takes its

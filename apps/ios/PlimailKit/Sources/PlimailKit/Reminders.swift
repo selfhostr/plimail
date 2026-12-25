@@ -45,22 +45,22 @@ public enum EventReminder: Sendable, Hashable {
             let first = calendar.startOfDay(for: start)
             let days = calendar.dateComponents([.day], from: day, to: first).day ?? 0
             switch days {
-            case 0: return "Le jour même à \(time(date))"
-            case 1: return "La veille à \(time(date))"
+            case 0: return String(localized: "Le jour même à \(time(date))", bundle: .module)
+            case 1: return String(localized: "La veille à \(time(date))", bundle: .module)
             default:
                 var style = Date.FormatStyle(locale: locale, timeZone: calendar.timeZone)
                 style = style.weekday(.abbreviated).day().month(.abbreviated)
-                return "\(date.formatted(style).capitalizedFirstLetter) à \(time(date))"
+                return String(localized: "\(date.formatted(style).capitalizedFirstLetter) à \(time(date))", bundle: .module)
             }
         case .before(let minutes):
             if allDay {
                 // Days before the midnight that starts the event, and the time of day it falls at.
                 let days = Int((Double(minutes) / 1440).rounded(.up))
                 let at = due(start: calendar.startOfDay(for: start))
-                if minutes <= 0 { return "Le jour même à \(time(at))" }
-                if days == 1 { return "La veille à \(time(at))" }
-                if days == 7 { return "1 semaine avant à \(time(at))" }
-                return "\(days) jours avant à \(time(at))"
+                if minutes <= 0 { return String(localized: "Le jour même à \(time(at))", bundle: .module) }
+                if days == 1 { return String(localized: "La veille à \(time(at))", bundle: .module) }
+                if days == 7 { return String(localized: "1 semaine avant à \(time(at))", bundle: .module) }
+                return String(localized: "\(days) jours avant à \(time(at))", bundle: .module)
             }
             return Self.offsetLabel(minutes)
         }
@@ -68,19 +68,19 @@ public enum EventReminder: Sendable, Hashable {
 
     /// "15 min avant", "1 h 30 avant", "2 jours avant", "1 semaine avant", "À l'heure de l'événement".
     public static func offsetLabel(_ minutes: Int) -> String {
-        if minutes <= 0 { return "À l'heure de l'événement" }
+        if minutes <= 0 { return String(localized: "À l'heure de l'événement", bundle: .module) }
         if minutes % 10080 == 0 {
             let weeks = minutes / 10080
-            return weeks == 1 ? "1 semaine avant" : "\(weeks) semaines avant"
+            return weeks == 1 ? String(localized: "1 semaine avant", bundle: .module) : String(localized: "\(weeks) semaines avant", bundle: .module)
         }
         if minutes % 1440 == 0 {
             let days = minutes / 1440
-            return days == 1 ? "1 jour avant" : "\(days) jours avant"
+            return days == 1 ? String(localized: "1 jour avant", bundle: .module) : String(localized: "\(days) jours avant", bundle: .module)
         }
-        if minutes < 60 { return "\(minutes) min avant" }
+        if minutes < 60 { return String(localized: "\(minutes) min avant", bundle: .module) }
         let hours = minutes / 60
         let rest = minutes % 60
-        return rest == 0 ? "\(hours) h avant" : "\(hours) h \(String(format: "%02d", rest)) avant"
+        return rest == 0 ? String(localized: "\(hours) h avant", bundle: .module) : String(localized: "\(hours) h \(String(format: "%02d", rest)) avant", bundle: .module)
     }
 
     /// Without duplicates, the one due first first, at most `maximum`.
@@ -231,7 +231,7 @@ public enum ReminderSchedule {
                 if hidesDetails { shown.location = nil }
                 return ReminderNotification(
                     id: ReminderNotification.prefix + reminder.key, fireDate: reminder.at,
-                    title: hidesDetails ? hiddenTitle : reminder.summary.trimmingCharacters(in: .whitespaces).nilIfEmpty ?? "(sans titre)",
+                    title: hidesDetails ? hiddenTitle : reminder.summary.trimmingCharacters(in: .whitespaces).nilIfEmpty ?? String(localized: "(sans titre)", bundle: .module),
                     body: body(shown, calendar: calendar, format: format, locale: locale),
                     eventId: reminder.eventId, start: reminder.start)
             }
@@ -247,7 +247,7 @@ public enum ReminderSchedule {
             let days = calendar.dateComponents(
                 [.day], from: calendar.startOfDay(for: reminder.at), to: calendar.startOfDay(for: reminder.start)
             ).day ?? 0
-            parts = [dayWord(days, reminder.start, calendar: calendar, locale: locale), "Toute la journée"]
+            parts = [dayWord(days, reminder.start, calendar: calendar, locale: locale), String(localized: "Toute la journée", bundle: .module)]
         } else {
             let time = format.time(reminder.start, locale: locale, timeZone: calendar.timeZone)
             let days = calendar.dateComponents(
@@ -265,21 +265,21 @@ public enum ReminderSchedule {
     /// "Maintenant", "dans 15 min", "dans 2 h", "dans 1 h 30", "dans 2 jours".
     public static func lead(_ interval: TimeInterval) -> String {
         let minutes = Int((interval / 60).rounded())
-        if minutes <= 0 { return "Maintenant" }
-        if minutes < 60 { return "dans \(minutes) min" }
+        if minutes <= 0 { return String(localized: "Maintenant", bundle: .module) }
+        if minutes < 60 { return String(localized: "dans \(minutes) min", bundle: .module) }
         if minutes < 1440 {
             let rest = minutes % 60
-            return rest == 0 ? "dans \(minutes / 60) h" : "dans \(minutes / 60) h \(String(format: "%02d", rest))"
+            return rest == 0 ? String(localized: "dans \(minutes / 60) h", bundle: .module) : String(localized: "dans \(minutes / 60) h \(String(format: "%02d", rest))", bundle: .module)
         }
         let days = Int((Double(minutes) / 1440).rounded())
-        if days == 7 { return "dans 1 semaine" }
-        return days == 1 ? "dans 1 jour" : "dans \(days) jours"
+        if days == 7 { return String(localized: "dans 1 semaine", bundle: .module) }
+        return days == 1 ? String(localized: "dans 1 jour", bundle: .module) : String(localized: "dans \(days) jours", bundle: .module)
     }
 
     private static func dayWord(_ days: Int, _ date: Date, calendar: Calendar, locale: Locale) -> String {
         switch days {
-        case 0: return "Aujourd'hui"
-        case 1: return "Demain"
+        case 0: return String(localized: "Aujourd'hui", bundle: .module)
+        case 1: return String(localized: "Demain", bundle: .module)
         default:
             var style = Date.FormatStyle(locale: locale, timeZone: calendar.timeZone)
             style = style.weekday(.abbreviated).day().month(.abbreviated)

@@ -250,7 +250,7 @@ public struct ShareSender: Sendable {
         case .offline: .offline
         case .lost, .status(300..<400), .status(408), .status(429), .status(500...): .server
         case .signedOut, .status(401): .signedOut
-        case .status(413): .problem("Le serveur refuse un fichier : il est trop volumineux.")
+        case .status(413): .problem(String(localized: "Le serveur refuse un fichier : il est trop volumineux.", bundle: .module))
         case .status: .refused
         }
     }

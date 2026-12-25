@@ -239,7 +239,7 @@ struct RoomEditorSheet: View {
                     .frame(minHeight: 44)
                     .accessibilityIdentifier("roomEditCancel")
                 Spacer()
-                Text(room == nil ? "Nouveau salon vocal" : "Modifier le salon")
+                Text(room == nil ? String(localized: "Nouveau salon vocal") : String(localized: "Modifier le salon"))
                     .plimailFont(18, weight: .semibold).foregroundStyle(Color.ink)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
@@ -249,7 +249,7 @@ struct RoomEditorSheet: View {
                     if saving {
                         ProgressView().tint(Color.ink2)
                     } else {
-                        Text(room == nil ? "Créer" : "Enregistrer").plimailFont(15, weight: .semibold)
+                        Text(room == nil ? String(localized: "Créer") : String(localized: "Enregistrer")).plimailFont(15, weight: .semibold)
                     }
                 }
                 .foregroundStyle(canSave ? Color.info : Color.ink3)
@@ -297,7 +297,7 @@ struct RoomEditorSheet: View {
                                 .frame(minHeight: 44)
                                 .accessibilityIdentifier("roomLimit")
                         }
-                        Text(limit == nil ? "La limite doit être un nombre de 2 à 50." : "De 2 à 50. Vide : 50.")
+                        Text(limit == nil ? String(localized: "La limite doit être un nombre de 2 à 50.") : String(localized: "De 2 à 50. Vide : 50."))
                             .plimailFont(13)
                             .foregroundStyle(limit == nil ? Color.warningInk : Color.ink2)
                     }

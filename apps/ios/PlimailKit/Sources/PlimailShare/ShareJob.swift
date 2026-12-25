@@ -101,7 +101,7 @@ public struct ShareJob: Codable, Equatable, Sendable, Identifiable {
 
     /// The title of the post when the conversation is a posts channel, which wants one.
     public var postTitle: String {
-        ShareText.title(title) ?? ShareText.title(text.split(separator: "\n").first.map(String.init)) ?? files.first?.name ?? "Partage"
+        ShareText.title(title) ?? ShareText.title(text.split(separator: "\n").first.map(String.init)) ?? files.first?.name ?? String(localized: "Partage", bundle: .module)
     }
 
     /// Why it cannot go to `destination`, nil when it can. `chatFileBytes`: the server's limit when known.
@@ -134,16 +134,16 @@ public enum ShareProblem: Error, Equatable, Sendable {
 
     public var text: String {
         switch self {
-        case .empty: "Rien à envoyer."
-        case .tooManyFiles(let most): "\(most) fichiers au plus à la fois."
-        case .fileTooLarge(let name, let limit): "« \(name) » est trop volumineux : \(Self.megabytes(limit)) au plus par fichier."
-        case .mailTooLarge(let limit): "Les pièces jointes d'un mail ne peuvent pas dépasser \(Self.megabytes(limit))."
-        case .textTooLong(let limit): "Le texte est trop long : \(limit) caractères au plus."
+        case .empty: String(localized: "Rien à envoyer.", bundle: .module)
+        case .tooManyFiles(let most): String(localized: "\(most) fichiers au plus à la fois.", bundle: .module)
+        case .fileTooLarge(let name, let limit): String(localized: "« \(name) » est trop volumineux : \(Self.megabytes(limit)) au plus par fichier.", bundle: .module)
+        case .mailTooLarge(let limit): String(localized: "Les pièces jointes d'un mail ne peuvent pas dépasser \(Self.megabytes(limit)).", bundle: .module)
+        case .textTooLong(let limit): String(localized: "Le texte est trop long : \(limit) caractères au plus.", bundle: .module)
         }
     }
 
     static func megabytes(_ bytes: Int) -> String {
-        bytes >= 1 << 20 ? "\(bytes >> 20) Mo" : "\(max(1, bytes >> 10)) Ko"
+        bytes >= 1 << 20 ? String(localized: "\(bytes >> 20) Mo", bundle: .module) : String(localized: "\(max(1, bytes >> 10)) Ko", bundle: .module)
     }
 }
 
@@ -174,15 +174,15 @@ public enum ShareFailure: Error, Codable, Equatable, Sendable {
 
     public var text: String {
         switch self {
-        case .offline: "Hors ligne : il partira au retour du réseau."
-        case .server: "Le serveur ne répond pas : nouvel essai bientôt."
-        case .unconfirmed: "Réponse du serveur perdue : vérification avant tout nouvel envoi."
-        case .unsure: "Il est peut-être déjà arrivé : regardez la conversation avant de le renvoyer."
+        case .offline: String(localized: "Hors ligne : il partira au retour du réseau.", bundle: .module)
+        case .server: String(localized: "Le serveur ne répond pas : nouvel essai bientôt.", bundle: .module)
+        case .unconfirmed: String(localized: "Réponse du serveur perdue : vérification avant tout nouvel envoi.", bundle: .module)
+        case .unsure: String(localized: "Il est peut-être déjà arrivé : regardez la conversation avant de le renvoyer.", bundle: .module)
         case .problem(let text): text
-        case .refused: "La conversation n'existe plus ou refuse ce message."
-        case .noChat: "La messagerie n'est pas disponible pour ce compte."
-        case .signedOut: "Reconnectez-vous dans Plimail : il est gardé jusque-là."
-        case .storage: "Le téléphone n'a plus de place."
+        case .refused: String(localized: "La conversation n'existe plus ou refuse ce message.", bundle: .module)
+        case .noChat: String(localized: "La messagerie n'est pas disponible pour ce compte.", bundle: .module)
+        case .signedOut: String(localized: "Reconnectez-vous dans Plimail : il est gardé jusque-là.", bundle: .module)
+        case .storage: String(localized: "Le téléphone n'a plus de place.", bundle: .module)
         }
     }
 }

@@ -492,7 +492,7 @@ struct ChatThreadView: View {
                         Button {
                             Task { await older(proxy) }
                         } label: {
-                            Text(loadingOlder ? "Chargement…" : "Messages précédents")
+                            Text(loadingOlder ? String(localized: "Chargement…") : String(localized: "Messages précédents"))
                                 .plimailFont(13, weight: .medium)
                                 .foregroundStyle(Color.info)
                                 .frame(maxWidth: .infinity, minHeight: 44)

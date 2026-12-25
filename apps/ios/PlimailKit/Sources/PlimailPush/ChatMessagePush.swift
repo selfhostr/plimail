@@ -46,7 +46,7 @@ public struct ChatMessageNotification: Equatable, Sendable {
     public var userInfo: [String: String]
 
     public static let category = NotificationKind.chat.category
-    public static let fallbackBody = "Nouveau message"
+    public static let fallbackBody = String(localized: "Nouveau message", bundle: .module)
     /// The key the notification's `userInfo` carries the conversation under.
     public static let conversationKey = "chatConversationId"
     /// The pushed message, when the push names it: a posts channel opens the post if it is one.

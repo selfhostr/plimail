@@ -287,7 +287,7 @@ struct InboxView: View {
         VStack(alignment: .leading, spacing: 8) {
             if let chosen = selection {
                 HStack(spacing: 0) {
-                    Text(String(localized: "\(chosen.count) sélectionné(s)"))
+                    Text(String(localized: "\(chosen.count) sélectionnés"))
                         .plimailFont(22, weight: .semibold)
                         .foregroundStyle(Color.ink)
                         .lineLimit(1)
@@ -297,7 +297,7 @@ struct InboxView: View {
                     Spacer(minLength: 0)
                     let selectable = Set(ConversationLayout.selectable(displayed).map(\.id))
                     let everything = !selectable.isEmpty && chosen == selectable
-                    Button(everything ? "Tout désélectionner" : "Tout sélectionner") {
+                    Button(everything ? String(localized: "Tout désélectionner") : String(localized: "Tout sélectionner")) {
                         selection = everything ? [] : selectable
                     }
                     .plimailFont(15)
@@ -612,10 +612,10 @@ struct InboxView: View {
             .accessibilityAction(named: Text("Ouvrir")) { open(message) }
             .accessibilityActions {
                 if !context {
-                    Button(message.isRead ? "Marquer non lu" : "Marquer lu") {
+                    Button(message.isRead ? String(localized: "Marquer non lu") : String(localized: "Marquer lu")) {
                         setRead(message.id, !message.isRead, sendToServer: true, offerUndo: true)
                     }
-                    Button(message.isStarred ? "Retirer l'étoile" : "Étoile") { toggleStar(message) }
+                    Button(message.isStarred ? String(localized: "Retirer l'étoile") : String(localized: "Étoile")) { toggleStar(message) }
                     Button("Archiver") { remove(message, .archive) }
                     Button("Corbeille") { remove(message, .trash) }
                     Button("Sélectionner") { selection = [message.id] }
@@ -626,7 +626,7 @@ struct InboxView: View {
                 if selection == nil, !context { Button {
                     setRead(message.id, !message.isRead, sendToServer: true, offerUndo: true)
                 } label: {
-                    Label(message.isRead ? "Marquer non lu" : "Marquer lu", systemImage: message.isRead ? "envelope.badge" : "envelope.open")
+                    Label(message.isRead ? String(localized: "Marquer non lu") : String(localized: "Marquer lu"), systemImage: message.isRead ? "envelope.badge" : "envelope.open")
                 }
                 .tint(Color.info) }
             }
@@ -642,7 +642,7 @@ struct InboxView: View {
                 }
                 .tint(Color.connector)
                 Button { remove(message, inJunk ? .notSpam : .spam) } label: {
-                    Label(inJunk ? "Pas indésirable" : "Indésirable", systemImage: inJunk ? "tray.and.arrow.down" : "xmark.bin")
+                    Label(inJunk ? String(localized: "Pas indésirable") : String(localized: "Indésirable"), systemImage: inJunk ? "tray.and.arrow.down" : "xmark.bin")
                 }
                 .tint(Color.ink3)
                 }

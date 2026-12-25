@@ -12,9 +12,9 @@ public enum NotificationKind: String, CaseIterable, Sendable {
     /// The kind in words, shown as the subtitle. The words are not content: the preview setting does not hide them.
     public var label: String {
         switch self {
-        case .mail: "Mail"
-        case .chat: "Discussion"
-        case .calendar: "Agenda"
+        case .mail: String(localized: "Mail", bundle: .module)
+        case .chat: String(localized: "Discussion", bundle: .module)
+        case .calendar: String(localized: "Agenda", bundle: .module)
         }
     }
 
@@ -50,9 +50,9 @@ public enum NotificationKind: String, CaseIterable, Sendable {
     /// is in these words (not `.hiddenPreviewsShowSubtitle`: a chat's subtitle carries the author's name).
     public var hiddenBody: String {
         switch self {
-        case .mail: "Mail : nouveau message"
-        case .chat: "Discussion : nouveau message"
-        case .calendar: "Agenda : rappel"
+        case .mail: String(localized: "Mail : nouveau message", bundle: .module)
+        case .chat: String(localized: "Discussion : nouveau message", bundle: .module)
+        case .calendar: String(localized: "Agenda : rappel", bundle: .module)
         }
     }
 

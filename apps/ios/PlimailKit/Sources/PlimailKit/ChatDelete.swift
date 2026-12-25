@@ -35,21 +35,21 @@ public enum ChatDeletePrompt: Equatable, Sendable {
 
     public var title: String {
         switch self {
-        case .message: "Supprimer ce message ?"
-        case .post, .postWithReplies: "Supprimer ce post ?"
-        case .reply: "Supprimer cette réponse ?"
+        case .message: String(localized: "Supprimer ce message ?", bundle: .module)
+        case .post, .postWithReplies: String(localized: "Supprimer ce post ?", bundle: .module)
+        case .reply: String(localized: "Supprimer cette réponse ?", bundle: .module)
         }
     }
 
     public var text: String {
         switch self {
-        case .message: "Supprimer ce message pour tout le monde ?"
-        case .post: "Le post sera marqué « supprimé » pour tout le monde. Les réponses des autres restent. Cette action est définitive."
+        case .message: String(localized: "Supprimer ce message pour tout le monde ?", bundle: .module)
+        case .post: String(localized: "Le post sera marqué « supprimé » pour tout le monde. Les réponses des autres restent. Cette action est définitive.", bundle: .module)
         case .postWithReplies(let n):
             n <= 0
-                ? "Le post sera supprimé pour tout le monde. Cette action est définitive."
-                : "Le post et \(n == 1 ? "sa réponse seront supprimés" : "ses \(n) réponses seront supprimés") pour tout le monde. Cette action est définitive."
-        case .reply: "La réponse sera marquée « supprimée » pour tout le monde. Cette action est définitive."
+                ? String(localized: "Le post sera supprimé pour tout le monde. Cette action est définitive.", bundle: .module)
+                : String(localized: "Le post et ses \(n) réponses seront supprimés pour tout le monde. Cette action est définitive.", bundle: .module)
+        case .reply: String(localized: "La réponse sera marquée « supprimée » pour tout le monde. Cette action est définitive.", bundle: .module)
         }
     }
 }

@@ -175,7 +175,7 @@ public struct MailPreferences: Sendable, Hashable {
 
     /// "Aucun", "15 min avant", "1 h avant", "1 jour avant".
     public static func eventReminderLabel(_ minutes: Int) -> String {
-        minutes <= 0 ? "Aucun" : EventReminder.offsetLabel(minutes)
+        minutes <= 0 ? String(localized: "Aucun", bundle: .module) : EventReminder.offsetLabel(minutes)
     }
 
     public init(

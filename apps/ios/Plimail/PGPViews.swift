@@ -31,7 +31,7 @@ struct PGPBanner: View {
                 }
                 if reader.phase == .locked || reader.phase == .failed {
                     Button(action: unlock) {
-                        Text(reader.phase == .failed ? "Réessayer" : "Déverrouiller et lire")
+                        Text(reader.phase == .failed ? String(localized: "Réessayer") : String(localized: "Déverrouiller et lire"))
                             .plimailFont(13, weight: .medium)
                             .foregroundStyle(Color.ink)
                             .padding(.horizontal, 10)

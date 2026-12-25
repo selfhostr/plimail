@@ -159,7 +159,7 @@ struct AccountFormView: View {
             }
             if let failure { Section { ErrorText(message: failure) } }
             Section {
-                Button(isNew ? "Ajouter le compte" : "Enregistrer") { Task { await save() } }
+                Button(isNew ? String(localized: "Ajouter le compte") : String(localized: "Enregistrer")) { Task { await save() } }
                     .disabled(busy || !valid)
                     .accessibilityIdentifier("saveAccount")
             }
@@ -187,7 +187,7 @@ struct AccountFormView: View {
         Section("Gmail") {
             GmailSteps()
             SecureField(
-                isNew ? "Mot de passe d'application" : "Mot de passe d'application (inchangé si vide)", text: $form.password
+                isNew ? String(localized: "Mot de passe d'application") : String(localized: "Mot de passe d'application (inchangé si vide)"), text: $form.password
             )
             .accessibilityIdentifier("appPassword")
         }
@@ -213,7 +213,7 @@ struct AccountFormView: View {
             TextField("Identifiant (par défaut l'adresse)", text: $form.user)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
             if !isGmail {
-                SecureField(isNew ? "Mot de passe" : "Mot de passe (inchangé si vide)", text: $form.password)
+                SecureField(isNew ? String(localized: "Mot de passe") : String(localized: "Mot de passe (inchangé si vide)"), text: $form.password)
                     .accessibilityIdentifier("accountPassword")
             }
             Toggle("Ne pas vérifier le certificat", isOn: $form.skipTLSVerify)

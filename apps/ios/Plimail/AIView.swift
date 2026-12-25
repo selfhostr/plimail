@@ -229,14 +229,14 @@ struct AIView: View {
     private static func days(_ from: String, _ to: String) -> String {
         let day = Date.ISO8601FormatStyle(timeZone: .current).year().month().day()
         guard let first = try? day.parse(from), let last = try? day.parse(to), first <= last else { return from }
-        let style = Date.FormatStyle(date: .omitted, time: .omitted, locale: Locale(identifier: "fr"))
+        let style = Date.FormatStyle(date: .omitted, time: .omitted, locale: .autoupdatingCurrent)
         if first == last { return first.formatted(style.day().month(.abbreviated)) }
-        return (first..<last).formatted(Date.IntervalFormatStyle(locale: Locale(identifier: "fr")).day().month(.abbreviated))
+        return (first..<last).formatted(Date.IntervalFormatStyle(locale: .autoupdatingCurrent).day().month(.abbreviated))
     }
 
     private var foundList: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(talk.found.count == 1 ? "1 mail trouvé" : "\(talk.found.count) mails trouvés")
+            Text(talk.found.count == 1 ? String(localized: "1 mail trouvé") : String(localized: "\(talk.found.count) mails trouvés"))
                 .plimailFont(13, weight: .semibold)
                 .foregroundStyle(Color.ink2)
                 .padding(.bottom, 6)
@@ -344,11 +344,11 @@ struct AIMailSheet: View {
     private var menu: some View {
         List {
             Section {
-                row("Résumer", "text.alignleft", .summarize)
-                row("Rédiger une réponse", "arrowshape.turn.up.left", .reply)
-                row("Traduire", "character.bubble", .translate)
-                row("Extraire les tâches", "checklist", .tasks)
-                row("Ajouter à l'agenda", "calendar.badge.plus", .event)
+                row(String(localized: "Résumer"), "text.alignleft", .summarize)
+                row(String(localized: "Rédiger une réponse"), "arrowshape.turn.up.left", .reply)
+                row(String(localized: "Traduire"), "character.bubble", .translate)
+                row(String(localized: "Extraire les tâches"), "checklist", .tasks)
+                row(String(localized: "Ajouter à l'agenda"), "calendar.badge.plus", .event)
             }
             Section("Poser une question sur ce mail") {
                 HStack {
@@ -522,9 +522,9 @@ struct AIDraftSheet: View {
                     Section { Text("Écrivez d'abord quelques mots : l'assistant travaille sur le texte du message.") }
                 }
                 Section {
-                    row("Corriger", "checkmark.circle", .fix)
-                    row("Reformuler", "arrow.triangle.2.circlepath", .improve)
-                    row("Raccourcir", "arrow.down.right.and.arrow.up.left", .shorten)
+                    row(String(localized: "Corriger"), "checkmark.circle", .fix)
+                    row(String(localized: "Reformuler"), "arrow.triangle.2.circlepath", .improve)
+                    row(String(localized: "Raccourcir"), "arrow.down.right.and.arrow.up.left", .shorten)
                 }
                 if action != nil { answer }
             }

@@ -376,9 +376,9 @@ public struct MissedFiles: Sendable, Hashable {
     /// What is asked before sending.
     public var question: String {
         let count = names.count + unnamed
-        if count > 1 { return "\(count) fichiers n'ont pas pu être joints. Envoyer le message sans eux ?" }
-        if let name = names.first { return "« \(name) » n'a pas pu être joint. Envoyer le message sans ce fichier ?" }
-        return "Un fichier n'a pas pu être joint. Envoyer le message sans lui ?"
+        if count > 1 { return String(localized: "\(count) fichiers n'ont pas pu être joints. Envoyer le message sans eux ?", bundle: .module) }
+        if let name = names.first { return String(localized: "« \(name) » n'a pas pu être joint. Envoyer le message sans ce fichier ?", bundle: .module) }
+        return String(localized: "Un fichier n'a pas pu être joint. Envoyer le message sans lui ?", bundle: .module)
     }
 }
 
@@ -541,15 +541,15 @@ public struct Draft: Sendable, Hashable {
         let date = message.date.map { $0.formatted(date: .long, time: .shortened) } ?? ""
         if forward {
             let header = [
-                "---------- Message transféré ----------",
-                "De : \(sender)",
-                date.isEmpty ? nil : "Date : \(date)",
-                "Objet : \(message.subject ?? "")",
-                "À : \(message.to.map(\.email).joined(separator: ", "))",
+                String(localized: "---------- Message transféré ----------", bundle: .module),
+                String(localized: "De : \(sender)", bundle: .module),
+                date.isEmpty ? nil : String(localized: "Date : \(date)", bundle: .module),
+                String(localized: "Objet : \(message.subject ?? "")", bundle: .module),
+                String(localized: "À : \(message.to.map(\.email).joined(separator: ", "))", bundle: .module),
             ].compactMap { $0 }
             return header
         }
-        return [date.isEmpty ? "\(sender) a écrit :" : "Le \(date), \(sender) a écrit :"]
+        return [date.isEmpty ? String(localized: "\(sender) a écrit :", bundle: .module) : String(localized: "Le \(date), \(sender) a écrit :", bundle: .module)]
     }
 
     /// The HTML of the quote, as the web builds it: the header, then the sanitized original (a reply puts it in a

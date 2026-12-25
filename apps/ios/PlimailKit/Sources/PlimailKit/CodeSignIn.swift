@@ -76,38 +76,38 @@ public struct CodeSignInFailure: Sendable, Hashable {
     /// One sentence for the person.
     public var text: String {
         switch reason {
-        case .locked: "L'écran est verrouillé. Déverrouillez-le, puis réessayez."
-        case .expired: "Ce code n'est plus valable. Demandez-en un nouveau."
-        case .denied: "L'accès a été refusé chez Microsoft."
-        case .provider: "Microsoft ne répond pas. Réessayez dans un instant."
-        case .exchange: "Microsoft a refusé de finaliser la connexion. Recommencez."
-        case .identity: "L'identité renvoyée par Microsoft n'a pas pu être vérifiée."
+        case .locked: String(localized: "L'écran est verrouillé. Déverrouillez-le, puis réessayez.", bundle: .module)
+        case .expired: String(localized: "Ce code n'est plus valable. Demandez-en un nouveau.", bundle: .module)
+        case .denied: String(localized: "L'accès a été refusé chez Microsoft.", bundle: .module)
+        case .provider: String(localized: "Microsoft ne répond pas. Réessayez dans un instant.", bundle: .module)
+        case .exchange: String(localized: "Microsoft a refusé de finaliser la connexion. Recommencez.", bundle: .module)
+        case .identity: String(localized: "L'identité renvoyée par Microsoft n'a pas pu être vérifiée.", bundle: .module)
         case .noRefreshToken:
-            "Microsoft n'a pas donné d'accès durable. Retirez Plimail des applications autorisées de votre compte, puis recommencez."
-        case .scope: "L'accès au courrier n'a pas été accordé chez Microsoft. Recommencez et acceptez-le."
-        case .accountNotFound: "Ce compte n'existe plus ou n'est pas connecté par Microsoft."
+            String(localized: "Microsoft n'a pas donné d'accès durable. Retirez Plimail des applications autorisées de votre compte, puis recommencez.", bundle: .module)
+        case .scope: String(localized: "L'accès au courrier n'a pas été accordé chez Microsoft. Recommencez et acceptez-le.", bundle: .module)
+        case .accountNotFound: String(localized: "Ce compte n'existe plus ou n'est pas connecté par Microsoft.", bundle: .module)
         case .wrongAccount:
             if let signedInAs, let expected {
-                "Vous vous êtes connecté avec \(signedInAs), pas avec \(expected). Recommencez avec le bon compte."
+                String(localized: "Vous vous êtes connecté avec \(signedInAs), pas avec \(expected). Recommencez avec le bon compte.", bundle: .module)
             } else {
-                "Vous vous êtes connecté avec un autre compte. Recommencez avec le bon."
+                String(localized: "Vous vous êtes connecté avec un autre compte. Recommencez avec le bon.", bundle: .module)
             }
-        case .exists: "Ce compte est déjà dans Plimail avec un mot de passe. Supprimez-le d'abord, puis ajoutez-le à nouveau."
-        case .limit: "Trop de comptes ou trop de tentatives. Réessayez plus tard."
-        case .failed: "La connexion n'a pas abouti. Réessayez dans un instant."
-        case .notConfigured: "Ce serveur n'offre pas cette connexion. Demandez à son administrateur."
-        case .network: "Le serveur ne répond pas. Vérifiez la connexion, puis réessayez."
-        case .page: "Le serveur a donné une page qui n'est pas celle de Microsoft : rien n'a été ouvert. Prévenez son administrateur."
-        case .signedOut: "Votre session a expiré. Reconnectez-vous à Plimail, puis réessayez."
+        case .exists: String(localized: "Ce compte est déjà dans Plimail avec un mot de passe. Supprimez-le d'abord, puis ajoutez-le à nouveau.", bundle: .module)
+        case .limit: String(localized: "Trop de comptes ou trop de tentatives. Réessayez plus tard.", bundle: .module)
+        case .failed: String(localized: "La connexion n'a pas abouti. Réessayez dans un instant.", bundle: .module)
+        case .notConfigured: String(localized: "Ce serveur n'offre pas cette connexion. Demandez à son administrateur.", bundle: .module)
+        case .network: String(localized: "Le serveur ne répond pas. Vérifiez la connexion, puis réessayez.", bundle: .module)
+        case .page: String(localized: "Le serveur a donné une page qui n'est pas celle de Microsoft : rien n'a été ouvert. Prévenez son administrateur.", bundle: .module)
+        case .signedOut: String(localized: "Votre session a expiré. Reconnectez-vous à Plimail, puis réessayez.", bundle: .module)
         }
     }
 
     /// The one button under it: every one of them starts again.
     public var button: String {
         switch reason {
-        case .expired: "Nouveau code"
-        case .network: "Réessayer"
-        default: "Recommencer"
+        case .expired: String(localized: "Nouveau code", bundle: .module)
+        case .network: String(localized: "Réessayer", bundle: .module)
+        default: String(localized: "Recommencer", bundle: .module)
         }
     }
 }

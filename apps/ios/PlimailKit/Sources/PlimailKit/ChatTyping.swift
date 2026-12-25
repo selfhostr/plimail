@@ -42,9 +42,9 @@ public enum ChatTyping {
     public static func sentence(_ names: [String]) -> String? {
         switch names.count {
         case 0: nil
-        case 1: "\(names[0]) est en train d’écrire"
-        case 2: "\(names[0]) et \(names[1]) sont en train d’écrire"
-        default: "Plusieurs personnes sont en train d’écrire"
+        case 1: String(localized: "\(names[0]) est en train d’écrire", bundle: .module)
+        case 2: String(localized: "\(names[0]) et \(names[1]) sont en train d’écrire", bundle: .module)
+        default: String(localized: "Plusieurs personnes sont en train d’écrire", bundle: .module)
         }
     }
 }

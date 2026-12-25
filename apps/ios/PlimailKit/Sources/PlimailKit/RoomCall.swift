@@ -54,8 +54,8 @@ public enum VoiceMark: Equatable, Sendable {
     public var spoken: String? {
         switch self {
         case .none: nil
-        case .muted: "Micro coupé"
-        case .deafened: "Son coupé"
+        case .muted: String(localized: "Micro coupé", bundle: .module)
+        case .deafened: String(localized: "Son coupé", bundle: .module)
         }
     }
 }
@@ -110,18 +110,18 @@ public enum CallEndReason: Equatable, Sendable {
     /// What the app tells the user.
     public var text: String {
         switch self {
-        case .signedOut: "Votre session est terminée."
-        case .removed: "Un responsable vous a retiré du salon."
-        case .roomDeleted: "Le salon a été supprimé."
-        case .otherDevice: "Vous êtes entré dans un salon depuis un autre appareil."
-        case .connectionLost: "La connexion a été perdue."
-        case .full: "Le salon est plein."
-        case .forbidden: "Ce salon est réservé à ses membres."
-        case .notFound: "Ce salon n'existe plus."
-        case .unavailable: "Les salons vocaux ne sont pas disponibles."
-        case .unreachable: "Le serveur audio ne répond pas. Réessayez dans un instant."
-        case .rateLimited: "Trop de tentatives. Réessayez dans un instant."
-        case .failed: "Impossible de rejoindre le salon."
+        case .signedOut: String(localized: "Votre session est terminée.", bundle: .module)
+        case .removed: String(localized: "Un responsable vous a retiré du salon.", bundle: .module)
+        case .roomDeleted: String(localized: "Le salon a été supprimé.", bundle: .module)
+        case .otherDevice: String(localized: "Vous êtes entré dans un salon depuis un autre appareil.", bundle: .module)
+        case .connectionLost: String(localized: "La connexion a été perdue.", bundle: .module)
+        case .full: String(localized: "Le salon est plein.", bundle: .module)
+        case .forbidden: String(localized: "Ce salon est réservé à ses membres.", bundle: .module)
+        case .notFound: String(localized: "Ce salon n'existe plus.", bundle: .module)
+        case .unavailable: String(localized: "Les salons vocaux ne sont pas disponibles.", bundle: .module)
+        case .unreachable: String(localized: "Le serveur audio ne répond pas. Réessayez dans un instant.", bundle: .module)
+        case .rateLimited: String(localized: "Trop de tentatives. Réessayez dans un instant.", bundle: .module)
+        case .failed: String(localized: "Impossible de rejoindre le salon.", bundle: .module)
         }
     }
 
@@ -173,16 +173,16 @@ public enum CallNotice: Equatable, Sendable {
     public var text: String {
         switch self {
         case .micDenied:
-            "Micro refusé : vous écoutez seulement. Autorisez-le dans les Réglages de l'iPhone, puis réactivez-le."
-        case .micFailed: "Le micro ne démarre pas."
-        case .interrupted: "L'audio a été interrompu. Il reprend dès que possible."
-        case .cameraDenied: "Caméra refusée : autorisez-la dans les réglages, puis réactivez-la."
-        case .cameraNotFound: "Aucune caméra trouvée."
-        case .cameraUnavailable: "Ce serveur ne permet pas encore la caméra dans les salons."
-        case .cameraFailed: "La caméra ne démarre pas."
-        case .screenShareFailed: "Le partage d'écran ne démarre pas."
-        case .screenShareStopped: "Le partage d'écran s'est arrêté pendant la reconnexion. Relancez-le si besoin."
-        case .stuck: "L'appel semble bloqué : rien ne passe. Rejoignez le salon pour le relancer."
+            String(localized: "Micro refusé : vous écoutez seulement. Autorisez-le dans les Réglages de l'iPhone, puis réactivez-le.", bundle: .module)
+        case .micFailed: String(localized: "Le micro ne démarre pas.", bundle: .module)
+        case .interrupted: String(localized: "L'audio a été interrompu. Il reprend dès que possible.", bundle: .module)
+        case .cameraDenied: String(localized: "Caméra refusée : autorisez-la dans les réglages, puis réactivez-la.", bundle: .module)
+        case .cameraNotFound: String(localized: "Aucune caméra trouvée.", bundle: .module)
+        case .cameraUnavailable: String(localized: "Ce serveur ne permet pas encore la caméra dans les salons.", bundle: .module)
+        case .cameraFailed: String(localized: "La caméra ne démarre pas.", bundle: .module)
+        case .screenShareFailed: String(localized: "Le partage d'écran ne démarre pas.", bundle: .module)
+        case .screenShareStopped: String(localized: "Le partage d'écran s'est arrêté pendant la reconnexion. Relancez-le si besoin.", bundle: .module)
+        case .stuck: String(localized: "L'appel semble bloqué : rien ne passe. Rejoignez le salon pour le relancer.", bundle: .module)
         }
     }
 }

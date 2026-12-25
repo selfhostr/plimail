@@ -95,8 +95,8 @@ public enum VoiceNote {
     public static func spoken(_ ms: Int) -> String {
         let total = max(0, Int((Double(ms) / 1000).rounded()))
         let (m, s) = (total / 60, total % 60)
-        let minutes = m == 0 ? "" : (m == 1 ? "1 minute" : "\(m) minutes")
-        let seconds = s == 0 && m > 0 ? "" : (s <= 1 ? "\(s) seconde" : "\(s) secondes")
+        let minutes = m == 0 ? "" : (m == 1 ? String(localized: "1 minute", bundle: .module) : String(localized: "\(m) minutes", bundle: .module))
+        let seconds = s == 0 && m > 0 ? "" : (s <= 1 ? String(localized: "\(s) seconde", bundle: .module) : String(localized: "\(s) secondes", bundle: .module))
         return [minutes, seconds].filter { !$0.isEmpty }.joined(separator: " ")
     }
 

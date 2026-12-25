@@ -230,7 +230,7 @@ final class ConversationUITests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 30))
         row.press(forDuration: 1.2)
         XCTAssertTrue(app.buttons["selectionArchive"].waitForExistence(timeout: 5))
-        XCTAssertEqual(app.staticTexts["listTitle"].label, "1 sélectionné(s)")
+        XCTAssertEqual(app.staticTexts["listTitle"].label, "1 sélectionné")
         app.buttons["selectionArchive"].tap()
         XCTAssertTrue(
             waitForServer { inbox, _ in !inbox.contains(self.second) && inbox.contains(self.first) && inbox.contains(self.third) },
@@ -247,7 +247,7 @@ final class ConversationUITests: XCTestCase {
         element(app, containing: "Les billets sont pris").press(forDuration: 1.2)
         XCTAssertTrue(app.buttons["selectionArchive"].waitForExistence(timeout: 5))
         app.staticTexts["conversationSubject"].firstMatch.tap()
-        XCTAssertEqual(app.staticTexts["listTitle"].label, "8 sélectionné(s)", "the eight of the folder, hidden ones included")
+        XCTAssertEqual(app.staticTexts["listTitle"].label, "8 sélectionnés", "the eight of the folder, hidden ones included")
         app.buttons["selectionArchive"].tap()
         XCTAssertTrue(
             waitForServer { inbox, sent in

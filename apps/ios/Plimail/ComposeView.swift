@@ -248,7 +248,7 @@ struct ComposeView: View {
             VStack(spacing: 1) {
                 EditorTitle(text: draft.inReplyTo == nil ? String(localized: "Nouveau message") : String(localized: "Réponse"))
                 if saving || (saved != nil && savedContent == content) {
-                    Text(saving ? "Enregistrement…" : "Brouillon enregistré")
+                    Text(saving ? String(localized: "Enregistrement…") : String(localized: "Brouillon enregistré"))
                         .plimailFont(12)
                         .foregroundStyle(Color.ink3)
                         .accessibilityIdentifier("draftStatus")
@@ -1155,7 +1155,7 @@ private struct SignatureImageView: View {
                     .resizable()
                     .scaledToFit()
                     .frame(maxWidth: maxWidth(image), maxHeight: height.map { CGFloat($0) }, alignment: .leading)
-                    .accessibilityLabel(alt.isEmpty ? "Image" : alt)
+                    .accessibilityLabel(alt.isEmpty ? String(localized: "Image") : alt)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

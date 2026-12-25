@@ -390,7 +390,7 @@ struct VoiceNoteView: View {
                 } label: {
                     HStack(spacing: 6) {
                         if summarizing { ProgressView().controlSize(.small) } else { Image(systemName: "sparkles") }
-                        Text(summarizing ? "Résumé en cours…" : "Résumer")
+                        Text(summarizing ? String(localized: "Résumé en cours…") : String(localized: "Résumer"))
                     }
                     .plimailFont(13, weight: .medium).foregroundStyle(Color.ink)
                     .padding(.horizontal, 12).frame(minHeight: 36)
@@ -449,7 +449,7 @@ private struct FoldedText: View {
                 }
             if open || full > shown + 1 {
                 Button { withAnimation(.easeInOut(duration: 0.15)) { open.toggle() } } label: {
-                    Text(open ? "Réduire" : "Afficher tout").plimailFont(13, weight: .medium).foregroundStyle(Color.info)
+                    Text(open ? String(localized: "Réduire") : String(localized: "Afficher tout")).plimailFont(13, weight: .medium).foregroundStyle(Color.info)
                         .frame(minHeight: 44, alignment: .leading).contentShape(Rectangle())
                 }
                 .accessibilityIdentifier("voiceShowAll")

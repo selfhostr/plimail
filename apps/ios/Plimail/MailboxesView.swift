@@ -95,7 +95,7 @@ struct MailboxesSheet: View {
         ) {
             TextField("Nom", text: $nameText)
                 .textInputAutocapitalization(.sentences)
-            Button(naming?.rename == nil ? "Créer" : "Renommer") { Task { await submitName() } }
+            Button(naming?.rename == nil ? String(localized: "Créer") : String(localized: "Renommer")) { Task { await submitName() } }
             Button("Annuler", role: .cancel) {}
         } message: {
             if naming?.rename == nil { Text("Pour créer plusieurs niveaux d'un coup, séparez-les par une barre oblique : Projets/2027.") }

@@ -131,16 +131,16 @@ public struct AiFailure: Error, Sendable, Equatable {
     /// The sentence to show.
     public var text: String {
         switch code {
-        case "ai_disabled": return "L'assistant est désactivé."
-        case "ai_not_configured": return "L'assistant n'est pas configuré. Terminez sa configuration dans les réglages."
+        case "ai_disabled": return String(localized: "L'assistant est désactivé.", bundle: .module)
+        case "ai_not_configured": return String(localized: "L'assistant n'est pas configuré. Terminez sa configuration dans les réglages.", bundle: .module)
         case "ai_quota":
             if let retryAfter {
-                return "Le quota de l'assistant est atteint. Réessayez dans \(Self.countdown(retryAfter))."
+                return String(localized: "Le quota de l'assistant est atteint. Réessayez dans \(Self.countdown(retryAfter)).", bundle: .module)
             }
-            return "Le quota de l'assistant est atteint."
-        case "ai_unreachable": return "Le fournisseur de l'IA ne répond pas."
-        case "ai_provider_error": return "Le fournisseur de l'IA a refusé la demande (clé ou modèle à vérifier)."
-        default: return message ?? "L'assistant n'a pas pu répondre."
+            return String(localized: "Le quota de l'assistant est atteint.", bundle: .module)
+        case "ai_unreachable": return String(localized: "Le fournisseur de l'IA ne répond pas.", bundle: .module)
+        case "ai_provider_error": return String(localized: "Le fournisseur de l'IA a refusé la demande (clé ou modèle à vérifier).", bundle: .module)
+        default: return message ?? String(localized: "L'assistant n'a pas pu répondre.", bundle: .module)
         }
     }
 }

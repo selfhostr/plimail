@@ -75,7 +75,7 @@ public struct CalendarReminderNotification: Equatable, Sendable {
     /// "Agenda": the kind in words, as the pushed and the phone's own reminders both show it.
     public static let kindWords = NotificationKind.calendar.subtitle()
     public static let untitled = "Rendez-vous"
-    public static let allDay = "Toute la journée"
+    public static let allDay = String(localized: "Toute la journée", bundle: .module)
 
     /// Title: the summary, else "Rendez-vous". Body: the local start time and the place ("14:00 · Salle 4"), or
     /// "Toute la journée". `time` formats the start (the app's clock choice); the phone's own by default.

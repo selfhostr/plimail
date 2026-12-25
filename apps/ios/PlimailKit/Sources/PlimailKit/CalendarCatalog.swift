@@ -62,8 +62,8 @@ public struct CalendarGroup: Sendable, Hashable, Identifiable {
 }
 
 public enum CalendarCatalog {
-    public static let subscriptionsTitle = "Abonnements"
-    public static let sharedTitle = "Partagés avec moi"
+    public static let subscriptionsTitle = String(localized: "Abonnements", bundle: .module)
+    public static let sharedTitle = String(localized: "Partagés avec moi", bundle: .module)
 
     private struct WireCalendar: Decodable {
         struct Subscription: Decodable {}

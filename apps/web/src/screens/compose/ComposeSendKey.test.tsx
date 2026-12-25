@@ -164,6 +164,7 @@ describe('the key of a send', () => {
     await press(back);
     await waitFor(() => expect(seen).toHaveLength(2));
     expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(seen[0]?.key).toMatch(/^[0-9a-f-]{36}$/);
     expect(seen[1]?.key).toBe(seen[0]?.key);
   });
 
@@ -185,6 +186,7 @@ describe('the key of a send', () => {
     await press(back);
     await waitFor(() => expect(seen).toHaveLength(2));
     expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(seen[0]?.key).toMatch(/^[0-9a-f-]{36}$/);
     expect(seen[1]?.key).toBe(seen[0]?.key);
   });
 

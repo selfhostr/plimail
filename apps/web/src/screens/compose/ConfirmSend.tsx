@@ -48,7 +48,7 @@ export function ConfirmSend(props: {
  * `again`: the server said the message may have gone and it is unchanged. `scheduled`: the server knows the key under
  * another content, an earlier version is already scheduled. The text stays as it is until the person decides.
  */
-export type AskKind = 'changed' | 'again' | 'scheduled';
+export type AskKind = 'changed' | 'again' | 'scheduled' | 'time';
 
 export function ConfirmChanged(props: {
   kind: AskKind | null;
@@ -64,17 +64,21 @@ export function ConfirmChanged(props: {
       ? tc.againTitle
       : kind === 'scheduled'
         ? tc.alreadyScheduledTitle
-        : schedule
-          ? tc.changedScheduleTitle
-          : tc.changedSendTitle;
+        : kind === 'time'
+          ? tc.changedTimeTitle
+          : schedule
+            ? tc.changedScheduleTitle
+            : tc.changedSendTitle;
   const text =
     kind === 'again'
       ? tc.againText
       : kind === 'scheduled'
         ? tc.alreadyScheduledText
-        : schedule
-          ? tc.changedScheduleText
-          : tc.changedSendText;
+        : kind === 'time'
+          ? tc.changedTimeText
+          : schedule
+            ? tc.changedScheduleText
+            : tc.changedSendText;
   return (
     <ModalOverlay
       isOpen={kind !== null}

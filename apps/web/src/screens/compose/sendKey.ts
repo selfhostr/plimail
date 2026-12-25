@@ -77,6 +77,58 @@ export function sendFingerprint(d: ComposeDraft, extra = ''): string {
   return `${extra}|${hash(JSON.stringify(norm))}`;
 }
 
+/** The words of an HTML text alone: what stays of it when a server cleans the markup and an editor writes it again. */
+function wordsOf(html: unknown): string {
+  if (typeof html !== 'string') return '';
+  return html
+    .replace(/<img\b[^>]*>/gi, ' [picture] ')
+    .replace(/<(?:br|\/p|\/div|\/li|\/blockquote|\/h[1-6])\b[^>]*>/gi, ' ')
+    .replace(/<[^>]*>/g, '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;|&#0*34;/gi, '"')
+    .replace(/&#0*39;|&apos;/gi, "'")
+    .replace(/&amp;/gi, '&')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * The message by its words, who it is for and its files, never by its markup. A draft the server kept comes back
+ * with its HTML cleaned by the server (`<br>` written `<br />`, styles and link attributes rewritten), so it is
+ * compared by this when its mark came with such a draft: the same words are the same message, and a real change of
+ * words is still told.
+ */
+export function looseFingerprint(d: ComposeDraft, extra = ''): string {
+  const input = sendInput(d) as Record<string, unknown>;
+  const files = d.attachments.map((a) => [
+    a.filename,
+    a.contentType,
+    a.size,
+    a.content ? hash(a.content) : '',
+  ]);
+  const norm = {
+    accountId: input.accountId,
+    aliasId: input.aliasId,
+    to: addressesOf(input.to as string[]),
+    cc: addressesOf(input.cc as string[] | undefined),
+    bcc: addressesOf(input.bcc as string[] | undefined),
+    subject: typeof input.subject === 'string' ? input.subject.trim() : input.subject,
+    words: wordsOf(input.body),
+    quote: wordsOf(input.quotedBodyHtml) || wordsOf(input.quotedBody),
+    priority: input.priority,
+    readReceipt: input.readReceipt,
+    encrypt: !!d.encrypt,
+    files,
+  };
+  return `${extra}|${hash(JSON.stringify(norm))}`;
+}
+
+/** What a fingerprint says of the time or the mode, before its `|`. */
+export const extraOf = (fp: string): string => fp.slice(0, fp.lastIndexOf('|'));
+export const contentOf = (fp: string): string => fp.slice(fp.lastIndexOf('|') + 1);
+
 export function recall(owner: string, localId: string, now = Date.now()): Pending | null {
   const p = owner ? (readLocal(owner, localId)?.send ?? null) : (loose.get(localId) ?? null);
   if (p && (typeof p.key !== 'string' || typeof p.fp !== 'string' || now - p.at > KEEP_MS)) {
@@ -91,7 +143,7 @@ export function remember(
   owner: string,
   localId: string,
   draft: ComposeDraft,
-  p: { key: string; fp: string; maybe?: true },
+  p: { key: string; fp: string; lf?: string; maybe?: true; when?: string },
   now = Date.now(),
 ) {
   const mark = { ...p, at: now };

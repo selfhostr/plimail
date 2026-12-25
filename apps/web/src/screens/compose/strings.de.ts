@@ -55,6 +55,9 @@ export const tc: Shape<typeof fr> = {
   changedScheduleTitle: 'Diese Version auch planen?',
   changedScheduleText:
     'Der Server hat die Planung der vorherigen Version nicht bestätigt: Sie ist möglicherweise schon geplant. Sie haben die Nachricht seitdem geändert. Möchten Sie auch diese Version planen?',
+  changedTimeTitle: 'Auch für diese Zeit planen?',
+  changedTimeText:
+    'Der Server hat die vorherige Planung nicht bestätigt: Sie ist möglicherweise schon geplant, für eine andere Zeit. Sie haben eine andere Zeit gewählt. Möchten Sie die Nachricht auch für diese Zeit planen?',
   templates: 'Vorlagen',
   noTemplates: 'Keine Vorlagen. Erstellen Sie welche unter Einstellungen, Mail.',
   options: 'Nachrichtenoptionen',

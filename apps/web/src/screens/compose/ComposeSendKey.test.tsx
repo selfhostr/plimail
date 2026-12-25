@@ -568,4 +568,144 @@ describe('the key of a send', () => {
     expect(within(dialog).queryByRole('button', { name: 'Programmer' })).toBeNull();
     expect(keys).toHaveLength(1);
   });
+
+  it('a scheduled send answered with a row cancelled meanwhile is not a success: the text stays, the next try has a new key', async () => {
+    const keys: string[] = [];
+    server.use(
+      http.post(`*${route('mailSend.createScheduled').path}`, async ({ request }) => {
+        const body = (await request.json()) as { clientKey: string; sendAt: string };
+        keys.push(body.clientKey);
+        const status = keys.length === 1 ? 'cancelled' : 'scheduled';
+        return HttpResponse.json({ id: crypto.randomUUID(), sendAt: body.sendAt, status }, { status: 200 });
+      }),
+    );
+    const { pane } = await openFilled();
+    await sendLater(pane, 'Demain matin, 8:00');
+    expect((await within(pane).findByRole('alert')).textContent).toMatch(/annulée ou a échoué/);
+    expect(screen.getByRole('region', { name: 'Nouveau message' })).toBeTruthy();
+    expect((screen.getByRole('textbox', { name: 'Objet' }) as HTMLInputElement).value).toBe('Point');
+    expect(useCompose.getState().toast).toBeNull();
+    await sendLater(pane, 'Demain matin, 8:00');
+    await waitFor(() => expect(keys).toHaveLength(2));
+    expect(keys[1]).not.toBe(keys[0]);
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Nouveau message' })).toBeNull());
+  });
+
+  it('a scheduled send answered with a row already sent says so', async () => {
+    server.use(
+      http.post(`*${route('mailSend.createScheduled').path}`, async ({ request }) => {
+        const body = (await request.json()) as { sendAt: string };
+        return HttpResponse.json({ id: crypto.randomUUID(), sendAt: body.sendAt, status: 'sent' });
+      }),
+    );
+    const { pane } = await openFilled();
+    await sendLater(pane, 'Demain matin, 8:00');
+    await waitFor(() =>
+      expect(useCompose.getState().toast?.text).toBe('Le message est déjà en cours d’envoi ou parti.'),
+    );
+  });
+
+  it('« Dans 1 heure » made again after a lost answer, a minute later, goes under the same key and hour, with no question', async () => {
+    const seen: { key: string; sendAt: string }[] = [];
+    server.use(
+      http.post(`*${route('mailSend.createScheduled').path}`, async ({ request }) => {
+        const body = (await request.json()) as { clientKey: string; sendAt: string };
+        seen.push({ key: body.clientKey, sendAt: body.sendAt });
+        if (seen.length === 1) return HttpResponse.error();
+        return HttpResponse.json(
+          { id: crypto.randomUUID(), sendAt: body.sendAt, status: 'scheduled' },
+          { status: 201 },
+        );
+      }),
+    );
+    const { pane } = await openFilled();
+    await sendLater(pane, 'Dans 1 heure');
+    await within(pane).findByRole('alert');
+    vi.setSystemTime(new Date(2026, 10, 30, 9, 1));
+    await sendLater(pane, 'Dans 1 heure');
+    await waitFor(() => expect(seen).toHaveLength(2));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(seen[1]).toEqual(seen[0]);
+  });
+
+  it('another time chosen after a lost answer is asked about in words of the time, not of a change', async () => {
+    const keys: string[] = [];
+    server.use(
+      http.post(`*${route('mailSend.createScheduled').path}`, async ({ request }) => {
+        keys.push(((await request.json()) as { clientKey: string }).clientKey);
+        return HttpResponse.error();
+      }),
+    );
+    const { pane } = await openFilled();
+    await sendLater(pane, 'Dans 1 heure');
+    await within(pane).findByRole('alert');
+    await sendLater(pane, 'Demain matin, 8:00');
+    const dialog = await screen.findByRole('alertdialog');
+    expect(within(dialog).getByText('Programmer aussi pour cette heure ?')).toBeTruthy();
+    expect(dialog.textContent).not.toMatch(/modifié le message/);
+    expect(keys).toHaveLength(1);
+  });
+
+  describe('a doubtful draft opened again from Drafts', () => {
+    async function closedWithDoubt() {
+      const seen = sendsAs('lost', 'ok');
+      const { pane } = await openFilled();
+      await userEvent.type(within(pane).getByRole('textbox', { name: 'Corps du message' }), 'Bonjour');
+      await press(pane);
+      await within(pane).findByRole('alert');
+      await userEvent.click(within(pane).getByRole('button', { name: /^Fermer/ }));
+      await waitFor(() => expect(screen.queryByRole('region', { name: 'Nouveau message' })).toBeNull());
+      const parked = Object.keys(localStorage).find((k) => k.includes('.sent.'));
+      expect(parked).toBeTruthy();
+      const [accountId, folder, uid] = decodeURIComponent((parked ?? '').split('.sent.')[1] ?? '').split('/');
+      return { seen, pointer: { uid: Number(uid), folder, accountId } };
+    }
+    const reopened = (pointer: unknown, html: string, text: string) => ({
+      from: `account:${fx.accounts[1]?.id}`,
+      to: [{ email: 'mathieu@selfhostr.test', name: null }],
+      cc: [],
+      bcc: [],
+      subject: 'Point',
+      html,
+      text,
+      attachments: [],
+      reply: null,
+      pointer,
+      signature: 'auto',
+      priority: 'normal',
+      readReceipt: false,
+    });
+
+    it('sent unchanged goes under the same key although the server wrote its HTML otherwise', async () => {
+      const { seen, pointer } = await closedWithDoubt();
+      // What the server's cleaning gives back: the same words, other markup.
+      act(() =>
+        useCompose
+          .getState()
+          .reopen(reopened(pointer, '<p><strong>Bon</strong>jour<br /></p>', 'Bonjour') as never),
+      );
+      await findFromPicker(document.body, 5000);
+      const back = screen.getByRole('region', { name: 'Nouveau message' });
+      await within(back).findByRole('button', { name: /^Envoyer/ });
+      await press(back);
+      await waitFor(() => expect(seen).toHaveLength(2));
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+      expect(seen[1]?.key).toBe(seen[0]?.key);
+    });
+
+    it('still asks when the words changed', async () => {
+      const { seen, pointer } = await closedWithDoubt();
+      act(() =>
+        useCompose
+          .getState()
+          .reopen(reopened(pointer, '<p>Bonjour tout le monde</p>', 'Bonjour tout le monde') as never),
+      );
+      await findFromPicker(document.body, 5000);
+      const back = screen.getByRole('region', { name: 'Nouveau message' });
+      await within(back).findByRole('button', { name: /^Envoyer/ });
+      await press(back);
+      expect(await screen.findByText('Envoyer cette version aussi ?')).toBeTruthy();
+      expect(seen).toHaveLength(1);
+    });
+  });
 });

@@ -79,5 +79,8 @@ enum OfflineKeep {
         else { return }
         let cache = MailCache(root: MailCache.root, serverURL: session.serverURL, userId: session.user.id)
         await run(client: client, cache: cache, background: true, store: nil)
+        // Without waiting for the app to be opened: a dead registration is what keeps the user from opening it.
+        guard !Task.isCancelled else { return }
+        await PushCenter.shared.renewIfDue(client: client)
     }
 }

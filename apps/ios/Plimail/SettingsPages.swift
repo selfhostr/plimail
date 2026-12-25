@@ -255,6 +255,7 @@ struct NotificationsView: View {
     @State private var loaded = false
     @State private var failure: String?
     @State private var preview = PushCenter.shared.preview
+    @State private var reactivating = false
     /// Where each account notifies, the computer and the phone apart (`notifications`; on an older server only on or off,
     /// `notifications_muted`, shared with the web).
     @State private var places: [String: AccountNotification] = [:]
@@ -282,6 +283,7 @@ struct NotificationsView: View {
                 Task { await PushCenter.shared.setPreview(choice) }
             }
             Footnote(text: Self.explanation(preview))
+            if let problem = PushCenter.shared.problem { pushProblem(problem) }
             if !store.accounts.isEmpty {
                 Text("Par compte")
                     .plimailFont(13, weight: .medium)
@@ -375,6 +377,27 @@ struct NotificationsView: View {
         let system = String(
             localized: "Pour les masquer quand l'iPhone est verrouillé : Réglages de l'iPhone › Notifications › Afficher les aperçus.")
         return "\(shown) \(system)"
+    }
+
+    /// This phone gets nothing: why, and the way back.
+    private func pushProblem(_ problem: PushMemory.Problem) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(problem.text.text)
+                .plimailFont(14)
+                .foregroundStyle(Color.warningInk)
+                .accessibilityIdentifier("pushProblem")
+            Button(PushMemory.Problem.reactivate.text) { Task { await reactivate() } }
+                .buttonStyle(SecondaryButtonStyle())
+                .disabled(reactivating)
+                .accessibilityIdentifier("pushReactivate")
+        }
+        .padding(.horizontal, 4)
+    }
+
+    private func reactivate() async {
+        reactivating = true
+        defer { reactivating = false }
+        failure = await PushCenter.shared.register(client: store.client) ? nil : PushMemory.Problem.notReactivated.text
     }
 
     private func timeRow(_ title: String, _ keyPath: WritableKeyPath<QuietHours, String>) -> some View {

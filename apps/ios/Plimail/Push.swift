@@ -79,7 +79,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 }
 
 /// Registers this phone for push once signed in (specs/api/push.md): the instance's `push.config`, the
-/// permission, the APNs token, the relay, then `push.registerDevice` with this install's keys. Nothing happens
+/// permission, the APNs token, the relay, then `push.registerDevice` with this install's keys; then keeps it alive (PushKeeper). Nothing happens
 /// on a server without a relay, nor without the `aps-environment` entitlement (`PLIMAIL_PUSH = YES` in
 /// Local.xcconfig, a paid Apple account): iOS then refuses the token. The keys go to the App Group's Keychain,
 /// where the Notification Service Extension reads them to decrypt each push.
@@ -94,6 +94,8 @@ final class PushCenter {
     private static let relayKey = "pushRelay"
     private static let registeredKey = "pushRegisteredAt"
     private static let triedKey = "pushTriedAt"
+    /// What the phone knows of its registration (`PushMemory`); the four above are those of the versions before 0.1.37.
+    private static let memoryKey = "pushMemory"
     @ObservationIgnored private var waiting: CheckedContinuation<Data?, Never>?
     private let defaults = UserDefaults.standard
     /// The signed-in client, for "Marquer comme lu" while the app runs.
@@ -103,8 +105,14 @@ final class PushCenter {
     /// The last known parts of the icon's number.
     @ObservationIgnored private var lastMail: Int?
     @ObservationIgnored private var lastChat: Int?
+    /// Why this phone gets nothing, for Réglages › Notifications.
+    private(set) var problem: PushMemory.Problem? = PushCenter.loadMemory().problem
+    /// One look, or one registration, at a time.
+    @ObservationIgnored private var keeping = false
+    /// Moves at each sign-out: a registration under way then keeps nothing.
+    @ObservationIgnored private var signOuts = 0
 
-    /// What is needed to unregister from the relay later.
+    /// What the earlier versions kept to unregister from the relay later.
     private struct Saved: Codable {
         var origin: URL
         var registration: RelayRegistration
@@ -151,61 +159,114 @@ final class PushCenter {
         Locale.current.identifier(.bcp47).components(separatedBy: "-u-").first ?? "en"
     }
 
-    /// The app is back on screen: a registration that is a week old, or missing, is made again. Never a question to the user:
-    /// one who was not asked yet is asked at a launch.
+    /// The app is back on screen, or refreshed in the background: the registration is looked at (PushKeeper). Never a question to
+    /// the user: one who was not asked yet is asked at a launch.
     func renewIfDue(client: PlimailClient) async {
-        guard
-            PushRenewal.isDue(
-                registered: defaults.object(forKey: Self.registeredKey) as? Date, tried: defaults.object(forKey: Self.triedKey) as? Date),
+        guard PushKeeper.mayLook(Self.loadMemory()),
             await UNUserNotificationCenter.current().notificationSettings().authorizationStatus != .notDetermined
         else { return }
         await enable(client: client)
     }
 
+    /// At each launch, once signed in: registers this phone, or looks whether its registration still stands.
     func enable(client: PlimailClient) async {
         self.client = client
-        defaults.set(Date.now, forKey: Self.triedKey)
-        // The server first: no permission asked where push cannot work.
-        guard let config = try? await client.pushConfig(), config.isAvailable, let relayURL = config.relayURL,
-            let vapidKey = config.vapidPublicKey
-        else { return }
+        guard !keeping, PushKeeper.mayLook(Self.loadMemory()) else { return }
         let center = UNUserNotificationCenter.current()
         switch await center.notificationSettings().authorizationStatus {
         case .notDetermined:
-            guard (try? await center.requestAuthorization(options: [.alert, .badge, .sound])) == true else { return }
+            // The server first: no permission asked where push cannot work.
+            guard let config = try? await client.pushConfig(), config.isAvailable,
+                (try? await center.requestAuthorization(options: [.alert, .badge, .sound])) == true
+            else { return }
         case .authorized, .provisional, .ephemeral:
             break
         default:
             return
         }
-        guard let token = await apnsToken() else { return }
-        let hex = token.map { String(format: "%02x", $0) }.joined()
-        do {
-            let keys = try PushKeyStore.main.loadOrCreate()
-            // The post-quantum layer where CryptoKit has X-Wing; without it (or its seed), RFC 8291 alone as before.
-            var xwing: String?
-            if #available(iOS 26, *) { xwing = try? PushKeyStore.main.loadOrCreateXWingPublicKey() }
-            #if DEBUG
-            let sandbox = true
-            #else
-            let sandbox = false
-            #endif
-            let registration = try await PushRelay(origin: relayURL).register(
-                apnsToken: hex, applicationServerKey: vapidKey, sandbox: sandbox, bundleId: Bundle.main.bundleIdentifier)
-            let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
-            let id = try await client.registerPushDevice(
-                endpoint: registration.endpoint, p256dh: keys.p256dh, auth: keys.auth, xwing: xwing,
-                appVersion: version, locale: Self.pushLocale, previews: preview.asksServerForPreviews)
-            // The relay or the instance's key changed: the install it knew this phone by is of no use any more.
-            if let old = defaults.string(forKey: Self.installKey), old != id { try? await client.unregisterPushDevice(id: old) }
-            defaults.set(id, forKey: Self.installKey)
-            defaults.set(Date.now, forKey: Self.registeredKey)
-            defaults.set(
-                try JSONEncoder().encode(Saved(origin: relayURL, registration: registration, apnsToken: hex)),
-                forKey: Self.relayKey)
-        } catch {
-            // Push is a convenience: the mail works without it, and the next launch tries again.
+        guard !keeping else { return }
+        keeping = true
+        defer { keeping = false }
+        await keeper(client).look()
+    }
+
+    /// « Réactiver », or a choice the server must know: at once. False when it did not work.
+    func register(client: PlimailClient) async -> Bool {
+        switch await UNUserNotificationCenter.current().notificationSettings().authorizationStatus {
+        case .authorized, .provisional, .ephemeral: break
+        default: return false
         }
+        while keeping, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(200)) }
+        guard !Task.isCancelled else { return false }
+        keeping = true
+        defer { keeping = false }
+        do {
+            try await keeper(client).ask()
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    private func keeper(_ client: PlimailClient) -> PushKeeper {
+        let signOut = signOuts
+        #if DEBUG
+        let sandbox = true
+        #else
+        let sandbox = false
+        #endif
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
+        let previews = preview.asksServerForPreviews
+        return PushKeeper(
+            memory: Self.loadMemory(), version: version, previews: previews,
+            ports: PushPorts(
+                held: { try await client.pushDevices() },
+                config: { try await client.pushConfig() },
+                token: { fresh in
+                    if fresh { UIApplication.shared.unregisterForRemoteNotifications() }
+                    return await self.apnsToken()?.map { String(format: "%02x", $0) }.joined()
+                },
+                enter: { relay, token, vapid in
+                    try await PushRelay(origin: relay).register(
+                        apnsToken: token, applicationServerKey: vapid, sandbox: sandbox, bundleId: Bundle.main.bundleIdentifier)
+                },
+                leave: { relay, registration, token in
+                    try? await PushRelay(origin: relay).unregister(registration, apnsToken: token)
+                },
+                register: { registration in
+                    let keys = try PushKeyStore.main.loadOrCreate()
+                    // The post-quantum layer where CryptoKit has X-Wing; without it (or its seed), RFC 8291 alone as before.
+                    var xwing: String?
+                    if #available(iOS 26, *) { xwing = try? PushKeyStore.main.loadOrCreateXWingPublicKey() }
+                    return try await client.registerPushDevice(
+                        endpoint: registration.endpoint, p256dh: keys.p256dh, auth: keys.auth, xwing: xwing,
+                        appVersion: version, locale: Self.pushLocale, previews: previews)
+                },
+                unregister: { id in try? await client.unregisterPushDevice(id: id) },
+                save: { memory in
+                    guard self.signOuts == signOut else { return }
+                    self.save(memory)
+                }))
+    }
+
+    private static func loadMemory() -> PushMemory {
+        let defaults = UserDefaults.standard
+        if let data = defaults.data(forKey: memoryKey), let memory = try? JSONDecoder().decode(PushMemory.self, from: data) { return memory }
+        // An earlier version's registration.
+        guard let id = defaults.string(forKey: installKey), let data = defaults.data(forKey: relayKey),
+            let saved = try? JSONDecoder().decode(Saved.self, from: data)
+        else { return PushMemory() }
+        return PushMemory(
+            install: .init(
+                id: id, relay: saved.origin, registration: saved.registration, apnsToken: saved.apnsToken,
+                registeredAt: defaults.object(forKey: registeredKey) as? Date ?? .distantPast))
+    }
+
+    private func save(_ memory: PushMemory) {
+        guard let data = try? JSONEncoder().encode(memory) else { return }
+        defaults.set(data, forKey: Self.memoryKey)
+        for old in [Self.installKey, Self.relayKey, Self.registeredKey, Self.triedKey] { defaults.removeObject(forKey: old) }
+        problem = memory.problem
     }
 
     /// The extension follows at its next push. The instance is asked again only when what it sends changes
@@ -215,18 +276,21 @@ final class PushCenter {
         choice.save(to: Self.previewDefaults)
         await ReminderCenter.shared.previewChanged()
         guard before.asksServerForPreviews != choice.asksServerForPreviews,
-            defaults.string(forKey: Self.installKey) != nil, let client
+            Self.loadMemory().install != nil, let client
         else { return }
-        await enable(client: client)
+        _ = await register(client: client)
     }
 
     /// On sign-out: the instance stops pushing to this install, the relay forgets the APNs token, the keys go (a
     /// push still on its way no longer decrypts) and so do the account's notifications.
     func disable(client: PlimailClient?) async {
-        if let id = defaults.string(forKey: Self.installKey) { try? await client?.unregisterPushDevice(id: id) }
-        if let data = defaults.data(forKey: Self.relayKey), let saved = try? JSONDecoder().decode(Saved.self, from: data) {
-            try? await PushRelay(origin: saved.origin).unregister(saved.registration, apnsToken: saved.apnsToken)
+        signOuts += 1
+        if let install = Self.loadMemory().install {
+            try? await client?.unregisterPushDevice(id: install.id)
+            try? await PushRelay(origin: install.relay).unregister(install.registration, apnsToken: install.apnsToken)
         }
+        defaults.removeObject(forKey: Self.memoryKey)
+        problem = nil
         defaults.removeObject(forKey: Self.installKey)
         defaults.removeObject(forKey: Self.relayKey)
         defaults.removeObject(forKey: Self.registeredKey)
@@ -365,6 +429,12 @@ final class PushCenter {
 
     private func apnsToken() async -> Data? {
         received(nil)
+        // Without a network iOS may answer nothing at all.
+        let limit = Task {
+            do { try await Task.sleep(for: .seconds(20)) } catch { return }
+            received(nil)
+        }
+        defer { limit.cancel() }
         return await withCheckedContinuation { continuation in
             waiting = continuation
             UIApplication.shared.registerForRemoteNotifications()

@@ -72,6 +72,8 @@ export type RuleProblem = {
     | 'forward_maybe_sent';
   /** The pattern refused, or the destination folder. */
   detail: string | null;
+  /** The mail it is about, for a problem told for each mail (`forward_maybe_sent`). */
+  message?: { id: string; subject: string; from: string };
 };
 
 function tell(deps: RulesDeps, problem: RuleProblem): void {
@@ -483,7 +485,15 @@ class Applier {
         fields,
         'inbox rules: forward perhaps sent, not tried again, destinations suppressed',
       );
-      tellForward(this.deps, { accountId: this.accountId, ruleId, kind: 'forward_maybe_sent', detail: null });
+      // Each one, not once an hour: only the user can find out whether it arrived, and he has to know which mail. The
+      // rule's cap on forwards bounds how many there can be.
+      tell(this.deps, {
+        accountId: this.accountId,
+        ruleId,
+        kind: 'forward_maybe_sent',
+        detail: null,
+        message: { id: c.id, subject: c.message.subject, from: c.message.fromEmail },
+      });
       return false;
     }
     if (result !== 'sent') {

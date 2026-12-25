@@ -76,10 +76,10 @@ export class PgIdempotencyKeys implements IdempotencyKeys {
     await this.free(sql`user_id = ${userId}::uuid AND key = ${key}`);
   }
 
-  /** Only while it is still this held answer, never started. */
-  async releaseLost(userId: string, key: string, pendingId: string): Promise<boolean> {
+  /** Only while it is still this held answer, never started unless it `failed`. */
+  async releaseLost(userId: string, key: string, pendingId: string, failed = false): Promise<boolean> {
     return this.free(sql`user_id = ${userId}::uuid AND key = ${key} AND expires_at > NOW()
-      AND value->>'pendingId' = ${pendingId} AND value ? 'pending' AND NOT (value ? 'started')`);
+      AND value->>'pendingId' = ${pendingId} AND value ? 'pending' AND (${failed}::boolean OR NOT (value ? 'started'))`);
   }
 
   /** Deletes the row; one marked `again` lapses instead, and keeps its mark. */

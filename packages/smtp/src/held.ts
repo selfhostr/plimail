@@ -209,11 +209,8 @@ export type StoredHeldAnswer = HeldAnswer & { started?: true };
  */
 export const HELD_LOST_AFTER_MS = 60_000;
 
-/** True when `v` is the held answer `pendingId` and its job never started delivering. */
-export function isUnstartedHeld(v: IdempotencyValue | null, pendingId: string): boolean {
-  return (
-    v !== null && typeof v === 'object' && 'pending' in v && v.pendingId === pendingId && v.started !== true
-  );
+function isHeldAnswer(v: IdempotencyValue | null, pendingId: string): v is StoredHeldAnswer {
+  return v !== null && typeof v === 'object' && 'pending' in v && v.pendingId === pendingId;
 }
 
 /**
@@ -266,10 +263,10 @@ export interface IdempotencyKeys {
   store(userId: string, key: string, value: Exclude<IdempotencyValue, 'inflight'>): void | Promise<void>;
   release(userId: string, key: string): void | Promise<void>;
   /**
-   * Frees the key only while it still holds the never-started held answer `pendingId` (compare and
+   * Frees the key only while it still holds the held answer `pendingId`, never started unless `failed` (compare and
    * delete): of two concurrent retries of a lost held send, only one gets true and sends it anew.
    */
-  releaseLost(userId: string, key: string, pendingId: string): boolean | Promise<boolean>;
+  releaseLost(userId: string, key: string, pendingId: string, failed?: boolean): boolean | Promise<boolean>;
 }
 
 /**
@@ -327,9 +324,9 @@ export class IdempotencyCache implements IdempotencyKeys {
     else this.entries.delete(this.k(userId, key));
   }
 
-  releaseLost(userId: string, key: string, pendingId: string): boolean {
+  releaseLost(userId: string, key: string, pendingId: string, failed = false): boolean {
     const v = this.get(userId, key);
-    if (!isUnstartedHeld(v, pendingId)) return false;
+    if (!isHeldAnswer(v, pendingId) || (v.started && !failed)) return false;
     this.release(userId, key);
     return true;
   }

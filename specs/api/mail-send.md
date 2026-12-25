@@ -327,7 +327,8 @@ send lost before it left, the key is free and the corrected message goes.
   `priority`, `readReceipt`, the files and the forwarded parts. An HTML text and the plain text it was written from are
   the same.
 - A picture of the text counts by its place and its bytes, whether it is written `data:`, `cid:` or `upload:`. One whose
-  bytes the server does not have (another address, a `cid:` it never read) is taken for the same.
+  bytes the server does not have (another address, a `cid:` it never read) is taken for the same, and so is one past the
+  first 1000.
 - A file counts by its name and its bytes, not by its upload id: one uploaded again is the same, one freed with the
   message is known by its hash.
 - A retry of the same message must never get `send_changed`, so what may differ between two tries is left out, and a
@@ -858,10 +859,11 @@ read at send time.
 
 **201**: `{ "id": uuid, "sendAt": ISO, "status": "scheduled" }`.
 **200**: the same shape for a retried create with a known `clientKey` (not rate counted). With another content (as for
-[a send](#idempotency-of-a-send)) or another `sendAt`, to the minute: `409 { code: "send_changed" }`, or, when the first
-one was deleted or refused, the new one is scheduled (`201`). On that 409 an app says that an earlier version is already
-scheduled, and offers the way to the scheduled messages, where it can be changed, moved or deleted: not that scheduling
-failed, nor to try again.
+[a send](#idempotency-of-a-send)) or another `sendAt`, to the minute: `409 { code: "send_changed" }`. When the first one
+was deleted (`cancelled`, purged or not) or refused (`failed`), the key is free: this one is scheduled anew (`201`), the
+same or not, and the first stays in the list as it was. So a `200` never has either status. On that 409 an app says that
+an earlier version is already scheduled, and offers the way to the scheduled messages, where it can be changed, moved or
+deleted: not that scheduling failed, nor to try again.
 
 **Side effects**: deletes `draft` (as a send does) once stored; `scheduled_changed`; wakes the sender.
 

@@ -275,7 +275,8 @@ export function BodyFrame({
 
   // The body's document replaces the frame's first one when the answer starts, well before `load`: it gets
   // its listeners from that moment.
-  useEffect(() => {
+  const waitForPage = useCallback(() => {
+    stopWaiting();
     waiting.current = setInterval(() => {
       const doc = ref.current?.contentDocument;
       if (doc) armRef.current(doc);
@@ -293,12 +294,16 @@ export function BodyFrame({
         }
       }
     }, 16);
+  }, [stopWaiting]);
+
+  useEffect(() => {
+    waitForPage();
     return () => {
       stopWaiting();
       early.current?.disconnect();
       cleanup.current?.();
     };
-  }, [stopWaiting]);
+  }, [waitForPage, stopWaiting]);
 
   // A page that failed while it was held is asked for once more: it is now that it is needed.
   const wasHeld = useRef(held);
@@ -308,7 +313,9 @@ export function BodyFrame({
     if (!unreadable || !ref.current) return;
     setUnreadable(false);
     ref.current.src = renderUrl(id, theme, remoteImages);
-  }, [held, unreadable, id, theme, remoteImages]);
+    // Its text shows when it comes, as the first time, not with its last image.
+    waitForPage();
+  }, [held, unreadable, id, theme, remoteImages, waitForPage]);
 
   const onLoad = () => {
     const doc = ref.current?.contentDocument;

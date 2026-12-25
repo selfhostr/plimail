@@ -1,4 +1,4 @@
-import { fireEvent, render, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { currentSession } from '../compose/store.ts';
 import {
@@ -79,6 +79,23 @@ describe('a frame asked for ahead', () => {
     expect(src).toHaveBeenCalledTimes(1);
     unreadable.mockRestore();
   });
+
+  it('shows the page asked for again once it is parsed, though a slow image holds back its `load`', async () => {
+    const view = (held: boolean) => <BodyFrame id="m1" theme="dark" held={held} />;
+    const { container, rerender } = render(view(true));
+    const frame = frameOf(container);
+    const page = document.implementation.createHTMLDocument();
+    Object.defineProperty(page, 'URL', { value: 'http://localhost/api/render' });
+    Object.defineProperty(page.body, 'scrollHeight', { value: 321 });
+    // The first answer is an error page, which cannot be read.
+    const got = vi.spyOn(HTMLIFrameElement.prototype, 'contentDocument', 'get').mockReturnValue(null);
+    vi.spyOn(HTMLIFrameElement.prototype, 'src', 'set').mockImplementation(() => {});
+    fireEvent.load(frame);
+    rerender(view(false));
+    // The second one is there, and no `load` follows.
+    got.mockReturnValue(page);
+    await waitFor(() => expect(frame.style.height).toBe('321px'));
+  });
 });
 
 describe('body frame', () => {
@@ -114,12 +131,13 @@ describe('body frame', () => {
   });
 
   it('shows the body once it is parsed, without waiting for `load` (a slow image holds it back)', async () => {
-    // jsdom loads no frame: the address of the body's document is stood in by hand, blank until it "arrives".
+    // jsdom loads no frame: the address of the body's document is stood in by hand, blank until it "arrives". On that
+    // document: the frame has a `Document` of its own, which a stand-in on this page's does not reach.
     let url = 'about:blank';
-    vi.spyOn(Document.prototype, 'URL', 'get').mockImplementation(() => url);
     const { container } = render(<BodyFrame id="m1" theme="dark" />);
     const frame = container.querySelector('iframe') as HTMLIFrameElement;
     const doc = frame.contentDocument as Document;
+    Object.defineProperty(doc, 'URL', { configurable: true, get: () => url });
     doc.open();
     doc.write('<!doctype html><html><body><p>Hello</p><img src="data:,"></body></html>');
     doc.close();
@@ -128,9 +146,32 @@ describe('body frame', () => {
     expect(frame.style.height).toBe('0px');
     // The real frame's body arrives now (its address and height stood in by hand), and no new `load` follows:
     // an image is still coming. The height is taken from the parsed document.
-    url = 'http://localhost/api/render';
     Object.defineProperty(doc.body, 'scrollHeight', { configurable: true, value: 321 });
+    url = 'http://localhost/api/render';
     await waitFor(() => expect(frame.style.height).toBe('321px'));
+  });
+
+  it('follows a body measured before it is laid out: it does not stay at no height', async () => {
+    const { container } = render(<BodyFrame id="m1" theme="dark" />);
+    const frame = container.querySelector('iframe') as HTMLIFrameElement;
+    const page = document.implementation.createHTMLDocument();
+    const grown: (() => void)[] = [];
+    class Observer {
+      constructor(changed: () => void) {
+        grown.push(changed);
+      }
+      observe() {}
+      disconnect() {}
+    }
+    Object.defineProperty(page, 'URL', { value: 'http://localhost/api/render' });
+    Object.defineProperty(page, 'defaultView', { value: { ResizeObserver: Observer } });
+    vi.spyOn(HTMLIFrameElement.prototype, 'contentDocument', 'get').mockReturnValue(page);
+    // Seen by the timer with nothing laid out, then laid out: no `load` tells it.
+    await waitFor(() => expect(grown).toHaveLength(1));
+    expect(frame.style.height).toBe('0px');
+    Object.defineProperty(page.body, 'scrollHeight', { value: 321 });
+    act(() => grown[0]?.());
+    expect(frame.style.height).toBe('321px');
   });
 
   it('runs no script in the body', () => {

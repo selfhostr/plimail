@@ -455,4 +455,30 @@ describe.skipIf(!url)('message search (postgres)', () => {
     expect(withIt).toEqual(without);
     expect(withIt.map((ids) => ids.length)).toEqual([40, 30, 20, 30, 40, 1, 50, 0]);
   });
+
+  it('asks nothing of the text index for one or two letters, which it cannot look up, and finds the same', async () => {
+    const found = await db.transaction().execute(async (trx) => {
+      // the index is taken wherever it can be: every other way looks far too dear
+      await sql`SELECT set_config('enable_seqscan', 'off', true), set_config('enable_indexscan', 'off', true),
+        set_config('cpu_operator_cost', '1', true)`.execute(trx);
+      const uses = async (q: string) => {
+        const plan = await planSearch(trx, { userId, q });
+        if (plan.kind !== 'ready') throw new Error(q);
+        const { rows } = await sql<{ 'QUERY PLAN': string }>`
+          EXPLAIN SELECT m.id FROM messages m WHERE ${plan.where}`.execute(trx);
+        return rows.some((r) => r['QUERY PLAN'].includes('idx_messages_search_trgm'));
+      };
+      const out: Record<string, boolean> = {};
+      for (const q of ['xq', 'éà', '会议', 'xqr', 'xq lunch']) out[q] = await uses(q);
+      return out;
+    });
+    expect(found).toEqual({ xq: false, éà: false, 会议: false, xqr: true, 'xq lunch': true });
+    // as a plain look at each mail finds them
+    const { rows } = await pool.query(
+      `SELECT count(*)::int AS n FROM messages WHERE account_id = $1 AND NOT is_deleted AND folder <> 'Trash'
+        AND public.plimail_search_text(subject, from_name, from_email, snippet, body_text) LIKE '%le%'`,
+      [accountId],
+    );
+    expect((await search('le'))?.length).toBe(rows[0].n);
+  });
 });

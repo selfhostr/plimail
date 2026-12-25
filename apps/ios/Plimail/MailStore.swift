@@ -15,6 +15,8 @@ final class MailStore {
         var files: [OutgoingMessage.File] = []
         /// Those that could not be read.
         var missed = UITestMissedFile.initial
+        /// A send that was cancelled or refused: it is kept nowhere else as it stands.
+        var reopened = false
         /// Why it is open again: said at the top of the composer.
         var failure: String?
     }

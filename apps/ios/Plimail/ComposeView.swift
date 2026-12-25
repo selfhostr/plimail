@@ -21,6 +21,8 @@ struct ComposeView: View {
     @Environment(MailStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     let draft: Draft
+    /// Back from a send: closing it asks, though nothing was typed since.
+    let reopened: Bool
     @State private var fromId: String?
     /// The signature was removed from this message (the web's "Retirer la signature").
     @State private var signatureOff = false
@@ -70,10 +72,14 @@ struct ComposeView: View {
     @State private var saving = false
     @FocusState private var focus: Field?
 
-    init(draft: Draft, files: [OutgoingMessage.File] = [], missed: MissedFiles = MissedFiles(), failure: String? = nil) {
+    init(
+        draft: Draft, files: [OutgoingMessage.File] = [], missed: MissedFiles = MissedFiles(), reopened: Bool = false,
+        failure: String? = nil
+    ) {
         self.draft = draft
         _missed = State(initialValue: missed)
         _startingFiles = State(initialValue: draft.forwarded.filter { $0.contentId == nil })
+        self.reopened = reopened
         _failure = State(initialValue: failure)
         _to = State(initialValue: draft.to)
         _cc = State(initialValue: draft.cc)
@@ -469,7 +475,7 @@ struct ComposeView: View {
 
     /// Something the user would lose by closing.
     private var hasContent: Bool {
-        to != draft.to || cc != draft.cc || subject != draft.subject || text != draft.body || !files.isEmpty
+        reopened || to != draft.to || cc != draft.cc || subject != draft.subject || text != draft.body || !files.isEmpty
             || !(toText + ccText + bccText).isEmpty || bcc != draft.bcc || forwardedChips != startingFiles
     }
 
@@ -849,7 +855,7 @@ struct ComposeView: View {
                     String(localized: "Envoyé, mais refusé pour : \(rejected.joined(separator: ", "))"), isError: true)
             case .held(let pendingId, _):
                 // The closure outlives this view: it holds the store, not the environment.
-                let reopen = MailStore.ComposeRequest(draft: currentDraft, files: files)
+                let reopen = MailStore.ComposeRequest(draft: currentDraft, files: files, reopened: true)
                 store.show(
                     String(localized: "Message envoyé"),
                     undo: {

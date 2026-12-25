@@ -396,10 +396,7 @@ describe('mailSend.send', () => {
     withFailingReads(deps);
     const without = await call('POST', '/api/mail/send', body);
     expect(without.status).toBe(502);
-    expect(await without.json()).toEqual({
-      error: 'Could not fetch the forwarded message',
-      code: 'not_sent',
-    });
+    expect(await without.json()).toEqual({ error: 'Could not fetch the forwarded message' });
 
     withPlannedCalls(deps);
     expect((await call('POST', '/api/mail/send', body)).status).toBe(200);

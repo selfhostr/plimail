@@ -120,9 +120,9 @@ describe('HeldSends', () => {
 describe('IdempotencyCache', () => {
   it('reserves once, stores the answer for 24 h, and is per user', () => {
     const cache = new IdempotencyCache(Date.now);
-    expect(cache.reserve('u', 'k')).toBe(true);
+    expect(cache.reserve('u', 'k')).toBe('fresh');
     expect(cache.reserve('u', 'k')).toBe(false);
-    expect(cache.reserve('v', 'k')).toBe(true);
+    expect(cache.reserve('v', 'k')).toBe('fresh');
     expect(cache.get('u', 'k')).toBe('inflight');
     cache.store('u', 'k', { ok: true });
     vi.advanceTimersByTime(23 * 60 * 60 * 1000);
@@ -134,7 +134,11 @@ describe('IdempotencyCache', () => {
     const cache = new IdempotencyCache(Date.now);
     cache.reserve('u', 'k');
     vi.advanceTimersByTime(IDEMPOTENCY_INFLIGHT_TTL_MS + 1);
-    expect(cache.reserve('u', 'k')).toBe(true);
+    expect(cache.reserve('u', 'k')).toBe('again');
+    // and it says so until it is forgotten, whatever frees it
+    cache.release('u', 'k');
+    expect(cache.entry('u', 'k')).toBeNull();
+    expect(cache.reserve('u', 'k')).toBe('again');
     cache.release('u', 'k');
     expect(cache.get('u', 'k')).toBeNull();
   });

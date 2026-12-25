@@ -306,26 +306,34 @@ error before delivery is a `500`, and one after delivery is logged without chang
 is then not replayed). After a crash a held send that was still pending reads `unknown`, not `lost`; a retry
 sends it once it is 60 s past its time (above), and a marker left in flight by a crash lapses after 32 min.
 
-**What a failure says**: a send, or `mailSend.createScheduled`, that fails (5xx) before or because the message was refused
-has `code: "not_sent"` when it has no other code (`smtp_disabled`, `smtp_auth_disabled`, `oauth_reauth`...): neither this
-request nor an earlier one with its key sent or scheduled anything, and the key is free. `check_sent` says that it may
-have gone. A 5xx with no code, or not in this form (`Internal server error`, a proxy's page), says nothing: it may have
-gone. The sentence in `error` is the same with or without the code. A held send says it by its status: `failed` is not
-sent, unless its code is `check_sent`.
+**What a failure says**: `code: "not_sent"` on a `500` of `mailSend.send` says that nothing went under this key, and that
+the key is free. Only the delivery itself says it: the mail server refused the message, or was not reached. It is left
+out, with the same sentence, when that is not known of the key: another try with it is on its way in this process, or it
+was used before and lapsed (a server that stopped while it sent; such a key is remembered a week). A failure while the
+message is prepared (a forwarded file not read, a transport not opened: `502`) never has it, nor has
+`mailSend.createScheduled`, which delivers nothing. `check_sent` says that it may have gone. A 5xx without a code says
+nothing of an earlier try. A held send says it by its status: `failed` is not sent, unless its code is `check_sent`.
 
 **Same key, other content**: with the key the server keeps what the message said, as hashes under a key of the instance
 (`content`, migration 0106; never the text). A request with a known key and another content gets
 `409 { "error": "An earlier version of this message may already have been sent, without your latest changes. Check the Sent folder before sending it again.", "code": "send_changed" }`
 and nothing is sent, whether the first one is held, in flight, sent or perhaps sent. After an undo, a refusal or a held
-send lost before it left, the key is free and the corrected message goes. Content is what the app sent: the sender, the
-addresses of each list, the subject, the words of the text (with its bold, italics, list items and links), whether there is a quote, `inReplyTo`, `editedSignature`, `priority`,
-`readReceipt`, the files by name and bytes (not their upload ids: a file uploaded again is the same file, one freed with
-the message is known by its hash) and the forwarded parts. A retry of the same message must never get `send_changed`, so
-what may differ between two tries is left out, and a change to that alone is answered as a retry: the order, letter
-case and display names of the addresses, spaces and line breaks, pictures and other formatting in the text, the words
-and pictures of the quote, `references`,
-file types, `composeFont`, `draft`, `undoSeconds`. A `pgp` message has no content kept (its bytes change at each
-encryption): it is always answered as a retry, as is a key kept by an earlier version.
+send lost before it left, the key is free and the corrected message goes.
+
+- Content is what the app sent: the sender, the addresses of each list, the subject, the words of the text with its bold,
+  italics, struck-through text, list items, links and pictures, whether there is a quote, `inReplyTo`, `editedSignature`,
+  `priority`, `readReceipt`, the files and the forwarded parts. An HTML text and the plain text it was written from are
+  the same.
+- A picture of the text counts by its place and its bytes, whether it is written `data:`, `cid:` or `upload:`. One whose
+  bytes the server does not have (another address, a `cid:` it never read) is taken for the same.
+- A file counts by its name and its bytes, not by its upload id: one uploaded again is the same, one freed with the
+  message is known by its hash.
+- A retry of the same message must never get `send_changed`, so what may differ between two tries is left out, and a
+  change to that alone is answered as a retry: the order, letter case and display names of the addresses, spaces that grow
+  or shrink and line breaks (a space put in a word, taken out or moved is a change), other formatting, the words and
+  pictures of the quote, `references`, file types, `composeFont`, `draft`, `undoSeconds`.
+- A `pgp` message has no content kept (its bytes change at each encryption): it is always answered as a retry, as is a key
+  kept by a version of the server that hashed in another way.
 Source: `routes/send.js` l. 43-67, 85-110, 127-139.
 
 ### PGP field
@@ -847,8 +855,10 @@ read at send time.
 
 **201**: `{ "id": uuid, "sendAt": ISO, "status": "scheduled" }`.
 **200**: the same shape for a retried create with a known `clientKey` (not rate counted). With another content (as for
-[a send](#idempotency-of-a-send); `sendAt` is not content, the answer has the time kept): `409 { code: "send_changed" }`,
-or, when the first one was deleted or refused, the new one is scheduled (`201`).
+[a send](#idempotency-of-a-send)) or another `sendAt`, to the minute: `409 { code: "send_changed" }`, or, when the first
+one was deleted or refused, the new one is scheduled (`201`). On that 409 an app says that an earlier version is already
+scheduled, and offers the way to the scheduled messages, where it can be changed, moved or deleted: not that scheduling
+failed, nor to try again.
 
 **Side effects**: deletes `draft` (as a send does) once stored; `scheduled_changed`; wakes the sender.
 

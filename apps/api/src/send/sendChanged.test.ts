@@ -70,6 +70,44 @@ describe('a message sent again with the same key', () => {
     expect(deps.smtp.sent).toHaveLength(1);
   });
 
+  it('is told when a picture of its text is another one or gone, not when it is written in another form', async () => {
+    const { rows } = await t.pool.query(
+      `INSERT INTO messages (account_id, uid, folder, message_id, subject) VALUES ($1, 78, 'INBOX', '<p@x>', 'Old')
+       RETURNING id`,
+      [accountId],
+    );
+    // a whole PNG of one pixel, then a byte that tells two of them apart
+    const png = (n: number) =>
+      Buffer.from(
+        `89504e470d0a1a0a0000000d49484452000000010000000108000000003a7e9b550000000a49444154789c636000000002000148afa4710000000049454e44ae4260820${n}`,
+        'hex',
+      );
+    let reads = 0;
+    Object.assign(deps.engine, {
+      fetchParts: async () => {
+        reads++;
+        return [{ partId: '2', contentType: 'image/png', filename: 'p.png', data: png(1) }];
+      },
+    });
+    const text = (src: string) => ({ bodyIsHtml: true, body: `<p>see <img src="${src}"> &amp; tell</p>` });
+    const data = (n: number) => text(`data:image/png;base64,${png(n).toString('base64')}`);
+    const cid = {
+      ...text('cid:p@x'),
+      forwardedAttachments: [{ messageId: rows[0].id, part: '2', contentId: 'p@x' }],
+    };
+    for (const first of [data(1), cid]) {
+      const key = randomUUID();
+      expect((await send([], first, key)).status).toBe(200);
+      const read = reads;
+      for (const same of [data(1), cid, text('cid:unknown')])
+        expect((await send([], same, key)).status).toBe(200);
+      for (const other of [data(2), { bodyIsHtml: true, body: '<p>see &amp; tell</p>' }])
+        expect(await said(await send([], other, key))).toEqual(CHANGED);
+      expect(reads).toBe(read);
+    }
+    expect(deps.smtp.sent).toHaveLength(2);
+  });
+
   it('is answered as before under a key kept without what it said', async () => {
     const key = randomUUID();
     await send([], { body: 'at noon' }, key);
@@ -149,28 +187,130 @@ describe('a send that failed', () => {
     expect(await said(await send([], {}, randomUUID()))).toEqual([500, 'smtp_auth_disabled']);
   });
 
-  it('says so too when a forwarded file cannot be read, sent now or later', async () => {
+  /** A forwarded file: the preparation of the send waits for it, `read` ends the wait. */
+  const slowly = async () => {
     const { rows } = await t.pool.query(
       `INSERT INTO messages (account_id, uid, folder, message_id, subject, attachments)
        VALUES ($1, 77, 'INBOX', '<fw@x>', 'Old', $2) RETURNING id`,
       [accountId, JSON.stringify([{ partId: '2', part: '2', filename: 'a.txt', size: 4 }])],
     );
-    const forwardedAttachments = [{ messageId: rows[0].id, part: '2' }];
-    Object.assign(deps.engine, { fetchParts: async () => Promise.reject(new Error('gone')) });
-    expect(await said(await send([], { forwardedAttachments }, randomUUID()))).toEqual([502, 'not_sent']);
-    const later = await call('POST', '/api/mail/scheduled', {
+    const asked: Array<(ok: boolean) => void> = [];
+    Object.assign(deps.engine, {
+      fetchParts: () =>
+        new Promise((res, rej) =>
+          asked.push((ok) =>
+            ok
+              ? res([
+                  { partId: '2', contentType: 'text/plain', filename: 'a.txt', data: Buffer.from('part') },
+                ])
+              : rej(new Error('gone')),
+          ),
+        ),
+    });
+    const read = async (n: number, ok: boolean) => {
+      await expect.poll(() => asked.length).toBeGreaterThan(n);
+      asked[n]?.(ok);
+    };
+    return { extra: { forwardedAttachments: [{ messageId: rows[0].id, part: '2' }] }, asked, read };
+  };
+
+  it('says nothing of the kind when it failed while it was prepared: another try with its key may go', async () => {
+    const { extra, asked, read } = await slowly();
+    const key = randomUUID();
+    const one = send([], extra, key);
+    await expect.poll(() => asked.length).toBe(1);
+    const two = send([], extra, key);
+    await read(1, false);
+    const failed = await two;
+    expect([failed.status, await failed.json()]).toEqual([
+      502,
+      { error: 'Could not fetch attachment: a.txt' },
+    ]);
+    await read(0, true);
+    expect((await one).status).toBe(200);
+    expect(deps.smtp.sent).toHaveLength(1);
+  });
+
+  it('says nothing of the kind when it was refused while another try with its key was prepared', async () => {
+    const { extra, asked, read } = await slowly();
+    const key = randomUUID();
+    const one = send([], extra, key);
+    await expect.poll(() => asked.length).toBe(1);
+    deps.smtp.failWith = REFUSED;
+    expect(await said(await send([], {}, key))).toEqual([500, undefined]);
+    deps.smtp.failWith = null;
+    await read(0, true);
+    expect((await one).status).toBe(200);
+    // that one over, a refusal under another key is sure again
+    deps.smtp.failWith = REFUSED;
+    expect(await said(await send([], {}, randomUUID()))).toEqual([500, 'not_sent']);
+  });
+
+  it('says nothing of the kind under a key whose first try was never settled, however often it is refused', async () => {
+    const { extra, read } = await slowly();
+    const key = randomUUID();
+    // the server stopped while it sent: the mark is all there is, and it lapsed
+    await t.pool.query(
+      "INSERT INTO send_idempotency (user_id, key, value, expires_at) VALUES ($1, $2, NULL, NOW() - interval '1 minute')",
+      [userId, key],
+    );
+    const prepared = send([], extra, key);
+    await read(0, false);
+    expect(await said(await prepared)).toEqual([502, undefined]);
+    deps.smtp.failWith = REFUSED;
+    for (let i = 0; i < 2; i++) expect(await said(await send([], {}, key))).toEqual([500, undefined]);
+    // held and undone in between
+    const held = await json(await send([], { undoSeconds: 30 }, key));
+    await call('POST', `/api/mail/send/${held.pendingId}/cancel`, {});
+    // and an answer to another message, which prunes old keys
+    deps.smtp.failWith = null;
+    expect((await send([], {}, randomUUID())).status).toBe(200);
+    deps.smtp.failWith = REFUSED;
+    expect(await said(await send([], {}, key))).toEqual([500, undefined]);
+    deps.smtp.failWith = null;
+    expect((await send([], {}, key)).status).toBe(200);
+  });
+
+  it('never says it while tries that cross send the message', async () => {
+    for (let i = 0; i < 6; i++) {
+      const before = deps.smtp.sent.length;
+      let left = 2;
+      const connect = deps.smtp.connect;
+      deps.send.smtp = async (account) => {
+        const go = await connect(account);
+        return async (mail, options) => {
+          await new Promise((r) => setTimeout(r, Math.random() * 5));
+          if (left-- > 0) throw REFUSED;
+          return go(mail, options);
+        };
+      };
+      const key = randomUUID();
+      const seen: unknown[][] = [];
+      await Promise.all(
+        Array.from({ length: 4 }, async () => seen.push(await said(await send([], {}, key)))),
+      );
+      if (deps.smtp.sent.length > before) expect(seen.filter(([, code]) => code === 'not_sent')).toEqual([]);
+      deps.send.smtp = connect;
+    }
+  });
+
+  it('says nothing of the kind for a scheduled one', async () => {
+    const { extra, read } = await slowly();
+    const later = call('POST', '/api/mail/scheduled', {
       accountId,
       to: ['x@example.test'],
       clientKey: randomUUID(),
       sendAt: new Date(Date.now() + 3_600_000).toISOString(),
-      forwardedAttachments,
+      ...extra,
     });
-    expect(await said(later)).toEqual([502, 'not_sent']);
+    await read(0, false);
+    expect(await said(await later)).toEqual([502, undefined]);
   });
 });
 
 describe('a message scheduled again with the same key', () => {
   const at = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString();
+  const soon = at(1);
   const create = (clientKey: string, extra: J = {}) =>
     call('POST', '/api/mail/scheduled', {
       accountId,
@@ -178,17 +318,18 @@ describe('a message scheduled again with the same key', () => {
       subject: 'Later',
       body: 'at noon',
       clientKey,
-      sendAt: at(1),
+      sendAt: soon,
       ...extra,
     });
 
-  it('gets the first answer when it is the same, at another minute too, and is told when it is not', async () => {
+  it('gets the first answer when it is the same, and is told when its text or its time is not', async () => {
     const key = randomUUID();
     const file = await upload();
     const first = await json(await create(key, { uploadedAttachments: [file] }));
-    const same = { uploadedAttachments: [await upload()], sendAt: at(1.02) };
+    const same = { uploadedAttachments: [await upload()], sendAt: first.sendAt };
     expect(await json(await create(key, same))).toMatchObject({ id: first.id, sendAt: first.sendAt });
     expect(await said(await create(key, { ...same, body: 'at one' }))).toEqual(CHANGED);
+    expect(await said(await create(key, { ...same, sendAt: at(2) }))).toEqual(CHANGED);
     expect(await run(first.id)).toBe('sent');
     await expect.poll(kept).toHaveLength(1);
     expect(await json(await create(key, { uploadedAttachments: [file] }))).toMatchObject({ id: first.id });

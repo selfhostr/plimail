@@ -158,76 +158,87 @@ export function registerMailSendRoutes(api: Api): void {
 
   // ── Send, undo send ──
 
+  const sendNow = async (c: C, arrived: () => void) => {
+    const off = sendingOff(c);
+    if (off) return off;
+    const svc = svcOf(c);
+    const userId = c.get('userId');
+    const body = await readJson(c);
+    if (body === null) return answer(c, 400, { error: 'Invalid JSON body' });
+    // `accountId and to required` stays the first answer: only a send that has both is counted.
+    const rate = missingSendFields(body)
+      ? null
+      : c.get('deps').mailAccounts.rateLimiter.consume(`send:${userId}`, SENDS_PER_MINUTE, 60_000);
+    if (rate?.limited) {
+      c.header('Retry-After', String(Math.max(1, Math.ceil(rate.resetMs / 1000))));
+      return answer(c, 429, {
+        error: 'Too many messages sent in a short time. Try again in a minute.',
+        code: 'rate_limited',
+      });
+    }
+    const held = svc.memory.lease(userId);
+    const reserve = (bytes: number) => {
+      try {
+        held.add(bytes);
+      } catch (err) {
+        if (!(err instanceof BudgetExceededError)) throw err;
+        log.warn({ userId, scope: err.scope }, 'send refused: too many messages in memory');
+        throw new SendError(429, TOO_MUCH_AT_ONCE, 'rate_limited');
+      }
+    };
+    let handed = false;
+    try {
+      reserve(contentBytes(body));
+      const named = uploadIds(body);
+      const uploads = await expand(c, body, 'content', reserve);
+      if (!Array.isArray(uploads)) {
+        // Gone because this very message was sent: its retry gets the answer it missed.
+        const before =
+          uploads.status === 404
+            ? await svc.outbox.replay(userId, body, c.req.header('x-idempotency-key'), named, async (ids) =>
+                Array.isArray(
+                  await expand(c, Object.assign(body, { uploadedAttachments: ids }), 'content', reserve),
+                ),
+              )
+            : null;
+        return before ? answer(c, before.status, before.body) : uploads;
+      }
+      handed = true;
+      arrived();
+      const result = await svc.outbox.send(
+        userId,
+        body,
+        c.req.header('x-idempotency-key'),
+        async (input) => {
+          const resolved = await resolveIdentity(svc, userId, input, { log });
+          const forwarded = await resolveForwarded(svc, userId, input);
+          const parts = [...forwarded.parts, ...forwarded.messages];
+          // Forwarded files were not known before they were fetched.
+          reserve(parts.reduce((n, p) => n + p.content.length, 0));
+          return prepareDelivery(svc, userId, resolved, input, parts);
+        },
+        held.release,
+        uploads,
+      );
+      if ('saysWhy' in result && result.saysWhy) keepsItsWords(c);
+      return answer(c, result.status, result.body);
+    } catch (err) {
+      if (err instanceof SendError && err.status === 429) c.header('Retry-After', '30');
+      return sendError(c, err);
+    } finally {
+      if (!handed) held.release();
+    }
+  };
+
   api.route(
     byId['mailSend.send'],
     async (c) => {
-      const off = sendingOff(c);
-      if (off) return off;
-      const svc = svcOf(c);
-      const userId = c.get('userId');
-      const body = await readJson(c);
-      if (body === null) return answer(c, 400, { error: 'Invalid JSON body' });
-      // `accountId and to required` stays the first answer: only a send that has both is counted.
-      const rate = missingSendFields(body)
-        ? null
-        : c.get('deps').mailAccounts.rateLimiter.consume(`send:${userId}`, SENDS_PER_MINUTE, 60_000);
-      if (rate?.limited) {
-        c.header('Retry-After', String(Math.max(1, Math.ceil(rate.resetMs / 1000))));
-        return answer(c, 429, {
-          error: 'Too many messages sent in a short time. Try again in a minute.',
-          code: 'rate_limited',
-        });
-      }
-      const held = svc.memory.lease(userId);
-      const reserve = (bytes: number) => {
-        try {
-          held.add(bytes);
-        } catch (err) {
-          if (!(err instanceof BudgetExceededError)) throw err;
-          log.warn({ userId, scope: err.scope }, 'send refused: too many messages in memory');
-          throw new SendError(429, TOO_MUCH_AT_ONCE, 'rate_limited');
-        }
-      };
-      let handed = false;
+      // Counted from here, before its body is read, until `outbox.send` counts it.
+      const arrived = svcOf(c).outbox.trying(c.get('userId'), c.req.header('x-idempotency-key'));
       try {
-        reserve(contentBytes(body));
-        const named = uploadIds(body);
-        const uploads = await expand(c, body, 'content', reserve);
-        if (!Array.isArray(uploads)) {
-          // Gone because this very message was sent: its retry gets the answer it missed.
-          const before =
-            uploads.status === 404
-              ? await svc.outbox.replay(userId, body, c.req.header('x-idempotency-key'), named, async (ids) =>
-                  Array.isArray(
-                    await expand(c, Object.assign(body, { uploadedAttachments: ids }), 'content', reserve),
-                  ),
-                )
-              : null;
-          return before ? answer(c, before.status, before.body) : uploads;
-        }
-        handed = true;
-        const result = await svc.outbox.send(
-          userId,
-          body,
-          c.req.header('x-idempotency-key'),
-          async (input) => {
-            const resolved = await resolveIdentity(svc, userId, input, { log });
-            const forwarded = await resolveForwarded(svc, userId, input);
-            const parts = [...forwarded.parts, ...forwarded.messages];
-            // Forwarded files were not known before they were fetched.
-            reserve(parts.reduce((n, p) => n + p.content.length, 0));
-            return prepareDelivery(svc, userId, resolved, input, parts);
-          },
-          held.release,
-          uploads,
-        );
-        if ('saysWhy' in result && result.saysWhy) keepsItsWords(c);
-        return answer(c, result.status, result.body);
-      } catch (err) {
-        if (err instanceof SendError && err.status === 429) c.header('Retry-After', '30');
-        return sendError(c, err);
+        return await sendNow(c, arrived);
       } finally {
-        if (!handed) held.release();
+        arrived();
       }
     },
     RAW,

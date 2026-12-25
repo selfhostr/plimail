@@ -103,7 +103,7 @@ describe('body frame', () => {
     vi.useFakeTimers();
     const { container } = render(<BodyFrame id="m1" theme="dark" />);
     vi.spyOn(HTMLIFrameElement.prototype, 'contentDocument', 'get').mockReturnValue(null);
-    expect(vi.getTimerCount()).toBe(1);
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
     fireEvent.load(container.querySelector('iframe') as HTMLIFrameElement);
     expect(vi.getTimerCount()).toBe(0);
     vi.useRealTimers();
@@ -172,6 +172,20 @@ describe('body frame', () => {
     Object.defineProperty(page.body, 'scrollHeight', { value: 321 });
     act(() => grown[0]?.());
     expect(frame.style.height).toBe('321px');
+  });
+
+  it('shows the body though the timers of a busy browser do not come', async () => {
+    // The frame's own; jsdom draws by one of its own too.
+    const every = globalThis.setInterval;
+    vi.spyOn(globalThis, 'setInterval').mockImplementation(((fn: () => void, ms: number) =>
+      ms === 16 ? 0 : every(fn, ms)) as never);
+    const page = document.implementation.createHTMLDocument();
+    Object.defineProperty(page, 'URL', { value: 'http://localhost/api/render' });
+    Object.defineProperty(page.body, 'scrollHeight', { value: 321 });
+    const { container } = render(<BodyFrame id="m1" theme="dark" />);
+    vi.spyOn(HTMLIFrameElement.prototype, 'contentDocument', 'get').mockReturnValue(page);
+    await act(() => new Promise((done) => setTimeout(done, 200)));
+    expect((container.querySelector('iframe') as HTMLIFrameElement).style.height).toBe('321px');
   });
 
   it('runs no script in the body', () => {

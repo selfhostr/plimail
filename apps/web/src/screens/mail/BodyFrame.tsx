@@ -190,7 +190,8 @@ export function BodyFrame({
   const cleanup = useRef<(() => void) | null>(null);
   const measureRef = useRef<(() => void) | null>(null);
   const early = useRef<ResizeObserver | null>(null);
-  const waiting = useRef<ReturnType<typeof setInterval> | null>(null);
+  /** Ends the wait for the page, when there is one. */
+  const waiting = useRef<(() => void) | null>(null);
   // The frame's listeners outlive a render: they call the latest callbacks.
   const callbacks = useRef({ onLinkHover, onLinkOpen });
   callbacks.current = { onLinkHover, onLinkOpen };
@@ -266,7 +267,7 @@ export function BodyFrame({
   };
 
   const stopWaiting = useCallback(() => {
-    if (waiting.current) clearInterval(waiting.current);
+    waiting.current?.();
     waiting.current = null;
   }, []);
 
@@ -277,7 +278,7 @@ export function BodyFrame({
   // its listeners from that moment.
   const waitForPage = useCallback(() => {
     stopWaiting();
-    waiting.current = setInterval(() => {
+    const look = () => {
       const doc = ref.current?.contentDocument;
       if (doc) armRef.current(doc);
       if (doc && doc.URL !== 'about:blank' && doc.readyState !== 'loading') {
@@ -293,7 +294,20 @@ export function BodyFrame({
           if (doc.body) early.current.observe(doc.body);
         }
       }
-    }, 16);
+    };
+    // By both: a busy browser goes on drawing (the placeholder moves) and lets its timers wait for seconds, and it
+    // draws nothing in a tab behind another.
+    const timer = setInterval(look, 16);
+    let frame = 0;
+    const next = () => {
+      frame = requestAnimationFrame(next);
+      look();
+    };
+    frame = requestAnimationFrame(next);
+    waiting.current = () => {
+      clearInterval(timer);
+      cancelAnimationFrame(frame);
+    };
   }, [stopWaiting]);
 
   useEffect(() => {

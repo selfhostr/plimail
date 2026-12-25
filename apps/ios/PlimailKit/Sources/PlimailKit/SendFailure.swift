@@ -68,21 +68,38 @@ public struct SendFailure: Error, Sendable, Equatable {
     }
 }
 
-/// The key of a send (`X-Idempotency-Key`): the same on every retry of a message, so that a lost answer never sends it twice.
+/// The key of a send (`X-Idempotency-Key`), or of a message to send later: the same on every retry of the same message, so that a
+/// lost answer never sends it twice. The server answers a key it knows with what it did the first time, whatever the message
+/// holds now: another content takes another key.
 public struct SendKey: Sendable {
     public private(set) var value = UUID().uuidString
-    private var sent: OutgoingMessage?
+    private struct Content: Sendable, Equatable {
+        var message: OutgoingMessage
+        var date: Date?
+
+        init(_ message: OutgoingMessage, _ date: Date?) {
+            self.message = message
+            self.message.draft = nil
+            self.message.undoSeconds = nil
+            self.date = date
+        }
+    }
+    private var sent: Content?
     private var last: SendFailure?
 
     public init() {}
 
-    /// The key to send `message` with. A new one when the message changed after it was refused for certain, or when the user, told
-    /// to look in the sent mail, sends it again (the server refuses the old key for good).
-    public mutating func key(for message: OutgoingMessage) -> String {
-        var content = message
-        content.draft = nil
-        content.undoSeconds = nil
-        if let last, last.mayHaveLeft || last.isCertain && content != sent { value = UUID().uuidString }
+    /// `message` is not the one sent before, whose answer never came: that one may have left too, so the user is asked first.
+    /// (Told to look in the sent mail, `check_sent`, they have been.)
+    public func previousMayHaveLeft(before message: OutgoingMessage, at date: Date? = nil) -> Bool {
+        guard let sent, sent != Content(message, date) else { return false }
+        return !(last?.isCertain ?? false) && !(last?.mayHaveLeft ?? false)
+    }
+
+    /// The key to send `message` with, `date` for « Envoyer plus tard ». After `check_sent` the server refuses the old key for good.
+    public mutating func key(for message: OutgoingMessage, at date: Date? = nil) -> String {
+        let content = Content(message, date)
+        if let sent, sent != content || last?.mayHaveLeft == true { value = UUID().uuidString }
         last = nil
         sent = content
         return value

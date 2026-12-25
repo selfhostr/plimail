@@ -9,7 +9,7 @@ final class HeldSendUITests: XCTestCase {
     }
 
     @MainActor
-    private func sendAReply() -> XCUIApplication {
+    private func sendAReply(answered: Bool = true) -> XCUIApplication {
         let app = XCUIApplication()
         let pairing = "\(MockServerControl.url)/qr#pair=" + "pair" + String(repeating: "A", count: 39)
         app.launchArguments += [
@@ -31,7 +31,7 @@ final class HeldSendUITests: XCTestCase {
         body.tap()
         body.typeText("Avec plaisir")
         app.buttons["sendButton"].tap()
-        XCTAssertTrue(app.staticTexts["toastText"].waitForLabel("Message envoyé"))
+        if answered { XCTAssertTrue(app.staticTexts["toastText"].waitForLabel("Message envoyé")) }
         return app
     }
 
@@ -68,5 +68,41 @@ final class HeldSendUITests: XCTestCase {
         XCTAssertTrue(MockServerControl.setHeldSend("sent"))
         XCTAssertTrue(toast.waitForLabel("Message envoyé", timeout: 20))
         XCTAssertFalse(app.textFields["subjectField"].exists)
+    }
+
+    /// Cancelled, the message is only in the composer: closing it asks, though nothing was typed since.
+    @MainActor
+    func testClosingACancelledSendAsks() throws {
+        let app = sendAReply()
+        app.buttons["toastUndo"].tap()
+        XCTAssertTrue(app.textFields["subjectField"].waitForExistence(timeout: 20), "back in the composer")
+        XCTAssertTrue(app.buttons["cancelComposeButton"].waitForExistence(timeout: 10))
+        app.buttons["cancelComposeButton"].tap()
+        XCTAssertTrue(app.buttons["Enregistrer le brouillon"].waitForExistence(timeout: 10), "it asks")
+    }
+
+    /// The answer is lost and the text changed: the first may have left, so it asks, then sends under another key.
+    @MainActor
+    func testAnotherTextAfterALostAnswerIsAskedAbout() throws {
+        XCTAssertTrue(MockServerControl.loseTheNextAnswer())
+        let app = sendAReply(answered: false)
+        let send = app.buttons["sendButton"]
+        XCTAssertTrue(app.staticTexts["errorMessage"].waitForExistence(timeout: 20))
+        let body = app.descendants(matching: .any)["bodyField"].firstMatch
+        body.tap()
+        body.typeText(" !")
+        send.tap()
+        let again = app.buttons["sendAgain"]
+        XCTAssertTrue(again.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Le message précédent est peut-être déjà parti. Envoyer aussi cette version ?"].exists)
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = "deja-parti"
+        shot.lifetime = .keepAlways
+        add(shot)
+        XCTAssertEqual(MockServerControl.composed("sent").count, 1, "nothing more left yet")
+        again.tap()
+        XCTAssertTrue(app.staticTexts["toastText"].waitForLabel("Message envoyé"))
+        let keys = MockServerControl.composed("sent").compactMap { $0["key"] as? String }
+        XCTAssertEqual(Set(keys).count, 2, "\(keys)")
     }
 }

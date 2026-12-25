@@ -987,7 +987,8 @@ const mockServer = createServer(async (req, res) => {
     return send(res, 200, { sessionEnded });
   }
   if (route === 'GET /__mock/send') {
-    heldSend = { status: url.searchParams.get('status') ?? 'sent', awaiting: url.searchParams.get('awaiting') === '1' };
+    // `lost=1`: the next answer is a gateway's, though the message was taken.
+    heldSend = { status: url.searchParams.get('status') ?? 'sent', awaiting: url.searchParams.get('awaiting') === '1', lost: url.searchParams.get('lost') === '1' };
     return send(res, 200, heldSend);
   }
   if (route === 'GET /__mock/compose') return send(res, 200, composed);
@@ -1503,7 +1504,8 @@ const mockServer = createServer(async (req, res) => {
   if (route === 'POST /api/mail/send') {
     const body = await readJson(req);
     const { to, undoSeconds } = body;
-    composed.sent.push(body);
+    composed.sent.push({ ...body, key: req.headers['x-idempotency-key'] });
+    if (heldSend.lost) { heldSend.lost = false; res.writeHead(502); return res.end('Bad gateway'); }
     if (!Array.isArray(to) || to.length === 0)
       return send(res, 400, { error: 'At least one recipient is required' });
     // Held for undoSeconds, as the server does: "Annuler" can still stop it.

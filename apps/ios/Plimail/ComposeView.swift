@@ -50,10 +50,12 @@ struct ComposeView: View {
     @State private var readReceipt = false
     @State private var sending = false
     @State private var choosingTime = false
-    /// One per message, the same on a retry: a lost answer does not schedule it twice.
-    @State private var scheduleKey = UUID().uuidString
+    @State private var scheduleKey = SendKey()
     /// The same for the send itself.
     @State private var sendKey = SendKey()
+    /// Asked when another version may have left already; `againAt` for « Envoyer plus tard ».
+    @State private var confirmingAgain = false
+    @State private var againAt: Date?
     @State private var failure: String?
     @State private var importing = false
     @State private var photos: [PhotosPickerItem] = []
@@ -156,6 +158,18 @@ struct ComposeView: View {
                 MenuAction(title: String(localized: "Envoyer quand même"), identifier: "sendWithoutMissed") {
                     missed = MissedFiles()
                     if later { choosingTime = true } else { Task { await send() } }
+                }
+            ]
+        }
+        .themedConfirmation(
+            againAt == nil
+                ? String(localized: "Le message précédent est peut-être déjà parti. Envoyer aussi cette version ?")
+                : String(localized: "Le message précédent est peut-être déjà programmé. Programmer aussi cette version ?"),
+            isPresented: $confirmingAgain, cancel: String(localized: "Continuer l'écriture")
+        ) {
+            [
+                MenuAction(title: String(localized: "Envoyer aussi"), identifier: "sendAgain") {
+                    Task { if let againAt { await schedule(at: againAt, again: true) } else { await send(again: true) } }
                 }
             ]
         }
@@ -827,7 +841,7 @@ struct ComposeView: View {
         return message
     }
 
-    private func send() async {
+    private func send(again: Bool = false) async {
         let store = self.store
         let model = self.model
         guard var message = readyMessage(), !stopsForMissed(later: false) else { return }
@@ -847,6 +861,11 @@ struct ComposeView: View {
             let outcome = try await store.client.send(message, key: sendKey.key(for: message))
             dismiss()
             store.mailChanged()
+        if !again, sendKey.previousMayHaveLeft(before: message) {
+            againAt = nil
+            confirmingAgain = true
+            return
+        }
             switch outcome {
             case .sent(let rejected) where rejected.isEmpty:
                 store.show(String(localized: "Message envoyé"))
@@ -872,7 +891,7 @@ struct ComposeView: View {
     }
 
     /// "Envoyer plus tard": the server keeps the message and sends it at `date`.
-    private func schedule(at date: Date) async {
+    private func schedule(at date: Date, again: Bool = false) async {
         let store = self.store
         let model = self.model
         guard var message = readyMessage() else { return }
@@ -887,8 +906,14 @@ struct ComposeView: View {
         message.bodyHasSignature = suppressesSignature
         do {
             try await store.client.schedule(
-                message, at: date, timeZone: TimeZone.current.identifier, clientKey: scheduleKey)
+                message, at: date, timeZone: TimeZone.current.identifier, clientKey: scheduleKey.key(for: message, at: date))
             dismiss()
+        if !again, scheduleKey.previousMayHaveLeft(before: message, at: date) {
+            againAt = date
+            confirmingAgain = true
+            return
+        }
+        let refused = SendFailure(code: nil, isCertain: true)
             store.mailChanged()
             store.show(String(localized: "Envoi programmé \(SendLaterLabel.text(for: date, format: store.preferences.timeFormat))"))
         } catch PlimailError.rejected("too_soon", _) {
@@ -896,10 +921,13 @@ struct ComposeView: View {
         } catch PlimailError.rejected("too_far", _) {
             failure = String(localized: "Choisissez une date dans l'année qui vient.")
         } catch PlimailError.rejected("too_many", _) {
+            scheduleKey.failed(refused)
             failure = String(localized: "Vous avez déjà 100 envois programmés. Annulez-en avant d'en programmer un autre.")
         } catch {
+            scheduleKey.failed(refused)
             failure = model.failure(error)
         }
+            scheduleKey.failed(refused)
     }
 
     private static func cancel(_ pendingId: String, store: MailStore, reopen: MailStore.ComposeRequest) async {

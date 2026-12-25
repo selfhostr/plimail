@@ -21,8 +21,36 @@ import Testing
         #expect(key.key(for: message("a", draft: 2)) == first, "a draft saved meanwhile is the same message")
         key.failed(refused)
         #expect(key.key(for: message("a")) == first)
+    }
+
+    /// The server would answer the known key with « sent » though the first text left, not this one.
+    @Test func anotherMessageAfterALostAnswerIsAskedAboutAndTakesANewKey() {
+        var key = SendKey()
+        #expect(!key.previousMayHaveLeft(before: message("a")), "nothing was sent")
+        let first = key.key(for: message("a"))
+        // The answer is lost, whether or not the failure was told.
+        #expect(key.previousMayHaveLeft(before: message("b")))
         key.failed(lost)
-        #expect(key.key(for: message("b")) == first, "it may have left: never a second copy")
+        #expect(key.previousMayHaveLeft(before: message("b")))
+        #expect(!key.previousMayHaveLeft(before: message("a", draft: 3)), "the same message: the same key is enough")
+        var other = message("a")
+        other.to = ["lea@example.org"]
+        #expect(key.previousMayHaveLeft(before: other))
+        other = message("a")
+        other.files = [.init(filename: "a.pdf", contentType: "application/pdf", data: Data([1]))]
+        #expect(key.previousMayHaveLeft(before: other))
+        #expect(key.key(for: message("b")) != first)
+        key.failed(refused)
+        #expect(!key.previousMayHaveLeft(before: message("c")), "refused for certain")
+    }
+
+    @Test func aMessageToSendLaterFollowsTheSameRule() {
+        var key = SendKey()
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        let first = key.key(for: message("a"), at: date)
+        #expect(key.key(for: message("a"), at: date) == first)
+        #expect(key.previousMayHaveLeft(before: message("a"), at: date + 60))
+        #expect(key.key(for: message("a"), at: date + 60) != first)
     }
 
     @Test func aNewKeyOnlyForAnotherMessageAfterACertainRefusal() {

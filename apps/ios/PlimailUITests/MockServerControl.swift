@@ -141,6 +141,12 @@ enum MockServerControl {
     /// The draft « Sortie vélo dimanche » holds two files, `parcours.pdf` (part 2) and `carte.png` (part 3).
     static func giveTheDraftFiles() -> Bool { call("mail?draftFiles=1") }
 
+    /// Its text, written on the web, holds a picture.
+    static func giveTheDraftPictures() -> Bool { call("mail?draftPictures=1") }
+
+    /// The next message is taken, but the answer is lost on the way.
+    static func loseTheNextAnswer() -> Bool { call("send?lost=1") }
+
     /// The bodies of the messages sent (`sent`) and of the drafts saved (`drafts`), oldest first.
     static func composed(_ kind: String) -> [[String: Any]] { get("compose")?[kind] as? [[String: Any]] ?? [] }
 

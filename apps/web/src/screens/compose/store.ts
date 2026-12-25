@@ -63,6 +63,8 @@ type ComposeState = {
   here: string | undefined;
   setHere: (pathname: string) => void;
   toast: Toast | null;
+  /** Undos the server has not answered yet: their message is neither on screen nor gone (ComposePopup.tsx). */
+  undoing: number;
   openCompose: (request?: OpenRequest) => void;
   /** `localId`: the copy in this browser it comes from, which it goes on writing. */
   reopen: (draft: ComposeDraft, notice?: string, localId?: string) => void;
@@ -98,6 +100,7 @@ export const useCompose = create<ComposeState>()((set, get) => {
       if (here !== get().here) set({ here });
     },
     toast: null,
+    undoing: 0,
     openCompose: ({ mode = 'new', messageId, thread, prefill, box } = {}) => {
       // A draft already open, or the same answer to the same mail, comes to the front rather than opening twice.
       const same =

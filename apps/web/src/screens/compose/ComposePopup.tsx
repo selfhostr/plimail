@@ -18,6 +18,7 @@ export function ComposePopup() {
   // A window of its own holds one message.
   const session = useCompose((st) => st.sessions[0] ?? null);
   const toast = useCompose((st) => st.toast);
+  const undoing = useCompose((st) => st.undoing > 0);
   // The window of its own has no shell: the Assistant column opens here, beside the draft.
   useDockKeys();
   const dockOpen = useAssistantDock((x) => x.open);
@@ -42,7 +43,7 @@ export function ComposePopup() {
     };
   }, []);
 
-  const over = state === 'open' && !session && !toast;
+  const over = state === 'open' && !session && !toast && !undoing;
   useEffect(() => {
     if (over) window.close();
   }, [over]);

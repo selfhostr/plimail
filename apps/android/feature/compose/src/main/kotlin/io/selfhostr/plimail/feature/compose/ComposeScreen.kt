@@ -139,8 +139,8 @@ interface ComposeActions {
 }
 
 @Composable
-fun ComposeRoute(mode: ComposeMode, sourceId: String?, onClose: () -> Unit, initialText: String? = null, link: MailtoLink? = null, sharedId: String? = null, draft: DraftRef? = null, localId: String? = null, viewModel: ComposeViewModel = hiltViewModel()) {
-    LaunchedEffect(mode, sourceId) { viewModel.start(mode, sourceId, initialText, link, sharedId, draft, localId) }
+fun ComposeRoute(mode: ComposeMode, sourceId: String?, onClose: () -> Unit, initialText: String? = null, link: MailtoLink? = null, sharedId: String? = null, draft: DraftRef? = null, options: ReopenOptions = ReopenOptions(), localId: String? = null, viewModel: ComposeViewModel = hiltViewModel()) {
+    LaunchedEffect(mode, sourceId) { viewModel.start(mode, sourceId, initialText, link, sharedId, draft, options, localId) }
     // The process may end any time from here.
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.keepNow() }
     val state by viewModel.state.collectAsStateWithLifecycle()

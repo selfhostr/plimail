@@ -62,6 +62,8 @@ data class InvitationCardState(
     val failed: Boolean = false,
     /** The server says the invitation is no longer open (cancelled or replaced by a later mail): nothing to answer. */
     val gone: Boolean = false,
+    /** The answer went, but no agenda takes the event: nothing was put in an agenda. */
+    val noCalendar: Boolean = false,
 )
 
 /**
@@ -98,10 +100,10 @@ class InvitationCardViewModel @Inject constructor(private val calendar: Calendar
         val id = messageId ?: return
         val i = _state.value.invitation ?: return
         if (_state.value.busy) return
-        _state.update { it.copy(busy = true, failed = false) }
+        _state.update { it.copy(busy = true, failed = false, gone = false, noCalendar = false) }
         viewModelScope.launch {
             try {
-                calendar.calendarReplyInvitation(
+                val sent = calendar.calendarReplyInvitation(
                     CalendarReplyInvitationRequest(
                         uid = i.uid,
                         status = status,
@@ -111,7 +113,7 @@ class InvitationCardViewModel @Inject constructor(private val calendar: Calendar
                         timezone = ZoneId.systemDefault().id,
                     ),
                 ).bodyOrThrow()
-                _state.update { it.copy(busy = false) }
+                _state.update { it.copy(busy = false, noCalendar = sent.noCalendar == true && status != CalendarReplyInvitationRequest.Status.DECLINED) }
                 read(id)
             } catch (e: CancellationException) {
                 throw e
@@ -127,7 +129,7 @@ class InvitationCardViewModel @Inject constructor(private val calendar: Calendar
 fun InvitationCard(messageId: String, viewModel: InvitationCardViewModel = hiltViewModel(key = "invitation-$messageId")) {
     LaunchedEffect(messageId) { viewModel.load(messageId) }
     val state by viewModel.state.collectAsState()
-    state.invitation?.let { InvitationCardContent(it, state.busy, state.failed, viewModel::answer, gone = state.gone) }
+    state.invitation?.let { InvitationCardContent(it, state.busy, state.failed, viewModel::answer, gone = state.gone, noCalendar = state.noCalendar) }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -138,6 +140,7 @@ internal fun InvitationCardContent(
     failed: Boolean,
     onAnswer: (CalendarReplyInvitationRequest.Status) -> Unit,
     gone: Boolean = false,
+    noCalendar: Boolean = false,
 ) {
     val colors = PlimailTheme.colors
     val cancelled = i.method == Invitation.Method.CANCEL
@@ -167,7 +170,15 @@ internal fun InvitationCardContent(
         if (i.updated && !cancelled) {
             i.previousStart?.let { Text(stringResource(R.string.invite_previous, invitationWhen(it, i.allDay)), style = medium, color = colors.ink2) }
         }
-        i.location?.takeIf { it.isNotBlank() }?.let { Text(it, style = medium, color = colors.ink2) }
+        i.location?.takeIf { it.isNotBlank() }?.let { place ->
+            // As the title: three lines, then cut; a tap shows it whole.
+            var placeOpen by remember { mutableStateOf(false) }
+            Text(
+                place, style = medium, color = colors.ink2,
+                maxLines = if (placeOpen) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.clickable { placeOpen = !placeOpen }.testTag("invitationPlace"),
+            )
+        }
         val name = i.organizer.name?.takeIf { it.isNotBlank() }
         val email = i.organizer.email?.takeIf { it.isNotBlank() }
         // The address beside the name: the name is only what the mail says.
@@ -205,6 +216,7 @@ internal fun InvitationCardContent(
             }
             if (answered != null) Text(stringResource(answered), style = small, color = colors.ink2)
         }
+        if (noCalendar) Text(stringResource(R.string.invite_no_calendar), style = small, color = colors.ink2, modifier = Modifier.testTag("invitationNoCalendar"))
         if (gone) Text(stringResource(R.string.invite_gone), style = small, color = colors.warningInk, modifier = Modifier.testTag("invitationGone"))
         if (failed) Text(stringResource(R.string.invite_failed), style = small, color = colors.warningInk)
     }

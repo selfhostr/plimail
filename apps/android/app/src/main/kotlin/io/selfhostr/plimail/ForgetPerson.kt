@@ -8,6 +8,7 @@ import io.selfhostr.plimail.core.auth.AppLock
 import io.selfhostr.plimail.core.auth.AuthState
 import io.selfhostr.plimail.core.auth.shareOwner
 import io.selfhostr.plimail.core.designsystem.DecorationSource
+import io.selfhostr.plimail.core.network.PictureCache
 import io.selfhostr.plimail.core.push.PushRegistrar
 import io.selfhostr.plimail.core.ui.SecretClipboard
 import io.selfhostr.plimail.core.ui.UndoCenter
@@ -99,8 +100,9 @@ class ForgetPerson @Inject constructor(
             step("reminders") { reminders.forget() }
             step("notifications") { cancelNotifications() }
             step("shortcuts") { ShareShortcuts.apply(context, ShortcutPlan.Remove) }
-            // Attachments opened, voice notes, pictures: all of it can be made again.
-            step("cache") { context.cacheDir.listFiles()?.forEach { it.deleteRecursively() } }
+            // Attachments opened, voice notes: all of it can be made again. Not the folder of the pictures, which is open: the
+            // mail's erase empties it (PictureCache.clear), and without its files it would keep nothing until the next start.
+            step("cache") { context.cacheDir.listFiles()?.forEach { if (it.name != PictureCache.FOLDER) it.deleteRecursively() } }
             step("widgets") { AgendaWidgets.forget(context) }
             step("push") { push.forget() }
             // One that was being shown meanwhile.

@@ -79,6 +79,8 @@
     <string name="chat_attach_remove">Retirer la pièce jointe</string>
     <string name="chat_attach_uploading">Envoi en cours</string>
     <string name="chat_attach_failed">Échec de l’envoi</string>
+    <string name="chat_image_too_large">Image trop grande pour être affichée</string>
+    <string name="chat_image_open_elsewhere">Ouvrir dans une autre application</string>
     <string name="chat_image">Image %1$s</string>
     <string name="chat_gif">GIF</string>
     <string name="chat_gif_search">Rechercher un GIF</string>

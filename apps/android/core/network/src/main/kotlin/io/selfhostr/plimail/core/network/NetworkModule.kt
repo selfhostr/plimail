@@ -69,7 +69,7 @@ object NetworkModule {
 
     @Provides
     @Singleton
-    fun pictures(@ApplicationContext context: Context): PictureCache = PictureCache(File(context.cacheDir, "pictures"))
+    fun pictures(@ApplicationContext context: Context): PictureCache = PictureCache(File(context.cacheDir, PictureCache.FOLDER))
 
     @Provides
     @Singleton

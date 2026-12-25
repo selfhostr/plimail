@@ -515,6 +515,9 @@ class RoomMailCache internal constructor(
 ) : MailCache, KeptMail {
     private val dao = db.dao()
 
+    @Volatile
+    override var onGone: ((gone: (messageId: String) -> Boolean) -> Unit)? = null
+
     /** Guarded writes and erases, one at a time. */
     private val writing = Mutex()
     private val erases = AtomicInteger()
@@ -544,7 +547,11 @@ class RoomMailCache internal constructor(
         if (ids.isEmpty()) return
         delete(dao.remove(ids.toList()))
         // What was copied to open its attachments goes with the message.
-        withContext(Dispatchers.IO) { files.deleteCopies(ids) }
+        val gone = ids.toHashSet()
+        withContext(Dispatchers.IO) {
+            files.deleteCopies(ids)
+            onGone?.invoke { it in gone }
+        }
     }
 
     override suspend fun value(key: String): String? = dao.value(key)
@@ -603,7 +610,10 @@ class RoomMailCache internal constructor(
         delete(attachments)
         // Also of its messages the phone no longer knew: a copy says nothing of its account.
         val known = dao.ids().toHashSet()
-        withContext(Dispatchers.IO) { files.keepCopies(known) }
+        withContext(Dispatchers.IO) {
+            files.keepCopies(known)
+            onGone?.invoke { it !in known }
+        }
     }
 
     // ---- What is kept by itself ----------------------------------------------------------------------------

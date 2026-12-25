@@ -465,10 +465,13 @@ class ComposeViewModelTest {
         on("GET /api/mail/messages", 200, """{"messages":[$listed],"total":1,"nextCursor":null}""")
         on("GET /api/mail/messages/$draftId", 200, row)
         on("GET /api/mail/messages/$draftId/body", 200, BODY.replace(Regex("\"attachments\":\\[.*\\]"), "\"attachments\":[]").replace("On se voit jeudi ?", "Voici le devis."))
-        vm.start(ComposeMode.New, null, draft = DraftRef(41, "Drafts", "a1"))
+        vm.start(ComposeMode.New, null, draft = DraftRef(41, "Drafts", "a1"), options = ReopenOptions(highPriority = true, readReceipt = true))
         until("draft") { !it.loading }
         val s = vm.state.value
         assertNull(s.loadError)
+        // The message route cannot tell them: they come from the ids kept on the phone.
+        assertTrue(s.highPriority)
+        assertTrue(s.readReceipt)
         assertEquals("Devis 2027", s.subject)
         assertEquals(listOf("support@exemple.ch", "luc@exemple.ch"), s.to.map { it.email })
         assertEquals(listOf("lea@exemple.ch"), s.cc.map { it.email })
@@ -1059,6 +1062,9 @@ class ComposeViewModelTest {
             vm.wait("held") { it.phase is SendPhase.Held && sends.entries.isNotEmpty() }
             val way = sends.entries.single().draft
             if (saved) assertEquals(DraftRef(41, "Drafts", "a1"), way) else assertEquals("Tenu", phone().read(way.keptId!!)?.body)
+            // The options (a receipt is asked for) go with the ids only where the way back cannot tell them.
+            assertEquals(ReopenOptions(readReceipt = saved), sends.entries.single().options)
+            if (!saved) assertTrue(phone().read(way.keptId!!)!!.readReceipt)
             // Killed there: the start offers nothing by itself, the notice of the send does.
             assertTrue(watcher(phone()).unfinished().isEmpty())
             assertEquals(if (saved) 0 else 1, keptDir.list().orEmpty().size)

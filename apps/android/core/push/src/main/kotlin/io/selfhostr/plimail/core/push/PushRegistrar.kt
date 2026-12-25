@@ -212,12 +212,20 @@ class PushRegistrar @Inject constructor(
 
     /**
      * One registration made by the app itself; noted before it starts, so that nothing makes it try twice in an hour. A
-     * failure is kept for the settings when this phone gets nothing meanwhile.
+     * failure is kept for the settings when this phone gets nothing meanwhile. Whatever the reason, the instance's list is
+     * read first ([listed]: it just was): a phone the user took off is not put back because its FCM token changed.
      */
-    private suspend fun attempt(state: PushState, token: suspend () -> String) {
-        val trying = state.copy(triedAt = clock.millis())
+    private suspend fun attempt(state: PushState, listed: Boolean = false, token: suspend () -> String) {
+        var trying = state.copy(triedAt = clock.millis())
         store.write(trying)
         try {
+            val reg = trying.registration
+            if (!listed && reg != null && !reg.gone && reg.server == current.url?.toString()) {
+                if (devices.list().bodyOrThrow().devices.none { it.id == reg.installId }) {
+                    trying = trying.copy(registration = reg.copy(stale = true, gone = true), lost = trying.lost + 1)
+                    store.write(trying)
+                }
+            }
             register(trying, token())
         } catch (e: RemovedElsewhereException) {
             store.write(trying.copy(enabled = false, registration = null, lost = 0, problem = PushProblem.Removed))
@@ -226,7 +234,7 @@ class PushRegistrar @Inject constructor(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (state.registration == null || state.registration.stale || state.registration.server != current.url?.toString()) {
+            if (!works(trying, null)) {
                 store.write(trying.copy(problem = PushProblem.NotRegistered))
             }
             throw e
@@ -247,18 +255,18 @@ class PushRegistrar @Inject constructor(
             val lost = stale.copy(lost = state.lost + 1)
             // Kept at once: whatever happens next, the phone knows that it gets nothing.
             store.write(lost)
-            return attempt(lost) { token(lost) }
+            return attempt(lost, listed = true) { token(lost) }
         }
         val said = held.vapidPublicKey != null && held.relayUrl != null
         val moved = said && (held.relayUrl != reg.relayUrl || reg.vapid != null && held.vapidPublicKey != reg.vapid)
         if (moved) {
             store.write(stale)
-            return attempt(stale) { token(stale) }
+            return attempt(stale, listed = true) { token(stale) }
         }
         val pushed = mine.lastPushAt?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() } ?: 0
         // The relay forgets a registration nothing goes through: a quiet one is made again, which it takes for a use.
         val unsure = said && reg.vapid == null
-        if (unsure || mine.previews != state.previews || clock.millis() - maxOf(pushed, reg.registeredAt) > QUIET_MS) return attempt(asking) { token(asking) }
+        if (unsure || mine.previews != state.previews || clock.millis() - maxOf(pushed, reg.registeredAt) > QUIET_MS) return attempt(asking, listed = true) { token(asking) }
         store.write(
             asking.copy(
                 nextCheckAt = clock.millis() + WEEK_MS,
@@ -303,8 +311,15 @@ class PushRegistrar @Inject constructor(
         if (relayUrl == null || vapid == null) throw PushNotConfiguredException()
         val server = current.url?.toString() ?: throw IllegalStateException("signed out")
         val keys = state.keys()
+        val gone = state.registration?.takeIf { it.gone }
+        if (gone != null && gone.fcmToken != token) {
+            // The relay knows the phone by the token it had: asked with that one first, or the new one would hide a removal.
+            val before = relay.register(gone.relayUrl, gone.fcmToken, gone.vapid ?: vapid)
+            if (gone.relayToken == before.token) throw RemovedElsewhereException()
+            bestEffort { relay.unregister(gone.relayUrl, before.token, gone.fcmToken) }
+        }
         val onRelay = relay.register(relayUrl, token, vapid)
-        if (state.registration?.gone == true && state.registration.relayToken == onRelay.token) throw RemovedElsewhereException()
+        if (gone?.relayToken == onRelay.token) throw RemovedElsewhereException()
         val device = try {
             devices.register(
                 RegisterDeviceBody(

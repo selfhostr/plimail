@@ -147,7 +147,7 @@ internal class ShareSender(
         val newest = repository.messages(conversationId, limit = 1).messages.lastOrNull()?.seq ?: "0"
         item = change(id) { it.copy(attempt = SendAttempt(newest, now())) }
         try {
-            repository.sendOnce(conversationId, item.text.toMessage(), item.files.mapNotNull { it.attachmentId })
+            repository.send(conversationId, item.text.toMessage(), item.files.mapNotNull { it.attachmentId })
         } catch (e: ApiException) {
             if (e.payload?.code == "chat_attachment_invalid") {
                 // Either this very message is there already, or the server dropped files that waited too long.

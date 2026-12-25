@@ -116,6 +116,10 @@ class MailRepository @Inject constructor(
     /** Where a refusal goes that nobody on screen would see: told at the next opening. */
     private val undo: UndoCenter? = null,
 ) {
+    init {
+        if (pictures != null) cache.onGone = pictures::forgetThumbnails
+    }
+
     /** The phone has a network: without one, the screens refuse the actions rather than queue them. */
     val online: StateFlow<Boolean> = network.online
 

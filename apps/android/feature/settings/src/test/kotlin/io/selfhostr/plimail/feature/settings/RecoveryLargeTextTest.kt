@@ -68,4 +68,14 @@ class RecoveryLargeTextTest {
             assertTrue("at $size the sentence is under the label", value.top >= label.bottom - 1.dp)
         }
     }
+
+    @Test
+    fun `the title of the page is on two lines at a large size, not cut`() {
+        show(RecoveryUiState(loaded = true))
+        scale = 2f
+        compose.waitForIdle()
+        val title = compose.onNodeWithText("Adresse de secours").getUnclippedBoundsInRoot()
+        assertTrue("two lines: ${title.height}", title.height > 45.dp)
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/recovery_title_2.0.png")
+    }
 }

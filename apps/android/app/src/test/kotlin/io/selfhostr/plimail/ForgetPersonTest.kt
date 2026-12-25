@@ -1,5 +1,10 @@
 package io.selfhostr.plimail
 
+import okhttp3.mockwebserver.QueueDispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.Request
+import io.selfhostr.plimail.core.network.PlimailHttp
+import io.selfhostr.plimail.core.network.PictureCache
 import android.app.AlarmManager
 import android.app.Application
 import android.app.Notification
@@ -80,6 +85,8 @@ class ForgetPersonTest {
     private val sessions = SessionRepository(InMemorySessionStore(), mock.current)
     private val pushStore = InMemoryPushStore(PushState.fresh())
     private val storage = RoomMailCache.open(context)
+    private val pictures = PictureCache(File(context.cacheDir, PictureCache.FOLDER))
+    private val pictureCalls = pictures.over(PlimailHttp.client(mock.current))
     private val reminders = AlarmReminderScheduler(context, mock.api<CalendarApi>(), AgendaClock { ZonedDateTime.now() })
     private val agenda = SharedPreferencesAgendaViewStore(context)
     private val requests = AgendaOpenRequests()
@@ -101,7 +108,7 @@ class ForgetPersonTest {
     private val forget = ForgetPerson(
         context,
         AppLock(InMemoryLockPrefs(), sessions, mock.api<AuthApi>(), Clock.systemUTC()),
-        MailRepository(mock.api(), mock.api(), mock.api(), storage, TestNetwork(), ConversationGrouping(InMemoryConversationGroupingPrefs(), mock.api(), mock.api())),
+        MailRepository(mock.api(), mock.api(), mock.api(), storage, TestNetwork(), ConversationGrouping(InMemoryConversationGroupingPrefs(), mock.api(), mock.api()), pictures = pictures),
         PushRegistrar(mock.api(), mock.api(), PushRelayClient(), pushStore, fcm, mock.current, PushAppInfo("0", "fr-CH")),
         reminders, agenda, requests, recipients, searches, RecentChats(), decorations, FaviconCache(mock.api()), undo, SecretClipboard(context),
         SendWatcher({ error("no question is asked") }, undo, CoroutineScope(Job()), 1, 1, heldSends, written),
@@ -117,7 +124,16 @@ class ForgetPersonTest {
     private fun notify(tag: String?, id: Int) =
         notifications.notify(tag, id, Notification.Builder(context, "c").setSmallIcon(android.R.drawable.ic_menu_agenda).setContentTitle(MARK).build())
 
+    /** The photo of someone, from the phone or else from the server. */
+    private fun photo() {
+        mock.server.enqueue(MockResponse().setHeader("Content-Type", "image/png").setHeader("Cache-Control", "private, max-age=86400").setBody(MARK))
+        val before = mock.server.requestCount
+        pictureCalls.newCall(Request.Builder().url("http://plimail.invalid/api/chat/photos/u1").build()).execute().use { it.body!!.bytes() }
+        if (mock.server.requestCount == before) mock.server.dispatcher = QueueDispatcher()
+    }
+
     private suspend fun use() {
+        photo()
         notifications.createNotificationChannel(NotificationChannel("c", "c", NotificationManager.IMPORTANCE_LOW))
         val soon = ZonedDateTime.now().plusHours(1).toInstant()
         mock.enqueueJson(200, """{"reminders":[{"key":"$MARK","eventId":"e","calendarId":"c","recurrenceId":null,"summary":"$MARK","location":null,"allDay":false,"start":"$soon","end":"$soon","at":"$soon"}]}""")
@@ -160,7 +176,12 @@ class ForgetPersonTest {
         assertNull(undo.toast.value)
         assertNull(pushStore.state)
         assertEquals(1, picturesReset)
-        assertEquals(0, context.cacheDir.list()!!.size)
+        // The folder of the pictures is open: emptied of them, and ready for the next person.
+        assertEquals(listOf(PictureCache.FOLDER), context.cacheDir.list()!!.toList())
+        photo()
+        val asked = mock.server.requestCount
+        photo()
+        assertEquals("kept again after the erase", asked, mock.server.requestCount)
         // What each file of preferences may still hold, by key: a new one must be thought about.
         val left = File(context.applicationInfo.dataDir, "shared_prefs").list().orEmpty().map { it.removeSuffix(".xml") }
             .associateWith { context.getSharedPreferences(it, Context.MODE_PRIVATE).all.keys }.filterValues { it.isNotEmpty() }

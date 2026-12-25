@@ -2,7 +2,7 @@ package io.selfhostr.plimail
 
 import androidx.lifecycle.ViewModel
 import dagger.hilt.android.lifecycle.HiltViewModel
-import io.selfhostr.plimail.feature.compose.DraftRef
+import io.selfhostr.plimail.feature.compose.HeldReopen
 import io.selfhostr.plimail.feature.compose.LocalDraftStore
 import io.selfhostr.plimail.feature.compose.SendWatcher
 import kotlinx.coroutines.Dispatchers
@@ -13,7 +13,7 @@ import javax.inject.Inject
 /** The drafts a tap on « Rouvrir » (the notice of a send that did not go through) asks the navigation to open. */
 @HiltViewModel
 class ReopenViewModel @Inject constructor(private val sends: SendWatcher, private val locals: LocalDraftStore) : ViewModel() {
-    val drafts: SharedFlow<DraftRef> = sends.reopens
+    val drafts: SharedFlow<HeldReopen> = sends.reopens
 
     private var kept: List<String>? = null
 

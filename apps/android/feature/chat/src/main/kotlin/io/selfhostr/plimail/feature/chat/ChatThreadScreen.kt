@@ -752,7 +752,7 @@ private fun BubbleRow(
                         val author = if (item.mine) stringResource(R.string.chat_you) else message.authorName
                         VoiceNote(message.id, attachment, voice, author, ink, state.summaries[attachment.id], actions)
                     } else if (attachment.inlinePicture) {
-                        InlinePicture(attachment, onView)
+                        InlinePicture(attachment, onView, onOpenElsewhere = actions::open)
                     } else {
                         FileCard(attachment, ink, opening = state.opening == attachment.id) { actions.open(attachment) }
                     }
@@ -798,18 +798,24 @@ internal val ChatAttachment.inlinePicture: Boolean get() = inline && size <= MAX
 
 /** A PNG, JPEG, GIF or WebP of a message, at its own proportions; a tap opens it full screen. */
 @Composable
-internal fun InlinePicture(attachment: ChatAttachment, onView: (String) -> Unit) {
+internal fun InlinePicture(attachment: ChatAttachment, onView: (String) -> Unit, onOpenElsewhere: (ChatAttachment) -> Unit = {}) {
     val colors = PlimailTheme.colors
     val width = attachment.width ?: 0
     val height = attachment.height ?: 0
     val ratio = if (width > 0 && height > 0) width.toFloat() / height else 4f / 3f
     val description = stringResource(R.string.chat_image, attachment.filename)
+    // Too large to be drawn: the note says so, and a tap hands the file to an app that can show or save it.
+    var refused by androidx.compose.runtime.remember(attachment.url) { androidx.compose.runtime.mutableStateOf(false) }
+    val elsewhere = stringResource(R.string.chat_image_open_elsewhere)
     ChatImage(
         attachment.url,
         Modifier.width(MEDIA_WIDTH).aspectRatio(ratio.coerceIn(0.5f, 2.2f)).background(colors.surfaceRaised)
-            .clickable(role = Role.Image, onClickLabel = description) { onView(attachment.url) }.testTag("picture-${attachment.id}"),
+            .clickable(role = if (refused) Role.Button else Role.Image, onClickLabel = if (refused) elsewhere else description) {
+                if (refused) onOpenElsewhere(attachment) else onView(attachment.url)
+            }.testTag("picture-${attachment.id}"),
         animate = true,
         contentDescription = description,
+        onRefused = { refused = true },
     )
 }
 

@@ -49,6 +49,11 @@ interface MailCache {
      */
     val generation: Int
 
+    /** Told what leaves the phone, a test on the message ids, so that what is kept of it elsewhere goes too. On a thread for blocking work. */
+    var onGone: ((gone: (messageId: String) -> Boolean) -> Unit)?
+        get() = null
+        set(_) {}
+
     /** Runs [write] unless an erase came since [generation] was read; an erase waits for it. False when it did not run. */
     suspend fun guarded(generation: Int, write: suspend () -> Unit): Boolean
 

@@ -86,6 +86,7 @@ class ComposeViewModel @Inject constructor(
 
     /** The saved draft this composer was asked to open (a failed send brought back). */
     private var reopened: DraftRef? = null
+    private var reopenedOptions = ReopenOptions()
 
     /** Text the composer opens with (the assistant's reply), put in the body. */
     private var initialText: String? = null
@@ -142,9 +143,10 @@ class ComposeViewModel @Inject constructor(
     private var scheduleKey: String = UUID.randomUUID().toString()
 
     /** Opens the composer once for its destination; later calls (recomposition, rotation) do nothing. */
-    fun start(mode: ComposeMode, sourceId: String?, initialText: String? = null, link: MailtoLink? = null, sharedId: String? = null, draft: DraftRef? = null, localId: String? = null) {
+    fun start(mode: ComposeMode, sourceId: String?, initialText: String? = null, link: MailtoLink? = null, sharedId: String? = null, draft: DraftRef? = null, options: ReopenOptions = ReopenOptions(), localId: String? = null) {
         if (started) return
         this.reopened = draft
+        this.reopenedOptions = options
         started = true
         this.link = link.takeIf { mode == ComposeMode.New }
         this.initialText = initialText?.takeIf { it.isNotBlank() }
@@ -387,7 +389,7 @@ class ComposeViewModel @Inject constructor(
                 val back = reopened
                 if (back != null) {
                     val saved = repo.openDraft(back, identities) ?: throw IOException("The draft is not there")
-                    return@launch resume(saved, identities, emptyList())
+                    return@launch resume(saved.copy(highPriority = reopenedOptions.highPriority, readReceipt = reopenedOptions.readReceipt), identities, emptyList())
                 }
                 val id = sourceId
                 val start = if (id != null) {
@@ -1002,7 +1004,7 @@ class ComposeViewModel @Inject constructor(
             keep(copyOf(s).copy(sending = true, pendingId = pendingId)) -> DraftRef.kept(localId)
             else -> s.draft
         }
-        heldDraft?.let { watcher?.track(pendingId, it) }
+        heldDraft?.let { watcher?.track(pendingId, it, heldOptions()) }
         if (onServer != null) locals.drop(localId)
     }
 
@@ -1038,12 +1040,16 @@ class ComposeViewModel @Inject constructor(
         handOver()
     }
 
+    /** What the server's draft cannot tell when it is the way back; the phone's copy has them itself. */
+    private fun heldOptions(): ReopenOptions =
+        if (heldDraft?.keptId != null) ReopenOptions() else _state.value.let { ReopenOptions(it.highPriority, it.readReceipt) }
+
     internal fun handOver() {
         val id = heldId ?: return
         when (val phase = _state.value.phase) {
-            is SendPhase.Held -> watcher?.watch(id, _state.value.subject, startsInMs = phase.secondsLeft * 1_000L, draft = heldDraft)
+            is SendPhase.Held -> watcher?.watch(id, _state.value.subject, startsInMs = phase.secondsLeft * 1_000L, draft = heldDraft, options = heldOptions())
             SendPhase.Delivering ->
-                watcher?.watch(id, _state.value.subject, elapsedMs = (System.nanoTime() - watchedAt) / 1_000_000, draft = heldDraft)
+                watcher?.watch(id, _state.value.subject, elapsedMs = (System.nanoTime() - watchedAt) / 1_000_000, draft = heldDraft, options = heldOptions())
             else -> Unit
         }
     }

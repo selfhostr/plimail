@@ -130,16 +130,16 @@ class HeldSendTest {
         undo.visible = { looking }
         val store = MemoryStore()
         val watcher = SendWatcher({ status(HeldSendStatusName.FAILED, error = "x") }, undo, backgroundScope, 2_000, POLL_FOR_MS, store)
-        val opened = mutableListOf<DraftRef>()
+        val opened = mutableListOf<HeldReopen>()
         val job = backgroundScope.launch { watcher.reopens.collect { opened += it } }
         runCurrent()
-        watcher.watch("a", "Facture", draft = draft)
-        // Held on the phone from the start: a process killed now still finds it.
-        assertEquals(listOf(HeldEntry(HeldEntry.Kind.Held, "a", draft)), store.entries)
+        watcher.watch("a", "Facture", draft = draft, options = ReopenOptions(highPriority = true, readReceipt = true))
+        // Held on the phone from the start, with the two options the saved copy cannot tell: a process killed now still finds it.
+        assertEquals(listOf(HeldEntry(HeldEntry.Kind.Held, "a", draft, ReopenOptions(true, true))), store.entries)
         advanceTimeBy(5_000)
         runCurrent()
         // Ended, nobody looking: still kept, as failed.
-        assertEquals(listOf(HeldEntry(HeldEntry.Kind.Failed, "a", draft)), store.entries)
+        assertEquals(listOf(HeldEntry(HeldEntry.Kind.Failed, "a", draft, ReopenOptions(true, true))), store.entries)
         assertNull(undo.toast.value)
         looking = true
         undo.tellMissed()
@@ -149,7 +149,7 @@ class HeldSendTest {
         assertTrue(store.entries.isEmpty())
         toast.action!!.run()
         runCurrent()
-        assertEquals(listOf(draft), opened)
+        assertEquals(listOf(HeldReopen(draft, ReopenOptions(highPriority = true, readReceipt = true))), opened)
         job.cancel()
     }
 

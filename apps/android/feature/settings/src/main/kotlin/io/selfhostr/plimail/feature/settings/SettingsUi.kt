@@ -116,7 +116,9 @@ internal fun SettingsSubScreen(
                     modifier = Modifier.align(Alignment.Center).padding(horizontal = 56.dp).semantics { heading() },
                     style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold),
                     color = colors.ink,
-                    maxLines = 1,
+                    // Two lines, centred: a title is never cut at a large text size.
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (action != null) Box(Modifier.align(Alignment.CenterEnd).padding(end = 4.dp)) { action() }

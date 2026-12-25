@@ -38,8 +38,8 @@ enum class RefreshOutcome {
  * and on coming back to the foreground when the last one is a day old or the token ends in less than 7 days.
  *
  * One refresh at a time ([mutex]): a second caller waits, then finds the token fresh. The new token is written
- * to the encrypted store before the client stops sending the old one. An answer lost on the way (network cut)
- * is asked again with the old token, backing off (3 s, 12 s, 48 s, 2 min) but only while the server's 5 minutes
+ * to the encrypted store before the client stops sending the old one. An answer lost on the way (network
+ * cut, or a 5xx) is asked again with the old token, backing off (3 s, 12 s, 48 s, 2 min) but only while the server's 5 minutes
  * of grace leave room for the call itself: once they are over, every request still carrying the old token
  * would revoke the device, so a short network cut must not be enough to lose it.
  */
@@ -108,16 +108,18 @@ class DeviceTokenRefresher @Inject constructor(
                     if (sessions.session == session) sessions.end()
                     return RefreshOutcome.SignedOut
                 }
-                return RefreshOutcome.Failed
+                // After a 5xx nobody knows either: a proxy may have said it over an answer of the server.
+                if (e.status < 500) return RefreshOutcome.Failed
             } catch (e: IOException) {
-                // The answer may have been lost after the server swapped the token: the old one has 5 minutes.
-                val wait = BACKOFF.getOrNull(attempt)?.let { it * retryDelayMillis } ?: return RefreshOutcome.Failed
-                if (clock.millis() - sentAt + wait >= GRACE - CALL_MARGIN) return RefreshOutcome.Failed
-                attempt++
-                delay(wait)
+                // Asked again below.
             } catch (e: kotlinx.serialization.SerializationException) {
                 return RefreshOutcome.Failed
             }
+            // The answer may have been lost after the server swapped the token: the old one has 5 minutes.
+            val wait = BACKOFF.getOrNull(attempt)?.let { it * retryDelayMillis } ?: return RefreshOutcome.Failed
+            if (clock.millis() - sentAt + wait >= GRACE - CALL_MARGIN) return RefreshOutcome.Failed
+            attempt++
+            delay(wait)
         }
     }
 

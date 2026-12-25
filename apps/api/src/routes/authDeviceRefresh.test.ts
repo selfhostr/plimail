@@ -2,11 +2,12 @@
 // the real schema (PGlite, or the lab Postgres with PLIMAIL_TEST_DATABASE_URL): the absolute lifetimes (shorter
 // for admins), auth.deviceRefresh with its grace, reuse detection, parallel refreshes, and the explicit sign out
 // that revokes a token whatever its epoch did meanwhile.
+import { createHash } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { createLogger } from '@plimail/core';
 import { sql } from 'kysely';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WebSocket } from 'ws';
 import { z } from 'zod';
 import {
@@ -459,6 +460,28 @@ describe('a refresh whose answer never arrived', () => {
     expect(await me(old.token)).toBe(401);
   });
 
+  it('the first use of the new token gives no grace to an old one already past its end', async () => {
+    await user('ann');
+    const old = await signIn();
+    later(80 * DAY);
+    const middle = (await refresh(old.token)).body.token as string; // lost
+    const fresh = (await refresh(old.token)).body.token as string; // lost too
+    later(11 * DAY);
+    expect(await me(fresh)).toBe(200);
+    const left = async (token: string) => {
+      const hash = createHash('sha256').update(token).digest('hex');
+      const { rows } = await t.pool.query(
+        'SELECT grace_until FROM device_token_history WHERE token_hash = $1',
+        [hash],
+      );
+      return new Date(rows[0].grace_until).getTime() - deps.auth.now();
+    };
+    expect(await left(old.token)).toBeLessThanOrEqual(0);
+    // The other one is not past its end: it has its 5 minutes.
+    expect(await left(middle)).toBeGreaterThan(4 * MIN);
+    expect(await me(middle)).toBe(200);
+  });
+
   it('an administrator keeps the shorter end', async () => {
     const id = await user('ann');
     const old = await signIn();
@@ -659,9 +682,34 @@ describe('replaced tokens and the epoch', () => {
     await backgroundIdle();
     expect(await events()).not.toContain('device_token_reuse:false');
   });
+
+  it('a password change keeps the token that made it only: the lost ones end with it', async () => {
+    await user('ann');
+    const t0 = await signIn();
+    later(MIN);
+    const t1 = (await refresh(t0.token)).body.token as string; // lost
+    later(MIN);
+    const t2 = (await refresh(t0.token)).body.token as string; // lost too
+    const pw = await call('POST', '/api/auth/password', {
+      token: t0.token,
+      body: { currentPassword: PASSWORD, newPassword: 'another-password-456' },
+    });
+    expect(pw.status).toBe(200);
+    const open = await t.pool.query('SELECT 1 FROM device_token_history WHERE grace_until > NOW()');
+    expect(open.rows).toEqual([]);
+    // The app goes on with its token, and refreshes it.
+    expect(await me(t0.token)).toBe(200);
+    const t3 = (await refresh(t0.token)).body.token as string;
+    expect(await me(t3)).toBe(200);
+    expect(await revokedAt()).toBeNull();
+    // Whoever holds a lost one is not the app.
+    expect(await me(t2)).toBe(401);
+    expect(await revokedAt()).not.toBeNull();
+    expect(await me(t1)).toBe(401);
+  });
 });
 
-describe('a reuse on /ws', () => {
+describe('device sockets', () => {
   const servers: Server[] = [];
   afterEach(async () => {
     for (const ws of deps.hub.wss.clients) ws.terminate();
@@ -679,22 +727,53 @@ describe('a reuse on /ws', () => {
     const closed = new Promise<{ code: number; reason: string }>((r) =>
       ws.on('close', (code, reason) => r({ code, reason: reason.toString() })),
     );
-    return { frames, closed };
+    return { ws, frames, closed };
   }
 
-  it('revokes the device, logs it and closes its open sockets at once (no wait for the re-check)', async () => {
-    await user('ann');
-    const t0 = await signIn();
-    const t1 = (await refresh(t0.token)).body.token as string;
+  async function serve(): Promise<string> {
     const server = createServer((_req, res) => res.end());
     servers.push(server);
     deps.hub.attach(server);
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
-    const url = `ws://127.0.0.1:${(server.address() as AddressInfo).port}/ws`;
+    return `ws://127.0.0.1:${(server.address() as AddressInfo).port}/ws`;
+  }
+
+  async function connected(socket: { frames: unknown[] }) {
+    const end = Date.now() + 5000;
+    while (socket.frames.length === 0 && Date.now() < end) await new Promise((r) => setTimeout(r, 5));
+    expect(socket.frames[0]).toEqual({ type: 'connected' });
+  }
+
+  it('closes a socket when the token it was opened with ends, as a restart: the device is still signed in', async () => {
+    await user('ann');
+    const old = await signIn();
+    await t.pool.query("UPDATE device_tokens SET created_at = created_at - interval '1 day'");
+    const fresh = (await refresh(old.token)).body.token as string;
+    const url = await serve();
+    const before = open(url, old.token);
+    await connected(before);
+    const after = open(url, fresh);
+    await connected(after);
+    await deps.hub.recheck();
+    expect([before.ws.readyState, after.ws.readyState]).toEqual([WebSocket.OPEN, WebSocket.OPEN]);
+    // The hub reads the real clock: the end of the first token passes there, a day before the other's.
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse(old.expiresAt) - DAY + 1000);
+    try {
+      await deps.hub.recheck();
+    } finally {
+      clock.mockRestore();
+    }
+    expect(await before.closed).toEqual({ code: 1012, reason: 'Restarting' });
+    expect(after.ws.readyState).toBe(WebSocket.OPEN);
+  });
+
+  it('a reuse revokes the device, logs it and closes its open sockets at once (no wait for the re-check)', async () => {
+    await user('ann');
+    const t0 = await signIn();
+    const t1 = (await refresh(t0.token)).body.token as string;
+    const url = await serve();
     const live = open(url, t1);
-    const end = Date.now() + 2000;
-    while (live.frames.length === 0 && Date.now() < end) await new Promise((r) => setTimeout(r, 5));
-    expect(live.frames[0]).toEqual({ type: 'connected' });
+    await connected(live);
 
     await t.pool.query("UPDATE device_token_history SET grace_until = NOW() - interval '1 second'");
     const stolen = open(url, t0.token);

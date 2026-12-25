@@ -95,6 +95,7 @@ export function sessionOrBearer(
       sessionEpoch: device.epoch,
     });
     session.deviceId = device.id;
+    session.deviceTokenHash = device.tokenHash;
     c.set('session', session);
     await next();
 

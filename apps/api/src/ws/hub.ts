@@ -68,8 +68,8 @@ export type WsHubOptions = {
 /** A user's first socket on this process opened (`online` true), or their last one closed (false). */
 export type PresenceListener = (userId: string, online: boolean) => void;
 
-/** A device a token proves: who it acts for and the epoch it signed in under. */
-export type WsDevice = { id: string; userId: string; epoch: number };
+/** A device a token proves: who it acts for, the epoch it signed in under and when that token ends. */
+export type WsDevice = { id: string; userId: string; epoch: number; expiresAt?: number };
 
 export interface DeviceVerifier {
   /** Also records the use (time only: the address of an upgrade is the proxy's). */
@@ -110,6 +110,8 @@ type Client = {
   userId: string;
   sessionId: string;
   deviceId?: string;
+  /** When the token this socket was opened with ends. The device may go on with a newer one. */
+  tokenEnd?: number;
   seenAt: number;
   /** The last `activity` with `visible: true` (specs/ws.md#activity); absent while hidden or never told. */
   activity?: { at: number; conversationId: string | null };
@@ -245,8 +247,15 @@ export class WsHub {
         this.opts.log.warn({ err }, 'websocket session re-check failed');
         continue;
       }
-      if (!refusal) continue;
-      for (const c of clients) c.ws.close(WsCloseCode.policy, refusal);
+      if (refusal) {
+        for (const c of clients) c.ws.close(WsCloseCode.policy, refusal);
+        continue;
+      }
+      // The device is still signed in, the token of this socket is over: not a refusal (1008 says the session ended).
+      // The app connects again, with the token it has now.
+      for (const c of clients)
+        if (c.tokenEnd !== undefined && c.tokenEnd <= Date.now())
+          c.ws.close(WsCloseCode.restart, WsCloseReason.restarting);
     }
   }
 
@@ -467,6 +476,7 @@ export class WsHub {
     }
     let sessionId: string | null = null;
     let deviceId: string | undefined;
+    let tokenEnd: number | undefined;
     let data: SessionData | null;
     let refusal: Refusal | null;
     try {
@@ -475,6 +485,7 @@ export class WsHub {
           bearer.token && this.opts.devices ? await this.opts.devices.verify(bearer.token) : null;
         if (device) {
           deviceId = device.id;
+          tokenEnd = device.expiresAt;
           sessionId = `device:${device.id}`;
         }
         data = device ? { userId: device.userId, sessionEpoch: device.epoch } : null;
@@ -529,7 +540,7 @@ export class WsHub {
     }
 
     const client: Client = deviceId
-      ? { ws, userId, sessionId, deviceId, seenAt: now }
+      ? { ws, userId, sessionId, deviceId, seenAt: now, ...(tokenEnd !== undefined && { tokenEnd }) }
       : { ws, userId, sessionId, seenAt: now };
     const first = !this.isOnline(userId);
     this.clients.add(client);

@@ -54,6 +54,9 @@ export const tc: Shape<typeof fr> = {
   changedScheduleTitle: 'Programmare anche questa versione?',
   changedScheduleText:
     'Il server non ha confermato la programmazione della versione precedente: potrebbe essere già programmata. Hai modificato il messaggio da allora. Vuoi programmare anche questa versione?',
+  changedTimeTitle: 'Programmare anche per questo orario?',
+  changedTimeText:
+    'Il server non ha confermato la programmazione precedente: potrebbe essere già programmata, per un altro orario. Hai scelto un altro orario. Vuoi programmare il messaggio anche per questo orario?',
   templates: 'Modelli',
   noTemplates: 'Nessun modello. Creane in Impostazioni, Posta.',
   options: 'Opzioni del messaggio',

@@ -6,6 +6,7 @@ import {
   forget,
   isSendChanged,
   isUncertain,
+  looseFingerprint,
   recall,
   remember,
   sendFingerprint,
@@ -141,7 +142,7 @@ describe('a doubt that goes with its draft', () => {
     parkSend('u', pointer, mark, 1000);
     expect(takeParked('u', { ...pointer, uid: 8 }, 2000)).toBeNull();
     expect(takeParked('v', pointer, 2000)).toBeNull();
-    expect(takeParked('u', pointer, 2000)).toEqual(mark);
+    expect(takeParked('u', pointer, 2000)).toEqual({ ...mark, loose: true });
     expect(takeParked('u', pointer, 2000)).toBeNull();
     parkSend('u', pointer, mark, 1000);
     expect(takeParked('u', pointer, 1000 + 25 * 3600_000)).toBeNull();
@@ -198,5 +199,16 @@ describe('what is kept', () => {
   it('a message of no copy keeps nothing once freed', () => {
     forget('u', 'none');
     expect(localStorage.length).toBe(0);
+  });
+});
+
+describe('the words of a message', () => {
+  const withHtml = (html: string) => draft({ html });
+  it('the loose fingerprint ignores markup the server rewrites, and tells other words', () => {
+    const a = withHtml('<p>Bonjour <strong>Noé</strong><br></p><p style="text-align: center">a &amp; b</p>');
+    const b = withHtml('<p>Bonjour <strong>Noé</strong><br /></p><p style="text-align:center">a &amp; b</p>');
+    expect(sendFingerprint(a)).not.toBe(sendFingerprint(b));
+    expect(looseFingerprint(a)).toBe(looseFingerprint(b));
+    expect(looseFingerprint(a)).not.toBe(looseFingerprint(withHtml('<p>Bonjour Noé</p><p>a &amp; c</p>')));
   });
 });

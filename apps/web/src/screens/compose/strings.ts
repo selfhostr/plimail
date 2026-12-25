@@ -57,6 +57,9 @@ export const tc = defineStrings('screens.compose.strings.tc', {
   changedScheduleTitle: 'Programmer cette version aussi ?',
   changedScheduleText:
     'Le serveur n’a pas confirmé la programmation de la version précédente : elle l’est peut-être déjà. Vous avez modifié le message depuis. Voulez-vous programmer aussi cette version ?',
+  changedTimeTitle: 'Programmer aussi pour cette heure ?',
+  changedTimeText:
+    'Le serveur n’a pas confirmé la programmation précédente : elle l’est peut-être déjà, pour une autre heure. Vous avez choisi une autre heure. Voulez-vous programmer aussi le message pour cette heure ?',
   templates: 'Modèles',
   noTemplates: 'Aucun modèle. Créez-en dans Réglages, Courrier.',
   options: 'Options du message',

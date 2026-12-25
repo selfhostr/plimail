@@ -104,9 +104,12 @@ import { SignatureBlock } from './Signature.tsx';
 import { savedDraftOf } from './savedDraft.ts';
 import { pickSender } from './sender.ts';
 import {
+  contentOf,
+  extraOf,
   forget,
   isMaybeSent,
   isSendChanged,
+  looseFingerprint,
   recall,
   remember,
   sendFingerprint,
@@ -154,6 +157,8 @@ function usePreferences() {
 
 /** The original's files a forward carries, as chips: not the inline images of the quote. */
 const forwardedFiles = (d: ComposeDraft) => (d.reply?.forwardedAttachments ?? []).filter((f) => !f.contentId);
+
+type Rel = 'hour' | 'tomorrow' | 'monday';
 
 export function ComposePane({ session }: { session: ComposeSession }) {
   return <ComposeLoader key={session.key} session={session} />;
@@ -566,11 +571,19 @@ export function ComposeForm(props: {
   const [dragging, setDragging] = useState(false);
   /** « Chiffrer avec PGP » of « … »: Envoyer sends the message encrypted. */
   const encrypt = !!draft.encrypt;
-  const [confirm, setConfirm] = useState<{ warnings: Warning[]; at: Date | null; encrypt: boolean } | null>(
-    null,
-  );
+  const [confirm, setConfirm] = useState<{
+    warnings: Warning[];
+    at: Date | null;
+    rel?: Rel;
+    encrypt: boolean;
+  } | null>(null);
   /** The earlier version may have gone (no answer came), and this one is not it: asked before it takes a new key. */
-  const [askNew, setAskNew] = useState<{ at: Date | null; encrypt: boolean; kind: AskKind } | null>(null);
+  const [askNew, setAskNew] = useState<{
+    at: Date | null;
+    rel?: Rel;
+    encrypt: boolean;
+    kind: AskKind;
+  } | null>(null);
 
   // The latest content, read by saves and sends that start from timers and key handlers.
   const [draftRef] = useState<LiveDraft>(() => liveDraft(initial));
@@ -879,15 +892,27 @@ export function ComposeForm(props: {
    * The key of this send: the earlier one when the content is the same as then (an answer is in doubt: `reused`), a
    * new one otherwise. `null` when the content changed after an answer in doubt and the person has not been asked.
    */
-  const keyFor = (fp: string, asked: boolean): { key: string; reused: boolean } | { ask: AskKind } => {
+  const keyFor = (
+    fp: string,
+    lf: string,
+    asked: boolean,
+  ): { key: string; reused: boolean; when?: string } | { ask: AskKind } => {
     const owner = user ?? '';
     const prior = recall(owner, localId);
+    // A draft the server kept comes back with its HTML cleaned there: it is compared by its words.
+    const same = prior ? (prior.loose && prior.lf !== undefined ? prior.lf === lf : prior.fp === fp) : false;
     if (prior && asked) forget(owner, localId);
-    else if (prior && prior.fp === fp) {
+    else if (prior && same) {
       // The server said it may have gone: the person is told so, and decides at the next « Envoyer ».
       if (prior.maybe) return { ask: 'again' };
-      return { key: prior.key, reused: true };
-    } else if (prior) return { ask: 'changed' };
+      return { key: prior.key, reused: true, ...(prior.when ? { when: prior.when } : {}) };
+    } else if (prior) {
+      // Only the time of a scheduled send differs: said as that, not as a change of the message.
+      const was = prior.loose && prior.lf !== undefined ? prior.lf : prior.fp;
+      const now = prior.loose && prior.lf !== undefined ? lf : fp;
+      const timed = extraOf(was).includes('@') && extraOf(now).includes('@');
+      return { ask: timed && contentOf(was) === contentOf(now) ? 'time' : 'changed' };
+    }
     return { key: uuid(), reused: false };
   };
 
@@ -897,11 +922,19 @@ export function ComposeForm(props: {
    * (`reused`), only an answer that says nothing went at all (`free`) frees it: a busy server, a rate limit or an
    * expired session may have answered before the server read the key. A doubt stays with the copy of the draft.
    */
-  const settleKey = (draft: ComposeDraft, key: string, fp: string, reused: boolean, err?: unknown) => {
+  const settleKey = (
+    draft: ComposeDraft,
+    sent: { key: string; fp: string; lf: string; when?: string },
+    reused: boolean,
+    err?: unknown,
+  ) => {
+    const { key, fp, lf, when } = sent;
     const owner = user ?? '';
     if (err === undefined) return forget(owner, localId, draft);
-    if (isSendChanged(err)) return remember(owner, localId, draft, { key, fp: '' });
-    if (isMaybeSent(err)) return remember(owner, localId, draft, { key, fp, maybe: true });
+    if (isSendChanged(err))
+      return remember(owner, localId, draft, { key, fp: '', ...(when ? { when } : {}) });
+    if (isMaybeSent(err))
+      return remember(owner, localId, draft, { key, fp, lf, maybe: true, ...(when ? { when } : {}) });
     const verdict = verdictOf(err);
     if (verdict === 'free' || (verdict === 'this' && !reused)) forget(owner, localId, draft);
   };
@@ -913,7 +946,8 @@ export function ComposeForm(props: {
     await chain.current; // a save in flight gives the pointer to the copy the server deletes once sent
     const ready = outgoing(draftRef.current);
     const fp = sendFingerprint(ready, `sign:${pgpc.sign}`);
-    const found = keyFor(fp, asked);
+    const lf = looseFingerprint(ready, `sign:${pgpc.sign}`);
+    const found = keyFor(fp, lf, asked);
     if ('ask' in found) {
       setBusy(false);
       return setAskNew({ at: null, encrypt, kind: found.ask });
@@ -926,14 +960,14 @@ export function ComposeForm(props: {
     try {
       const send = (body: SendBody) => {
         reached = true;
-        if (!reused) remember(user ?? '', localId, ready, { key, fp });
+        if (!reused) remember(user ?? '', localId, ready, { key, fp, lf });
         return api.call(route('mailSend.send'), { body }, { headers: { 'X-Idempotency-Key': key } });
       };
       const res =
         pgpc.sign || encrypt
           ? await send(await pgpc.build(ready, undo, encrypt))
           : await withFiles(ready, (d) => send(sendBody(d, undo)));
-      settleKey(ready, key, fp, reused);
+      settleKey(ready, { key, fp, lf }, reused);
       finished.current = true;
       if (user) rememberRecipients(user, recipientsOf(ready));
       dropUploads();
@@ -951,7 +985,7 @@ export function ComposeForm(props: {
         showToast({ text: t.composer.sent });
       }
     } catch (err) {
-      if (reached) settleKey(ready, key, fp, reused, err);
+      if (reached) settleKey(ready, { key, fp, lf }, reused, err);
       setBusy(false);
       if (reached && isSendChanged(err)) return setAskNew({ at: null, encrypt, kind: 'changed' });
       // A 409 of an unknown kind (the first try still going, a code of a newer server) is not a failure to retry.
@@ -960,47 +994,64 @@ export function ComposeForm(props: {
     }
   };
 
-  const doSchedule = async (at: Date, asked = false) => {
+  const doSchedule = async (chosen: Date, asked = false, rel?: Rel) => {
     setError(null);
     setBusy(true);
     clearTimeout(timer.current);
     await chain.current;
     const ready = outgoing(draftRef.current);
     const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
-    const fp = sendFingerprint(ready, `${at.toISOString()}@${timeZone}`);
-    const found = keyFor(fp, asked);
+    // « Dans 1 heure » is the same choice at any time: the hour it gives is not part of what was chosen.
+    const extra = `${rel ? `in:${rel}` : chosen.toISOString()}@${timeZone}`;
+    const fp = sendFingerprint(ready, extra);
+    const lf = looseFingerprint(ready, extra);
+    const found = keyFor(fp, lf, asked);
     if ('ask' in found) {
       setBusy(false);
-      return setAskNew({ at, encrypt: false, kind: found.ask });
+      return setAskNew({ at: chosen, ...(rel ? { rel } : {}), encrypt: false, kind: found.ask });
     }
     const { key, reused } = found;
+    // The same relative choice again keeps the hour of the first try: that is what the key was given for.
+    const at = rel && reused && found.when ? new Date(found.when) : chosen;
+    const when = at.toISOString();
     let reached = false;
     try {
-      await withFiles(ready, (d) => {
+      const res = await withFiles(ready, (d) => {
         reached = true;
-        if (!reused) remember(user ?? '', localId, ready, { key, fp });
+        if (!reused) remember(user ?? '', localId, ready, { key, fp, lf, when });
         return api.call(route('mailSend.createScheduled'), { body: scheduledBody(d, at, timeZone, key) });
       });
-      settleKey(ready, key, fp, reused);
+      // The server answers a key it knows with the row of the first try, whatever became of it: a row that was
+      // cancelled (deleted meanwhile) or failed is not a message scheduled, and its text is still here.
+      if (res.status === 'cancelled' || res.status === 'failed') {
+        forget(user ?? '', localId, ready);
+        setBusy(false);
+        return setError(t.composer.scheduleGone);
+      }
+      settleKey(ready, { key, fp, lf, when }, reused);
       finished.current = true;
       if (user) rememberRecipients(user, recipientsOf(ready));
       dropUploads();
       closeCompose();
       showToast({
-        text: t.composer.scheduled(
-          formatDate(at, {
-            weekday: 'long',
-            day: 'numeric',
-            month: 'long',
-            hour: '2-digit',
-            minute: '2-digit',
-          }),
-        ),
+        text:
+          res.status === 'sending' || res.status === 'sent' || res.status === 'uncertain'
+            ? t.composer.scheduledOnItsWay
+            : t.composer.scheduled(
+                formatDate(at, {
+                  weekday: 'long',
+                  day: 'numeric',
+                  month: 'long',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                }),
+              ),
       });
     } catch (err) {
-      if (reached) settleKey(ready, key, fp, reused, err);
+      if (reached) settleKey(ready, { key, fp, lf, when }, reused, err);
       setBusy(false);
-      if (reached && isSendChanged(err)) return setAskNew({ at, encrypt: false, kind: 'scheduled' });
+      if (reached && isSendChanged(err))
+        return setAskNew({ at: chosen, ...(rel ? { rel } : {}), encrypt: false, kind: 'scheduled' });
       if (reached && err instanceof ApiError && err.status === 409)
         return setError(t.composer.scheduleUnknown);
       setError(errorText(err, t.composer.scheduleFailed));
@@ -1008,29 +1059,31 @@ export function ComposeForm(props: {
   };
 
   /** Send now (`at` null) or later, once the checks pass and the warnings, if any, are confirmed. */
-  const request = (at: Date | null) => {
+  const request = (at: Date | null, rel?: Rel) => {
     if (busy || confirm || askNew) return;
     const stop = blocked(encrypt);
     if (stop) return setError(stop);
     if (at && (pgpc.sign || encrypt)) return setError(pgp.compose.notScheduled);
     const warnings = warningsOf(draftRef.current);
-    if (warnings.length) return setConfirm({ warnings, at, encrypt });
-    void (at ? doSchedule(at) : doSend(encrypt));
+    if (warnings.length) return setConfirm({ warnings, at, ...(rel ? { rel } : {}), encrypt });
+    void (at ? doSchedule(at, false, rel) : doSend(encrypt));
   };
 
   const confirmed = () => {
     const at = confirm?.at ?? null;
+    const rel = confirm?.rel;
     const encrypt = confirm?.encrypt ?? false;
     setConfirm(null);
-    void (at ? doSchedule(at) : doSend(encrypt));
+    void (at ? doSchedule(at, false, rel) : doSend(encrypt));
   };
 
   /** « Envoyer quand même » to the question about an earlier version that may have gone: this one takes a new key. */
   const changedConfirmed = () => {
     const at = askNew?.at ?? null;
+    const rel = askNew?.rel;
     const encrypt = askNew?.encrypt ?? false;
     setAskNew(null);
-    void (at ? doSchedule(at, true) : doSend(encrypt, true));
+    void (at ? doSchedule(at, true, rel) : doSend(encrypt, true));
   };
 
   // The window always goes. A draft the server did not take stays in this browser and is tried again
@@ -1614,7 +1667,7 @@ export function ComposeForm(props: {
             <SendButton
               busy={busy}
               describedBy={encrypt ? `${uid}-encrypted` : undefined}
-              onSchedule={(at) => request(at)}
+              onSchedule={(at, rel) => request(at, rel)}
             />
           </footer>
         </form>

@@ -205,7 +205,7 @@
 .swatch {
   position: absolute;
   top: 50%;
-  left: 14px;
+  left: var(--space-6);
   width: 10px;
   height: 10px;
   border-radius: 3px;

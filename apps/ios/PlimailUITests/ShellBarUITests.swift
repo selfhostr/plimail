@@ -334,6 +334,7 @@ final class ShellBarUITests: XCTestCase {
     /// A few mails more than the screen holds: the room the folding gives back is most of what there is to scroll.
     @MainActor
     func testTheEndOfAShortListDoesNotMoveTheBar() throws {
+        XCTAssertTrue(MockServerControl.conversations(together: false), "one mail per row: the list is shorter")
         let app = launchSignedIn()
         assertReadingDownNeverUnfolds(app)
     }

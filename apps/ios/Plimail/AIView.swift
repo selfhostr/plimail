@@ -20,40 +20,137 @@ final class AIAvailability {
     func reset() { ready = false }
 }
 
-/// The assistant, pushed from Réglages: a conversation, with the option to let the model search the user's mail.
+/// The conversation with the assistant: kept with the session, so that a sheet closed by a swipe opens again on it, and an answer
+/// on its way comes in meanwhile. Never written down.
+@MainActor @Observable
+final class AIConversation {
+    private(set) var turns: [AiChatTurn] = []
+    private(set) var found: [AiFoundMail] = []
+    private(set) var searches: [String] = []
+    /// What the assistant read for the last answer, each once, and what it asks to look up.
+    private(set) var reads: [AiRead] = []
+    private(set) var ask: AiAsk?
+    var draft = ""
+    var searching = true
+    private(set) var running = false
+    private(set) var failure: String?
+    @ObservationIgnored private var task: Task<Void, Never>?
+    /// The question being answered: what still comes for an earlier one is left out.
+    @ObservationIgnored private var round = 0
+
+    func stop() { task?.cancel() }
+
+    func reset() {
+        task?.cancel()
+        round += 1
+        turns = []
+        found = []
+        searches = []
+        reads = []
+        ask = nil
+        failure = nil
+        running = false
+    }
+
+    func send(client: PlimailClient) {
+        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !running else { return }
+        draft = ""
+        turns.append(AiChatTurn(role: .user, content: text))
+        run(otherMails: false, client: client)
+    }
+
+    /// The last question again, other mails allowed this time.
+    func allowOtherMails(client: PlimailClient) {
+        guard !running else { return }
+        if turns.last?.role == .assistant { turns.removeLast() }
+        guard turns.last?.role == .user else { return }
+        run(otherMails: true, client: client)
+    }
+
+    private func run(otherMails: Bool, client: PlimailClient) {
+        failure = nil
+        found = []
+        searches = []
+        reads = []
+        ask = nil
+        let sent = turns
+        turns.append(AiChatTurn(role: .assistant, content: ""))
+        running = true
+        let search = searching
+        round += 1
+        let mine = round
+        task = Task {
+            defer { if round == mine { running = false } }
+            do {
+                for try await event in client.aiChat(turns: sent, search: search, otherMails: otherMails) {
+                    guard round == mine else { return }
+                    switch event {
+                    case .delta(let piece): turns[turns.count - 1].content += piece
+                    case .search(let query): searches.append(query)
+                    case .found(let list): found = list
+                    case .read(let read): if !reads.contains(read) { reads.append(read) }
+                    case .ask(let wanted): ask = wanted
+                    case .result: break
+                    }
+                }
+            } catch let error as AiFailure {
+                if round == mine { failure = error.text }
+            } catch {
+                if round == mine { failure = String(localized: "L'assistant n'a pas pu répondre. Vérifiez la connexion.") }
+            }
+            guard round == mine else { return }
+            if turns.last?.content.isEmpty == true { turns.removeLast() }
+        }
+    }
+}
+
+/// The conversation in a sheet: half the screen to read beside the mail, all of it once the user writes or has written.
+struct AssistantSheet: View {
+    @Environment(MailStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @State private var detent: PresentationDetent = .medium
+
+    var body: some View {
+        NavigationStack {
+            AIView(onTyping: { detent = .large })
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Fermer") { dismiss() } }
+                }
+        }
+        .presentationDetents([.medium, .large], selection: $detent)
+        .onAppear { if !store.assistant.turns.isEmpty { detent = .large } }
+    }
+}
+
+/// A conversation with the assistant, with the option to let the model search the user's mail. Shown in `AssistantSheet`.
 struct AIView: View {
     @Environment(MailStore.self) private var store
 
-    @State private var turns: [AiChatTurn] = []
-    @State private var found: [AiFoundMail] = []
-    @State private var searches: [String] = []
-    /// What the assistant read for the last answer, each once, and what it asks to look up.
-    @State private var reads: [AiRead] = []
-    @State private var ask: AiAsk?
-    @State private var draft = ""
-    @State private var searching = true
-    @State private var running = false
-    @State private var failure: String?
-    @State private var task: Task<Void, Never>?
+    /// Called when the question gets the keyboard.
+    var onTyping: () -> Void = {}
+    @FocusState private var typing: Bool
+
+    private var talk: AIConversation { store.assistant }
 
     var body: some View {
         VStack(spacing: 0) {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
-                        if turns.isEmpty {
+                        if talk.turns.isEmpty {
                             Text("Posez une question, ou décrivez un mail à retrouver : l'assistant cherche dans votre boîte.")
                                 .plimailFont(15)
                                 .foregroundStyle(Color.ink2)
                                 .padding(.top, 8)
                         }
-                        ForEach(Array(turns.enumerated()), id: \.offset) { index, turn in
+                        ForEach(Array(talk.turns.enumerated()), id: \.offset) { index, turn in
                             bubble(turn).id(index)
                         }
-                        if !searches.isEmpty || !reads.isEmpty { lookedUp }
-                        if let ask, !running { question(ask) }
-                        if !found.isEmpty { foundList }
-                        if let failure {
+                        if !talk.searches.isEmpty || !talk.reads.isEmpty { lookedUp }
+                        if let ask = talk.ask, !talk.running { question(ask) }
+                        if !talk.found.isEmpty { foundList }
+                        if let failure = talk.failure {
                             Text(failure)
                                 .plimailFont(14)
                                 .foregroundStyle(Color.warningInk)
@@ -63,9 +160,9 @@ struct AIView: View {
                     }
                     .padding(16)
                 }
-                .onChange(of: turns.last?.content) { proxy.scrollTo("end") }
-                .onChange(of: found) { proxy.scrollTo("end") }
-                .onChange(of: ask) { proxy.scrollTo("end") }
+                .onChange(of: talk.turns.last?.content) { proxy.scrollTo("end") }
+                .onChange(of: talk.found) { proxy.scrollTo("end") }
+                .onChange(of: talk.ask) { proxy.scrollTo("end") }
             }
             RowDivider()
             composer
@@ -74,13 +171,15 @@ struct AIView: View {
         .navigationTitle("Assistant")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if !turns.isEmpty {
+            if !talk.turns.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Nouvelle conversation", systemImage: "square.and.pencil") { reset() }
+                    Button("Nouvelle conversation", systemImage: "square.and.pencil") { talk.reset() }
                 }
             }
         }
-        .onDisappear { task?.cancel() }
+        .onChange(of: typing) { _, on in
+            if on { onTyping() }
+        }
     }
 
     private func bubble(_ turn: AiChatTurn) -> some View {
@@ -98,10 +197,10 @@ struct AIView: View {
     /// What was searched and read for the last answer.
     private var lookedUp: some View {
         VStack(alignment: .leading, spacing: 6) {
-            ForEach(Array(searches.enumerated()), id: \.offset) { _, query in
+            ForEach(Array(talk.searches.enumerated()), id: \.offset) { _, query in
                 Label(AiLookupText.searched(query).text, systemImage: "magnifyingglass")
             }
-            ForEach(reads, id: \.self) { read in Label(read.text(days: Self.days), systemImage: read.symbol) }
+            ForEach(talk.reads, id: \.self) { read in Label(read.text(days: Self.days), systemImage: read.symbol) }
         }
         .plimailFont(13)
         .foregroundStyle(Color.ink2)
@@ -118,7 +217,7 @@ struct AIView: View {
                 .foregroundStyle(Color.ink2)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("aiAsk")
-            Button { allowOtherMails() } label: {
+            Button { talk.allowOtherMails(client: store.client) } label: {
                 Label(AiLookupText.allow.text, systemImage: "magnifyingglass")
             }
             .buttonStyle(SecondaryButtonStyle())
@@ -137,11 +236,11 @@ struct AIView: View {
 
     private var foundList: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(found.count == 1 ? "1 mail trouvé" : "\(found.count) mails trouvés")
+            Text(talk.found.count == 1 ? "1 mail trouvé" : "\(talk.found.count) mails trouvés")
                 .plimailFont(13, weight: .semibold)
                 .foregroundStyle(Color.ink2)
                 .padding(.bottom, 6)
-            ForEach(found) { mail in
+            ForEach(talk.found) { mail in
                 VStack(alignment: .leading, spacing: 2) {
                     Text(mail.fromName ?? mail.fromEmail ?? String(localized: "(expéditeur inconnu)"))
                         .plimailFont(13, weight: .semibold)
@@ -161,13 +260,14 @@ struct AIView: View {
     }
 
     private var composer: some View {
-        VStack(spacing: 8) {
-            Toggle("Chercher dans mes mails", isOn: $searching)
+        @Bindable var talk = store.assistant
+        return VStack(spacing: 8) {
+            Toggle("Chercher dans mes mails", isOn: $talk.searching)
                 .plimailFont(14)
                 .tint(Color.ink)
-                .disabled(running)
+                .disabled(talk.running)
             HStack(spacing: 8) {
-                TextField("Votre demande", text: $draft, axis: .vertical)
+                TextField("Votre demande", text: $talk.draft, axis: .vertical)
                     .lineLimit(1...4)
                     .plimailFont(15)
                     .foregroundStyle(Color.ink)
@@ -175,84 +275,25 @@ struct AIView: View {
                     .padding(.vertical, 10)
                     .background(Color.surface2, in: RoundedRectangle(cornerRadius: 12))
                     .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.lineStrong, lineWidth: 1))
+                    .focused($typing)
                     .accessibilityIdentifier("aiInput")
-                if running {
-                    Button("Arrêter", systemImage: "stop.circle.fill") { task?.cancel() }
+                if talk.running {
+                    Button("Arrêter", systemImage: "stop.circle.fill") { talk.stop() }
                         .labelStyle(.iconOnly)
                         .plimailFont(26)
                         .foregroundStyle(Color.ink)
                 } else {
-                    Button("Envoyer", systemImage: "arrow.up.circle.fill") { send() }
+                    Button("Envoyer", systemImage: "arrow.up.circle.fill") { talk.send(client: store.client) }
                         .labelStyle(.iconOnly)
                         .plimailFont(26)
                         .foregroundStyle(Color.ink)
-                        .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .disabled(talk.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         .accessibilityIdentifier("aiSend")
                 }
             }
         }
         .padding(12)
         .background(Color.canvas)
-    }
-
-    private func reset() {
-        task?.cancel()
-        turns = []
-        found = []
-        searches = []
-        reads = []
-        ask = nil
-        failure = nil
-        running = false
-    }
-
-    private func send() {
-        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, !running else { return }
-        draft = ""
-        turns.append(AiChatTurn(role: .user, content: text))
-        run(otherMails: false)
-    }
-
-    /// The last question again, other mails allowed this time.
-    private func allowOtherMails() {
-        guard !running else { return }
-        if turns.last?.role == .assistant { turns.removeLast() }
-        guard turns.last?.role == .user else { return }
-        run(otherMails: true)
-    }
-
-    private func run(otherMails: Bool) {
-        failure = nil
-        found = []
-        searches = []
-        reads = []
-        ask = nil
-        let sent = turns
-        turns.append(AiChatTurn(role: .assistant, content: ""))
-        running = true
-        let client = store.client
-        let search = searching
-        task = Task {
-            defer { running = false }
-            do {
-                for try await event in client.aiChat(turns: sent, search: search, otherMails: otherMails) {
-                    switch event {
-                    case .delta(let piece): turns[turns.count - 1].content += piece
-                    case .search(let query): searches.append(query)
-                    case .found(let list): found = list
-                    case .read(let read): if !reads.contains(read) { reads.append(read) }
-                    case .ask(let wanted): ask = wanted
-                    case .result: break
-                    }
-                }
-            } catch let error as AiFailure {
-                failure = error.text
-            } catch {
-                failure = String(localized: "L'assistant n'a pas pu répondre. Vérifiez la connexion.")
-            }
-            if turns.last?.content.isEmpty == true { turns.removeLast() }
-        }
     }
 }
 

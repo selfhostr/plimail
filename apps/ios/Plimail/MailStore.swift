@@ -87,6 +87,9 @@ final class MailStore {
     /// socket so that it does not push what the user is looking at.
     let activity = LiveActivity()
 
+    /// The conversation with the assistant (AssistantSheet), for as long as the user is signed in.
+    let assistant = AIConversation()
+
     /// The team chat of the user's organisation (the Messagerie tab).
     let chat: ChatStore
 

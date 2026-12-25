@@ -125,7 +125,7 @@ struct MainView: View {
         #if DEBUG
         // `-openAssistant`: the conversation with the assistant, which no button leads to for now.
         .sheet(isPresented: .constant(ProcessInfo.processInfo.arguments.contains("-openAssistant"))) {
-            NavigationStack { AIView() }.environment(store)
+            AssistantSheet().environment(store)
         }
         .task { UITestLinks.start() }
         #endif

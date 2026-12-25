@@ -195,10 +195,9 @@ struct InboxView: View {
                     .accessibilityIdentifier("composeButton")
                 }
             }
-            .coversShellBar(!path.isEmpty || searching || selection != nil || showingAI || showingContacts)
-            // No button sets it for now. Before one does: pushed here, AIView sometimes makes the stack lay itself out without end
-            // (seen on the simulator, about one time in five); in a sheet it never did.
-            .navigationDestination(isPresented: $showingAI) { AIView() }
+            .coversShellBar(!path.isEmpty || searching || selection != nil || showingContacts)
+            // No button sets it for now. A sheet: pushed here, the conversation sometimes made the stack lay itself out without end.
+            .sheet(isPresented: $showingAI) { AssistantSheet() }
             .navigationDestination(isPresented: $showingContacts) { ContactsView() }
             .navigationTitle("Courrier")
             .toolbar(.hidden, for: .navigationBar)

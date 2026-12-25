@@ -2,6 +2,7 @@ package io.selfhostr.plimail.feature.settings
 
 import androidx.annotation.StringRes
 import io.selfhostr.plimail.core.network.ApiException
+import io.selfhostr.plimail.core.network.meansNoServer
 import java.io.IOException
 
 enum class SettingsError(@StringRes val message: Int) {
@@ -18,6 +19,7 @@ enum class SettingsError(@StringRes val message: Int) {
     Locked(R.string.settings_error_locked),
     TooMany(R.string.settings_error_too_many),
     AlreadyThere(R.string.settings_error_already_there),
+    AddUnknown(R.string.settings_error_add_unknown),
 
     /** Google's form says how to get a password: only what to check is left to say. */
     GoogleRefused(R.string.settings_signin_google_refused),
@@ -61,14 +63,15 @@ internal suspend fun <T> attempt(fallback: SettingsError, block: suspend () -> T
 } catch (e: Exception) {
     // The server says these three in English only: the app's own sentence instead.
     val said = (e as? ApiException)?.takeIf { it.status !in setOf(401, 423, 429) }?.payload?.error?.takeIf { it.isNotBlank() }
-    Result.failure(SettingsFailure(e.toSettingsError(fallback), said))
+    Result.failure(SettingsFailure(e.toSettingsError(fallback), said, lost = e.meansNoServer()))
 }
 
 /**
  * [detail] is the server's own sentence when it gave one. It is in English: the account forms never show it, they have
- * their own words for what can go wrong.
+ * their own words for what can go wrong. [lost]: the answer is not the server's word (no network, a 5xx, a page of something
+ * else), so what was asked may have been done.
  */
-internal class SettingsFailure(val error: SettingsError, val detail: String? = null) : Exception(error.name)
+internal class SettingsFailure(val error: SettingsError, val detail: String? = null, val lost: Boolean = false) : Exception(error.name)
 
 internal val Throwable.settingsDetail: String? get() = (this as? SettingsFailure)?.detail
 

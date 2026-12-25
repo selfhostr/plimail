@@ -605,10 +605,17 @@ class AccountSignInViewModel @Inject constructor(
         // Until an answer says otherwise.
         addLost = form.email
         val added = attempt(SettingsError.Save) { accounts.accountsCreate(form.toCreateBody()).bodyOrThrow() }
-        val failure = added.exceptionOrNull()
-        // A refusal is an answer: nothing was added.
-        if (failure != null && failure.settingsError != SettingsError.Network) addLost = null
-        return failure
+        val failure = added.exceptionOrNull() ?: return null
+        if ((failure as? SettingsFailure)?.lost != true) {
+            // A refusal is an answer: nothing was added.
+            addLost = null
+            return failure
+        }
+        // No network: the next try looks first. Something answered, a 5xx: the server can be asked now.
+        if (failure.settingsError == SettingsError.Network) return failure
+        val now = attempt(SettingsError.Save) { accounts.accountsList().bodyOrThrow() }.getOrNull().orEmpty()
+        if (now.any { it.emailAddress.trim().equals(form.email, ignoreCase = true) }) return null
+        return SettingsFailure(SettingsError.AddUnknown)
     }
 
     // A code

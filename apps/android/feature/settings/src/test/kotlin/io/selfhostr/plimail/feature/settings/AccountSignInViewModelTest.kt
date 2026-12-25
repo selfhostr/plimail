@@ -579,6 +579,41 @@ class AccountSignInViewModelTest {
         assertEquals(1, routes.calls("POST /api/accounts").size)
     }
 
+    @ParameterizedTest
+    @CsvSource("500", "502", "504")
+    fun `a 5xx while adding is an answer lost, the server is asked what became of the account`(status: Int) = runTest {
+        routes.on(DISCOVER, 200, found(""","signIn":"password","microsoftAccount":null"""))
+        routes.on("POST /api/accounts/test", 200, """{"ok":true,"imap":{"ok":true},"smtp":null}""")
+        routes.on("GET /api/accounts", 200, "[]")
+        routes.on("GET /api/accounts", 200, "[]")
+        routes.on("GET /api/accounts", 200, "[${account("n", "Lea@Exemple.ch", "")}]")
+        routes.on("POST /api/accounts", status, """{"error":"Internal server error"}""")
+        val vm = screen().type("lea@exemple.ch")
+        vm.step<SignInStep.Password>()
+        vm.edit { it.copy(password = "secret") }
+        vm.submit()
+        // Not there yet when asked at once: said, and looked for again before anything is added.
+        assertEquals(SettingsError.AddUnknown, vm.step<SignInStep.Password> { it.error != null }.error)
+        vm.submit()
+        vm.step<SignInStep.Done>()
+        assertEquals(1, routes.calls("POST /api/accounts").size)
+    }
+
+    @Test
+    fun `an account added in spite of a 5xx is said to be there at once`() = runTest {
+        routes.on(DISCOVER, 200, found(""","signIn":"password","microsoftAccount":null"""))
+        routes.on("POST /api/accounts/test", 200, """{"ok":true,"imap":{"ok":true},"smtp":null}""")
+        routes.on("GET /api/accounts", 200, "[]")
+        routes.on("GET /api/accounts", 200, "[${account("n", "Lea@Exemple.ch", "")}]")
+        routes.on("POST /api/accounts", 502, "<html>Bad gateway</html>")
+        val vm = screen().type("lea@exemple.ch")
+        vm.step<SignInStep.Password>()
+        vm.edit { it.copy(password = "secret") }
+        vm.submit()
+        vm.step<SignInStep.Done>()
+        assertEquals(1, routes.calls("POST /api/accounts").size)
+    }
+
     @Test
     fun `an account that is already there is not added again`() = runTest {
         routes.on(DISCOVER, 200, found(""","signIn":"password","microsoftAccount":null"""))

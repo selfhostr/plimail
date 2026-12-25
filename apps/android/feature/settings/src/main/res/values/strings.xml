@@ -68,6 +68,7 @@
     <string name="settings_error_session_ended">Votre session Plimail est terminée. Reconnectez-vous à Plimail, puis réessayez.</string>
     <string name="settings_error_locked">Votre session Plimail est verrouillée. Déverrouillez-la, puis réessayez.</string>
     <string name="settings_error_too_many">Trop de tentatives. Réessayez dans une minute.</string>
+    <string name="settings_error_add_unknown">Le serveur n’a pas confirmé l’ajout du compte. Réessayez : Plimail vérifie d’abord s’il a été ajouté.</string>
     <string name="settings_error_already_there">Ce compte est déjà dans Plimail.</string>
     <string name="settings_signin_imap_off">Outlook.com bloque encore l’accès à cette boîte.</string>
     <string name="settings_signin_imap_how">Dans les paramètres d’Outlook.com, ouvrez Courrier, puis Transfert et IMAP. Activez « Laisser les appareils et applications utiliser IMAP », enregistrez, puis réessayez ici.</string>

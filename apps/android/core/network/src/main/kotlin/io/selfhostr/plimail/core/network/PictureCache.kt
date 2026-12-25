@@ -4,6 +4,7 @@ import okhttp3.Cache
 import okhttp3.Call
 import okhttp3.Dispatcher
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -75,7 +76,22 @@ class PictureCache(private val directory: File, maxBytes: Long = MAX_BYTES) {
         }
     }
 
+    /**
+     * Forgets the thumbnails of the attachments of the messages [gone] names, by id: deleted, or of an account that left.
+     * Blocking.
+     */
+    fun forgetThumbnails(gone: (messageId: String) -> Boolean) {
+        val kept = cache.urls()
+        while (kept.hasNext()) {
+            // …/mail/messages/{id}/attachments/{part}/thumbnail
+            val path = kept.next().toHttpUrlOrNull()?.pathSegments ?: continue
+            if (path.last() == "thumbnail" && path.size >= 5 && path[path.size - 5] == "messages" && gone(path[path.size - 4])) kept.remove()
+        }
+    }
+
     companion object {
+        /** In the app's cache folder. */
+        const val FOLDER = "pictures"
         const val MAX_BYTES = 40L * 1024 * 1024
         private const val MAX_PICTURE = 5L * 1024 * 1024
 

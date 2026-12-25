@@ -725,7 +725,7 @@ class ComposeViewModelTest {
             "bcc_addresses":[{"name":"","email":"archives@exemple.ch"}],"in_reply_to":"<m2@exemple.ch>",
             "thread_references":"<m1@exemple.ch> <m2@exemple.ch>","thread_id":null,"has_attachments":true,"attachments_complete":true},
             "body":{"html":null,"text":"Oui, à jeudi.\n\n-- \nNoé\n\nLe 1 décembre, Camille a écrit :\n> On se voit jeudi ?",
-            "attachments":[{"part":"2","filename":"plan.pdf","type":"application/pdf","size":5}],"priority":"high","readReceipt":true}}""",
+            "attachments":[{"part":"2","filename":"plan.pdf","type":"application/pdf","size":8,"encoding":"base64"}],"priority":"high","readReceipt":true}}""",
         )
         on("GET /api/mail/messages/44444444-4444-4444-8444-444444444444/attachments/2", 200, "%PDF-")
         on(

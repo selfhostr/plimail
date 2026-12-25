@@ -130,9 +130,10 @@ class ComposeRepository @Inject constructor(
 
     /**
      * A file of a saved draft as a [PickedFile], read from the server when it is uploaded again: the draft is replaced
-     * by the next save, so the composer carries its files as its own uploads, never as parts of the old copy.
+     * by the next save, so the composer carries its files as its own uploads, never as parts of the old copy. Without a
+     * size: the server gives the one in the mail (base64, a third larger), and an upload announced so never ends.
      */
-    fun draftFile(file: DraftFile): PickedFile = PickedFile(file.name, file.type, file.size) {
+    fun draftFile(file: DraftFile): PickedFile = PickedFile(file.name, file.type, null) {
         val request = Request.Builder()
             .url(ServerUrlInterceptor.PLACEHOLDER_BASE + "api/mail/messages/${file.messageId}/attachments/${file.part}")
             .build()

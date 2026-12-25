@@ -90,9 +90,7 @@ export default defineConfig(({ mode }) => ({
     themeInit,
     noBotApi,
     noJsonSchema(),
-    ...(mode === 'mock'
-      ? []
-      : [webRoutes(fileURLToPath(new URL('../../packages/contract/src', import.meta.url)))]),
+    webRoutes(fileURLToPath(new URL('../../packages/contract/src', import.meta.url))),
     renderBodyFont(),
     pwaFiles(),
     emojiFiles(),

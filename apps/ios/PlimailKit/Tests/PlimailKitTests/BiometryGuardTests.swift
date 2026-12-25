@@ -26,10 +26,17 @@ import Testing
         #expect(guarded.verdict(mine) == .known && guarded.verdict(added) == .changed)
     }
 
+    /// A phone with a PIN and no face yet: the first one may be somebody else's.
+    @Test(arguments: [true, false]) func aFirstFaceAddedLaterAsksForThePinToo(accepted: Bool) {
+        let guarded = BiometryGuard(store: MemorySecretStore())
+        if accepted { guarded.trust(nil) } else { guarded.learn(nil) }
+        #expect(guarded.verdict(added) == .changed)
+        guarded.trust(added)
+        #expect(guarded.verdict(added) == .known, "asked once")
+    }
+
     @Test func aStateIosDoesNotGiveChangesNothing() {
         let guarded = BiometryGuard(store: MemorySecretStore())
-        guarded.learn(nil)
-        #expect(guarded.verdict(mine) == .first)
         guarded.trust(mine)
         guarded.trust(nil)
         #expect(guarded.verdict(nil) == .known && guarded.verdict(added) == .changed)

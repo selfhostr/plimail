@@ -33,8 +33,11 @@ public struct BiometryGuard: Sendable {
     }
 
     /// The PIN was accepted, or set: the faces and fingers of this moment are the owner's.
+    ///
+    /// Without one (none on the phone, or iOS cannot ask now) and with nothing kept, nobody is known: the first face added later is
+    /// no more the owner's than a second one.
     public func trust(_ state: Data?) {
-        if let state { store.save(state) }
+        if let state { store.save(state) } else if store.load() == nil { distrust() }
     }
 
     /// The app is open, or was just opened by a face: they become the known ones if none were. A change is only ever accepted by

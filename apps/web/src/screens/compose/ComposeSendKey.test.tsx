@@ -659,7 +659,7 @@ describe('the key of a send', () => {
       const parked = Object.keys(localStorage).find((k) => k.includes('.sent.'));
       expect(parked).toBeTruthy();
       const [accountId, folder, uid] = decodeURIComponent((parked ?? '').split('.sent.')[1] ?? '').split('/');
-      return { seen, pointer: { uid: Number(uid), folder, accountId } };
+      return { seen, pointer: { uid: Number(uid), folder: folder ?? '', accountId: accountId ?? '' } };
     }
     // As Drafts gives it back: the real `savedDraftOf` of the server's answer (its cleaned HTML), not a draft built here.
     const reopened = (pointer: { uid: number; folder: string; accountId: string }, html: string) =>

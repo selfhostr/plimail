@@ -535,7 +535,7 @@ class ComposeViewModelTest {
         on("POST /api/mail/draft", 200, """{"uid":42,"folder":"Drafts"}""")
         on("POST /api/mail/send", 200, """{"ok":true,"sentFolder":"Sent"}""")
         if (reply) vm.start(ComposeMode.Reply, id) else vm.start(ComposeMode.New, null, draft = DraftRef(41, "Drafts", "a1"))
-        until("not back") { it.missing.size == 1 }
+        until("not back") { it.missing.size == 1 && it.error != null }
     }
 
     @Test
@@ -557,7 +557,7 @@ class ComposeViewModelTest {
         baseRoutes()
         on("POST /api/mail/attachments", 201, uploaded)
         vm.start(ComposeMode.New, null, sharedId = id)
-        until("gone") { it.missing.size == 1 }
+        until("gone") { it.missing.size == 1 && it.error != null }
         vm.onRecipientInput(RecipientField.To, "luc@exemple.ch ")
         vm.send()
         assertEquals(ComposeDialog.SendWithoutFiles, vm.state.value.dialog)

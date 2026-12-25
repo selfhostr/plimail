@@ -5,6 +5,7 @@ import io.selfhostr.plimail.core.auth.SharedPreferencesPinStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeFalse
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -25,6 +26,8 @@ class PinStoreDiskTest {
         val kept = PinRecord("d1", tries = 1, sealed = "s")
         assertTrue(store.write(kept))
         files.setWritable(false)
+        // Root writes all the same: nothing refuses here.
+        assumeFalse(files.canWrite())
         try {
             assertFalse(store.write(kept.copy(tries = 2, checking = true)))
         } finally {

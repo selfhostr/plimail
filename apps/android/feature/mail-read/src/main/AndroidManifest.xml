@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- NetworkMonitor (core/network) and what follows it: said here too, for the lint of this module alone. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Android 11+ hides other apps: these let the reader know whether one opens (or shares) an attachment,
          and show the PDF itself or offer to save the file when none does. -->
     <queries>

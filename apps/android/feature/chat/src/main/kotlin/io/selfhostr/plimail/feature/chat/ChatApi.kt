@@ -61,11 +61,7 @@ internal interface ChatApi {
     ): Response<MessagesPage>
 
     @POST("api/chat/conversations/{id}/messages")
-    suspend fun send(@Path("id") id: String, @Body body: SendBody): Response<MessageResponse>
-
-    /** The same send with a body written by the caller, for one that OkHttp must not repeat by itself (ShareSender). */
-    @POST("api/chat/conversations/{id}/messages")
-    suspend fun sendRaw(@Path("id") id: String, @Body body: RequestBody): Response<MessageResponse>
+    suspend fun send(@Path("id") id: String, @Body body: RequestBody): Response<MessageResponse>
 
     /** v2.6: the caller's own notifications and hidden choice for one conversation. */
     @PATCH("api/chat/conversations/{id}/settings")

@@ -184,4 +184,16 @@ class RoomMailCacheTest {
         const val A = "aaaaaaaa-0000-4000-8000-000000000001"
         const val B = "bbbbbbbb-0000-4000-8000-000000000002"
     }
+
+    @Test
+    fun `what a mail leaves elsewhere is told when it goes, or its account does`() = runBlocking<Unit> {
+        val told = mutableListOf<Set<String>>()
+        cache.onGone = { gone -> told += setOf("m1", "m2", "never kept").filterTo(HashSet(), gone) }
+        cache.putMessage("m1", "a1", "{}")
+        cache.putMessage("m2", "a2", "{}")
+        cache.remove(listOf("m1"))
+        assertEquals(setOf("m1"), told.single())
+        cache.keepAccounts(setOf("a1"))
+        assertTrue("m2" in told.last() && "never kept" in told.last())
+    }
 }

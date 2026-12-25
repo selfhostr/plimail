@@ -130,4 +130,18 @@ class PictureCacheTest {
         const val MARK = "PICTURE-BYTES"
         val PNG = MARK.toByteArray()
     }
+
+    @Test
+    fun `the thumbnails of a mail that goes leave, the others and the photos stay`() {
+        val pictures = PictureCache(folder)
+        val calls = pictures.start()
+        val gone = listOf("api/mail/messages/m1/attachments/2/thumbnail?size=128", "api/mail/messages/m1/attachments/3/thumbnail?size=128")
+        val stay = listOf("api/mail/messages/m2/attachments/2/thumbnail?size=128", "api/chat/photos/m1")
+        (gone + stay).forEach { calls.get(it) }
+        pictures.forgetThumbnails { it == "m1" }
+        stay.forEach { calls.get(it) }
+        assertEquals(4, requests.size)
+        gone.forEach { calls.get(it) }
+        assertEquals(6, requests.size)
+    }
 }

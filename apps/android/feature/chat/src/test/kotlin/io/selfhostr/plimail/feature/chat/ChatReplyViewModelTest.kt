@@ -262,4 +262,68 @@ class ChatReplyViewModelTest {
         live.bus.tryEmit(LiveEvent.Quote("other", """{"id":"m8","seq":"8","authorName":"x","excerpt":"zzz"}"""))
         assertTrue(vm.state.value.messages.last().replyTo!!.deleted)
     }
+
+    // --- Once ---
+
+    private val oui = message("m10", 10, ME, "Noé", "Oui", reply = "null")
+
+    @Test
+    fun `an answer lost on a kept connection is not a second message, and the first one is found`() = runTest {
+        serve(m8, m9)
+        val vm = vm()
+        open(vm)
+        // The server took it, then the connection dropped: OkHttp would send it again by itself.
+        routes.on("POST $base/messages", 0, "")
+        routes.on("POST $base/messages", 201, """{"message":${message("m11", 11, ME, "Noé", "Oui", reply = "null")}}""")
+        routes.reset("GET $base/messages")
+        routes.on("GET $base/messages", 200, page(m8, m9, oui))
+        vm.onDraft("Oui")
+        vm.send()
+        val s = vm.state.until { !it.sending && it.draft.isEmpty() }
+        assertEquals(1, routes.calls("POST $base/messages").size)
+        assertEquals(listOf("m8", "m9", "m10"), s.messages.map { it.id })
+        assertNull(s.notice)
+    }
+
+    @Test
+    fun `a second tap after a lost answer looks for the message before it sends`() = runTest {
+        serve(m8, m9)
+        val vm = vm()
+        open(vm)
+        routes.on("POST $base/messages", 0, "")
+        routes.reset("GET $base/messages")
+        routes.on("GET $base/messages", 500, """{"error":"boom"}""")
+        vm.onDraft("Oui")
+        vm.send()
+        vm.state.until { !it.sending && it.notice != null }
+        // The server still cannot say: nothing is sent.
+        vm.send()
+        vm.state.until { !it.sending && it.notice != null }
+        assertEquals(1, routes.calls("POST $base/messages").size)
+        routes.reset("GET $base/messages")
+        routes.on("GET $base/messages", 200, page(m8, m9, oui))
+        vm.send()
+        vm.state.until { !it.sending && it.messages.any { m -> m.id == "m10" } }
+        assertEquals(1, routes.calls("POST $base/messages").size)
+        assertEquals("", vm.state.value.draft)
+    }
+
+    @Test
+    fun `a message that never arrived goes with the second tap, and the same words later are a new message`() = runTest {
+        serve(m8, m9)
+        val vm = vm()
+        open(vm)
+        routes.on("POST $base/messages", 0, "")
+        routes.on("POST $base/messages", 201, """{"message":$oui}""")
+        vm.onDraft("Oui")
+        vm.send()
+        vm.state.until { !it.sending && it.notice != null }
+        vm.send()
+        vm.state.until { !it.sending && it.messages.size == 3 }
+        assertEquals(2, routes.calls("POST $base/messages").size)
+        vm.onDraft("Oui")
+        vm.send()
+        vm.state.until { !it.sending && it.draft.isEmpty() }
+        assertEquals(3, routes.calls("POST $base/messages").size)
+    }
 }

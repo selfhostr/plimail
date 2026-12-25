@@ -281,7 +281,7 @@ class DeviceTokenRefresherTest {
     fun `a refusal during a renewal that fails is asked again with the token kept, and ends the session`() = runTest {
         signIn()
         val server = serve()
-        server.renewalStatus = 500
+        server.renewalStatus = 403
         val renewal = async(Dispatchers.IO) { refresher.refreshIfDue() }
         until("the renewal left") { server.asked.size == 1 }
         server.dead += "plmd_old"
@@ -304,5 +304,25 @@ class DeviceTokenRefresherTest {
         }
         withContext(Dispatchers.IO) { delay(200) }
         assertTrue(sessions.state.value is AuthState.SignedIn)
+    }
+
+    @Test
+    fun `an answer lost behind a server error is asked again, with growing pauses and an end`() = runTest {
+        signIn()
+        listOf(502, 503, 500).forEach { mock.enqueueJson(it, """{"error":"x"}""") }
+        mock.enqueueJson(200, refreshed("plmd_fourth"))
+        assertEquals(RefreshOutcome.Refreshed, refresher.refreshIfDue())
+        assertEquals("plmd_fourth", store.read()?.token)
+        assertEquals(4, mock.server.requestCount)
+
+        signIn()
+        repeat(9) { mock.enqueueJson(503, """{"error":"x"}""") }
+        val before = testScheduler.currentTime
+        assertEquals(RefreshOutcome.Failed, refresher.refreshIfDue())
+        assertEquals(9, mock.server.requestCount)
+        assertEquals(10L * (1 + 4 + 16 + 40), testScheduler.currentTime - before)
+        assertEquals("plmd_old", store.read()?.token)
+        assertTrue(sessions.state.value is AuthState.SignedIn)
+        assertFalse(sessions.ended.value)
     }
 }

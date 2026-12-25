@@ -130,6 +130,31 @@ class ChatVoiceViewModelTest {
     }
 
     @Test
+    fun `a note whose answer was lost keeps its file, and the next tap finds it instead of sending it twice`() = runTest {
+        val factory = FakeCaptureFactory(dir, clock = { currentTime })
+        val vm = open(factory = factory)
+        vm.state.until { !it.loading }
+        vm.startRecording()
+        advanceTimeBy(1_500)
+        vm.stopRecording()
+        val thread = "GET /api/chat/conversations/$TEAM/messages"
+        routes.on(uploads, 201, voiceReply("v7"))
+        routes.on(send, 0, "")
+        routes.reset(thread)
+        routes.on(thread, 500, """{"error":"boom"}""")
+        vm.sendVoice()
+        vm.state.until { !it.voiceSending && it.notice != null }
+        assertTrue(routes.requests.none { it.method == "DELETE" })
+
+        routes.reset(thread)
+        routes.on(thread, 200, page(message("m90", 90, ME, "Noé", "", attachments = listOf("""{"id":"v7","filename":"note.m4a","url":"/api/x/v7"}"""))))
+        vm.sendVoice()
+        vm.state.until { !it.voiceSending && it.messages.any { m -> m.id == "m90" } }
+        assertEquals(1, routes.calls(uploads).size)
+        assertEquals(1, routes.calls(send).size)
+    }
+
+    @Test
     fun `the take can be thrown away before it goes, its file with it`() = runTest {
         val factory = FakeCaptureFactory(dir, clock = { currentTime })
         val vm = open(factory = factory)

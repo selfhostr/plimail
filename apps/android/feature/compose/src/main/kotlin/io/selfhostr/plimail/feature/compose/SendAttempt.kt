@@ -37,10 +37,10 @@ data class SendAttempt(
 
 /** What an answer says of the message it was asked to send. */
 internal enum class SendVerdict {
-    /** It did not go, nor did an earlier try under the same key: the server looks at the key first. */
+    /** Nothing went under this key, whatever an earlier try did: the server says it, or the mail server refused the message. */
     Refused,
 
-    /** The request was turned away before its key was looked at: what was known of an earlier try stays. */
+    /** Nothing went for this request, turned away or refused while it was prepared: it says nothing of an earlier try. */
     NotTaken,
 
     /** It may have gone. */
@@ -59,17 +59,21 @@ internal fun Throwable.sendVerdict(): SendVerdict {
     return when {
         payload?.code == "check_sent" -> SendVerdict.CheckSent
         payload?.code == "send_changed" -> SendVerdict.Changed
+        payload?.code == "not_sent" -> SendVerdict.Refused
         said.isEmpty() -> SendVerdict.Unsure
-        payload?.code == "smtp_disabled" || status in setOf(401, 403, 423, 429) -> SendVerdict.NotTaken
-        // Being delivered at this moment.
-        status == 409 -> SendVerdict.Unsure
-        status in 400..499 -> SendVerdict.Refused
-        // The server says why the mail server did not take it, or in its general words that it did not go.
-        said.startsWith("Failed to send message") || said.startsWith("Could not fetch attachment") -> SendVerdict.Refused
-        (sendFailure(said, payload?.code) as? ComposeError.SendFailed)?.let { it.reason != null || it.said != null } == true -> SendVerdict.Refused
+        payload?.code == "smtp_disabled" -> SendVerdict.NotTaken
+        // Being delivered at this moment, or too slow to come in whole.
+        status == 408 || status == 409 -> SendVerdict.Unsure
+        status in 400..499 || said.startsWith("Could not fetch attachment") -> SendVerdict.NotTaken
+        // The transport could not be opened: the account is to be signed in again.
+        status == 502 && payload?.code in setOf("oauth_reauth", "oauth_app_config") -> SendVerdict.NotTaken
+        // A server without « not_sent »: why the mail server did not take it, or in general words that it did not go.
+        status == 500 && (said.startsWith("Failed to send message") || saysWhy(said, payload?.code)) -> SendVerdict.Refused
         else -> SendVerdict.Unsure
     }
 }
+
+private fun saysWhy(said: String, code: String?) = (sendFailure(said, code) as? ComposeError.SendFailed)?.let { it.reason != null || it.said != null } == true
 
 /** The same for two messages a reader could not tell apart: [parts] in order, each with its length, so that none runs into the next. */
 internal fun messagePrint(parts: List<String?>): String {

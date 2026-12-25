@@ -1126,6 +1126,98 @@ class ComposeViewModelTest {
     }
 
     @Test
+    fun `after a lost answer, a refusal while the message is prepared leaves the doubt and the key`() {
+        for ((status, body) in listOf(
+            400 to """{"error":"Invalid reply header"}""",
+            404 to """{"error":"Forwarded message not found"}""",
+            502 to """{"error":"Could not fetch attachment: plan.pdf"}""",
+            502 to """{"error":"The sign-in of this account has expired.","code":"oauth_reauth"}""",
+        )) {
+            routes.clear()
+            requests.clear()
+            val v = composer(NoLocalDrafts)
+            afterFirst(v, lostAnswer)
+            reset("POST /api/mail/send")
+            on("POST /api/mail/send", status, body)
+            v.send()
+            v.wait("refused") { it.phase == SendPhase.Editing && it.error != null }
+            // The same once more: still the first key. Corrected: the first try may have gone.
+            v.onSubject("Prix final")
+            v.send()
+            assertEquals(ComposeDialog.SendChanged, v.state.value.dialog, body)
+            v.dismissDialog()
+            v.onSubject("Prix")
+            reset("POST /api/mail/send")
+            on("POST /api/mail/send", 200, sentAnswer)
+            v.send()
+            v.wait("sent") { it.closed }
+            assertEquals(1, sendKeys().distinct().size, body)
+        }
+    }
+
+    @Test
+    fun `not_sent and the mail server's refusal settle the first try too, and a first refusal needs no question`() {
+        for (body in listOf("""{"error":"Something new","code":"not_sent"}""", """{"error":"Message was rejected by the mail server."}""")) {
+            for (lost in listOf(true, false)) {
+                routes.clear()
+                requests.clear()
+                val v = composer(NoLocalDrafts)
+                afterFirst(v, if (lost) lostAnswer else refusal(500, body))
+                if (lost) {
+                    reset("POST /api/mail/send")
+                    on("POST /api/mail/send", 500, body)
+                    v.send()
+                    v.wait("refused") { it.phase == SendPhase.Editing && it.error != null }
+                    reset("POST /api/mail/send")
+                    on("POST /api/mail/send", 200, sentAnswer)
+                }
+                v.onSubject("Prix final")
+                v.send()
+                assertNull(v.state.value.dialog, "$body, lost $lost")
+                v.wait("sent") { it.closed }
+                assertEquals(2, sendKeys().distinct().size)
+            }
+        }
+    }
+
+    @Test
+    fun `files gone while a first try is in doubt leave the doubt, and the same message its key`() {
+        withFile(readable = false)
+        on("POST /api/mail/draft", 200, """{"uid":41,"folder":"Drafts"}""")
+        routes["POST /api/mail/send"] = ConcurrentLinkedQueue(listOf(lostAnswer))
+        vm.send()
+        until("lost") { it.phase == SendPhase.Editing && it.error != null }
+        reset("POST /api/mail/send")
+        on("POST /api/mail/send", 404, goneAnswer)
+        vm.send()
+        until("asked for the file") { it.dialog == ComposeDialog.SendWithoutFiles }
+        vm.withoutFiles()
+        // Without its file it is another message, and the first one may have gone.
+        assertEquals(ComposeDialog.SendChanged, vm.state.value.dialog)
+    }
+
+    @Test
+    fun `a scheduled send the server has in an earlier version says so, not that it failed`() {
+        val at = Instant.parse("2026-12-04T08:00:00Z")
+        val zone = ZoneId.of("Europe/Zurich")
+        ready(vm, null)
+        on("POST /api/mail/scheduled", 409, """{"error":"An earlier version","code":"send_changed"}""")
+        vm.schedule(at, zone)
+        until("said") { it.dialog == ComposeDialog.ScheduleExists }
+        assertNull(vm.state.value.error)
+        assertEquals("100 francs", vm.state.value.body.text)
+        vm.dismissDialog()
+        vm.schedule(at, zone)
+        assertEquals(ComposeDialog.ScheduleExists, vm.state.value.dialog)
+        assertEquals(1, sent("POST /api/mail/scheduled").size)
+        reset("POST /api/mail/scheduled")
+        on("POST /api/mail/scheduled", 201, """{"id":"66666666-6666-4666-8666-666666666666","sendAt":"2026-12-04T08:00:00Z","status":"scheduled"}""")
+        vm.sendAnyway()
+        until("scheduled") { it.phase is SendPhase.Scheduled }
+        assertEquals(2, sent("POST /api/mail/scheduled").map { json(it)["clientKey"]!!.jsonPrimitive.content }.distinct().size)
+    }
+
+    @Test
     fun `send_changed asks and keeps the text, check_sent asks for the same message too`() {
         for ((body, question) in listOf(
             """{"error":"This message changed.","code":"send_changed"}""" to ComposeDialog.SendChanged,

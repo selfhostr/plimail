@@ -128,7 +128,7 @@ class ComposeViewModel @Inject constructor(
     /** What was last handed over under [sendKey] or [scheduleKey]; it stays through the changes that follow. */
     private var attempt: SendAttempt? = null
 
-    /** The time asked for, while [ComposeDialog.ScheduleChanged] or [ComposeDialog.ScheduleAgain] is open. */
+    /** The time asked for, while [ComposeDialog.ScheduleChanged] or [ComposeDialog.ScheduleExists] is open. */
     private var askedTime: Pair<Instant, ZoneId>? = null
 
     /** What a notice about the held send opens: the server's draft, else the phone's copy. */
@@ -1094,7 +1094,7 @@ class ComposeViewModel @Inject constructor(
                 val s = saveLock.withLock { _state.value }
                 if (s.missing.isNotEmpty()) throw FilesNotBack(ComposeError.UploadFailed(s.missing.joinToString { it.name }))
                 withFiles(s) {
-                    before = handOut(SendKind.Schedule, it.print(at))
+                    handOut(SendKind.Schedule, it.print(at)).let { known -> if (!handed) before = known }
                     handed = true
                     withContext(Dispatchers.IO) { keep(copyOf(it).copy(sending = true)) }
                     repo.schedule(it.scheduledBody(at, zone, scheduleKey))
@@ -1107,18 +1107,18 @@ class ComposeViewModel @Inject constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: FilesNotBack) {
-                filesNotBack(e, ComposeDialog.ScheduleWithoutFiles, handed)
+                filesNotBack(e, ComposeDialog.ScheduleWithoutFiles, handed, before)
             } catch (e: Exception) {
-                notSent(e, before, e.toScheduleError(), ComposeDialog.ScheduleChanged)
+                notSent(e, before, e.toScheduleError(), ComposeDialog.ScheduleExists)
             }
         }
     }
 
-    /** Nothing went: the message is as it was, and the question comes when files are missing. */
-    private fun filesNotBack(e: FilesNotBack, question: ComposeDialog, handed: Boolean) {
-        maybeSent = false
-        // The refusal came after a look at the key: no earlier try went either.
-        if (handed) attempt = attempt?.copy(unsure = false)
+    /** This request sent nothing: the message is as it was, and the question comes when files are missing. */
+    private fun filesNotBack(e: FilesNotBack, question: ComposeDialog, handed: Boolean, before: SendAttempt?) {
+        // Refused while it was prepared: an earlier try may be on its way still.
+        if (handed) attempt = before ?: attempt?.copy(unsure = false)
+        maybeSent = attempt?.unsure == true
         _state.update { it.copy(phase = SendPhase.Editing, error = e.error) }
         asksWithoutFiles(question)
     }
@@ -1149,7 +1149,7 @@ class ComposeViewModel @Inject constructor(
         if (same && !a.spent) return false
         val question = when (kind) {
             SendKind.Send -> if (same) ComposeDialog.SendAgain else ComposeDialog.SendChanged
-            SendKind.Schedule -> if (same) ComposeDialog.ScheduleAgain else ComposeDialog.ScheduleChanged
+            SendKind.Schedule -> if (a.kind == SendKind.Schedule && a.spent) ComposeDialog.ScheduleExists else ComposeDialog.ScheduleChanged
         }
         _state.update { it.copy(dialog = question) }
         return true
@@ -1162,7 +1162,7 @@ class ComposeViewModel @Inject constructor(
         attempt = attempt?.copy(unsure = false, spent = true)
         when (asked) {
             ComposeDialog.SendChanged, ComposeDialog.SendAgain -> send()
-            ComposeDialog.ScheduleChanged, ComposeDialog.ScheduleAgain -> askedTime?.let { (at, zone) -> schedule(at, zone) }
+            ComposeDialog.ScheduleChanged, ComposeDialog.ScheduleExists -> askedTime?.let { (at, zone) -> schedule(at, zone) }
             else -> Unit
         }
     }
@@ -1213,7 +1213,7 @@ class ComposeViewModel @Inject constructor(
                 // The save just found that the server lost files the phone cannot give again.
                 if (s.missing.isNotEmpty()) throw FilesNotBack(ComposeError.UploadFailed(s.missing.joinToString { it.name }))
                 val result = withFiles(s) {
-                    before = handOut(SendKind.Send, it.print())
+                    handOut(SendKind.Send, it.print()).let { known -> if (!handed) before = known }
                     handed = true
                     withContext(Dispatchers.IO) { keep(copyOf(it).copy(sending = true)) }
                     repo.send(it.sendBody(undoSeconds), sendKey)
@@ -1230,7 +1230,7 @@ class ComposeViewModel @Inject constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: FilesNotBack) {
-                filesNotBack(e, ComposeDialog.SendWithoutFiles, handed)
+                filesNotBack(e, ComposeDialog.SendWithoutFiles, handed, before)
             } catch (e: Exception) {
                 notSent(e, before, e.toSendError(), ComposeDialog.SendChanged)
             }

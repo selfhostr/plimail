@@ -258,8 +258,10 @@ fun ComposeScreen(state: ComposeUiState, actions: ComposeActions) {
             onDismiss = actions::dismissDialog,
         )
         ComposeDialog.SendWithoutFiles, ComposeDialog.ScheduleWithoutFiles -> WithoutFiles(R.plurals.compose_send_without, state, actions)
-        ComposeDialog.SendChanged, ComposeDialog.ScheduleChanged -> MaybeSent(R.string.compose_changed_title, R.string.compose_changed_text, actions)
-        ComposeDialog.SendAgain, ComposeDialog.ScheduleAgain -> MaybeSent(R.string.compose_again_title, R.string.compose_again_text, actions)
+        ComposeDialog.SendChanged -> MaybeSent(R.string.compose_changed_title, R.string.compose_changed_text, actions)
+        ComposeDialog.SendAgain -> MaybeSent(R.string.compose_again_title, R.string.compose_again_text, actions)
+        ComposeDialog.ScheduleChanged -> MaybeSent(R.string.compose_schedule_changed_title, R.string.compose_schedule_changed_text, actions, R.string.compose_schedule)
+        ComposeDialog.ScheduleExists -> MaybeSent(R.string.compose_schedule_exists_title, R.string.compose_schedule_exists_text, actions, R.string.compose_schedule_too)
         ComposeDialog.SaveWithoutFiles -> WithoutFiles(R.plurals.compose_save_without, state, actions)
         null -> Unit
     }
@@ -267,11 +269,11 @@ fun ComposeScreen(state: ComposeUiState, actions: ComposeActions) {
 
 /** An earlier try may have gone: this one goes only on the person's word. */
 @Composable
-private fun MaybeSent(@StringRes title: Int, @StringRes text: Int, actions: ComposeActions) = AlertDialog(
+private fun MaybeSent(@StringRes title: Int, @StringRes text: Int, actions: ComposeActions, @StringRes go: Int = R.string.compose_send) = AlertDialog(
     onDismissRequest = actions::dismissDialog,
     title = { Text(stringResource(title)) },
     text = { Text(stringResource(text)) },
-    confirmButton = { TextButton(onClick = actions::sendAnyway) { Text(stringResource(R.string.compose_send)) } },
+    confirmButton = { TextButton(onClick = actions::sendAnyway) { Text(stringResource(go)) } },
     dismissButton = { TextButton(onClick = actions::dismissDialog) { Text(stringResource(R.string.compose_back_to_message)) } },
 )
 

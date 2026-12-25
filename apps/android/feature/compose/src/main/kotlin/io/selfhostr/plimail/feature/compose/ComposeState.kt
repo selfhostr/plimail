@@ -112,7 +112,9 @@ enum class ComposeDialog {
 
     /** This very message may have gone, and the server will not say more: send it once more? */
     SendAgain,
-    ScheduleAgain,
+
+    /** The server has an earlier version of this message among the scheduled ones. */
+    ScheduleExists,
 }
 
 /** The autosave line next to the toolbar. */

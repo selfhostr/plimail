@@ -1055,7 +1055,8 @@ Message search with operators.
   `-word` must match none. `from:`, `to:` and `subject:` ignore accents too.
 - **Engine.** The query language and the WHERE clause are the engine's (`planSearch` in
   `packages/imap/src/search`), on the folded text of the core search functions migration,
-  backed by the trigram index `idx_messages_search_trgm`, built in the background at startup. Until
+  backed by the trigram index `idx_messages_search_trgm` (and one each for the subject, the sender and the
+  recipients), built in the background at startup. Until
   it is built, search is correct but slower. A body never fetched is not searched.
   The newest 500 mails are read first: a common word fills the page there. Otherwise the share of them that matched says
   whether reading further back is shorter than every mail the index names (`findPage`). A search has 10 s in all.

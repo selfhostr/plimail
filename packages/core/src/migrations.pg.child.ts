@@ -3,7 +3,7 @@
 import { createDb } from './db.ts';
 import { buildConcurrentIndexes } from './migrations.ts';
 
-const [url, definition] = process.argv.slice(2);
+const [url, definition, name = 'idx_messages_slow'] = process.argv.slice(2);
 const silent = {
   debug() {},
   info() {},
@@ -14,7 +14,5 @@ const silent = {
   child: () => silent,
 } as never;
 const { db } = createDb({ databaseUrl: url as string }, silent);
-await buildConcurrentIndexes(db, [
-  { name: 'idx_messages_slow', table: 'messages', definition: definition as string },
-]);
+await buildConcurrentIndexes(db, [{ name, table: 'messages', definition: definition as string }]);
 await db.destroy();

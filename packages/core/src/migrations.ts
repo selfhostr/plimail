@@ -197,6 +197,16 @@ export const SEARCH_INDEXES: ConcurrentIndex[] = [
     extension: 'pg_trgm',
     folded: true,
   },
+  {
+    // to: on the names and addresses of To and Cc. Small beside the others (37 MB for 600,000 mails) and last, so
+    // whatever stops its build leaves them done.
+    name: 'idx_messages_search_recipients',
+    table: 'messages',
+    definition: `USING gin (public.plimail_search_recipients(to_addresses, cc_addresses)
+      gin_trgm_ops)`,
+    extension: 'pg_trgm',
+    folded: true,
+  },
 ];
 
 /** The extensions the search uses, as the migration creates them. */

@@ -1,4 +1,5 @@
 export * from './compose.ts';
+export * from './content.ts';
 export * from './deliver.ts';
 export * from './drafts.ts';
 export * from './errors.ts';

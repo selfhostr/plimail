@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { DB } from '@plimail/core';
 import { type Kysely, sql } from 'kysely';
+import type { SendContent } from '../content.ts';
 import {
   aad,
   assemble,
@@ -40,6 +41,8 @@ export type NewScheduled = {
   payload: ScheduledPayload;
   summary: ScheduledSummary;
   attachments: StoredAttachment[];
+  /** What it said, to tell a retry of its `clientKey` from a corrected message. */
+  content?: SendContent | null;
 };
 
 /**
@@ -61,6 +64,7 @@ export async function storeScheduled(
       user_id: m.userId,
       account_id: m.accountId,
       client_key: m.clientKey,
+      content: m.content ? JSON.stringify(m.content) : null,
       send_at: m.sendAt,
       due_at: m.sendAt,
       time_zone: m.timeZone,

@@ -215,15 +215,21 @@ describe('a held send after its process stopped (keys shared, held jobs not)', (
     });
     const { outbox, prepare, send } = setup(undefined, { idempotency: keys });
     await outbox.send('u', held, 'k', prepare);
-    // held, not started: nothing is settled for another process
-    expect(await setup(undefined, { idempotency: keys }).outbox.replay('u', 'k')).toBeNull();
+    const none = async () => false;
+    // held, not started: another process may still start it
+    expect(
+      await setup(undefined, { idempotency: keys }).outbox.replay('u', held, 'k', [], none),
+    ).toMatchObject({
+      status: 200,
+      body: { pending: true },
+    });
     await vi.advanceTimersByTimeAsync(10_000 + 1_000);
     expect(send).toHaveBeenCalledOnce();
     const restarted = setup(undefined, { idempotency: keys });
     const answer = { status: 409, body: { error: expect.any(String), code: 'check_sent' } };
-    expect(await restarted.outbox.replay('u', 'k')).toEqual(answer);
+    expect(await restarted.outbox.replay('u', held, 'k', [], none)).toEqual(answer);
     expect(await restarted.outbox.send('u', held, 'k', restarted.prepare)).toEqual(answer);
-    expect(await restarted.outbox.replay('u', 'other')).toBeNull();
+    expect(await restarted.outbox.replay('u', held, 'other', [], none)).toBeNull();
   });
 
   it('does not start SMTP when the started mark cannot be stored: fails the send and frees the key', async () => {

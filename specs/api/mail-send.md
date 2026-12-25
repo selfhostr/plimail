@@ -305,6 +305,20 @@ stopping process (graceful stop) is replayed as its result. The held-send status
 error before delivery is a `500`, and one after delivery is logged without changing the answer (that send
 is then not replayed). After a crash a held send that was still pending reads `unknown`, not `lost`; a retry
 sends it once it is 60 s past its time (above), and a marker left in flight by a crash lapses after 32 min.
+
+**Same key, other content**: with the key the server keeps what the message said, as hashes under a key of the instance
+(`content`, migration 0106; never the text). A request with a known key and another content gets
+`409 { "error": "An earlier version of this message may already have been sent, without your latest changes. Check the Sent folder before sending it again.", "code": "send_changed" }`
+and nothing is sent, whether the first one is held, in flight, sent or perhaps sent. After an undo, a refusal or a held
+send lost before it left, the key is free and the corrected message goes. Content is what the app sent: the sender, the
+addresses of each list, the subject, the words of the text (with its bold, italics, list items and links), whether there is a quote, `inReplyTo`, `editedSignature`, `priority`,
+`readReceipt`, the files by name and bytes (not their upload ids: a file uploaded again is the same file, one freed with
+the message is known by its hash) and the forwarded parts. A retry of the same message must never get `send_changed`, so
+what may differ between two tries is left out, and a change to that alone is answered as a retry: the order, letter
+case and display names of the addresses, spaces and line breaks, pictures and other formatting in the text, the words
+and pictures of the quote, `references`,
+file types, `composeFont`, `draft`, `undoSeconds`. A `pgp` message has no content kept (its bytes change at each
+encryption): it is always answered as a retry, as is a key kept by an earlier version.
 Source: `routes/send.js` l. 43-67, 85-110, 127-139.
 
 ### PGP field
@@ -825,7 +839,9 @@ reused on every attempt. The signature and the plain-text choice are fixed now; 
 read at send time.
 
 **201**: `{ "id": uuid, "sendAt": ISO, "status": "scheduled" }`.
-**200**: the same shape for a retried create with a known `clientKey` (not rate counted).
+**200**: the same shape for a retried create with a known `clientKey` (not rate counted). With another content (as for
+[a send](#idempotency-of-a-send); `sendAt` is not content, the answer has the time kept): `409 { code: "send_changed" }`,
+or, when the first one was deleted or refused, the new one is scheduled (`201`).
 
 **Side effects**: deletes `draft` (as a send does) once stored; `scheduled_changed`; wakes the sender.
 
@@ -1138,6 +1154,8 @@ deleted before that:
 
 A draft that is saved over, deleted or scheduled frees nothing: a composer open on another device, or a send that is
 undone, may still name its files.
+
+An app never uses the id of an uploaded file again from one message to another.
 
 **201**: `{ "id": uuid, "filename", "contentType", "size": number, "expiresAt": iso, "inline"?: true }`. `inline` is
 there for a PNG, JPEG, GIF or WebP picture: a draft may name it in `inlineUploads`.

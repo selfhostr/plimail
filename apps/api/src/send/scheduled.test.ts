@@ -233,7 +233,9 @@ describe('creating', () => {
     const id = await schedule({ clientKey });
     const again = await a('POST', '/api/mail/scheduled', {
       accountId,
-      to: ['other@example.test'],
+      to: ['Rcpt <RCPT@example.test>'],
+      subject: 'later',
+      body: 'text',
       sendAt: inAnHour(),
       clientKey,
     });

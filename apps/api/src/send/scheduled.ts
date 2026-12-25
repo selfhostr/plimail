@@ -8,19 +8,26 @@ import type { Database, DB, Logger } from '@plimail/core';
 import {
   aad,
   attachmentMetas,
+  contentChanged,
+  contentKey,
+  contentOf,
   DecryptFailed,
   type DraftPointer,
+  knownFiles,
   LIMITS,
   lockUser,
   missingSendFields,
   open,
   readAttachments,
   replaceContent,
+  SCHEDULED_CHANGED,
   ScheduledFailure,
   type ScheduledJob,
   type ScheduledMailer,
   type ScheduledPayload,
   type ScheduledSummary,
+  SEND_CHANGED_CODE,
+  type SendContent,
   SendError,
   type StoredAttachment,
   seal,
@@ -421,23 +428,58 @@ async function scoped(
 
 // ── Routes ──────────────────────────────────────────────────────────────────
 
-const answerExisting = (r: { id: string; send_at: Date | string; status: string }) =>
-  ok({ id: r.id, sendAt: iso(r.send_at), status: r.status });
+type Existing = Pick<Row, 'id' | 'send_at' | 'status' | 'content'>;
 
-/** The answer of the message this `clientKey` already scheduled, or null. */
-export async function alreadyCreated(
-  ctx: ScheduledContext,
-  userId: string,
-  clientKey: unknown,
-): Promise<Answer | null> {
-  if (typeof clientKey !== 'string' || !UUID_RE.test(clientKey)) return null;
-  const r = await ctx.db
+const existingOf = async (db: Database, userId: string, clientKey: string): Promise<Existing | undefined> =>
+  db
     .selectFrom('scheduled_messages')
-    .select(['id', 'send_at', 'status'])
+    .select(['id', 'send_at', 'status', 'content'])
     .where('user_id', '=', userId)
     .where('client_key', '=', clientKey)
     .executeTakeFirst();
-  return r ? answerExisting(r) : null;
+
+/**
+ * The answer to a second create with one `clientKey`: the message it made, or `409 send_changed` when this one surely
+ * says something else. Null when that first message will not leave (deleted, or refused by the mail server): the
+ * corrected one is scheduled.
+ */
+function answerExisting(r: Existing, now: SendContent | null): Answer | null {
+  if (!contentChanged(r.content as SendContent | null, now))
+    return ok({ id: r.id, sendAt: iso(r.send_at), status: r.status });
+  if (r.status === 'cancelled' || r.status === 'failed') return null;
+  return fail(409, SCHEDULED_CHANGED, { code: SEND_CHANGED_CODE });
+}
+
+const contentOfBody = (
+  ctx: ScheduledContext,
+  userId: string,
+  body: Record<string, unknown>,
+  uploads: readonly string[],
+  gone?: Record<string, string>,
+) => contentOf(contentKey(ctx.svc.key), userId, validateSendInput(body), uploads, gone);
+
+/**
+ * What a retry gets when files it names are no longer there: a sent message frees its uploads. `read` puts the files
+ * that are left in `body`, false when one is missing. Null when this `clientKey` made nothing.
+ */
+export async function replayScheduled(
+  ctx: ScheduledContext,
+  userId: string,
+  body: Record<string, unknown>,
+  asked: readonly string[],
+  read: (ids: string[]) => Promise<boolean>,
+): Promise<Answer | null> {
+  if (typeof body.clientKey !== 'string' || !UUID_RE.test(body.clientKey)) return null;
+  const before = await existingOf(ctx.db, userId, body.clientKey);
+  if (!before) return null;
+  if (!before.content) return answerExisting(before, null);
+  const { gone, others } = knownFiles(before.content as SendContent, asked);
+  if (others.length && !(await read(others))) return null;
+  try {
+    return answerExisting(before, contentOfBody(ctx, userId, body, others, gone));
+  } catch (err) {
+    return sendErrorAnswer(err);
+  }
 }
 
 export async function createScheduled(
@@ -451,28 +493,29 @@ export async function createScheduled(
     return fail(400, 'clientKey must be a UUID');
   }
   const clientKey = body.clientKey;
-  const first = await alreadyCreated(ctx, userId, clientKey);
-  if (first) return first;
+  const before = await existingOf(db, userId, clientKey);
+  // Kept by an older version, without what it said.
+  if (before && !before.content) return answerExisting(before, null) as Answer;
 
   let spec: Spec;
   let sendAt: Date;
+  let content: SendContent | null;
   try {
+    const answer = before && answerExisting(before, contentOfBody(ctx, userId, body, uploads));
+    if (answer) return answer;
     sendAt = checkSendAt(body.sendAt, ctx.svc.now());
     spec = await buildSpec(ctx, userId, body, uploads);
+    content = contentOfBody(ctx, userId, body, uploads);
   } catch (err) {
     return sendErrorAnswer(err);
   }
   const timeZone = checkTimeZone(body.timeZone);
-  let stored: { id: string; created: boolean } | { again: { id: string; send_at: Date; status: string } };
+  let stored: { id: string; created: boolean } | { again: Answer };
   try {
     stored = await db.transaction().execute(async (tx) => {
       await lockUser(tx, userId);
-      const again = await tx
-        .selectFrom('scheduled_messages')
-        .select(['id', 'send_at', 'status'])
-        .where('user_id', '=', userId)
-        .where('client_key', '=', clientKey)
-        .executeTakeFirst();
+      const other = await existingOf(tx, userId, clientKey);
+      const again = other && answerExisting(other, content);
       if (again) return { again };
       // The create rate lives in Postgres (created_at), so it holds across restarts.
       if ((await userUsage(tx, userId)).createdLastMinute >= LIMITS.createsPerMinute) {
@@ -483,6 +526,17 @@ export async function createScheduled(
         );
       }
       await checkLimits(tx, userId, 1, bytesOf(spec.payload, spec.attachments));
+      // The first one stays as it is in the list, deleted or failed; the key is this one's.
+      if (other) {
+        const freed = await tx
+          .updateTable('scheduled_messages')
+          .set({ client_key: randomUUID() })
+          .where('id', '=', other.id)
+          .where('status', 'in', ['cancelled', 'failed'])
+          .executeTakeFirst();
+        if (Number(freed.numUpdatedRows) === 0)
+          return { again: fail(409, SCHEDULED_CHANGED, { code: SEND_CHANGED_CODE }) };
+      }
       return storeScheduled(tx, ctx.svc.key, {
         userId,
         accountId: spec.accountId,
@@ -492,14 +546,16 @@ export async function createScheduled(
         payload: spec.payload,
         summary: { ...spec.summary, attachmentCount: spec.attachments.length },
         attachments: spec.attachments,
+        content,
       });
     });
   } catch (err) {
     return sendErrorAnswer(err);
   }
-  if ('again' in stored) return answerExisting(stored.again);
+  if ('again' in stored) return stored.again;
   if (!stored.created) {
-    return (await alreadyCreated(ctx, userId, clientKey)) ?? NOT_FOUND();
+    const other = await existingOf(db, userId, clientKey);
+    return (other && answerExisting(other, content)) ?? NOT_FOUND();
   }
   // Only now the scheduled row is the copy: the draft it was written in goes.
   const draft = body.draft;

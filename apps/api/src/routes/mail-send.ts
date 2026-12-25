@@ -60,7 +60,7 @@ import {
   receiptMode,
 } from '../send/special.ts';
 import type { MessageRow } from '../send/store.ts';
-import { expandInlineUploads, expandUploads, UploadsError } from '../send/uploads.ts';
+import { expandInlineUploads, expandUploads, UploadsError, uploadIds } from '../send/uploads.ts';
 import { sendingOff } from './helpers.ts';
 
 const byId = Object.fromEntries(mailSendRoutes.map((r) => [r.id, r])) as {
@@ -191,12 +191,17 @@ export function registerMailSendRoutes(api: Api): void {
       let handed = false;
       try {
         reserve(contentBytes(body));
+        const named = uploadIds(body);
         const uploads = await expand(c, body, 'content', reserve);
         if (!Array.isArray(uploads)) {
           // Gone because this very message was sent: its retry gets the answer it missed.
           const before =
             uploads.status === 404
-              ? await svc.outbox.replay(userId, c.req.header('x-idempotency-key'))
+              ? await svc.outbox.replay(userId, body, c.req.header('x-idempotency-key'), named, async (ids) =>
+                  Array.isArray(
+                    await expand(c, Object.assign(body, { uploadedAttachments: ids }), 'content', reserve),
+                  ),
+                )
               : null;
           return before ? answer(c, before.status, before.body) : uploads;
         }
@@ -211,9 +216,10 @@ export function registerMailSendRoutes(api: Api): void {
             const parts = [...forwarded.parts, ...forwarded.messages];
             // Forwarded files were not known before they were fetched.
             reserve(parts.reduce((n, p) => n + p.content.length, 0));
-            return { ...(await prepareDelivery(svc, userId, resolved, input, parts)), uploads };
+            return prepareDelivery(svc, userId, resolved, input, parts);
           },
           held.release,
+          uploads,
         );
         if ('saysWhy' in result && result.saysWhy) keepsItsWords(c);
         return answer(c, result.status, result.body);
@@ -791,10 +797,18 @@ export function registerMailSendRoutes(api: Api): void {
         // The spec's first check, before anything is looked up.
         const missing = missingSendFields(body);
         if (missing) return { status: 400, body: { error: missing } };
+        const named = uploadIds(body);
         const uploads = await scheduledUploads(c, body);
-        // Gone because this very message was sent since: its retry gets the answer it missed.
-        if (!Array.isArray(uploads))
-          return (await scheduled.alreadyCreated(ctx, c.get('userId'), body.clientKey)) ?? uploads;
+        if (!Array.isArray(uploads)) {
+          // Gone because this very message was sent since: its retry gets the answer it missed.
+          const before =
+            uploads.status === 404
+              ? await scheduled.replayScheduled(ctx, c.get('userId'), body, named, async (ids) =>
+                  Array.isArray(await scheduledUploads(c, Object.assign(body, { uploadedAttachments: ids }))),
+                )
+              : null;
+          return before ?? uploads;
+        }
         return scheduled.createScheduled(ctx, c.get('userId'), body, uploads);
       });
     },

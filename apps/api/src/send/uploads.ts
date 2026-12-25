@@ -250,6 +250,12 @@ export class UploadsError extends Error {
   }
 }
 
+/** The ids `body.uploadedAttachments` names, once each. */
+export const uploadIds = (body: Record<string, unknown>): string[] =>
+  Array.isArray(body.uploadedAttachments)
+    ? [...new Set(body.uploadedAttachments.map((id) => String(id).toLowerCase()))]
+    : [];
+
 /**
  * Turns `body.uploadedAttachments` into entries of `body.attachments`, as the composer's own base64 files, so
  * the send, the scheduled send and the draft check and attach them the way they do every other file. A file
@@ -273,7 +279,7 @@ export async function expandUploads(
   if (asked.some((id) => typeof id !== 'string' || !UUID.test(id))) {
     throw new UploadsError(404, 'Attachment not found');
   }
-  const ids = [...new Set((asked as string[]).map((id) => id.toLowerCase()))];
+  const ids = uploadIds({ uploadedAttachments: asked });
   if (!ids.length) return [];
   const t = tables(db);
   const sizes = await t

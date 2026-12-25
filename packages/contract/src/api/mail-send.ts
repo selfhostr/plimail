@@ -422,7 +422,7 @@ export const SendHeaders = z.object({
       description:
         'One key per logical send (a UUID), reused on every retry of it; cut to 128 characters, scoped ' +
         'to the user. A retry after the send finished gets the same answer (kept 24 h); one sent while ' +
-        'the first is still being delivered gets 409.',
+        'the first is still being delivered gets 409, and one whose content changed 409 send_changed.',
     }),
 });
 
@@ -449,7 +449,7 @@ export const mailSendRoutes = defineRoutes([
       400: ErrorBody,
       403: ErrorBody,
       404: ErrorBody,
-      409: ErrorBody,
+      409: SendErrorBody,
       429: SendErrorBody,
       500: SendErrorBody,
       502: ErrorBody,
@@ -640,6 +640,7 @@ export const mailSendRoutes = defineRoutes([
       201: ScheduledAccepted,
       400: SendErrorBody,
       404: ErrorBody,
+      409: SendErrorBody,
       413: SendErrorBody,
       422: SendErrorBody,
       429: SendErrorBody,

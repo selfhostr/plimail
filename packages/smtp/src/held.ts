@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { SendContent } from './content.ts';
 import type { SendResult } from './deliver.ts';
 import type { Log } from './ports.ts';
 import { silentLog } from './ports.ts';
@@ -229,7 +230,10 @@ export const isMaybeSentMark = (v: IdempotencyValue | null): v is MaybeSentMark 
 /** What a key holds: the in-flight marker, the answer to replay, or the "may have been sent" mark. */
 export type IdempotencyValue = 'inflight' | SendResult | StoredHeldAnswer | MaybeSentMark;
 
-type IdemEntry = { value: IdempotencyValue; until: number };
+/** What a key holds, and the content of the send it was used for (null: kept by an older version, or OpenPGP). */
+export type IdempotencyEntry = { value: IdempotencyValue; content: SendContent | null };
+
+type IdemEntry = IdempotencyEntry & { until: number };
 
 /**
  * An in-flight marker lapses after this (a process that died mid-send frees the key). Longer than any send can take:
@@ -248,11 +252,16 @@ const MAX_KEYS = 50_000;
  * one key, only one gets true.
  */
 export interface IdempotencyKeys {
-  get(userId: string, key: string): IdempotencyValue | null | Promise<IdempotencyValue | null>;
+  entry(userId: string, key: string): IdempotencyEntry | null | Promise<IdempotencyEntry | null>;
   /** Takes the in-flight marker ; false when the key is already taken (answer 409). */
-  reserve(userId: string, key: string): boolean | Promise<boolean>;
-  /** Replaces the marker by the answer (24 h). */
-  store(userId: string, key: string, value: Exclude<IdempotencyValue, 'inflight'>): void | Promise<void>;
+  reserve(userId: string, key: string, content?: SendContent | null): boolean | Promise<boolean>;
+  /** Replaces the marker by the answer (24 h). Without a `content` the key keeps the one it has. */
+  store(
+    userId: string,
+    key: string,
+    value: Exclude<IdempotencyValue, 'inflight'>,
+    content?: SendContent | null,
+  ): void | Promise<void>;
   release(userId: string, key: string): void | Promise<void>;
   /**
    * Frees the key only while it still holds the never-started held answer `pendingId` (compare and
@@ -283,25 +292,34 @@ export class IdempotencyCache implements IdempotencyKeys {
     return `${userId}\u0000${key}`;
   }
 
-  get(userId: string, key: string): IdemEntry['value'] | null {
+  get(userId: string, key: string): IdempotencyValue | null {
+    return this.entry(userId, key)?.value ?? null;
+  }
+
+  entry(userId: string, key: string): IdempotencyEntry | null {
     const e = this.entries.get(this.k(userId, key));
     if (!e) return null;
     if (e.until <= this.now()) {
       this.entries.delete(this.k(userId, key));
       return null;
     }
-    return e.value;
+    return { value: e.value, content: e.content };
   }
 
   /** Takes the in-flight marker; false when the key is already taken (answer 409). */
-  reserve(userId: string, key: string): boolean {
+  reserve(userId: string, key: string, content: SendContent | null = null): boolean {
     if (this.get(userId, key) !== null) return false;
-    this.set(userId, key, 'inflight', INFLIGHT_TTL_MS);
+    this.set(userId, key, 'inflight', content, INFLIGHT_TTL_MS);
     return true;
   }
 
-  store(userId: string, key: string, value: Exclude<IdempotencyValue, 'inflight'>): void {
-    this.set(userId, key, value, RESULT_TTL_MS);
+  store(
+    userId: string,
+    key: string,
+    value: Exclude<IdempotencyValue, 'inflight'>,
+    content?: SendContent | null,
+  ): void {
+    this.set(userId, key, value, content ?? this.entry(userId, key)?.content ?? null, RESULT_TTL_MS);
   }
 
   release(userId: string, key: string): void {
@@ -315,10 +333,16 @@ export class IdempotencyCache implements IdempotencyKeys {
     return true;
   }
 
-  private set(userId: string, key: string, value: IdemEntry['value'], ttl: number): void {
+  private set(
+    userId: string,
+    key: string,
+    value: IdempotencyValue,
+    content: SendContent | null,
+    ttl: number,
+  ): void {
     const k = this.k(userId, key);
     this.entries.delete(k);
-    this.entries.set(k, { value, until: this.now() + ttl });
+    this.entries.set(k, { value, content, until: this.now() + ttl });
     // Oldest first: drop expired entries, and the oldest ones past the cap.
     for (const [old, e] of this.entries) {
       if (e.until > this.now() && this.entries.size <= MAX_KEYS) break;

@@ -769,6 +769,7 @@ export const RECORDS: readonly RecordSpec[] = [
       updated_at: true,
     },
     dropped: {
+      content: 'hashes under a key of this instance, to recognise a retry',
       claim_token: 'a claim of the sender of this instance',
       claimed_at: 'a claim of the sender of this instance',
       smtp_started_at: 'only for messages being sent, which are not carried',

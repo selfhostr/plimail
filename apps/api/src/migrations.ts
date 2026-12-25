@@ -1733,6 +1733,15 @@ const APP_MIGRATIONS: Migration[] = [
     name: '0105_sender_failed',
     statements: ['ALTER TABLE messages ADD COLUMN IF NOT EXISTS sender_failed BOOLEAN'],
   },
+  {
+    // specs/api/mail-send.md ("Idempotency of a send"): what the message said, as keyed hashes, beside the key of a send
+    // and of a scheduled one. NULL for the rows before (answered as they were); the old backend ignores the columns.
+    name: '0106_send_content',
+    statements: [
+      'ALTER TABLE send_idempotency ADD COLUMN IF NOT EXISTS content JSONB',
+      'ALTER TABLE scheduled_messages ADD COLUMN IF NOT EXISTS content JSONB',
+    ],
+  },
 ];
 /**
  * Every migration, apps/api's and the mail engine's (@plimail/core: pending_flag_pushes, ...), run in the

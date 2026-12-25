@@ -514,6 +514,7 @@ export interface ScheduledMessages {
   claim_token: string | null;
   claimed_at: Timestamp | null;
   client_key: string;
+  content: Json | null;
   created_at: Generated<Timestamp>;
   due_at: Timestamp;
   edit_lease_until: Timestamp | null;

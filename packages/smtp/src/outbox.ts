@@ -1,3 +1,11 @@
+import {
+  contentChanged,
+  contentOf,
+  knownFiles,
+  SEND_CHANGED,
+  SEND_CHANGED_CODE,
+  type SendContent,
+} from './content.ts';
 import { type DeliverDeps, type Delivery, deliverAndRecord, type SendResult } from './deliver.ts';
 import { DeliveryError, mayHaveBeenDelivered, SendError } from './errors.ts';
 import { SMTP_DISABLED_CODE } from './guard.ts';
@@ -7,8 +15,8 @@ import {
   HeldSends,
   holdMs,
   IdempotencyCache,
+  type IdempotencyEntry,
   type IdempotencyKeys,
-  type IdempotencyValue,
   isMaybeSentMark,
   MAYBE_SENT_MARK,
   type StoredHeldAnswer,
@@ -32,6 +40,12 @@ export type Prepare = (input: SendInput) => Promise<Delivery>;
 const ALREADY_SENDING = 'This message is already being sent.';
 const MAYBE_SENT = 'This message may already have been sent. Check the Sent folder before sending it again.';
 const CHECK_SENT = 'check_sent';
+const CHANGED: SendAnswer = { status: 409, body: { error: SEND_CHANGED, code: SEND_CHANGED_CODE } };
+
+const refusal = (err: SendError): SendAnswer => ({
+  status: err.status,
+  body: { error: err.message, ...(err.code ? { code: err.code } : {}) },
+});
 
 /**
  * A held send whose SMTP attempt may have delivered it (see mayHaveBeenDelivered): its status reads
@@ -63,25 +77,38 @@ export class Outbox {
   readonly idempotency: IdempotencyKeys;
   private readonly deps: DeliverDeps;
   private readonly now: () => number;
+  private readonly contentKey: Buffer | null;
   private readonly log: Log;
 
   constructor(
     deps: DeliverDeps,
-    options: { held?: HeldSends; idempotency?: IdempotencyKeys; now?: () => number } = {},
+    options: {
+      held?: HeldSends;
+      idempotency?: IdempotencyKeys;
+      now?: () => number;
+      /** `contentKey()`: without it a key tells nothing of what it was used for. */
+      contentKey?: Buffer;
+    } = {},
   ) {
     this.deps = deps;
     this.now = options.now ?? Date.now;
+    this.contentKey = options.contentKey ?? null;
     this.log = deps.log ?? silentLog;
     this.held = options.held ?? new HeldSends({ now: this.now, ...(deps.log ? { log: deps.log } : {}) });
     this.idempotency = options.idempotency ?? new IdempotencyCache(this.now);
   }
 
   /** Writes the `started` mark of a held send, retried briefly; false when it could not be written. */
-  private async markStarted(userId: string, key: string | null, value: StoredHeldAnswer): Promise<boolean> {
+  private async markStarted(
+    userId: string,
+    key: string | null,
+    value: StoredHeldAnswer,
+    content: SendContent | null,
+  ): Promise<boolean> {
     if (!key) return true;
     for (let attempt = 0; ; attempt++) {
       try {
-        await this.idempotency.store(userId, key, value);
+        await this.idempotency.store(userId, key, value, content);
         return true;
       } catch (err) {
         if (attempt >= MARK_RETRY_DELAYS_MS.length) {
@@ -98,17 +125,21 @@ export class Outbox {
     return Math.max(0, Date.parse(sendAt) - this.now());
   }
 
-  /** `settled` is called once, when nothing of this send is in memory any more: refused, sent, failed or undone. */
+  /**
+   * `settled` is called once, when nothing of this send is in memory any more: refused, sent, failed or undone.
+   * `uploads`: the ids of the last attachments of `body`, freed once it is sent.
+   */
   async send(
     userId: string,
     body: unknown,
     idempotencyHeader: unknown,
     prepare: Prepare,
     settled: () => void = () => {},
+    uploads: readonly string[] = [],
   ): Promise<SendAnswer> {
     let kept = false;
     try {
-      return await this.sendOrHold(userId, body, idempotencyHeader, prepare, () => {
+      return await this.sendOrHold(userId, body, idempotencyHeader, prepare, uploads, () => {
         kept = true;
         return settled;
       });
@@ -121,28 +152,64 @@ export class Outbox {
     return { status: 200, body: { ...answer, remainingMs: this.remaining(answer.sendAt) } };
   }
 
-  /** The answer a key already settles; null when it holds none, or a held send that never started here. */
-  private known(userId: string, cached: IdempotencyValue | null): SendAnswer | null {
-    if (!cached) return null;
-    if (cached === 'inflight') return { status: 409, body: { error: ALREADY_SENDING } };
-    // An earlier attempt may have delivered it: never again without the user, who checks Sent.
-    if (isMaybeSentMark(cached)) return { status: 409, body: { error: MAYBE_SENT, code: CHECK_SENT } };
-    if (!('pending' in cached)) return { status: 200, body: cached };
-    const { started, ...answer } = cached as StoredHeldAnswer;
-    // The job is here (pending, sending, or just finished): replay it.
-    if (this.held.status(userId, answer.pendingId).status !== 'unknown') return this.replayHeld(answer);
-    // Not here: another process holds it, or held it and stopped. Once it started delivering, it may
-    // have gone out: never send again, the client checks Sent.
-    return started ? { status: 409, body: { error: MAYBE_SENT, code: CHECK_SENT } } : null;
+  private contentOf(
+    userId: string,
+    body: unknown,
+    uploads: readonly string[],
+    gone: Record<string, string> = {},
+  ): SendContent | null {
+    if (!this.contentKey) return null;
+    return contentOf(this.contentKey, userId, validateSendInput(body, { allowPgp: true }), uploads, gone);
   }
 
   /**
-   * What a retry gets when its files are no longer there: a sent message frees its uploads, after its answer is kept.
-   * Null when the key settles nothing.
+   * What a key makes of a new request for the same message: its answer, `lost` for a held send that never left and
+   * whose process stopped, or `free` for one that was undone.
    */
-  async replay(userId: string, idempotencyHeader: unknown): Promise<SendAnswer | null> {
+  private settled(userId: string, value: IdempotencyEntry['value']): SendAnswer | 'lost' | 'free' {
+    if (value === 'inflight') return { status: 409, body: { error: ALREADY_SENDING } };
+    // An earlier attempt may have delivered it: never again without the user, who checks Sent.
+    if (isMaybeSentMark(value)) return { status: 409, body: { error: MAYBE_SENT, code: CHECK_SENT } };
+    if (!('pending' in value)) return { status: 200, body: value };
+    const { started, ...answer } = value as StoredHeldAnswer;
+    const { status } = this.held.status(userId, answer.pendingId);
+    if (status === 'cancelled') return 'free';
+    // The job is here (pending, sending, or just finished): replay it.
+    if (status !== 'unknown') return this.replayHeld(answer);
+    // Not here: another process holds it, or held it and stopped. Once it started delivering, it may
+    // have gone out: never send again, the client checks Sent.
+    if (started) return { status: 409, body: { error: MAYBE_SENT, code: CHECK_SENT } };
+    // Never started and well past its time: its process stopped before delivering (a crash). The key is
+    // freed and this sends anew. Before that, a live replica may still start it: replay.
+    return this.now() <= Date.parse(answer.sendAt) + HELD_LOST_AFTER_MS ? this.replayHeld(answer) : 'lost';
+  }
+
+  /**
+   * What a retry gets when files it names are no longer there: a sent message frees its uploads, after its answer is
+   * kept. `read` puts the files that are left in `body`, false when one is missing. Null when the key settles nothing.
+   */
+  async replay(
+    userId: string,
+    body: unknown,
+    idempotencyHeader: unknown,
+    asked: readonly string[],
+    read: (ids: string[]) => Promise<boolean>,
+  ): Promise<SendAnswer | null> {
     const key = IdempotencyCache.key(idempotencyHeader);
-    return key ? this.known(userId, await this.idempotency.get(userId, key)) : null;
+    const before = key ? await this.idempotency.entry(userId, key) : null;
+    if (!before) return null;
+    const answer = this.settled(userId, before.value);
+    if (typeof answer === 'string') return null;
+    if (!before.content) return answer;
+    const { gone, others } = knownFiles(before.content, asked);
+    if (others.length && !(await read(others))) return null;
+    try {
+      const now = this.contentOf(userId, body, others, gone);
+      return contentChanged(before.content, now) ? CHANGED : answer;
+    } catch (err) {
+      if (err instanceof SendError) return refusal(err);
+      throw err;
+    }
   }
 
   /** `keep` is called when the job is held: what it returns is then called at the end of the job. */
@@ -151,6 +218,7 @@ export class Outbox {
     body: unknown,
     idempotencyHeader: unknown,
     prepare: Prepare,
+    uploads: readonly string[],
     keep: () => () => void,
   ): Promise<SendAnswer> {
     const missing = missingSendFields(body);
@@ -158,36 +226,37 @@ export class Outbox {
     const b = body as { undoSeconds?: unknown; draft?: unknown };
     const key = IdempotencyCache.key(idempotencyHeader);
 
-    if (key) {
-      const cached = await this.idempotency.get(userId, key);
-      const known = this.known(userId, cached);
-      if (known) return known;
-      if (cached && typeof cached === 'object' && 'pending' in cached) {
-        const answer = cached;
-        const replay = this.replayHeld(answer);
-        // Never started and well past its time: its process stopped before delivering (a crash). The key is
-        // freed and this sends anew. Before that, a live replica may still start it: replay.
-        if (this.now() <= Date.parse(answer.sendAt) + HELD_LOST_AFTER_MS) return replay;
-        // Compare and delete: of two retries past the window, only the one that frees this exact answer
-        // sends; the other finds the key taken (or already freed and taken again) and gets 409.
-        if (!(await this.idempotency.releaseLost(userId, key, answer.pendingId)))
-          return { status: 409, body: { error: ALREADY_SENDING } };
-        this.log.warn({ pendingId: answer.pendingId }, 'held send lost before delivery: sending it again');
-      }
-    }
-
+    let content: SendContent | null = null;
     let delivery: Delivery;
     try {
+      const before = key ? await this.idempotency.entry(userId, key) : null;
+      const answer = before && this.settled(userId, before.value);
+      if (key && before && answer && typeof answer !== 'string') {
+        return before.content && contentChanged(before.content, this.contentOf(userId, body, uploads))
+          ? CHANGED
+          : answer;
+      }
+      if (key && before && typeof answer === 'string') {
+        const { pendingId } = before.value as HeldAnswer;
+        // Compare and delete: of two retries past the window, only the one that frees this exact answer
+        // sends; the other finds the key taken (or already freed and taken again) and gets 409.
+        const freed = await this.idempotency.releaseLost(userId, key, pendingId);
+        if (answer === 'lost') {
+          if (!freed) return { status: 409, body: { error: ALREADY_SENDING } };
+          this.log.warn({ pendingId }, 'held send lost before delivery: sending it again');
+        }
+      }
+      if (key) content = this.contentOf(userId, body, uploads);
       delivery = await prepare(validateSendInput(body, { allowPgp: true }));
     } catch (err) {
-      if (err instanceof SendError)
-        return { status: err.status, body: { error: err.message, ...(err.code ? { code: err.code } : {}) } };
+      if (err instanceof SendError) return refusal(err);
       throw err;
     }
     const draft =
       b.draft && typeof b.draft === 'object' && !Array.isArray(b.draft) ? (b.draft as DraftPointer) : null;
     const job: Delivery = {
       ...delivery,
+      uploads,
       draft: draft
         ? {
             uid: draft.uid,
@@ -198,8 +267,12 @@ export class Outbox {
         : null,
     };
 
-    if (key && !(await this.idempotency.reserve(userId, key)))
-      return { status: 409, body: { error: ALREADY_SENDING } };
+    if (key && !(await this.idempotency.reserve(userId, key, content))) {
+      const other = await this.idempotency.entry(userId, key);
+      return other && contentChanged(other.content, content)
+        ? CHANGED
+        : { status: 409, body: { error: ALREADY_SENDING } };
+    }
     // Once the message may have left, a failing key store must not turn the answer into an error: it is
     // logged, and the marker lapses on its own or the answer is not replayed.
     const free = async () => {
@@ -211,11 +284,13 @@ export class Outbox {
       }
     };
     const remember = async (r: SendResult | StoredHeldAnswer | typeof MAYBE_SENT_MARK) => {
-      if (!key) return;
+      if (!key) return false;
       try {
-        await this.idempotency.store(userId, key, r);
+        await this.idempotency.store(userId, key, r, content);
+        return true;
       } catch (err) {
         this.log.error({ err }, 'idempotency key store failed: a retry of this send may send it again');
+        return false;
       }
     };
     // After `remember`: a retry whose files are gone finds the answer to replay.
@@ -244,6 +319,7 @@ export class Outbox {
     });
 
     let stored: HeldAnswer | null = null;
+    let kept = false;
 
     const ms = holdMs(b.undoSeconds);
     if (ms > 0) {
@@ -256,7 +332,7 @@ export class Outbox {
           // Before SMTP: from here a retry that cannot find this job must not send again. Without the mark
           // a retry after a crash could send it a second time, so no mark, no SMTP: the send fails (the
           // client reopens the message) and the key is freed for the retry.
-          if (stored && !(await this.markStarted(userId, key, { ...stored, started: true }))) {
+          if (stored && !(await this.markStarted(userId, key, { ...stored, started: true }, content))) {
             await free();
             done();
             throw new HeldStartError();
@@ -277,9 +353,11 @@ export class Outbox {
           }
         },
         // Undo frees the key, so the reopened message can be sent again.
-        onCancel: () => {
+        onCancel: async () => {
           done();
-          return free();
+          // Only its own answer: a send of the reopened message may have the key by now.
+          if (key && stored && kept) await this.idempotency.releaseLost(userId, key, stored.pendingId);
+          else await free();
         },
       });
       const answer: HeldAnswer = {
@@ -291,7 +369,7 @@ export class Outbox {
       };
       stored = answer;
       try {
-        await remember(answer);
+        kept = await remember(answer);
       } finally {
         answerIsStored();
       }

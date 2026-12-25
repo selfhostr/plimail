@@ -19,6 +19,7 @@ import {
   type BuildOptions,
   type BuiltMessage,
   buildMessage,
+  contentKey,
   type DeliverDeps,
   type Delivery,
   type DraftBookkeeping,
@@ -767,7 +768,11 @@ export function createSendServices(o: CreateSendServicesOptions): SendServices {
     mailbox: o.mailbox,
     smtp: o.smtp,
     // With Postgres the idempotency keys outlive a restart (a deploy between two retries of the app).
-    outbox: new Outbox(deliver, { now, ...(o.db ? { idempotency: new PgIdempotencyKeys(o.db) } : {}) }),
+    outbox: new Outbox(deliver, {
+      now,
+      contentKey: contentKey(o.key),
+      ...(o.db ? { idempotency: new PgIdempotencyKeys(o.db) } : {}),
+    }),
     deliver,
     html: o.html ?? htmlTools,
     key: o.key,

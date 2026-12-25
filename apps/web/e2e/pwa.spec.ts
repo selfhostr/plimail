@@ -1,7 +1,9 @@
 // The installable app and its notifications, against the real production build (no MSW: its worker would take
 // the scope). The API is answered by `page.route`; the permission and the push service are stubbed, since
 // headless Chromium has neither a prompt nor a push server.
+import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
+import type { AddressInfo } from 'node:net';
 import { expect, type Page, test } from '@playwright/test';
 import * as fx from '../src/mocks/fixtures.ts';
 
@@ -75,6 +77,91 @@ async function stubPermission(page: Page) {
       (w.__badge as unknown[]).push(n);
     };
   });
+}
+
+/**
+ * The site at an address of its own, whose worker can change as it does at a release: the same `/sw.js`, another build
+ * inside. (Playwright cannot answer the request by which a browser looks for a new worker.)
+ */
+async function deployable(origin: string) {
+  let build: string | null = null;
+  const server = createServer(async (req, res) => {
+    try {
+      const answer = await fetch(new URL(req.url ?? '/', origin));
+      const type = answer.headers.get('content-type') ?? 'application/octet-stream';
+      let body = Buffer.from(await answer.arrayBuffer());
+      if (build && req.url === '/sw.js') {
+        const text = body.toString().replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/, build);
+        if (!text.includes(build)) throw new Error('sw.js names no build');
+        body = Buffer.from(text);
+      }
+      res.writeHead(answer.status, { 'content-type': type, 'cache-control': 'no-cache' }).end(body);
+    } catch (err) {
+      res.writeHead(502).end(String(err));
+    }
+  });
+  await new Promise<void>((resolve) => server.listen(0, 'localhost', resolve));
+  return {
+    url: `http://localhost:${(server.address() as AddressInfo).port}`,
+    release: (name: string) => {
+      build = name;
+    },
+    close: () => {
+      server.closeAllConnections();
+      return new Promise((resolve) => server.close(resolve));
+    },
+  };
+}
+
+/** The build of the worker that answers for the page; null while it has none, or while it loads again. */
+const workerBuild = (page: Page) =>
+  page
+    .evaluate(
+      () =>
+        new Promise<string | null>((resolve) => {
+          const { controller } = navigator.serviceWorker;
+          if (!controller) return resolve(null);
+          navigator.serviceWorker.addEventListener('message', (e) => {
+            if (e.data?.type === 'VERSION') resolve(e.data.build);
+          });
+          controller.postMessage({ type: 'VERSION' });
+        }),
+    )
+    .catch(() => null);
+
+const appIsUp = (page: Page) =>
+  expect(page.getByRole('searchbox', { name: 'Rechercher', exact: true })).toBeVisible();
+
+/** The mail, answered by its worker since before it was loaded: as any page but the very first. */
+async function openUnderWorker(page: Page, url: string) {
+  await page.goto(`${url}/mail`);
+  await expect.poll(() => workerBuild(page)).not.toBeNull();
+  await page.reload();
+  await appIsUp(page);
+  await expect.poll(() => workerBuild(page)).not.toBeNull();
+  await page.evaluate(() => {
+    (window as unknown as { __before: boolean }).__before = true;
+  });
+}
+
+const sameDocument = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __before?: boolean }).__before === true);
+
+/** What the app does by itself now and then, and when its tab comes back into view. */
+const lookForUpdate = (page: Page) =>
+  page
+    .evaluate(() => navigator.serviceWorker.getRegistration().then((r) => r?.update()))
+    // The page may already be loading the new version.
+    .catch(() => undefined);
+
+/**
+ * The page was loaded again, under the new worker, and the app is there. The page is watched, not the worker: a browser
+ * puts the new one in place once the old one has nothing left to do, and a question to it every second is work.
+ */
+async function expectNewVersion(page: Page) {
+  await expect.poll(() => sameDocument(page).catch(() => true), { timeout: 15_000 }).toBe(false);
+  await appIsUp(page);
+  await expect.poll(() => workerBuild(page)).toBe('release-2');
 }
 
 test.describe('PWA', () => {
@@ -285,34 +372,54 @@ test.describe('PWA', () => {
       .toBe(9);
   });
 
-  test('offers a new version without taking over, and reloads once accepted', async ({ page }) => {
-    const seen = { subscribe: [], cached: [] };
-    await stubApi(page, seen);
-    await page.goto('/mail');
-    await page.evaluate(() => navigator.serviceWorker.ready);
-    await page.reload();
-    // Other live regions (the left column's announcements) are always there: the banner is told by its text.
-    const banner = page.getByRole('status').filter({ hasText: 'Nouvelle version disponible.' });
-    await expect(banner).toHaveCount(0);
+  test('a new version waits behind a banner while a text is being written, and comes when accepted', async ({
+    page,
+    baseURL,
+  }) => {
+    await stubApi(page, { subscribe: [], cached: [] });
+    const site = await deployable(baseURL as string);
+    try {
+      await openUnderWorker(page, site.url);
+      const search = page.getByRole('searchbox', { name: 'Rechercher', exact: true });
+      await search.fill('facture de novembre');
 
-    // A different worker URL for the same scope is what the browser sees when a release changes `sw.js`.
-    await page.evaluate(async () => {
-      await navigator.serviceWorker.register('/sw.js?release=2', { scope: '/' });
-    });
-    await expect(banner).toBeVisible();
-    if (shots)
-      await page.screenshot({
-        path: `${shots}/update-banner.png`,
-        clip: { x: 240, y: 0, width: 1200, height: 120 },
-      });
-    expect(await page.evaluate(() => navigator.serviceWorker.ready.then((r) => r.waiting !== null))).toBe(
-      true,
-    );
+      site.release('release-2');
+      await lookForUpdate(page);
+      // Other live regions (the left column's announcements) are always there: the banner is told by its text.
+      const banner = page.getByRole('status').filter({ hasText: 'Nouvelle version disponible.' });
+      await expect(banner).toBeVisible();
+      if (shots)
+        await page.screenshot({
+          path: `${shots}/update-banner.png`,
+          clip: { x: 240, y: 0, width: 1200, height: 120 },
+        });
+      // It is there, and holds back: same page, same text, old worker.
+      expect(
+        await page.evaluate(() => navigator.serviceWorker.getRegistration().then((r) => !!r?.waiting)),
+      ).toBe(true);
+      expect(await sameDocument(page)).toBe(true);
+      expect(await workerBuild(page)).not.toBe('release-2');
+      await expect(search).toHaveValue('facture de novembre');
 
-    await Promise.all([page.waitForEvent('load'), banner.getByRole('button', { name: 'Recharger' }).click()]);
-    // The page now runs under the new worker. (The app registers `/sw.js` again on load, which this test's
-    // `?release=2` stand-in is not, so a second offer is an artefact of the test, not of a release.)
-    expect(await page.evaluate(() => navigator.serviceWorker.controller?.scriptURL)).toContain('release=2');
+      await banner.getByRole('button', { name: 'Recharger' }).click();
+      await expectNewVersion(page);
+      await expect(banner).toHaveCount(0);
+    } finally {
+      await site.close();
+    }
+  });
+
+  test('a new version is taken by itself when nothing is being written', async ({ page, baseURL }) => {
+    await stubApi(page, { subscribe: [], cached: [] });
+    const site = await deployable(baseURL as string);
+    try {
+      await openUnderWorker(page, site.url);
+      site.release('release-2');
+      await lookForUpdate(page);
+      await expectNewVersion(page);
+    } finally {
+      await site.close();
+    }
   });
 
   test('axe finds no violation in the notification settings', async ({ page }) => {

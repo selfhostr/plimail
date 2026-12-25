@@ -504,6 +504,27 @@ class ComposeViewModelTest {
         assertTrue(vm.state.value.missing.isEmpty())
     }
 
+    @Test
+    fun `a file that has gone from the phone stays marked, and never ends the app`() {
+        baseRoutes()
+        vm.start(ComposeMode.New, null)
+        until("accounts") { !it.loading }
+        // On a phone, what a thread of OkHttp throws ends the app: here it is only seen by this handler.
+        val before = Thread.getDefaultUncaughtExceptionHandler()
+        val ended = java.util.concurrent.CopyOnWriteArrayList<Throwable>()
+        Thread.setDefaultUncaughtExceptionHandler { _, e -> ended += e }
+        try {
+            vm.addFiles(listOf(PickedFile("photo.jpg", "image/jpeg", 1_000L) { throw SecurityException("Permission Denial") }))
+            until("marked") { it.missing.size == 1 && it.error != null && !it.uploading }
+            vm.retryFiles()
+            until("marked again") { it.missing.size == 1 && it.error != null && !it.uploading }
+        } finally {
+            Thread.setDefaultUncaughtExceptionHandler(before)
+        }
+        assertEquals(emptyList<Throwable>(), ended.toList())
+        assertEquals(listOf("photo.jpg"), vm.state.value.missing.map { it.name })
+    }
+
     /** A reply draft (41) with a file of 16 bytes, 24 in base64, that the server does not give for now. */
     private fun replyWithLostFile() {
         val id = "11111111-1111-4111-8111-111111111111"

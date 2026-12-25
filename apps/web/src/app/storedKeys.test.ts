@@ -179,29 +179,21 @@ describe('what stays in localStorage', () => {
     expect(left()).toEqual([]);
   });
 
-  it('the recent addresses and searches of before are taken over once, by the user of this browser', () => {
-    const old = () => {
+  it('the recent addresses and searches of before, which named nobody, are given to nobody', () => {
+    for (const [remembered, me] of [
+      ['a', 'a'],
+      ['a', 'b'],
+      ['', 'b'],
+    ] as const) {
+      localStorage.clear();
+      if (remembered) localStorage.setItem('plimail-offline-user', remembered);
       localStorage.setItem('plimail.compose.recents', '[{"email":"x@y.test","name":null}]');
       localStorage.setItem('plimail.search.recent', '["facture"]');
-    };
-    localStorage.setItem('plimail-offline-user', 'a');
-    old();
-    forgetOthers('a', false);
-    expect(left()).toEqual(['plimail-offline-user', 'plimail.recipients.a', 'plimail.searches.a']);
-    expect(localStorage.getItem('plimail.searches.a')).toBe('["facture"]');
-    // A list already kept per user is not replaced.
-    localStorage.setItem('plimail.searches.a', '["loyer"]');
-    old();
-    forgetOthers('a', false);
-    expect(localStorage.getItem('plimail.searches.a')).toBe('["loyer"]');
-    // Someone else's, or nobody known: not taken, and gone.
-    old();
-    forgetOthers('b', true);
-    expect(left()).toEqual(['plimail-offline-user']);
-    localStorage.clear();
-    old();
-    forgetOthers('b', false);
-    expect(left()).toEqual([]);
+      localStorage.setItem(`plimail.searches.${me}`, '["loyer"]');
+      forgetOthers(me, remembered !== '' && remembered !== me);
+      expect(left()).toEqual([...(remembered ? ['plimail-offline-user'] : []), `plimail.searches.${me}`]);
+      expect(localStorage.getItem(`plimail.searches.${me}`)).toBe('["loyer"]');
+    }
   });
 
   it('keeps the devices of the voice rooms, not the volume of each person', () => {

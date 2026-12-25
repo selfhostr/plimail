@@ -3,7 +3,7 @@
 
 import { useQueryClient } from '@tanstack/react-query';
 import { useSyncExternalStore } from 'react';
-import { adoptOld, SEARCHES } from '../app/storedKeys.ts';
+import { SEARCHES } from '../app/storedKeys.ts';
 import { uuid } from '../app/uuid.ts';
 import { PREFS_KEY, usePatchPreferences, usePreferencesQuery } from '../settings/prefs.ts';
 
@@ -53,8 +53,6 @@ const MAX_RECENT = 8;
 const NONE: string[] = [];
 
 function read(user: string): string[] {
-  // The search box is drawn before `forgetOthers` has run.
-  adoptOld(user);
   try {
     const raw = JSON.parse(localStorage.getItem(keyOf(user)) ?? '[]') as unknown;
     return Array.isArray(raw) ? raw.filter((r): r is string => typeof r === 'string') : [];

@@ -46,13 +46,13 @@ export const SEARCHES = 'plimail.searches.';
 /** The keys that name their user, right after the prefix and up to the next dot. */
 const OWNED = [COMPOSE, CHAT_DRAFTS, UNSENT, RECIPIENTS, SEARCHES, 'plimail.notices.'];
 export const remindersKey = (user: string) => `plimail.reminders.${user}`;
-/** The same lists as they were before they were kept per user, and their name since: `adoptOld`. */
-const ADOPTED: Record<string, (user: string) => string> = {
-  'plimail.compose.recents': (user) => RECIPIENTS + user,
-  'plimail.search.recent': (user) => SEARCHES + user,
-  'plimail.reminders.v1': remindersKey,
-};
-const OLD = Object.keys(ADOPTED);
+/** Closed reminders as they were before they were kept per user: ids and times only, taken over by `adoptOld`. */
+const OLD_REMINDERS = 'plimail.reminders.v1';
+/**
+ * Lists from before they were kept per user. The addresses and the searches go: on a shared browser they may be of
+ * several people, and the next one must not be shown them. They fill again with use.
+ */
+const OLD = ['plimail.compose.recents', 'plimail.search.recent', OLD_REMINDERS];
 /** The devices are the browser's, the volume given to each person is not (rooms/prefs.ts). */
 const ROOMS = 'plimail.rooms.prefs';
 
@@ -189,17 +189,14 @@ export function forgetKeys(user: string | null, stays: string | null, kept: read
   }
 }
 
-/** The lists written before they were kept per user become those of `me`, once, when the browser was theirs. */
+/** The reminders closed before they were kept per user become those of `me`, once, when the browser was theirs. */
 export function adoptOld(me: string): void {
   try {
     if (localStorage.getItem(LAST_USER) !== me) return;
-    for (const key of OLD) {
-      const old = localStorage.getItem(key);
-      const own = ADOPTED[key]?.(me);
-      if (old === null || !own) continue;
-      if (localStorage.getItem(own) === null) localStorage.setItem(own, old);
-      localStorage.removeItem(key);
-    }
+    const old = localStorage.getItem(OLD_REMINDERS);
+    if (old === null) return;
+    if (localStorage.getItem(remindersKey(me)) === null) localStorage.setItem(remindersKey(me), old);
+    localStorage.removeItem(OLD_REMINDERS);
   } catch {
     // storage blocked: they were not kept either
   }

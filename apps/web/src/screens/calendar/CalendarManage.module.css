@@ -455,3 +455,28 @@
   color: var(--c-ink-3);
   font-size: var(--fs-sm);
 }
+
+.add {
+  display: flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: var(--space-4);
+  height: var(--size-control);
+  padding: 0 var(--space-6);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-item);
+  background: transparent;
+  color: var(--c-ink);
+  font: var(--fw-medium) var(--fs-md) var(--font-ui);
+  cursor: pointer;
+  outline: none;
+}
+
+.add[data-hovered] {
+  background: var(--c-line);
+}
+
+.add[data-focus-visible] {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
+}

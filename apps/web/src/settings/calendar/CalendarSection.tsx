@@ -3,6 +3,7 @@ import { EVENT_REMINDER_MINUTES } from '@plimail/contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { api } from '../../app/api.ts';
+import { NewCalendarMenu } from '../../screens/calendar/CalendarManage.tsx';
 import { ColorChoice } from '../../screens/calendar/ColorChoice.tsx';
 import { hourLabel } from '../../screens/calendar/zone.ts';
 import { Row as ControlRow, Select, Toggle } from '../Controls.tsx';
@@ -185,6 +186,7 @@ export function Calendars() {
             </List>
           ))
         )}
+        <NewCalendarMenu />
       </Group>
       {update.isError && <ErrorText>{k.saveError}</ErrorText>}
       {editing && <EditDialog key={editing.id} cal={editing} onClose={() => setEditing(null)} />}

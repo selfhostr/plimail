@@ -2,8 +2,9 @@ import { useNavigate } from '@tanstack/react-router';
 import { useCallback, useRef, useState } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { type Calendar, useCalendars } from '../../app/api.ts';
+import { SyncButton } from '../../syncbutton/SyncButton.tsx';
 import { t } from '../../strings.ts';
-import { CalendarMenu, HiddenCalendars, NewCalendarMenu } from './CalendarManage.tsx';
+import { CalendarMenu, HiddenCalendars } from './CalendarManage.tsx';
 import s from './CalendarNav.module.css';
 import { usePointMenu } from './ContextMenu.tsx';
 import { Next, Prev } from './icons.tsx';
@@ -104,7 +105,7 @@ export function CalendarNav({ zone = browserZone(), firstDay = 1 }: { zone?: str
         <p aria-hidden="true" className={s.heading}>
           {t.agenda.calendars}
         </p>
-        <NewCalendarMenu />
+        <SyncButton kind="calendar" className={s.sync} />
       </div>
       {list.length > 0 && (
         <fieldset className={s.calendars}>

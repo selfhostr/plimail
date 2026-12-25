@@ -89,6 +89,7 @@ export const tc = defineStrings('screens.calendar.moreStrings.tc', {
     readOnly: 'Lecture seule',
   },
   manage: {
+    add: 'Ajouter un agenda',
     menu: (name: string) => `Options de l'agenda ${name}`,
     rename: 'Renommer',
     color: 'Couleur',

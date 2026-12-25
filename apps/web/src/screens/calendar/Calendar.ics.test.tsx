@@ -69,8 +69,8 @@ function importing(extra: Partial<ImportReportT> = {}) {
 }
 
 async function openImport(u: ReturnType<typeof userEvent.setup>) {
-  await renderApp(week);
-  await u.click(await screen.findByRole('button', { name: 'Nouvel agenda' }));
+  await renderApp('/settings/calendar');
+  await u.click(await screen.findByRole('button', { name: 'Ajouter un agenda' }));
   await u.click(await screen.findByRole('menuitem', { name: 'Importer un fichier .ics' }));
   return screen.findByRole('dialog', { name: 'Importer un fichier .ics' });
 }

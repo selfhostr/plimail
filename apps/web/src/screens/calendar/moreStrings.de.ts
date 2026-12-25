@@ -90,6 +90,7 @@ export const tc: Shape<typeof fc> = {
     readOnly: 'Schreibgeschützt',
   },
   manage: {
+    add: 'Kalender hinzufügen',
     menu: (name: string) => `Optionen für den Kalender ${name}`,
     rename: 'Umbenennen',
     color: 'Farbe',

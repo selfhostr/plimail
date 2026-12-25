@@ -142,14 +142,15 @@ export function CalendarMenu({
   );
 }
 
-/** The "+" of the calendars heading: a new calendar, or a subscription to an ICS address. */
+/** In Réglages > Agenda: a new calendar, a subscription to an ICS address, or an import. */
 export function NewCalendarMenu() {
   const [dialogue, setDialogue] = useState<Dialogue | null>(null);
   return (
     <>
       <MenuTrigger>
-        <AriaButton className={d.more} aria-label={tc.manage.newCalendar}>
+        <AriaButton className={d.add}>
           <Plus />
+          {tc.manage.add}
         </AriaButton>
         <Popover placement="bottom end" className={d.popover}>
           <Menu

@@ -59,8 +59,8 @@ for (const theme of ['dark', 'light'] as const) {
     };
 
     test('import preview and report', async ({ page }) => {
-      await open(page, '/calendar?week=2026-11-30');
-      await page.getByRole('button', { name: 'Nouvel agenda' }).click();
+      await open(page, '/settings/calendar');
+      await page.getByRole('button', { name: 'Ajouter un agenda' }).click();
       await page.getByRole('menuitem', { name: 'Importer un fichier .ics' }).click();
       const dialog = page.getByRole('dialog', { name: 'Importer un fichier .ics' });
       await dialog.getByLabel('Fichier .ics').setInputFiles({

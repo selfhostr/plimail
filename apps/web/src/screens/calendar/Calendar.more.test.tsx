@@ -309,8 +309,8 @@ describe('calendar management', () => {
       }),
     );
     const user = userEvent.setup({ advanceTimers: () => {} });
-    await renderApp(week);
-    await user.click(await screen.findByRole('button', { name: 'Nouvel agenda' }));
+    await renderApp('/settings/calendar');
+    await user.click(await screen.findByRole('button', { name: 'Ajouter un agenda' }));
     await user.click(await screen.findByRole('menuitem', { name: "S'abonner à une URL" }));
     const submit = await screen.findByRole('button', { name: "S'abonner" });
     expect((submit as HTMLButtonElement).disabled).toBe(true);
@@ -331,8 +331,8 @@ describe('calendar management', () => {
       }),
     );
     const user = userEvent.setup({ advanceTimers: () => {} });
-    await renderApp(week);
-    await user.click(await screen.findByRole('button', { name: 'Nouvel agenda' }));
+    await renderApp('/settings/calendar');
+    await user.click(await screen.findByRole('button', { name: 'Ajouter un agenda' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Nouvel agenda' }));
     await user.type(await screen.findByLabelText("Nom de l'agenda"), 'Projets');
     await user.click(screen.getByRole('button', { name: 'Créer' }));
@@ -343,8 +343,8 @@ describe('calendar management', () => {
   it('says why a calendar cannot be created without a calendar account, and leads to the accounts', async () => {
     server.use(http.get(at('calendar.listCalendars'), () => HttpResponse.json([])));
     const user = userEvent.setup({ advanceTimers: () => {} });
-    const { router } = await renderApp(week);
-    await user.click(await screen.findByRole('button', { name: 'Nouvel agenda' }));
+    const { router } = await renderApp('/settings/calendar');
+    await user.click(await screen.findByRole('button', { name: 'Ajouter un agenda' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Nouvel agenda' }));
     const dialog = await screen.findByRole('dialog', { name: 'Nouvel agenda' });
     expect(within(dialog).getByRole('status').textContent).toContain('Aucun compte d’agenda');

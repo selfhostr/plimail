@@ -89,6 +89,7 @@ export const tc: Shape<typeof fc> = {
     readOnly: 'Read-only',
   },
   manage: {
+    add: 'Add a calendar',
     menu: (name: string) => `Options for the calendar ${name}`,
     rename: 'Rename',
     color: 'Color',

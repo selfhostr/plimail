@@ -54,7 +54,8 @@ for (const theme of ['dark', 'light'] as const) {
       await shot(page, `menu-${theme}`);
       expect(await violations(page)).toEqual([]);
       await page.keyboard.press('Escape');
-      await page.getByRole('button', { name: 'Nouvel agenda' }).click();
+      await open(page, '/settings/calendar', theme);
+      await page.getByRole('button', { name: 'Ajouter un agenda' }).click();
       await page.getByRole('menuitem', { name: "S'abonner à une URL" }).click();
       await expect(page.getByRole('dialog', { name: "S'abonner à une URL" })).toBeVisible();
       await shot(page, `subscribe-${theme}`);

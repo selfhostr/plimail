@@ -94,9 +94,9 @@
 }
 
 .heading {
-  margin: 0 var(--space-6) var(--space-2);
-  color: var(--c-ink-3);
-  font-size: var(--fs-sm);
+  margin: 0 var(--space-6);
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semibold);
 }
 
 .calendars {
@@ -138,11 +138,17 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding-right: var(--space-6);
+  padding: 0 var(--space-2) var(--space-2) 0;
 }
 
-.headingRow .heading {
-  margin-right: 0;
+/* The refresh beside the title: an icon of the text's size, no frame, a target of 32 px. */
+.headingRow .sync {
+  color: var(--c-ink);
+}
+
+.sync svg {
+  width: 15px;
+  height: 15px;
 }
 
 /* The name being renamed in place: the same face, size and line height as the name in the list. */

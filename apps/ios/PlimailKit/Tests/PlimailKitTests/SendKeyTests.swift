@@ -165,6 +165,8 @@ import Testing
         let refusal = SendFailure(status: 503, json: ["error": "x", "code": "smtp_disabled"])
         #expect(refusal.textAfterClosing(later: false) == refusal.text && refusal.textAfterClosing(later: true) == refusal.scheduleText)
         #expect(refusal.text != refusal.scheduleText)
+        #expect(lost.textAfterClosing(later: false) == HeldSend.unknown.text)
+        #expect(lost.textAfterClosing(later: true) == HeldSend.unknownScheduled.text, "in the scheduled mails, not in Envoyés")
         var key = SendKey()
         let first = key.key(for: message("a"))
         key.failed(refusal)

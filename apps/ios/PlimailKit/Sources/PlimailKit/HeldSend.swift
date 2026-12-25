@@ -69,6 +69,12 @@ public enum HeldSend {
         fr: "Le message est peut-être parti : vérifiez Envoyés.", en: "The message may have been sent: check Sent.",
         de: "Die Nachricht wurde möglicherweise gesendet: Ordner Gesendet prüfen.",
         it: "Il messaggio potrebbe essere stato inviato: controlla Posta inviata.")
+    /// The same of a message to send later. The app has no screen for them: the web does.
+    public static let unknownScheduled = Translated(
+        fr: "Le message est peut-être déjà programmé : vérifiez les envois programmés, sur le web.",
+        en: "The message may already be scheduled: check the scheduled messages, on the web.",
+        de: "Die Nachricht ist möglicherweise schon geplant: Prüfen Sie die geplanten Nachrichten im Web.",
+        it: "Il messaggio potrebbe essere già programmato: controlla i messaggi programmati, sul web.")
     /// Opens such a message again.
     public static let reopen = Translated(fr: "Rouvrir", en: "Reopen", de: "Erneut öffnen", it: "Riapri")
 }

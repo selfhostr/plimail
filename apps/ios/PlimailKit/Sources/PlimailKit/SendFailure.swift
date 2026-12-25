@@ -81,7 +81,7 @@ public struct SendFailure: Error, Sendable, Equatable {
     /// What is said of a message whose composer was closed before the answer, and that can be opened again.
     public func textAfterClosing(later: Bool) -> String {
         if isCertain { return later ? scheduleText : text }
-        return HeldSend.unknown.text
+        return later ? HeldSend.unknownScheduled.text : HeldSend.unknown.text
     }
 
     private static let notScheduled = Translated(

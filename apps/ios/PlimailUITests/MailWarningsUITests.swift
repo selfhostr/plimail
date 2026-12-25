@@ -63,14 +63,15 @@ final class MailWarningsUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["senderWarning"].exists, "nothing is said of a mail without the warning")
     }
 
-    /// The app declares French only: on a phone in another language it says this in French, as everything else.
+    /// The app is translated: on a phone in German, it says this in German.
     @MainActor
     func testTheWarningSpeaksTheAppsLanguage() throws {
         XCTAssertTrue(MockServerControl.warnOfTheSender())
         let app = launchSignedIn(language: "de")
         open("Dîner samedi ?", in: app)
         XCTAssertTrue(app.staticTexts["senderWarning"].waitForExistence(timeout: 20))
-        XCTAssertEqual(app.staticTexts["senderWarning"].label, Self.warning)
+        XCTAssertEqual(app.staticTexts["senderWarning"].label,
+                       "Der Server konnte nicht bestätigen, dass diese E-Mail wirklich von dieser Adresse kommt.")
     }
 
     /// A third part after the signature: the mail is not called signed, and the banner says why.

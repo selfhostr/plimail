@@ -15,6 +15,14 @@ export function serverBusy(c: Context): Response {
 }
 
 /**
+ * The failure this route is about to answer has a reason of its own (the mail server refused the message): it is told as it
+ * is, even when a query of the same request also found no connection.
+ */
+export function keepsItsWords(c: Context): void {
+  c.set('saysWhy', true);
+}
+
+/**
  * A failure that says nothing: a 500 with `error` alone, or no JSON at all. Any other answer means something the reader
  * acts on, and stays as it is: `check_sent` (a 500: the message may already have gone, "try again" would send it
  * twice), a 502, 503 or 504 (the mail server's part), any key beside `error`.
@@ -40,7 +48,7 @@ export async function runForUser(c: Context, userId: string, next: Next): Promis
   });
   if (!busy) return;
   const failed = c.res.status >= 500;
-  if (await saysNothing(c.res)) c.res = serverBusy(c);
+  if (!c.get('saysWhy') && (await saysNothing(c.res))) c.res = serverBusy(c);
   c.get('deps').log.warn(
     { userId, method: c.req.method, path: loggedPath(c), failed },
     'no free database connection for a request: too many slow ones at once',

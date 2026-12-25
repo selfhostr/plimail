@@ -24,6 +24,7 @@ import {
 } from '@plimail/smtp';
 import type { Context } from 'hono';
 import type { AppEnv } from '../env.ts';
+import { keepsItsWords } from '../guards.ts';
 import { attachmentSafetyHeaders, downloadType, imageProxyPath } from '../mail/body.ts';
 import { imageSigner } from '../mail/imageProxy.ts';
 import type { Api } from '../route.ts';
@@ -207,6 +208,7 @@ export function registerMailSendRoutes(api: Api): void {
           },
           held.release,
         );
+        if ('saysWhy' in result && result.saysWhy) keepsItsWords(c);
         return answer(c, result.status, result.body);
       } catch (err) {
         if (err instanceof SendError && err.status === 429) c.header('Retry-After', '30');
@@ -316,8 +318,10 @@ export function registerMailSendRoutes(api: Api): void {
         return answer(c, 200, { ...result, emoji });
       } catch (err) {
         freeLock(svc, lock);
-        if (err instanceof DeliveryError)
+        if (err instanceof DeliveryError) {
+          if (err.saysWhy) keepsItsWords(c);
           return answer(c, err.publicCode === SMTP_DISABLED_CODE ? 503 : 500, deliveryFailure(err));
+        }
         return sendError(c, err);
       }
     },

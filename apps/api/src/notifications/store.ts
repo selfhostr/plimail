@@ -151,16 +151,18 @@ export class NotificationStore {
   }
 }
 
+type RuleMail = { id: string; subject: string; from: string };
+
 /** What a rule problem says to the user, in English like the rest of the server's messages. */
-const RULE_DETAIL: Record<string, (detail: string | null) => string> = {
+const RULE_DETAIL: Record<string, (detail: string | null, message?: RuleMail) => string> = {
   unsafe_regex: (d) => `Its pattern ${d ? `"${d}" ` : ''}could take too long to run, so the rule is skipped.`,
   too_many_regex: () => 'Too many patterns across your rules: this rule is skipped.',
   move_failed: (d) => `The message could not be moved${d ? ` to "${d}"` : ''}: it stayed in the inbox.`,
   forward_unavailable: () => 'Forwarding is not available on this server: the message stayed in the inbox.',
   forward_automated: () =>
     'An automatic message (newsletter, notification) is not forwarded: it stayed in the inbox.',
-  forward_maybe_sent: () =>
-    'The mail server did not confirm this forward: it may have gone out. It is not sent again, and the message stayed in the inbox.',
+  forward_maybe_sent: (_, m) =>
+    `The mail server did not confirm ${m ? `the forward of "${clip(m.subject || '(no subject)', 200)}" from ${clip(m.from, 200)}` : 'this forward'}: it may have gone out. It is not sent again, and the message stayed in the inbox.`,
   forward_capped: () =>
     'This rule reached its limit of forwards for an hour: the messages not forwarded stayed in the inbox.',
 };
@@ -170,7 +172,13 @@ const RULE_DETAIL: Record<string, (detail: string | null) => string> = {
  * notification titled with the rule's name. Never throws, never awaited by the engine.
  */
 export function ruleProblemNotifier(db: Database, store: NotificationStore, log: Logger) {
-  return (p: { accountId: string; ruleId: string; kind: string; detail: string | null }): void => {
+  return (p: {
+    accountId: string;
+    ruleId: string;
+    kind: string;
+    detail: string | null;
+    message?: RuleMail;
+  }): void => {
     void (async () => {
       const rule = await db
         .selectFrom('inbox_rules')
@@ -182,9 +190,10 @@ export function ruleProblemNotifier(db: Database, store: NotificationStore, log:
       await store.add(rule.user_id, {
         kind: 'rule_failed',
         title: rule.name || 'Inbox rule',
-        detail: say(p.detail),
+        detail: say(p.detail, p.message),
         accountId: p.accountId,
-        ref: p.ruleId,
+        // A problem of one mail has a line of its own: two mails with the same subject are two (see `add`).
+        ref: p.message ? `${p.ruleId}:${p.message.id}` : p.ruleId,
       });
     })().catch((err: unknown) => log.warn({ err, ruleId: p.ruleId }, 'rule problem not notified'));
   };

@@ -282,9 +282,21 @@ describe.skipIf(!url)('inbox rules applied (postgres)', () => {
     expect((await run()).remaining).toEqual([id]);
     expect(forward).toHaveBeenCalledTimes(1);
     expect(moves()).toHaveLength(0);
-    expect(onRuleProblem.mock.calls).toEqual([
-      [{ accountId, ruleId, kind: 'forward_maybe_sent', detail: null }],
-    ]);
+    const told = (row: string) => [
+      {
+        accountId,
+        ruleId,
+        kind: 'forward_maybe_sent',
+        detail: null,
+        message: { id: row, subject: expect.any(String), from: expect.any(String) },
+      },
+    ];
+    expect(onRuleProblem.mock.calls).toEqual([told(id)]);
+    // another one within the hour is told too: the user has to know which mails
+    const second = await message();
+    forward.mockResolvedValue('maybe_sent');
+    await applyRulesToNewMessages(deps({ forward, onRuleProblem }), accountId, 'INBOX', [{ id: second }]);
+    expect(onRuleProblem.mock.calls).toEqual([told(id), told(second)]);
   });
 
   it("a forward of this mailbox's own coming back is done with: the message is filed", async () => {

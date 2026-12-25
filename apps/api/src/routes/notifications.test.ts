@@ -170,4 +170,32 @@ describe('ruleProblemNotifier', () => {
       ref: rule?.id,
     });
   });
+
+  it('has a line for each forward perhaps sent, even of two mails that look the same, and one for a repeat', async () => {
+    const w = await world();
+    const [rule] = await q(
+      "INSERT INTO inbox_rules (user_id, name, conditions, actions) VALUES ($1, 'To Ann', '[]', '[]') RETURNING id",
+      [w.ann],
+    );
+    const ruleId = rule?.id as string;
+    const notify = ruleProblemNotifier(t.db, w.store, silent);
+    const mail = (id: string) =>
+      notify({
+        accountId: randomUUID(),
+        ruleId,
+        kind: 'forward_maybe_sent',
+        detail: null,
+        message: { id, subject: 'Invoice', from: 'shop@example.org' },
+      });
+    const [one, two] = [randomUUID(), randomUUID()];
+    for (const id of [one, two, one]) mail(id);
+    await vi.waitFor(async () => expect((await w.store.list(w.ann, 50)).notifications).toHaveLength(2));
+    const { notifications, unread } = await w.store.list(w.ann, 50);
+    expect(unread).toBe(2);
+    expect(notifications.map((n) => n.ref).sort()).toEqual([`${ruleId}:${one}`, `${ruleId}:${two}`].sort());
+    for (const n of notifications) {
+      expect(n.title).toBe('To Ann');
+      expect(n.detail).toContain('the forward of "Invoice" from shop@example.org: it may have gone out');
+    }
+  });
 });

@@ -23,7 +23,8 @@ import { type DraftPointer, type Log, silentLog } from './ports.ts';
 export type SendAnswer =
   | { status: 200; body: SendResult | HeldAnswer }
   | { status: 202; body: HeldAnswer }
-  | { status: number; body: { error: string; code?: string } };
+  /** `saysWhy`: the words are the mail server's verdict or a known reason (DeliveryError). */
+  | { status: number; body: { error: string; code?: string }; saysWhy?: true };
 
 export type Prepare = (input: SendInput) => Promise<Delivery>;
 
@@ -281,6 +282,7 @@ export class Outbox {
           // Sending switched off (SMTP_DISABLED) is the server's state, not a failed delivery.
           status: err.publicCode === SMTP_DISABLED_CODE ? 503 : 500,
           body: { error: err.publicMessage, ...(err.publicCode ? { code: err.publicCode } : {}) },
+          ...(err.saysWhy ? { saysWhy: true as const } : {}),
         };
       }
       throw err;

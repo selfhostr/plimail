@@ -179,6 +179,8 @@ export type AppEnv = {
     session: Session;
     /** Set by the session guard: the signed-in user. */
     userId: string;
+    /** Set by a route whose failure says why (keepsItsWords, guards.ts). */
+    saysWhy?: boolean;
     deps: AppDeps;
   };
 };

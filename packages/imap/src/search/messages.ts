@@ -132,7 +132,10 @@ function filterCondition(f: SearchFilter, folded: string): RawBuilder<unknown> |
 }
 
 function termCondition(folded: string, stem: string | null, negate: boolean): RawBuilder<unknown> {
-  const own = sql`${SEARCH_TEXT} LIKE ${contains(folded)}`;
+  // One or two letters have no trigram: asked of the index they return every mail, each then read in the index's order.
+  // `|| ''` is not the expression of the index, so the planner walks by date or by another condition instead.
+  const text = [...folded].length <= 2 ? sql`(${SEARCH_TEXT} || '')` : SEARCH_TEXT;
+  const own = sql`${text} LIKE ${contains(folded)}`;
   const cond =
     stem && stem !== folded && [...stem].length >= 3
       ? sql`(${own} OR ${SEARCH_TEXT} LIKE ${contains(stem)})`

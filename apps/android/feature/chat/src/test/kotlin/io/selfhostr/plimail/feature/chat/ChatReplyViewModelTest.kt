@@ -286,6 +286,43 @@ class ChatReplyViewModelTest {
     }
 
     @Test
+    fun `a text corrected after a lost answer waits when the first one had arrived, and goes at once when it had not`() = runTest {
+        for (there in listOf(true, false)) {
+            routes.reset("POST $base/messages")
+            routes.reset("GET $base/messages")
+            serve(m8, m9)
+            val vm = vm()
+            open(vm)
+            val before = routes.calls("POST $base/messages").size
+            routes.on("POST $base/messages", 0, "")
+            routes.reset("GET $base/messages")
+            routes.on("GET $base/messages", 500, """{"error":"boom"}""")
+            vm.onDraft("Oui")
+            vm.send()
+            vm.state.until { !it.sending && it.notice != null }
+            vm.onDraft("Non")
+            // The server still cannot say: the correction does not go either.
+            vm.send()
+            vm.state.until { !it.sending && it.notice != null }
+            assertEquals(before + 1, routes.calls("POST $base/messages").size)
+            routes.reset("POST $base/messages")
+            routes.on("POST $base/messages", 201, """{"message":${message("m11", 11, ME, "Noé", "Non")}}""")
+            routes.reset("GET $base/messages")
+            routes.on("GET $base/messages", 200, if (there) page(m8, m9, oui) else page(m8, m9))
+            vm.send()
+            if (there) {
+                val s = vm.state.until { !it.sending && it.notice == ChatError.EarlierSent }
+                assertEquals("Non", s.draft)
+                assertTrue(s.messages.any { it.id == "m10" })
+                assertEquals(before + 1, routes.calls("POST $base/messages").size)
+                vm.send()
+            }
+            vm.state.until { !it.sending && it.messages.any { m -> m.id == "m11" } }
+            assertEquals(before + 2, routes.calls("POST $base/messages").size)
+        }
+    }
+
+    @Test
     fun `a second tap after a lost answer looks for the message before it sends`() = runTest {
         serve(m8, m9)
         val vm = vm()

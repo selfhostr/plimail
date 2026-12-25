@@ -1013,6 +1013,298 @@ class ComposeViewModelTest {
         leaving.wait("closed", step = 1_000) { it.closed }
     }
 
+    // ---- One key, one message ----
+
+    private val lostAnswer get() = MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
+    private val sentAnswer = """{"ok":true,"sentFolder":"Sent"}"""
+    private fun sendKeys() = sent("POST /api/mail/send").map { it.getHeader("X-Idempotency-Key")!! }
+
+    private fun ready(v: ComposeViewModel, first: MockResponse?) {
+        baseRoutes("""{"undoSend":false}""")
+        on("POST /api/mail/draft", 200, """{"uid":41,"folder":"Drafts"}""")
+        if (first != null) routes["POST /api/mail/send"] = ConcurrentLinkedQueue(listOf(first))
+        v.start(ComposeMode.New, null)
+        v.wait("ready") { !it.loading }
+        v.onRecipientInput(RecipientField.To, "luc@exemple.ch ")
+        v.onRecipientInput(RecipientField.To, "lea@exemple.ch ")
+        v.onSubject("Prix")
+        v.onBody(TextFieldValue("100 francs", TextRange(10)))
+    }
+
+    /** Sent once, [first] came back, and the server is well again. */
+    private fun afterFirst(v: ComposeViewModel, first: MockResponse) {
+        ready(v, first)
+        v.send()
+        v.wait("first try over") { it.phase == SendPhase.Editing && it.error != null }
+        v.dismissError()
+        reset("POST /api/mail/send")
+        on("POST /api/mail/send", 200, sentAnswer)
+    }
+
+    private fun refusal(status: Int, body: String) = MockResponse().setResponseCode(status).setHeader("Content-Type", "application/json").setBody(body)
+
+    @Test
+    fun `a lost answer, then the same message, keeps its key and asks nothing`() {
+        afterFirst(vm, lostAnswer)
+        vm.send()
+        until("sent") { it.closed }
+        assertEquals(1, sendKeys().distinct().size)
+    }
+
+    @Test
+    fun `what does not change the message keeps its key and asks nothing`() {
+        afterFirst(vm, lostAnswer)
+        // Another order, letter case and a name; spaces.
+        vm.removeRecipient(RecipientField.To, Recipient("luc@exemple.ch"))
+        vm.pickSuggestion(RecipientField.To, Recipient("Luc@Exemple.CH", "Luc Favre"))
+        vm.onSubject(" Prix ")
+        vm.onBody(TextFieldValue("100  francs\n", TextRange(0)))
+        vm.send()
+        assertNull(vm.state.value.dialog)
+        until("sent") { it.closed }
+        assertEquals(1, sendKeys().distinct().size)
+    }
+
+    @Test
+    fun `a lost answer, then a correction, asks, and goes under a key of its own or stays`() {
+        afterFirst(vm, lostAnswer)
+        vm.onBody(TextFieldValue("1000 francs", TextRange(11)))
+        vm.send()
+        assertEquals(ComposeDialog.SendChanged, vm.state.value.dialog)
+        vm.dismissDialog()
+        assertEquals("1000 francs", vm.state.value.body.text)
+        assertEquals(1, sendKeys().distinct().size)
+        vm.send()
+        assertEquals(ComposeDialog.SendChanged, vm.state.value.dialog)
+        vm.sendAnyway()
+        until("sent") { it.closed }
+        assertEquals(2, sendKeys().distinct().size)
+        assertEquals("1000 francs", json(sent("POST /api/mail/send").last())["body"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `everything the reader receives counts as a change`() {
+        val changes = listOf<(ComposeViewModel) -> Unit>(
+            { it.onFrom(it.state.value.identities[1]) },
+            { it.onRecipientInput(RecipientField.Bcc, "noe@exemple.org ") },
+            { it.removeRecipient(RecipientField.To, Recipient("lea@exemple.ch")) },
+            { it.onSubject("Prix final") },
+            { it.toggleSignature() },
+            { it.toggleHighPriority() },
+            { it.toggleReadReceipt() },
+        )
+        for ((i, change) in changes.withIndex()) {
+            routes.clear()
+            val v = composer(NoLocalDrafts)
+            afterFirst(v, lostAnswer)
+            change(v)
+            v.send()
+            assertEquals(ComposeDialog.SendChanged, v.state.value.dialog, "change $i")
+        }
+    }
+
+    @Test
+    fun `a definite refusal, then a correction, goes under a new key without a question`() {
+        afterFirst(vm, refusal(500, """{"error":"Message was rejected by the mail server."}"""))
+        vm.onBody(TextFieldValue("1000 francs", TextRange(11)))
+        vm.send()
+        assertNull(vm.state.value.dialog)
+        until("sent") { it.closed }
+        assertEquals(2, sendKeys().distinct().size)
+    }
+
+    @Test
+    fun `too many requests after a lost answer say nothing of the first one`() {
+        afterFirst(vm, lostAnswer)
+        reset("POST /api/mail/send")
+        on("POST /api/mail/send", 429, """{"error":"Too many messages sent in a short time.","code":"rate_limited"}""")
+        vm.send()
+        until("limited") { it.phase == SendPhase.Editing && it.error == ComposeError.RateLimited }
+        vm.onSubject("Prix final")
+        vm.send()
+        assertEquals(ComposeDialog.SendChanged, vm.state.value.dialog)
+    }
+
+    @Test
+    fun `send_changed asks and keeps the text, check_sent asks for the same message too`() {
+        for ((body, question) in listOf(
+            """{"error":"This message changed.","code":"send_changed"}""" to ComposeDialog.SendChanged,
+            """{"error":"This message may already have been sent.","code":"check_sent"}""" to ComposeDialog.SendAgain,
+        )) {
+            routes.clear()
+            requests.clear()
+            val v = composer(NoLocalDrafts)
+            ready(v, refusal(409, body))
+            v.send()
+            v.wait("answered") { it.phase == SendPhase.Editing && (it.dialog != null || it.error != null) }
+            if (question == ComposeDialog.SendAgain) {
+                assertEquals(ComposeError.SendUnknown, v.state.value.error)
+                assertNull(v.state.value.dialog)
+                v.send()
+            }
+            assertEquals(question, v.state.value.dialog)
+            assertEquals("100 francs", v.state.value.body.text)
+            reset("POST /api/mail/send")
+            on("POST /api/mail/send", 200, sentAnswer)
+            v.sendAnyway()
+            v.wait("sent") { it.closed }
+            assertEquals(2, sendKeys().distinct().size)
+        }
+    }
+
+    @Test
+    fun `killed after a lost answer, the message taken back keeps its key, and a correction asks`() {
+        for (corrected in listOf(false, true)) {
+            routes.clear()
+            requests.clear()
+            val v = composer(phone())
+            afterFirst(v, lostAnswer)
+            v.end()
+            drafts(41)
+            val again = reopened()
+            assertEquals(ComposeError.SendUnknown, again.state.value.error)
+            if (corrected) again.onSubject("Prix final")
+            // Killed once more after the change: still known.
+            val last = if (corrected) { again.end(); reopened() } else again
+            last.send()
+            if (corrected) {
+                assertEquals(ComposeDialog.SendChanged, last.state.value.dialog)
+                last.sendAnyway()
+            }
+            last.wait("sent") { it.closed }
+            assertEquals(if (corrected) 2 else 1, sendKeys().distinct().size)
+        }
+    }
+
+    @Test
+    fun `a file uploaded again after a lost answer is the same file, another one is a change`() {
+        for (same in listOf(true, false)) {
+            routes.clear()
+            requests.clear()
+            val v = composer(NoLocalDrafts)
+            baseRoutes("""{"undoSend":false}""")
+            on("POST /api/mail/attachments", 201, uploadAnswer(oldId))
+            on("POST /api/mail/attachments", 201, uploadAnswer(newId))
+            on("POST /api/mail/draft", 200, """{"uid":41,"folder":"Drafts"}""")
+            routes["POST /api/mail/send"] = ConcurrentLinkedQueue(listOf(lostAnswer))
+            v.start(ComposeMode.New, null)
+            v.wait("ready") { !it.loading }
+            v.onRecipientInput(RecipientField.To, "luc@exemple.ch ")
+            v.onSubject("Plan")
+            fun pick(bytes: String) = v.addFiles(listOf(PickedFile("plan.pdf", "application/pdf", 5) { bytes.byteInputStream() }))
+            pick("%PDF-")
+            v.wait("up") { s -> s.attachments.any { (it as ComposeAttachment.Upload).serverId == oldId } }
+            v.send()
+            v.wait("lost") { it.phase == SendPhase.Editing && it.error != null }
+            v.removeAttachment(v.state.value.attachments.single().key)
+            pick(if (same) "%PDF-" else "%PDF2")
+            v.wait("up again") { s -> s.attachments.any { (it as ComposeAttachment.Upload).serverId == newId } }
+            reset("POST /api/mail/send")
+            on("POST /api/mail/send", 200, sentAnswer)
+            v.send()
+            if (same) {
+                v.wait("sent") { it.closed }
+                assertEquals(1, sendKeys().distinct().size)
+            } else {
+                assertEquals(ComposeDialog.SendChanged, v.state.value.dialog)
+            }
+        }
+    }
+
+    @Test
+    fun `a quote read again in another form is no change`() {
+        val id = "11111111-1111-4111-8111-111111111111"
+        fun reply(picture: String) {
+            baseRoutes("""{"undoSend":false}""")
+            on("GET /api/mail/messages/$id", 200, MESSAGE)
+            on("GET /api/mail/messages/$id/body", 200, BODY)
+            on("GET /api/mail/messages/$id/reply-draft", 200, """{"draft":null}""")
+            on("GET /api/mail/messages/$id/quote", 200, """{"html":"<p>${"x".repeat(500_001)}<img src='$picture'></p>","inline":[]}""")
+            on("POST /api/mail/draft", 500, """{"error":"x"}""")
+        }
+        reply("data:image/png;base64,AAAA")
+        routes["POST /api/mail/send"] = ConcurrentLinkedQueue(listOf(lostAnswer))
+        val v = composer(phone())
+        v.start(ComposeMode.Reply, id)
+        v.wait("ready") { !it.loading }
+        v.onBody(TextFieldValue("Oui", TextRange(3)))
+        v.send()
+        v.wait("lost") { it.phase == SendPhase.Editing && it.error != null }
+        v.end()
+        routes.clear()
+        // Too large to be kept, the quote is read again: its picture has another address.
+        reply("cid:logo")
+        on("POST /api/mail/send", 200, sentAnswer)
+        val again = reopened()
+        assertTrue(again.state.value.quote!!.html.contains("cid:logo"))
+        again.send()
+        assertNull(again.state.value.dialog)
+        again.wait("sent") { it.closed }
+        assertEquals(1, sendKeys().distinct().size)
+    }
+
+    @Test
+    fun `a scheduled send follows the same rule, its time included`() {
+        val at = Instant.parse("2026-12-04T08:00:00Z")
+        val zone = ZoneId.of("Europe/Zurich")
+        fun keys() = sent("POST /api/mail/scheduled").map { json(it)["clientKey"]!!.jsonPrimitive.content }
+        ready(vm, null)
+        routes["POST /api/mail/scheduled"] = ConcurrentLinkedQueue(listOf(lostAnswer))
+        vm.schedule(at, zone)
+        until("lost") { it.phase == SendPhase.Editing && it.error != null }
+        reset("POST /api/mail/scheduled")
+        on("POST /api/mail/scheduled", 503, """{"error":"Sending mail is turned off","code":"smtp_disabled"}""")
+        // The same once more: the same key.
+        vm.schedule(at, zone)
+        until("off") { it.phase == SendPhase.Editing && it.error == ComposeError.ScheduleFailed }
+        reset("POST /api/mail/scheduled")
+        on("POST /api/mail/scheduled", 201, """{"id":"66666666-6666-4666-8666-666666666666","sendAt":"2026-12-04T09:00:00Z","status":"scheduled"}""")
+        // Another time would be answered with the first one.
+        vm.schedule(at.plusSeconds(3_600), zone)
+        assertEquals(ComposeDialog.ScheduleChanged, vm.state.value.dialog)
+        // Sent now instead: the scheduled one may be there all the same.
+        vm.dismissDialog()
+        vm.send()
+        assertEquals(ComposeDialog.SendChanged, vm.state.value.dialog)
+        vm.dismissDialog()
+        vm.schedule(at.plusSeconds(3_600), zone)
+        vm.sendAnyway()
+        until("scheduled") { it.phase is SendPhase.Scheduled }
+        // One key for the first and its retry, another for the other time.
+        val used = keys()
+        assertEquals(2, used.distinct().size)
+        assertEquals(1, used.dropLast(1).distinct().size)
+    }
+
+    @Test
+    fun `a send that may have gone, opened again, keeps its key as it is and asks once touched`() {
+        val key = "99999999-9999-4999-8999-999999999999"
+        val draftId = "33333333-3333-4333-8333-333333333333"
+        for (touched in listOf(false, true)) {
+            routes.clear()
+            requests.clear()
+            baseRoutes("""{"undoSend":false}""")
+            val row = MESSAGE.replace("11111111-1111-4111-8111-111111111111", draftId).replace("\"uid\":\"7\"", "\"uid\":\"41\"").replace("INBOX", "Drafts")
+                .replace("\"has_attachments\":true", "\"has_attachments\":false")
+            on("GET /api/mail/messages", 200, """{"messages":[${row.trimEnd().dropLast(1)},"is_bulk":false,"reaction_emoji":null,"has_contact_photo":false}],"total":1,"nextCursor":null}""")
+            on("GET /api/mail/messages/$draftId", 200, row)
+            on("GET /api/mail/messages/$draftId/body", 200, BODY.replace(Regex("\"attachments\":\\[.*\\]"), "\"attachments\":[]"))
+            on("POST /api/mail/draft", 200, """{"uid":42,"folder":"Drafts"}""")
+            on("POST /api/mail/send", 200, sentAnswer)
+            val v = composer(NoLocalDrafts)
+            v.start(ComposeMode.New, null, draft = DraftRef(41, "Drafts", "a1"), options = ReopenOptions(sendKey = key))
+            v.wait("opened") { !it.loading }
+            if (touched) v.onSubject("Corrigé")
+            v.send()
+            if (touched) {
+                assertEquals(ComposeDialog.SendChanged, v.state.value.dialog)
+                v.sendAnyway()
+            }
+            v.wait("sent") { it.closed }
+            assertEquals(!touched, sendKeys().single() == key)
+        }
+    }
+
     @Test
     fun `sending switched off, a dead server, and leaving with a draft`() {
         baseRoutes()

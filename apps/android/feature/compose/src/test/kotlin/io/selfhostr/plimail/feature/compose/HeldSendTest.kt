@@ -166,6 +166,25 @@ class HeldSendTest {
     }
 
     @Test
+    fun `a send that may have gone comes back with its key, one that surely did not without`() = runTest {
+        for ((answer, key) in listOf(status(HeldSendStatusName.UNKNOWN) to "k", status(HeldSendStatusName.FAILED, error = "x") to null)) {
+            val undo = UndoCenter(backgroundScope, 6_000)
+            val store = MemoryStore()
+            val watcher = SendWatcher({ answer }, undo, backgroundScope, 2_000, POLL_FOR_MS, store)
+            val opened = mutableListOf<HeldReopen>()
+            val job = backgroundScope.launch { watcher.reopens.collect { opened += it } }
+            runCurrent()
+            watcher.watch("b", "Offre", draft = draft, options = ReopenOptions(sendKey = "k"))
+            advanceTimeBy(5_000)
+            runCurrent()
+            undo.toast.value!!.action!!.run()
+            runCurrent()
+            assertEquals(key, opened.single().options.sendKey)
+            job.cancel()
+        }
+    }
+
+    @Test
     fun `after the process ended, the sends found on the phone are asked about again, and the ended ones told`() = runTest {
         val undo = UndoCenter(backgroundScope, 6_000)
         val store = MemoryStore()

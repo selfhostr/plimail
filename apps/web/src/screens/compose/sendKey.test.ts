@@ -156,10 +156,11 @@ describe('a doubt that goes with its draft', () => {
   it('is not lost at the next keystroke when the storage is full', () => {
     const d = draft();
     keepLocal('u', 'full', d);
-    remember('u', 'full', d, { key: 'k2', fp: 'f' });
     const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new DOMException('full', 'QuotaExceededError');
     });
+    // The mark can only be kept in this page now.
+    remember('u', 'full', d, { key: 'k2', fp: 'f' });
     try {
       keepLocal('u', 'full', draft({ subject: 'typed' }));
       keepLocal('u', 'full', draft({ subject: 'typed more' }));

@@ -113,5 +113,6 @@
     <string name="invite_replier_maybe">a répondu peut-être</string>
     <string name="invite_replier_declined">a refusé</string>
     <string name="invite_replier_other">a répondu</string>
+    <string name="invite_gone">Cette invitation n\'est plus ouverte : elle a été annulée ou remplacée.</string>
     <string name="invite_failed">La réponse n\'a pas pu être envoyée.</string>
 </resources>

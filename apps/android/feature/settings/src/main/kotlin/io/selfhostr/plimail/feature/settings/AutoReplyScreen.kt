@@ -141,6 +141,6 @@ internal fun AutoReplyScreen(state: AutoReplyUiState, vm: AutoReplyViewModel, on
 private fun DateRow(title: String, day: String?, onClick: () -> Unit) {
     val label = day?.let { runCatching { LocalDate.parse(it).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)) }.getOrNull() ?: it }.orEmpty()
     PageRow(title, modifier = Modifier.clickable(role = Role.Button, onClick = onClick)) {
-        Text(label, style = TextStyle(fontSize = 16.sp), color = PlimailTheme.colors.ink2)
+        Text(label, modifier = Modifier.weight(1f, fill = false), style = TextStyle(fontSize = 16.sp), color = PlimailTheme.colors.ink2)
     }
 }

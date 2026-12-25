@@ -39,6 +39,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
@@ -551,10 +552,15 @@ private fun MessageList(state: ChatThreadUiState, actions: ChatThreadActions, on
     }
     // The reader is at the end: what is new is seen; the line stays a few seconds, then goes.
     val away by remember { androidx.compose.runtime.derivedStateOf { listState.firstVisibleItemIndex > 1 } }
-    LaunchedEffect(state.newFrom, away) {
-        if (state.newFrom != null && !away) {
-            kotlinx.coroutines.delay(NEW_LINE_MS)
-            actions.newSeen()
+    // Followed, not read once: the new rows put the reader higher up for an instant, and where the phone's animations are off
+    // the list is back at its end within the same frame, so the composition never hears of it.
+    LaunchedEffect(state.newFrom, state.newCount) {
+        if (state.newFrom == null) return@LaunchedEffect
+        snapshotFlow { away }.collectLatest { higherUp ->
+            if (!higherUp) {
+                kotlinx.coroutines.delay(NEW_LINE_MS)
+                actions.newSeen()
+            }
         }
     }
     // The original of a reply is brought into view and marked for a moment.

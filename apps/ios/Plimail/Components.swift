@@ -358,6 +358,8 @@ struct ToastView: View {
 /// Under the status bar while a mail may have left or not (`MailStore.doubtful`): the way back to the whole message.
 struct DoubtBar: View {
     @Environment(MailStore.self) private var store
+    /// Asked first: the message is kept nowhere else.
+    @State private var discarding = false
 
     var body: some View {
         if let message = store.doubtful.first {
@@ -375,12 +377,12 @@ struct DoubtBar: View {
                     .frame(minHeight: 44)
                     .accessibilityIdentifier("doubtBarReopen")
                 Button {
-                    store.forgetDoubtful(message)
+                    discarding = true
                 } label: {
                     Image(systemName: "xmark").plimailFont(15).foregroundStyle(Color.ink2)
                         .frame(width: 44, height: 44).contentShape(Rectangle())
                 }
-                .accessibilityLabel("Fermer")
+                .accessibilityLabel("Abandonner")
                 .accessibilityIdentifier("doubtBarClose")
             }
             .buttonStyle(.plain)
@@ -390,6 +392,15 @@ struct DoubtBar: View {
             .background(Color.warning.opacity(0.18))
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("doubtBar")
+            .themedConfirmation(
+                String(localized: "Abandonner ce message ?"), isPresented: $discarding, cancel: String(localized: "Garder")
+            ) {
+                [
+                    MenuAction(title: String(localized: "Abandonner"), role: .destructive, identifier: "doubtBarDiscard") {
+                        store.forgetDoubtful(message)
+                    }
+                ]
+            }
         }
     }
 }

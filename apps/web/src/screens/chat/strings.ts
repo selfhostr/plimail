@@ -153,6 +153,7 @@ const base = defineStrings('screens.chat.strings.tc', {
     conversation: (name: string) => `${name} : cette discussion n’est plus accessible.`,
     other: (name: string) => `${name} n’a pas pu être envoyé.`,
   },
+  fileMissing: 'Fichier absent de la sauvegarde restaurée',
   download: (name: string) => `Télécharger ${name}`,
   openImage: (name: string) => `Agrandir ${name}`,
   closeImage: 'Fermer l’image',

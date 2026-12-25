@@ -210,9 +210,15 @@ export const ad = defineStrings('admin.strings.ad', {
     exportTitle: 'Télécharger',
     exportRow: 'Sauvegarde des réglages',
     exportStart: 'Télécharger',
-    exportInfo: 'Les mails n’y sont pas.',
+    exportInfo: 'Avec les conversations de la Messagerie, messages privés compris. Les mails n’y sont pas.',
+    chatInside:
+      'Les conversations de la Messagerie sont dans la sauvegarde, messages privés compris : qui a le fichier et la phrase secrète peut tout lire. Gardez-les séparément.',
+    chatFiles: 'Inclure les fichiers de la Messagerie',
+    chatFilesHint:
+      'Sans eux, la sauvegarde est plus légère. Après la restauration, chaque message dira quels fichiers manquent.',
     secrets: 'Inclure mots de passe et clés',
-    secretsHint: 'Sans eux, chaque mot de passe mail sera à ressaisir après la restauration.',
+    secretsHint:
+      'Sans eux, chaque mot de passe mail sera à ressaisir après la restauration, et les webhooks et bots de la Messagerie seront à refaire ou à réactiver.',
     passphrase: 'Phrase secrète',
     passphraseHint: 'Elle chiffre tout le fichier. Perdue, la sauvegarde est inutilisable.',
     passphraseMin: '12 caractères au moins',
@@ -295,10 +301,13 @@ export const ad = defineStrings('admin.strings.ad', {
       pgp: 'Clés PGP',
       scheduled: 'Envois programmés',
       snoozed: 'Mails reportés',
+      conversations: 'Conversations',
+      messages: 'Messages de la Messagerie',
+      chatFiles: 'Fichiers de la Messagerie',
     } as Record<string, string>,
     warnings: {
       no_secrets:
-        'Sans secrets : les comptes mail demanderont leur mot de passe, la 2FA sera désactivée et la connexion SSO coupée. Juste après la restauration, vous aurez cinq minutes pour définir votre mot de passe, puis ceux des autres, dans Utilisateurs.',
+        'Sans secrets : les comptes mail demanderont leur mot de passe, la 2FA sera désactivée et la connexion SSO coupée. Les webhooks de la Messagerie seront à recréer et ses bots, désactivés, à relancer avec un nouveau jeton. Juste après la restauration, vous aurez cinq minutes pour définir votre mot de passe, puis ceux des autres, dans Utilisateurs.',
       undecryptable_secrets:
         'Des valeurs ne se déchiffrent pas avec la clé de cette instance : elles ont été laissées de côté.',
       passkeys_excluded:
@@ -324,7 +333,15 @@ export const ad = defineStrings('admin.strings.ad', {
         'Après la restauration, plus aucun administrateur ne pourra se connecter. Vous restez connecté : avant de vous déconnecter, définissez votre mot de passe dans Utilisateurs et vérifiez l’e-mail système.',
       admins_no_way: 'Administrateurs qui ne pourront pas se connecter',
       chat_deleted:
-        'Toutes les conversations de la Messagerie seront supprimées définitivement : les sauvegardes ne les contiennent pas.',
+        'Cette sauvegarde date d’avant l’ajout de la Messagerie aux sauvegardes : toutes les conversations de ce serveur seront supprimées définitivement, et aucune ne reviendra.',
+      chat_absent:
+        'Cette sauvegarde date d’avant l’ajout de la Messagerie aux sauvegardes : elle ne contient aucune conversation.',
+      chat_goes_back:
+        'La Messagerie revient au jour de la sauvegarde : les messages et les fichiers envoyés depuis seront supprimés définitivement.',
+      chat_no_files:
+        'Les fichiers de la Messagerie ne sont pas dans cette sauvegarde : après la restauration, les messages n’en donneront que le nom.',
+      chat_included:
+        'Les conversations de la Messagerie sont dans ce fichier, messages privés compris : qui a le fichier et la phrase secrète peut tout lire.',
       other_version: "Cette sauvegarde vient d'une autre version de Plimail.",
     } as Record<string, string>,
     errors: {
@@ -334,6 +351,8 @@ export const ad = defineStrings('admin.strings.ad', {
       job_running: 'Une sauvegarde ou une restauration est déjà en cours. Réessayez quand elle est finie.',
       weak_passphrase: 'La phrase secrète est trop courte : 12 caractères au moins.',
       backup_failed: "La sauvegarde a échoué. Rien n'a été modifié.",
+      chat_files_too_large:
+        'Avec les fichiers de la Messagerie, la sauvegarde dépasserait 2 Go : aucun serveur ne pourrait la restaurer. Faites-la sans ces fichiers.',
       unclassified:
         "La sauvegarde est impossible tant qu'une mise à jour de la base n'est pas prise en compte (voir les journaux du serveur).",
       invalid_backup: "Ce fichier n'est pas une sauvegarde Plimail valide. Rien n'a été modifié.",

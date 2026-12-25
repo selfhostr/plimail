@@ -211,9 +211,15 @@ export const ad: Shape<typeof fr> = {
     exportTitle: 'Herunterladen',
     exportRow: 'Backup der Einstellungen',
     exportStart: 'Herunterladen',
-    exportInfo: 'Ohne E-Mails.',
+    exportInfo: 'Mit den Chat-Unterhaltungen, private Nachrichten inbegriffen. Ohne E-Mails.',
+    chatInside:
+      'Die Chat-Unterhaltungen sind im Backup, private Nachrichten inbegriffen: Wer die Datei und die Passphrase hat, kann alles lesen. Bewahren Sie beide getrennt auf.',
+    chatFiles: 'Chat-Dateien einschliessen',
+    chatFilesHint:
+      'Ohne sie ist das Backup kleiner. Nach der Wiederherstellung zeigt jede Nachricht, welche Dateien fehlen.',
     secrets: 'Passwörter und Schlüssel einschliessen',
-    secretsHint: 'Ohne sie muss jedes E-Mail-Passwort nach der Wiederherstellung neu eingegeben werden.',
+    secretsHint:
+      'Ohne sie muss jedes E-Mail-Passwort nach der Wiederherstellung neu eingegeben werden, und Webhooks und Bots des Chats müssen neu erstellt oder wieder aktiviert werden.',
     passphrase: 'Passphrase',
     passphraseHint: 'Sie verschlüsselt die ganze Datei. Geht sie verloren, ist die Sicherung unbrauchbar.',
     passphraseMin: 'Mindestens 12 Zeichen',
@@ -297,10 +303,13 @@ export const ad: Shape<typeof fr> = {
       pgp: 'PGP-Schlüssel',
       scheduled: 'Geplante Sendungen',
       snoozed: 'Zurückgestellte E-Mails',
+      conversations: 'Unterhaltungen',
+      messages: 'Chat-Nachrichten',
+      chatFiles: 'Chat-Dateien',
     },
     warnings: {
       no_secrets:
-        'Ohne Geheimnisse: Die E-Mail-Konten verlangen ihr Passwort, die 2FA wird deaktiviert und die SSO-Anmeldung getrennt. Direkt nach der Wiederherstellung haben Sie fünf Minuten, um unter Benutzer Ihr Passwort und dann die der anderen festzulegen.',
+        'Ohne Geheimnisse: Die E-Mail-Konten verlangen ihr Passwort, die 2FA wird deaktiviert und die SSO-Anmeldung getrennt. Die Webhooks des Chats müssen neu erstellt werden, und seine deaktivierten Bots brauchen ein neues Token. Direkt nach der Wiederherstellung haben Sie fünf Minuten, um unter Benutzer Ihr Passwort und dann die der anderen festzulegen.',
       undecryptable_secrets:
         'Einige Werte lassen sich mit dem Schlüssel dieser Instanz nicht entschlüsseln: Sie wurden ausgelassen.',
       passkeys_excluded: 'Passkeys werden nie gesichert: Alle müssen neue registrieren.',
@@ -324,7 +333,16 @@ export const ad: Shape<typeof fr> = {
       only_you:
         'Nach der Wiederherstellung kann sich kein Administrator mehr anmelden. Sie bleiben angemeldet: Legen Sie vor dem Abmelden unter Benutzer Ihr Passwort fest und prüfen Sie die System-E-Mail.',
       admins_no_way: 'Administratoren, die sich nicht anmelden können',
-      chat_deleted: 'Alle Chat-Unterhaltungen werden endgültig gelöscht: Backups enthalten sie nicht.',
+      chat_deleted:
+        'Dieses Backup stammt aus der Zeit, bevor der Chat Teil der Backups war: Alle Unterhaltungen auf diesem Server werden endgültig gelöscht, und keine kommt zurück.',
+      chat_absent:
+        'Dieses Backup stammt aus der Zeit, bevor der Chat Teil der Backups war: Es enthält keine Unterhaltungen.',
+      chat_goes_back:
+        'Der Chat geht auf den Tag des Backups zurück: Seither gesendete Nachrichten und Dateien werden endgültig gelöscht.',
+      chat_no_files:
+        'Die Chat-Dateien sind nicht in diesem Backup: Nach der Wiederherstellung nennen die Nachrichten nur ihre Namen.',
+      chat_included:
+        'Die Chat-Unterhaltungen sind in dieser Datei, private Nachrichten inbegriffen: Wer die Datei und die Passphrase hat, kann alles lesen.',
       other_version: 'Dieses Backup stammt aus einer anderen Version von Plimail.',
     },
     errors: {
@@ -335,6 +353,8 @@ export const ad: Shape<typeof fr> = {
         'Ein Backup oder eine Wiederherstellung läuft bereits. Versuchen Sie es nach Abschluss erneut.',
       weak_passphrase: 'Die Passphrase ist zu kurz: mindestens 12 Zeichen.',
       backup_failed: 'Das Backup ist fehlgeschlagen. Es wurde nichts geändert.',
+      chat_files_too_large:
+        'Mit den Chat-Dateien wäre das Backup grösser als 2 GB, und kein Server könnte es wiederherstellen. Erstellen Sie es ohne diese Dateien.',
       unclassified:
         'Ein Backup ist nicht möglich, solange ein Datenbank-Update nicht übernommen wurde (siehe Server-Protokolle).',
       invalid_backup: 'Diese Datei ist kein gültiges Plimail-Backup. Es wurde nichts geändert.',

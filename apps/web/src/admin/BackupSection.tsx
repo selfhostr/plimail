@@ -115,6 +115,12 @@ const KINDS: Record<string, string> = {
   scheduled_messages: 'scheduled',
   snoozedMessage: 'snoozed',
   snoozed_messages: 'snoozed',
+  chatConversation: 'conversations',
+  chat_conversations: 'conversations',
+  chatMessage: 'messages',
+  chat_messages: 'messages',
+  chatFile: 'chatFiles',
+  chat_attachments: 'chatFiles',
 };
 const kindLabel = (kind: string): string | undefined => b.kinds[KINDS[kind] ?? kind];
 
@@ -158,6 +164,7 @@ function Warnings({ list }: { list: readonly Warning[] }) {
 function Export() {
   const prepare = useBackupPrepare();
   const [secrets, setSecrets] = useState(true);
+  const [chatFiles, setChatFiles] = useState(true);
   const [pass, setPass] = useState('');
   const [again, setAgain] = useState('');
   const [tried, setTried] = useState(false);
@@ -168,7 +175,7 @@ function Export() {
     ev.preventDefault();
     setTried(true);
     if (short || again !== pass) return;
-    prepare.mutate({ includeSecrets: secrets, passphrase: pass });
+    prepare.mutate({ includeSecrets: secrets, includeChatFiles: chatFiles, passphrase: pass });
   };
   const ready = prepare.data;
   return (
@@ -177,6 +184,10 @@ function Export() {
         <Setting label={b.secrets} hint={secrets ? undefined : b.secretsHint}>
           {(aria) => <Toggle {...aria} checked={secrets} onChange={setSecrets} />}
         </Setting>
+        <Setting label={b.chatFiles} hint={chatFiles ? undefined : b.chatFilesHint}>
+          {(aria) => <Toggle {...aria} checked={chatFiles} onChange={setChatFiles} />}
+        </Setting>
+        <Note>{b.chatInside}</Note>
         <Setting label={b.passphrase} hint={b.passphraseHint} error={passError}>
           {(aria) => (
             <TextInput
@@ -247,8 +258,10 @@ function Counts({ counts, empty }: { counts: Record<string, number>; empty: stri
   );
 }
 
+/** What becomes of the conversations of this server: one of them at most. */
+const CHAT_LOST = ['chat_deleted', 'chat_goes_back'];
 /** The warnings shown apart from the list. */
-const ALONE = ['chat_deleted', 'only_you'];
+const ALONE = [...CHAT_LOST, 'only_you'];
 
 type Attempt = { file: File; pass: string; error: string };
 /** The restore the server refused: the page comes back with its file, its passphrase and why. */
@@ -324,7 +337,7 @@ function Restore({ last }: { last: Attempt | null }) {
   };
 
   // Nothing brings it back: apart from the other warnings, and said again where the restore is confirmed.
-  const chatWarning = plan?.warnings.find((w) => w.code === 'chat_deleted');
+  const chatWarning = plan?.warnings.find((w) => CHAT_LOST.includes(w.code));
   const chatLost = chatWarning ? warningText(chatWarning) : null;
   const onlyYou = plan?.warnings.find((w) => w.code === 'only_you');
   // The admin who restores is one of them.

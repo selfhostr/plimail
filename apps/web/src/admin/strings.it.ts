@@ -208,9 +208,15 @@ export const ad: Shape<typeof fr> = {
     exportTitle: 'Scarica',
     exportRow: 'Backup delle impostazioni',
     exportStart: 'Scarica',
-    exportInfo: 'I messaggi non ci sono.',
+    exportInfo: 'Con le conversazioni della Chat, messaggi privati compresi. Le email non ci sono.',
+    chatInside:
+      'Le conversazioni della Chat sono nel backup, messaggi privati compresi: chi ha il file e la passphrase può leggere tutto. Conservali separatamente.',
+    chatFiles: 'Includi i file della Chat',
+    chatFilesHint:
+      'Senza di essi il backup è più leggero. Dopo il ripristino, ogni messaggio dirà quali file mancano.',
     secrets: 'Includi password e chiavi',
-    secretsHint: 'Senza di essi, ogni password di posta andrà reinserita dopo il ripristino.',
+    secretsHint:
+      'Senza di essi, ogni password di posta andrà reinserita dopo il ripristino, e webhook e bot della Chat andranno ricreati o riattivati.',
     passphrase: 'Frase segreta',
     passphraseHint: 'Cifra tutto il file. Se la perdi, il backup è inutilizzabile.',
     passphraseMin: 'Almeno 12 caratteri',
@@ -294,10 +300,13 @@ export const ad: Shape<typeof fr> = {
       pgp: 'Chiavi PGP',
       scheduled: 'Invii programmati',
       snoozed: 'Email posticipate',
+      conversations: 'Conversazioni',
+      messages: 'Messaggi della Chat',
+      chatFiles: 'File della Chat',
     },
     warnings: {
       no_secrets:
-        "Senza i segreti: gli account di posta chiederanno la password, la 2FA sarà disattivata e l'accesso SSO interrotto. Subito dopo il ripristino avrai cinque minuti per impostare la tua password, poi quelle degli altri, in Utenti.",
+        "Senza i segreti: gli account di posta chiederanno la password, la 2FA sarà disattivata e l'accesso SSO interrotto. I webhook della Chat andranno ricreati e i suoi bot, disattivati, avranno bisogno di un nuovo token. Subito dopo il ripristino avrai cinque minuti per impostare la tua password, poi quelle degli altri, in Utenti.",
       undecryptable_secrets:
         'Alcuni valori non si decifrano con la chiave di questa istanza: sono stati lasciati da parte.',
       passkeys_excluded: 'Le passkey non vengono mai salvate nel backup: ognuno dovrà registrarne di nuove.',
@@ -322,7 +331,15 @@ export const ad: Shape<typeof fr> = {
         'Dopo il ripristino nessun amministratore potrà più accedere. Tu resti connesso: prima di uscire, imposta la tua password in Utenti e controlla l’e-mail di sistema.',
       admins_no_way: 'Amministratori che non potranno accedere',
       chat_deleted:
-        'Tutte le conversazioni della Chat saranno eliminate definitivamente: i backup non le contengono.',
+        'Questo backup è precedente all’aggiunta della Chat ai backup: tutte le conversazioni di questo server saranno eliminate definitivamente e nessuna tornerà.',
+      chat_absent:
+        'Questo backup è precedente all’aggiunta della Chat ai backup: non contiene conversazioni.',
+      chat_goes_back:
+        'La Chat torna al giorno del backup: i messaggi e i file inviati da allora saranno eliminati definitivamente.',
+      chat_no_files:
+        'I file della Chat non sono in questo backup: dopo il ripristino i messaggi ne diranno solo il nome.',
+      chat_included:
+        'Le conversazioni della Chat sono in questo file, messaggi privati compresi: chi ha il file e la passphrase può leggere tutto.',
       other_version: 'Questo backup proviene da un’altra versione di Plimail.',
     },
     errors: {
@@ -332,6 +349,8 @@ export const ad: Shape<typeof fr> = {
       job_running: 'Un backup o un ripristino è già in corso. Riprova quando è terminato.',
       weak_passphrase: 'La frase segreta è troppo corta: almeno 12 caratteri.',
       backup_failed: 'Il backup non è riuscito. Non è stato modificato nulla.',
+      chat_files_too_large:
+        'Con i file della Chat il backup supererebbe 2 GB e nessun server potrebbe ripristinarlo. Fallo senza questi file.',
       unclassified:
         'Il backup non è possibile finché un aggiornamento del database non viene applicato (vedi i log del server).',
       invalid_backup: 'Questo file non è un backup Plimail valido. Non è stato modificato nulla.',

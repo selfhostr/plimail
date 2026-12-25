@@ -70,9 +70,35 @@ test('a reload keeps the key of a lost send, and the same message goes under it'
   await expect(pane.getByRole('alert')).toBeVisible();
   await page.waitForTimeout(500);
   await page.reload();
+  // The app starts first (the user, the accounts, the preferences), then the kept message comes back: on a slow
+  // machine that takes longer than one wait of a few seconds, so the test waits for the app to settle, not longer.
+  await page.waitForLoadState('networkidle');
   const back = page.getByRole('region', { name: 'Nouveau message' });
   await expect(back.getByRole('textbox', { name: 'Objet' })).toHaveValue('Point');
   await send(back);
   await expect.poll(() => keys.length).toBe(2);
   expect(keys[1]).toBe(keys[0]);
+});
+
+test('a message given to a window of its own goes on with the doubt of a lost send', async ({
+  page,
+  context,
+}) => {
+  await script(page, ['lost']);
+  const keys: (string | undefined)[] = [];
+  context.on('request', (r) => {
+    if (r.method() === 'POST' && r.url().endsWith('/api/mail/send'))
+      keys.push(r.headers()['x-idempotency-key']);
+  });
+  const pane = await fill(page);
+  await send(pane);
+  await expect(pane.getByRole('alert')).toBeVisible();
+  const opened = context.waitForEvent('page');
+  await pane.getByRole('button', { name: 'Ouvrir dans une nouvelle fenêtre' }).click();
+  const popup = await opened;
+  await expect(popup.getByRole('textbox', { name: 'Objet' })).toHaveValue('Point');
+  await send(popup.getByRole('region', { name: 'Nouveau message' }));
+  await expect.poll(() => keys.length).toBe(2);
+  expect(keys[1]).toBe(keys[0]);
+  await expect(popup.getByRole('alertdialog')).toHaveCount(0);
 });

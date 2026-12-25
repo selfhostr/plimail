@@ -182,7 +182,7 @@ for (const theme of ['dark', 'light'] as const) {
   });
 }
 
-test('the rail is 48 px wide at the far left, with the round avatar alone and no name beside it', async ({
+test('the rail is 56 px wide at the far left, with the round avatar alone and no name beside it', async ({
   page,
 }) => {
   await page.addInitScript(() => {
@@ -192,7 +192,7 @@ test('the rail is 48 px wide at the far left, with the round avatar alone and no
   const rail = page.getByRole('navigation', { name: 'Applications' });
   await expect(rail).toBeVisible();
   const box = await rail.boundingBox();
-  expect(box).toMatchObject({ x: 0, y: 0, width: 48, height: 900 });
+  expect(box).toMatchObject({ x: 0, y: 0, width: 56, height: 900 });
   const avatar = page.getByRole('button', { name: /^Noé ?Profil et réglages$/ });
   const ab = await avatar.boundingBox();
   expect(ab?.width).toBe(30);
@@ -243,6 +243,10 @@ test('an icon of the rail names itself in a tooltip to its right, on hover and o
   await page.goto('/mail');
   const rail = page.getByRole('navigation', { name: 'Applications' });
   const tip = page.getByRole('tooltip');
+  // The app is up when the rail has its unread count: a pointer that enters an icon before that is not seen by the
+  // tooltip (measured: no tooltip in 2 to 4 runs out of 8, none out of 18 once the page was idle).
+  await expect(rail.getByRole('link', { name: /^Courrier, \d+ messages? non lus?$/ })).toBeVisible();
+  await page.waitForLoadState('networkidle');
   // react-aria opens a tooltip on a hover that follows a real pointer move: a pointer that appears over the icon
   // with no move before it (as Playwright's first hover does) is not one.
   await page.mouse.move(900, 400);

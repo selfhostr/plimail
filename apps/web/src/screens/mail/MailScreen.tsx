@@ -24,23 +24,23 @@ import type { Target } from './actions/target.ts';
 import { useExtraActions } from './actions/useExtraActions.ts';
 import { BulkBar } from './BulkBar.tsx';
 import type { ListPage, Row } from './cache.ts';
-import { ConfirmDialog } from './Dialogs.tsx';
 import { entryOfDetail } from './detailEntry.ts';
 import { endDrag, setRowDragImage, startDrag, useDropHandler, useLabelDropHandler } from './dnd.ts';
 import { type Entry, entries, type GroupInfo } from './items.ts';
 import { listTarget, typingIn, useShortcuts } from './keyboard.ts';
 import { ListResizer } from './ListResizer.tsx';
 import { LabelFormDialog } from './labels/LabelFormDialogLazy.tsx';
-import { LabelPopover } from './labels/LabelMenu.tsx';
 import { useLabelActions, useLabelMap, useLabels } from './labels/labels.ts';
 import { lb } from './labels/strings.ts';
+import { ConfirmDialog, LabelPopover, MovePopover } from './later.tsx';
 import { useLatestFn } from './latestFn.ts';
 import { sortable } from './listSort.ts';
 import { useListWidth } from './listWidth.ts';
 import s from './MailScreen.module.css';
 import { MessageList, type PickMode } from './MessageList.tsx';
-import { MovePopover, type MoveTarget } from './MoveMenu.tsx';
+import type { MoveTarget } from './MoveMenu.tsx';
 import { useMarkAllRead } from './markAllRead.ts';
+import { useNextPage } from './nextPage.ts';
 import { usePendingOverlay } from './pendingOverlay.ts';
 import {
   foldersQuery,
@@ -184,6 +184,7 @@ export function MailScreen({
   }, [known, listSort, keepTogether]);
   const found = useSearchResults(q, scope, acc, folder ? folderRole(folder) === 'trash' : false);
   const list = searching ? found : folderList;
+  const fetchNextPage = useNextPage(list.fetchNextPage, JSON.stringify([q, scope, listSort, together]));
   const pages: ListPage[] | undefined = list.data?.pages;
   // A message whose archive, move or delete is held for the undo bar stays out, whatever a refetch says.
   // The category filter also runs here: a server that does not filter yet must not show every mail.
@@ -712,7 +713,7 @@ export function MailScreen({
               hasNextPage={list.hasNextPage}
               isFetchingNextPage={list.isFetchingNextPage}
               nextPageError={list.isFetchNextPageError}
-              fetchNextPage={() => void list.fetchNextPage()}
+              fetchNextPage={fetchNextPage}
               selectedId={shownId}
               cursorId={cursorId}
               focusRequest={focusRequest}

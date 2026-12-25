@@ -81,6 +81,8 @@ async function enable(over: Partial<typeof DEFAULT_SETTINGS> = {}) {
     { accountId: ACCOUNT, userId, engine: 'plimail', engineReason: null },
     { ...DEFAULT_SETTINGS, enabled: true, subject: 'Away', bodyText: 'I am away.', intervalDays: 3, ...over },
   );
+  // Only mail that comes after the switch is answered: in the same millisecond it does not count as after.
+  await new Promise((done) => setTimeout(done, 3));
 }
 
 beforeAll(async () => {

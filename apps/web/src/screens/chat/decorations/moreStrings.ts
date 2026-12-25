@@ -3,9 +3,7 @@ import { defineStrings } from '../../../i18n/core.ts';
 
 export const tdc = defineStrings('screens.chat.decorations.moreStrings.tdc', {
   title: 'Décoration',
-  menu: 'Décoration',
   none: 'Aucune',
-  close: 'Fermer',
   names: {
     cuivre: 'Cuivre',
     argent: 'Argent',

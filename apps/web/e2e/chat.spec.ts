@@ -269,7 +269,7 @@ for (const light of [false, true]) {
     await page.getByRole('button', { name: 'Pas maintenant' }).click();
     await page.getByRole('button', { name: /Profil et réglages/ }).click();
     // The profile menu offers the photo and the presence, no custom status.
-    await expect(page.getByRole('button', { name: 'Modifier la photo' })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'Modifier mon profil' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Définir un statut personnalisé' })).toHaveCount(0);
     await shot(page, `chat-lot4-menu-${theme}`);
     await page.keyboard.press('Escape');

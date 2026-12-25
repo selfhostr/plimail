@@ -384,7 +384,7 @@ describe('rail', () => {
     await waitFor(() =>
       expect(
         within(screen.getByRole('navigation', { name: 'Applications' })).getAllByRole('link'),
-      ).toHaveLength(3),
+      ).toHaveLength(4),
     );
     // The mock's unread counters add up to 8 (`unreadTotal` of chat.me), said in the icon's name.
     await screen.findByRole('link', { name: 'Messagerie, 8 messages non lus' });
@@ -393,18 +393,25 @@ describe('rail', () => {
       [`Courrier, ${mailUnread} messages non lus`, 'page'],
       ['Messagerie, 8 messages non lus', null],
       ['Agenda', null],
+      ['Contacts', null],
     ]);
   });
 
-  it('has no Contacts icon: they open from the profile menu', async () => {
+  it('has a Contacts icon under the calendar, active on its page, and none in the profile menu', async () => {
     const user = userEvent.setup();
     noChat();
     const { router } = await renderApp('/mail');
     const nav = await screen.findByRole('navigation', { name: 'Applications' });
-    expect(within(nav).queryByRole('link', { name: 'Contacts' })).toBeNull();
+    const links = within(nav)
+      .getAllByRole('link')
+      .map((l) => l.getAttribute('aria-label'));
+    expect(links.indexOf('Contacts')).toBe(links.indexOf('Agenda') + 1);
     await user.click(await screen.findByRole('button', { name: /^Noé ?Profil et réglages$/ }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Contacts' }));
+    expect(screen.queryByRole('menuitem', { name: 'Contacts' })).toBeNull();
+    await user.keyboard('{Escape}');
+    await user.click(within(nav).getByRole('link', { name: 'Contacts' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/contacts'));
+    expect(within(nav).getByRole('link', { name: 'Contacts' }).getAttribute('aria-current')).toBe('page');
   });
 
   it('says the name of an icon in a tooltip on keyboard focus', async () => {
@@ -473,6 +480,7 @@ describe('rail', () => {
       expect(apps.map((a) => a.getAttribute('aria-label'))).toEqual([
         `Courrier, ${mailUnread} messages non lus`,
         'Agenda',
+        'Contacts',
       ]);
     } finally {
       (globalThis as { __mockNoChat?: boolean }).__mockNoChat = false;
@@ -507,7 +515,7 @@ describe('rail', () => {
         within(menu)
           .getAllByRole('menuitem')
           .map((i) => i.textContent),
-      ).toEqual(['Contacts', 'Réglages', 'Se déconnecter']);
+      ).toEqual(['Réglages', 'Se déconnecter']);
       unmount();
     }
     const { unmount } = await renderApp('/chat');
@@ -523,7 +531,7 @@ describe('rail', () => {
     const nav = screen.getByRole('navigation', { name: 'Applications' });
     const names = [...nav.querySelectorAll('a, button')].map((e) => e.getAttribute('aria-label'));
     expect(names.at(-2)).toBe('Assistant');
-    expect(names.at(-3)).toBe('Agenda');
+    expect(names.at(-3)).toBe('Contacts');
     expect(nav.querySelectorAll('a, button').item(names.length - 1).textContent).toMatch(
       /Profil et réglages/,
     );

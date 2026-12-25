@@ -413,7 +413,13 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
       setNotice(null);
       const body = duplicateBody(o, zone);
       if (!body) return;
-      create.mutateAsync(body).then(finishWrite, (err) => setNotice(writeError(err)));
+      create.mutateAsync(body).then(
+        (made) => {
+          rememberCalendar(body.calendarId);
+          finishWrite(made);
+        },
+        (err) => setNotice(writeError(err)),
+      );
     },
     changeCalendar: (o, calendarId) => {
       setNotice(null);

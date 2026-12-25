@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
 import { tx } from './extra.ts';
 import { trc } from './moreStrings.ts';
+import { DatePick } from './Pickers.tsx';
 import s from './RecurrenceEditor.module.css';
 import {
   dayName,
@@ -20,6 +21,7 @@ import {
   type Weekday,
   weekdayOf,
 } from './recurrence.ts';
+import { Select } from './Select.tsx';
 import { addDays, isoDay } from './zone.ts';
 
 type Preset = 'NONE' | Freq | 'custom';
@@ -102,9 +104,9 @@ export function RecurrenceEditor({
 
   return (
     <div className={s.editor}>
-      <select
+      <Select
+        block
         id={`${id}-rep`}
-        className={s.select}
         aria-label={tx.repeat}
         value={preset}
         disabled={disabled}
@@ -118,7 +120,7 @@ export function RecurrenceEditor({
           </option>
         ))}
         <option value="custom">{trc.custom}</option>
-      </select>
+      </Select>
 
       {showDetails && value && (
         <div className={s.details}>
@@ -138,8 +140,7 @@ export function RecurrenceEditor({
                 patch({ interval: e.currentTarget.value === '' ? Number.NaN : Number(e.currentTarget.value) })
               }
             />
-            <select
-              className={s.select}
+            <Select
               aria-label={trc.unitLabel}
               value={value.freq}
               onChange={(e) => {
@@ -152,7 +153,7 @@ export function RecurrenceEditor({
                   {trc.units[f]}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
 
           {value.freq === 'WEEKLY' &&
@@ -190,8 +191,7 @@ export function RecurrenceEditor({
 
           {value.freq === 'MONTHLY' && (
             <div className={s.line}>
-              <select
-                className={s.select}
+              <Select
                 aria-label={trc.monthlyLabel}
                 value={monthlyValue}
                 onChange={(e) => patch({ monthly: e.currentTarget.value as Monthly })}
@@ -202,7 +202,7 @@ export function RecurrenceEditor({
                     {monthlyLabel(m)}
                   </option>
                 ))}
-              </select>
+              </Select>
             </div>
           )}
         </div>
@@ -210,8 +210,7 @@ export function RecurrenceEditor({
 
       {value && (
         <div className={s.line}>
-          <select
-            className={s.select}
+          <Select
             aria-label={trc.endLabel}
             value={value.end.kind}
             onChange={(e) => {
@@ -224,7 +223,7 @@ export function RecurrenceEditor({
             <option value="never">{trc.end.never}</option>
             <option value="count">{trc.end.count}</option>
             <option value="until">{trc.end.until}</option>
-          </select>
+          </Select>
           {value.end.kind === 'count' && (
             <>
               <input
@@ -247,12 +246,10 @@ export function RecurrenceEditor({
             </>
           )}
           {value.end.kind === 'until' && (
-            <input
-              className={s.date}
-              type="date"
-              aria-label={trc.untilLabel}
+            <DatePick
+              label={trc.untilLabel}
               value={value.end.until}
-              onChange={(e) => patch({ end: { kind: 'until', until: e.currentTarget.value } })}
+              onChange={(until) => patch({ end: { kind: 'until', until } })}
             />
           )}
         </div>

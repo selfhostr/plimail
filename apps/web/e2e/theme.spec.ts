@@ -13,6 +13,7 @@ const appLink: Record<string, string> = {
   '/mail': 'Courrier',
   '/calendar': 'Agenda',
   '/tasks': 'Tâches',
+  '/contacts': 'Contacts',
 };
 
 async function open(page: Page, path: string) {
@@ -43,10 +44,7 @@ async function openWithTheme(page: Page, path: string, theme: 'Clair' | 'Systèm
   await page.keyboard.press('Escape');
   await expect(page.locator('[data-settings-page]')).toHaveCount(0);
   const link = appLink[path];
-  if (path === '/contacts') {
-    await page.getByRole('button', { name: /^Noé ?Profil et réglages$/ }).click();
-    await page.getByRole('menuitem', { name: 'Contacts' }).click();
-  } else if (link)
+  if (link)
     await page.getByRole('navigation', { name: 'Applications' }).getByRole('link', { name: link }).click();
   await ready(page);
 }

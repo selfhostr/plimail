@@ -116,7 +116,7 @@ describe('settings calendar', () => {
   it('writes the default calendar to the preferences, and an empty one for « le dernier utilisé »', async () => {
     const user = userEvent.setup();
     await renderApp('/settings/calendar');
-    const select = await screen.findByRole('combobox', { name: 'Agenda' });
+    const select = await screen.findByRole('combobox', { name: 'Agenda du premier événement' });
     const first = within(select).getAllByRole('option')[1] as HTMLOptionElement;
     await user.selectOptions(select, first.value);
     await user.selectOptions(select, '');

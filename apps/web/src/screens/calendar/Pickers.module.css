@@ -1,0 +1,214 @@
+/* The pills of the event form: a day that opens its month, a time that is typed. */
+
+.pill {
+  box-sizing: border-box;
+  height: var(--size-primary-button);
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-block);
+  background: var(--c-line);
+  color: var(--c-ink);
+  font: var(--fw-medium) var(--fs-lg) var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+  outline: none;
+}
+
+.pill:hover {
+  background: var(--c-line-strong);
+}
+
+.pill:focus-visible,
+.pill[data-focus-visible] {
+  border-color: var(--c-ink-2);
+}
+
+.time {
+  width: 68px;
+  padding: 0 var(--space-2);
+  text-align: center;
+  cursor: text;
+}
+
+.time[data-half] {
+  width: 90px;
+}
+
+.popover {
+  z-index: 40;
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-card);
+  background: var(--c-surface-raised);
+  box-shadow: var(--shadow-float);
+  color: var(--c-ink);
+  font-family: var(--font-ui);
+}
+
+.dialog {
+  padding: var(--space-6);
+  outline: none;
+}
+
+.month {
+  width: 238px;
+}
+
+.turned {
+  margin: 0 0 var(--space-4);
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semibold);
+  text-align: center;
+}
+
+.other {
+  width: 100%;
+  height: var(--size-control);
+  margin-top: var(--space-4);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-item);
+  background: transparent;
+  color: var(--c-ink);
+  font: var(--fw-medium) var(--fs-md) var(--font-ui);
+  cursor: pointer;
+  outline: none;
+}
+
+.other[data-hovered] {
+  background: var(--c-line);
+}
+
+.other[data-focus-visible] {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-4);
+}
+
+.title {
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semibold);
+}
+
+.step {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-control-sm);
+  height: var(--size-control-sm);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-item);
+  background: transparent;
+  color: var(--c-ink);
+  cursor: pointer;
+  outline: none;
+}
+
+.step[data-hovered] {
+  background: var(--c-line);
+}
+
+.step[data-focus-visible] {
+  outline: 2px solid var(--c-ink);
+}
+
+.weekdays,
+.grid {
+  display: grid;
+  grid-template-columns: repeat(7, 34px);
+}
+
+.weekdays {
+  color: var(--c-ink-2);
+  font-size: var(--fs-xs);
+  text-align: center;
+}
+
+.day {
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-item);
+  background: transparent;
+  color: var(--c-ink);
+  font: var(--fs-sm) var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  outline: none;
+}
+
+.day[data-outside] {
+  color: var(--c-ink-3);
+}
+
+.day:hover {
+  background: var(--c-line);
+}
+
+.day[aria-current="date"] {
+  font-weight: var(--fw-bold);
+  box-shadow: inset 0 0 0 1px var(--c-line-strong);
+}
+
+.day[aria-pressed="true"] {
+  background: var(--c-primary);
+  color: var(--c-on-primary);
+}
+
+.day:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: -2px;
+}
+
+/* A native list of choices, filled like the other fields, its chevron drawn here. */
+
+.choice {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+
+.choice[data-block] {
+  flex: 1;
+  align-self: stretch;
+}
+
+.choice::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: 16px;
+  width: 6px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 0 1.6px 1.6px 0;
+  transform: translateY(-70%) rotate(45deg);
+  pointer-events: none;
+}
+
+.choice select {
+  width: 100%;
+  padding-right: 36px;
+  appearance: none;
+}
+
+.choice[data-swatch] select {
+  padding-left: 34px;
+}
+
+.swatch {
+  position: absolute;
+  top: 50%;
+  left: 14px;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  transform: translateY(-50%);
+  pointer-events: none;
+}

@@ -106,17 +106,16 @@ export function EventColorChoice({
       .map((color) => ({ color, label: color, fill: color })),
   ];
   return (
-    <fieldset className={c.swatches}>
+    <fieldset className={c.dots}>
       <legend className="sr-only">{legend}</legend>
       {options.map((o) => {
         const on = current === o.color || (o.color === null && current?.toLowerCase() === own.toLowerCase());
         return (
           <label
             key={o.color ?? 'calendar'}
-            className={c.swatch}
+            className={c.dot}
             style={{ background: o.fill }}
             data-on={on || undefined}
-            data-calendar={o.color === null ? '' : undefined}
             title={o.color === null ? calendarLabel : undefined}
           >
             <input
@@ -128,11 +127,6 @@ export function EventColorChoice({
               checked={on}
               onChange={() => onChange(o.color)}
             />
-            {on ? (
-              <span aria-hidden="true" className={c.check} style={{ color: inkOn(o.fill) }}>
-                <IconCheck size="sm" />
-              </span>
-            ) : null}
           </label>
         );
       })}

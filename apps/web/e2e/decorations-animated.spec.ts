@@ -114,7 +114,7 @@ test('the card and the large photo play one turn when they open, with the large 
 test('the picker: the cell under the pointer, and one turn of the one just chosen', async ({ page }) => {
   await open(page, '/chat');
   await page.getByRole('button', { name: /^Noé ?Profil et réglages$/ }).click();
-  await page.getByRole('menuitem', { name: /Décoration/ }).click();
+  await page.getByRole('menuitem', { name: 'Modifier mon profil' }).click();
   const cell = (name: RegExp) => page.getByRole('radio', { name });
   await cell(/^Inferno/).hover();
   await expect(moving(cell(/^Inferno/))).toBeVisible(SLOW);

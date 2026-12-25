@@ -28,7 +28,7 @@ for (const path of ['/mail', '/chat'] as const) {
     if (path === '/chat') await expect(page.locator('[data-photo]')).toBeVisible();
     await page.getByRole('button', { name: PROFILE }).click();
     await expect(page.getByRole('menuitem', { name: 'Réglages' })).toBeVisible();
-    await expect(page.getByRole('menuitem', { name: 'Contacts' })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'Contacts' })).toHaveCount(0);
     // Opened to the right of the avatar, its bottom edge on the avatar's, over the column.
     const [mb, ab] = await Promise.all([
       page.locator('[data-placement]').first().boundingBox(),
@@ -62,13 +62,13 @@ for (const width of [200, 260, 420]) {
       clip: { x: 0, y: 640, width: 120, height: 260 },
     });
     const nav = page.getByRole('navigation', { name: 'Applications' });
-    // Three apps, the bell, the assistant and the avatar: all inside the 48 px of the rail, whatever the column.
+    // Four apps, the bell, the assistant and the avatar: all inside the 48 px of the rail, whatever the column.
     const boxes = await Promise.all(
       (await nav.locator('a, button').all()).map(
         async (l) => (await l.boundingBox()) ?? { x: 0, y: 0, width: 0, height: 0 },
       ),
     );
-    expect(boxes).toHaveLength(6);
+    expect(boxes).toHaveLength(7);
     for (const [i, a] of boxes.entries()) {
       expect(a.x + a.width).toBeLessThanOrEqual(48);
       for (const b of boxes.slice(i + 1)) {

@@ -8,16 +8,20 @@ const cals = [
 ];
 
 describe('the calendar a new event starts in', () => {
-  it('is the default one of Réglages when it can be written to', () => {
-    expect(pickCalendar(cals, 'c', 'b')).toBe('c');
+  it('is the last one used, whatever the default of Réglages', () => {
+    expect(pickCalendar(cals, 'c', 'b')).toBe('b');
   });
-  it('falls back to the last one used, then to the first visible one', () => {
-    expect(pickCalendar(cals, '', 'c')).toBe('c');
+  it('is the default one before any event, then the first shown', () => {
+    expect(pickCalendar(cals, 'c', '')).toBe('c');
     expect(pickCalendar(cals, '', '')).toBe('b');
   });
-  it('skips a default or a last calendar that is gone or read-only', () => {
-    expect(pickCalendar(cals, 'gone', 'c')).toBe('c');
-    expect(pickCalendar(cals, 'gone', 'gone-too')).toBe('b');
+  it('skips a calendar that is gone, read-only or hidden', () => {
+    expect(pickCalendar(cals, 'c', 'gone')).toBe('c');
+    expect(pickCalendar(cals, 'c', 'a')).toBe('c');
+    expect(pickCalendar(cals, 'a', 'gone')).toBe('b');
+  });
+  it('still offers a hidden one when it is the only one to write to', () => {
+    expect(pickCalendar([{ id: 'a', visible: false }], '', '')).toBe('a');
   });
   it('is empty when nothing can be written to', () => {
     expect(pickCalendar([], 'a', 'b')).toBe('');

@@ -30,13 +30,16 @@ describe('the profile menu', () => {
   it('opens on the photo and the name, with the pages as menu entries and Escape closing it', async () => {
     const { user, dialog, trigger } = await open();
     expect(trigger.getAttribute('aria-expanded')).toBe('true');
-    expect(within(dialog).getByRole('button', { name: /Modifier la photo$/ })).toBeTruthy();
+    expect(within(dialog).getByRole('menuitem', { name: 'Modifier mon profil' })).toBeTruthy();
     // The name is changed in Réglages, and there is no job title.
     expect(dialog.textContent).not.toMatch(/fonction/i);
     expect(within(dialog).queryByRole('textbox')).toBeNull();
     const menu = within(dialog).getByRole('menu');
-    for (const name of ['Contacts', 'Réglages', 'Se déconnecter'])
+    for (const name of ['Réglages', 'Se déconnecter'])
       expect(within(menu).getByRole('menuitem', { name })).toBeTruthy();
+    // The contacts have their own icon on the rail; the photo and the decoration are behind one button.
+    expect(within(menu).queryByRole('menuitem', { name: 'Contacts' })).toBeNull();
+    expect(within(menu).queryByRole('menuitem', { name: /Décoration/ })).toBeNull();
     // The rest of the menu is text: one avatar only, in the head.
     expect(dialog.querySelectorAll('[class*="_avatar_"]')).toHaveLength(1);
     await user.keyboard('{Escape}');
@@ -76,13 +79,15 @@ describe('the profile menu', () => {
     expect(screen.queryByRole('dialog', { name: /Profil et réglages/ })).toBeTruthy();
   });
 
-  it('shows « Changer » and « Retirer » on a click on the photo', async () => {
+  it('opens « Mon profil » with the photo and the decoration together', async () => {
+    setMyChatPhoto();
     const { user, dialog } = await open();
-    const photo = within(dialog).getByRole('button', { name: /Modifier la photo$/ });
-    expect(photo.getAttribute('aria-expanded')).toBe('false');
-    await user.click(photo);
-    expect(photo.getAttribute('aria-expanded')).toBe('true');
-    await user.click(within(dialog).getByRole('button', { name: 'Ajouter' }));
+    await user.click(within(dialog).getByRole('menuitem', { name: 'Modifier mon profil' }));
+    const mine = await screen.findByRole('dialog', { name: 'Mon profil' });
+    expect(within(mine).getByRole('img', { name: 'Aperçu' })).toBeTruthy();
+    expect(await within(mine).findByRole('button', { name: 'Retirer' })).toBeTruthy();
+    expect(await within(mine).findByRole('radiogroup', { name: 'Décoration' })).toBeTruthy();
+    await user.click(within(mine).getByRole('button', { name: 'Changer la photo' }));
     expect(await screen.findByRole('dialog', { name: 'Photo de profil' })).toBeTruthy();
   });
 
@@ -93,13 +98,13 @@ describe('the profile menu', () => {
 
   it('moves between the entries with the arrows', async () => {
     const { user, dialog } = await open();
-    const photo = within(dialog).getByRole('button', { name: /Modifier la photo$/ });
-    await waitFor(() => expect(document.activeElement).toBe(photo));
+    const edit = within(dialog).getByRole('menuitem', { name: 'Modifier mon profil' });
+    await waitFor(() => expect(document.activeElement).toBe(edit));
     await user.keyboard('{ArrowDown}');
     expect(document.activeElement).toBe(within(dialog).getByRole('menuitem', { expanded: false }));
     await user.keyboard('{End}');
     expect(document.activeElement).toBe(within(dialog).getByRole('radio', { name: 'Clair' }));
     await user.keyboard('{ArrowDown}');
-    expect(document.activeElement).toBe(photo);
+    expect(document.activeElement).toBe(edit);
   });
 });

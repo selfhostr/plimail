@@ -1,4 +1,4 @@
-import { IconCalendar, IconMail, NavItem } from '@plimail/ui';
+import { IconCalendar, IconContacts, IconMail, NavItem } from '@plimail/ui';
 import { lazy, Suspense, useState } from 'react';
 import { useMe, useUnreadCounts } from '../app/api.ts';
 import { ProfileMenu } from '../pages/ProfileMenu.tsx';
@@ -35,8 +35,7 @@ export type AppId = 'mail' | 'calendar' | 'contacts' | 'chat' | 'settings';
 
 /**
  * The rail at the far left of the window, always there whatever the width of the column beside it: the apps on top
- * (icons, their names in a tooltip), then the bell, the assistant and the profile at the foot. The contacts have no
- * icon: they are in the profile menu.
+ * (icons, their names in a tooltip), then the bell, the assistant and the profile at the foot.
  */
 export function Rail({ app }: { app: AppId }) {
   const me = useMe();
@@ -96,6 +95,15 @@ export function Rail({ app }: { app: AppId }) {
           aria-label={t.calendar}
           icon={<IconCalendar />}
           isActive={app === 'calendar'}
+        />
+      </RailTip>
+      <RailTip label={t.contacts}>
+        <NavItem
+          variant="app"
+          href="/contacts"
+          aria-label={t.contacts}
+          icon={<IconContacts />}
+          isActive={app === 'contacts'}
         />
       </RailTip>
       <span className={s.spacer} />

@@ -40,6 +40,7 @@ export const tc = defineStrings('screens.calendar.moreStrings.tc', {
           ? 'Peut-être'
           : 'N’a pas répondu',
   print: 'Imprimer',
+  otherEndDay: 'Autre jour de fin',
   originalTime: (when: string, zone: string) => `Heure d'origine : ${when} (${zone})`,
   shortcuts: 'Raccourcis : t aujourd’hui, j suivant, k précédent, w semaine, m mois, l liste',
   guestsUntold: "Les participants venus d'un fichier importé ne seront pas prévenus.",
@@ -173,7 +174,7 @@ export const tc = defineStrings('screens.calendar.moreStrings.tc', {
 });
 
 export const tr = defineStrings('screens.calendar.moreStrings.tr', {
-  none: 'Aucun',
+  none: 'Aucun rappel',
   custom: 'Personnalisé…',
   absolute: 'À une date précise…',
   add: 'Ajouter un rappel',
@@ -209,7 +210,7 @@ export const tr = defineStrings('screens.calendar.moreStrings.tr', {
 });
 
 export const trc = defineStrings('screens.calendar.moreStrings.trc', {
-  never: 'Jamais',
+  never: 'Ne se répète pas',
   presets: {
     DAILY: 'Tous les jours',
     WEEKLY: 'Toutes les semaines',

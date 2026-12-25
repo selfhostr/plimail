@@ -40,6 +40,7 @@ export const tc: Shape<typeof fc> = {
           ? 'Maybe'
           : 'No answer yet',
   print: 'Print',
+  otherEndDay: 'Ends on another day',
   originalTime: (when: string, zone: string) => `Original time: ${when} (${zone})`,
   shortcuts: 'Shortcuts: t today, j next, k previous, w week, m month, l list',
   guestsUntold: 'Guests that came with an imported file will not be told.',
@@ -173,7 +174,7 @@ export const tc: Shape<typeof fc> = {
 };
 
 export const tr: Shape<typeof fr> = {
-  none: 'None',
+  none: 'No reminder',
   custom: 'Custom…',
   absolute: 'At a specific date…',
   add: 'Add a reminder',
@@ -209,7 +210,7 @@ export const tr: Shape<typeof fr> = {
 };
 
 export const trc: Shape<typeof ftrc> = {
-  never: 'Never',
+  never: 'Does not repeat',
   presets: {
     DAILY: 'Every day',
     WEEKLY: 'Every week',

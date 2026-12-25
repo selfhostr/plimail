@@ -1,0 +1,82 @@
+/* « Mon profil » (Profil mockup). */
+
+.modal {
+  width: min(520px, calc(100vw - 32px));
+  border: 1px solid var(--c-selected-line);
+  border-radius: 16px;
+  background: var(--c-surface-raised);
+  box-shadow: var(--shadow-float);
+  color: var(--c-ink);
+  font-family: var(--font-ui);
+}
+
+.dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  max-height: calc(100vh - 32px);
+  padding: var(--space-12);
+  overflow-y: auto;
+  outline: none;
+}
+
+.title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: var(--fw-semibold);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+}
+
+/* Room for the decoration, which is drawn well beyond the photo. */
+.preview {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 140px;
+  height: 128px;
+}
+
+.photo {
+  position: relative;
+  display: flex;
+  width: 96px;
+  height: 96px;
+  font-size: 40px;
+}
+
+.who {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  min-width: 0;
+}
+
+.name {
+  font-size: 18px;
+  font-weight: var(--fw-semibold);
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+
+.decorations {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.subtitle {
+  margin: 0;
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semibold);
+}

@@ -173,7 +173,7 @@ for (const light of [false, true]) {
     await shot(page, `menu-new-${theme}`);
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: /Profil et réglages/ }).click();
-    await expect(page.getByRole('menuitem', { name: 'Contacts' })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'Modifier mon profil' })).toBeVisible();
     await shot(page, `menu-profile-${theme}`);
     await page.keyboard.press('Escape');
 

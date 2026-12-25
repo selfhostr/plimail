@@ -1,13 +1,13 @@
-/* The profile menu of the Messagerie: the surface and the rows of the other menus (screens/mail/Popover.module.css),
-   with the photo and the name on top and the status in one line that unfolds. Tokens only. */
+/* The profile menu of the Messagerie (Profil mockup): the photo and the name on top, « Edit my profile », then the
+   status in one line that unfolds. Tokens only. */
 
 .popover {
-  width: 316px;
+  width: 300px;
   max-width: calc(100vw - var(--space-8));
-  padding: 6px;
-  border: 1px solid var(--c-line-strong);
-  border-radius: var(--radius-card);
-  background: var(--c-surface-2);
+  padding: var(--space-6);
+  border: 1px solid var(--c-selected-line);
+  border-radius: 16px;
+  background: var(--c-surface-raised);
   box-shadow: var(--shadow-float);
   outline: none;
 }
@@ -19,38 +19,41 @@
   outline: none;
 }
 
+.head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px var(--space-6) 14px;
+}
+
 .photo {
   position: relative;
+  display: flex;
   flex: none;
-  width: 36px;
-  height: 36px;
-  font-size: var(--fs-md);
+  width: 44px;
+  height: 44px;
+  font-size: 18px;
 }
 
 .name {
-  font-size: var(--fs-lg);
+  font-size: var(--fs-person);
   font-weight: var(--fw-semibold);
 }
 
-.pencil {
-  display: flex;
-  flex: none;
-  opacity: 0;
-  transition: opacity 0.15s;
+.edit {
+  height: 44px;
+  margin-bottom: var(--space-4);
+  border: 0;
+  border-radius: var(--radius-block);
+  background: var(--c-primary);
+  color: var(--c-on-primary);
+  font: var(--fw-semibold) var(--fs-lg) var(--font-ui);
+  cursor: pointer;
 }
 
-.head:hover .pencil,
-.head:focus-visible .pencil {
-  opacity: 1;
-}
-
-.photoActions {
-  display: flex;
-  gap: var(--space-2);
-}
-
-.photoActions .row {
-  justify-content: center;
+.edit:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
 }
 
 .menu {

@@ -96,7 +96,6 @@ export const p = defineStrings('pages.strings.p', {
   },
   menu: {
     label: 'Menu du profil',
-    contacts: 'Contacts',
     settings: 'Réglages',
     help: 'Aide',
     about: 'À propos',

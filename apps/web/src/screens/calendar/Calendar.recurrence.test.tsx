@@ -5,6 +5,7 @@ import { HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as fx from '../../mocks/fixtures.ts';
 import { server } from '../../mocks/server.ts';
+import { pickDay } from '../../test/pickDay.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 import { recRoutes } from './localRoutes.ts';
 
@@ -62,10 +63,6 @@ async function newForm(u: ReturnType<typeof userEvent.setup>) {
   return form;
 }
 
-function setDay(form: HTMLElement, label: string, value: string) {
-  fireEvent.change(within(form).getByLabelText(label), { target: { value } });
-}
-
 const summary = (form: HTMLElement) => within(form).getByLabelText('Résumé de la répétition').textContent;
 
 describe('the recurrence editor', () => {
@@ -82,7 +79,7 @@ describe('the recurrence editor', () => {
     expect(summary(form)).toBe('Tous les mois le 1er');
     await u.selectOptions(select, 'Tous les ans');
     expect(summary(form)).toBe('Tous les ans le 1er décembre');
-    await u.selectOptions(select, 'Jamais');
+    await u.selectOptions(select, 'Ne se répète pas');
     expect(within(form).queryByLabelText('Résumé de la répétition')).toBeNull();
   });
 
@@ -139,7 +136,7 @@ describe('the recurrence editor', () => {
     const form = await newForm(u);
     await u.selectOptions(within(form).getByLabelText('Répétition'), 'Tous les jours');
     await u.selectOptions(within(form).getByLabelText('Fin de la répétition'), 'À une date');
-    setDay(form, 'Date de fin de la répétition', '2026-12-24');
+    pickDay(form, 'Date de fin de la répétition', '2026-12-24');
     expect(summary(form)).toBe("Tous les jours, jusqu'au 24 décembre 2026");
     await u.click(within(form).getByRole('button', { name: 'Créer' }));
     await waitFor(() => expect(created).toHaveLength(1));
@@ -165,7 +162,7 @@ describe('rules that would give wrong dates', () => {
   it('has no "the 31st": a month that lacks it has nothing but "the last"', async () => {
     const u = user();
     const form = await newForm(u);
-    setDay(form, 'Date de début', '2026-12-31');
+    pickDay(form, 'Date de début', '2026-12-31');
     await u.selectOptions(within(form).getByLabelText('Répétition'), 'Personnalisé…');
     await u.selectOptions(within(form).getByLabelText('Unité de répétition'), 'mois');
     const monthly = within(form).getByLabelText('Jour du mois');
@@ -177,7 +174,7 @@ describe('rules that would give wrong dates', () => {
   it('has no "30 April" either', async () => {
     const u = user();
     const form = await newForm(u);
-    setDay(form, 'Date de début', '2026-04-30');
+    pickDay(form, 'Date de début', '2026-04-30');
     await u.selectOptions(within(form).getByLabelText('Répétition'), 'Personnalisé…');
     await u.selectOptions(within(form).getByLabelText('Unité de répétition'), 'mois');
     expect(
@@ -190,7 +187,7 @@ describe('rules that would give wrong dates', () => {
     const { created } = recording();
     const u = user();
     const form = await newForm(u);
-    setDay(form, 'Date de début', '2028-02-29');
+    pickDay(form, 'Date de début', '2028-02-29');
     await u.selectOptions(within(form).getByLabelText('Répétition'), 'Tous les ans');
     await u.click(within(form).getByRole('button', { name: 'Créer' }));
     expect((await within(form).findByRole('alert')).textContent).toContain(
@@ -209,7 +206,7 @@ describe('rules that would give wrong dates', () => {
     const form = await newForm(u);
     await u.selectOptions(within(form).getByLabelText('Répétition'), 'Tous les jours');
     await u.selectOptions(within(form).getByLabelText('Fin de la répétition'), 'À une date');
-    setDay(form, 'Date de fin de la répétition', '2026-11-01');
+    pickDay(form, 'Date de fin de la répétition', '2026-11-01');
     await u.click(within(form).getByRole('button', { name: 'Créer' }));
     expect((await within(form).findByRole('alert')).textContent).toContain(
       'ne peut pas finir avant le début',
@@ -249,7 +246,7 @@ describe('rules that would give wrong dates', () => {
     const { created } = recording();
     const u = user();
     const form = await newForm(u);
-    setDay(form, 'Date de début', '2026-12-31');
+    pickDay(form, 'Date de début', '2026-12-31');
     await u.selectOptions(within(form).getByLabelText('Répétition'), 'Tous les mois');
     await u.click(within(form).getByRole('button', { name: 'Créer' }));
     expect((await within(form).findByRole('alert')).textContent).toContain('Ce serveur ne gère pas encore');

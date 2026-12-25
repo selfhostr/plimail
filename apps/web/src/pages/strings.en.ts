@@ -97,7 +97,6 @@ export const p: Shape<typeof fr> = {
   },
   menu: {
     label: 'Profile menu',
-    contacts: 'Contacts',
     settings: 'Settings',
     help: 'Help',
     about: 'About',

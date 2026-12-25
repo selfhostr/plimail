@@ -60,7 +60,8 @@ for (const theme of ['dark', 'light'] as const) {
       await open(page, '/calendar?week=2026-11-30');
       await page.getByRole('button', { name: 'Nouvel événement' }).click();
       const form = page.getByRole('dialog', { name: 'Nouvel événement' });
-      await form.getByLabel('Date de début').fill('2026-12-31');
+      await form.getByRole('button', { name: /^Date de début : / }).click();
+      await page.locator('[data-day="2026-12-31"]').click();
       await form.getByLabel('Répétition', { exact: true }).selectOption('Personnalisé…');
       await form.getByLabel('Unité de répétition').selectOption('mois');
       await expect(form.getByLabel('Résumé de la répétition')).toHaveText('Tous les mois le dernier jeudi');

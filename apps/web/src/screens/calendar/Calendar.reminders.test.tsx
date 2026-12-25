@@ -5,6 +5,7 @@ import { HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as fx from '../../mocks/fixtures.ts';
 import { server } from '../../mocks/server.ts';
+import { pickDay } from '../../test/pickDay.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 import { browserNotifyEnv, setNotifyEnv } from './reminderNotify.ts';
 
@@ -107,9 +108,8 @@ describe('reminders in the event form', () => {
     const u = user();
     const form = await newForm(u);
     await u.selectOptions(within(form).getByLabelText('Rappel'), 'À une date précise…');
-    const date = within(form).getByLabelText('Date du rappel 1');
     const time = within(form).getByLabelText('Heure du rappel 1');
-    fireEvent.change(date, { target: { value: '2026-12-02' } });
+    pickDay(form, 'Date du rappel 1', '2026-12-02');
     fireEvent.change(time, { target: { value: '08:30' } });
     await u.click(within(form).getByRole('button', { name: 'Créer' }));
     await waitFor(() => expect(puts).toHaveLength(1));

@@ -7,7 +7,13 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link } from 'react-aria-components';
 import { api, useCalendars } from '../../app/api.ts';
-import { useCalendarView } from '../../settings/calendar/calendarPrefs.ts';
+import {
+  lastCalendarId,
+  pickCalendar,
+  rememberCalendar,
+  useCalendarPrefs,
+  useCalendarView,
+} from '../../settings/calendar/calendarPrefs.ts';
 import { whenText } from '../calendar/whenText.ts';
 import { useTaskLists } from '../tasks/api.ts';
 import { taskRoutes } from '../tasks/contract.ts';
@@ -182,7 +188,8 @@ export function EventProposal({
   const [proposed] = useState(form);
   const [calendarId, setCalendarId] = useState<string | null>(null);
   const [state, setState] = useState<'idle' | 'busy' | 'added' | 'failed'>(settled ? 'added' : 'idle');
-  const target = calendarId ?? writable[0]?.id ?? null;
+  const { defaultCalendarId } = useCalendarPrefs();
+  const target = calendarId ?? (pickCalendar(writable, defaultCalendarId, lastCalendarId()) || null);
 
   if (!event || !form) return <p className={s.ok}>{ta.event.none}</p>;
 
@@ -203,6 +210,7 @@ export function EventProposal({
           description: event.description,
         },
       });
+      rememberCalendar(target);
       setState('added');
       onSettled?.();
       void qc.invalidateQueries({ queryKey: [route('calendar.listEvents').id] });

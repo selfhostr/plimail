@@ -16,6 +16,7 @@ import {
   ruleStartOf,
   timeText,
   updateBody,
+  withEndTime,
   withStart,
 } from './draft.ts';
 import { newRule } from './recurrence.ts';
@@ -297,5 +298,20 @@ describe('event colour', () => {
       color: '#a36bff',
     });
     expect(isUnchanged({ ...plain, color: '#a36bff' }, plain, zone)).toBe(false);
+  });
+});
+
+describe('a new end time', () => {
+  const at = newDraft({ day: new Date('2026-12-01T00:00:00Z'), start: 900, end: 960, calendarId: 'c' });
+  it('keeps the day of a later time, and takes the next one for an earlier one', () => {
+    expect(withEndTime(at, '17:00').endDay).toBe('2026-12-01');
+    expect(withEndTime(at, '01:00').endDay).toBe('2026-12-02');
+    expect(withEndTime(withEndTime(at, '01:00'), '16:00').endDay).toBe('2026-12-01');
+  });
+  it('leaves the last day of an event of a day or more, and a time that is none', () => {
+    const long = { ...at, endDay: '2026-12-03' };
+    expect(withEndTime(long, '09:00').endDay).toBe('2026-12-03');
+    expect(withEndTime({ ...at, endDay: '2026-12-02', endTime: '16:00' }, '09:00').endDay).toBe('2026-12-02');
+    expect(withEndTime(at, '').endDay).toBe('2026-12-01');
   });
 });

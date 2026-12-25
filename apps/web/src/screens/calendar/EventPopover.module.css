@@ -62,6 +62,10 @@
   overflow-wrap: anywhere;
 }
 
+.description a {
+  color: var(--c-info);
+}
+
 /* The events behind one that stands for several, each under its calendar's name. */
 .parts {
   display: flex;

@@ -10,6 +10,7 @@
 .row {
   display: flex;
   flex-direction: column;
+  align-self: stretch;
   gap: var(--space-2);
 }
 
@@ -24,29 +25,20 @@
   display: none;
 }
 
-.select,
-.number,
-.date,
-.time {
-  height: var(--size-control);
-  padding: 0 var(--space-4);
-  border: 1px solid var(--c-line);
-  border-radius: var(--radius-item);
-  background: transparent;
+.number {
+  box-sizing: border-box;
+  width: 72px;
+  height: var(--size-primary-button);
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-block);
+  background: var(--c-line);
   color: var(--c-ink);
-  font: var(--fs-md) var(--font-ui);
-  color-scheme: inherit;
+  font: var(--fw-medium) var(--fs-lg) var(--font-ui);
   outline: none;
 }
 
-.number {
-  width: 72px;
-}
-
-.select:focus-visible,
-.number:focus-visible,
-.date:focus-visible,
-.time:focus-visible {
+.number:focus-visible {
   border-color: var(--c-ink-2);
 }
 

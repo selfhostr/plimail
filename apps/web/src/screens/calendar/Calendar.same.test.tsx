@@ -7,6 +7,7 @@ import { HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as fx from '../../mocks/fixtures.ts';
 import { server } from '../../mocks/server.ts';
+import { dayOf } from '../../test/pickDay.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 
 beforeEach(() => {
@@ -175,7 +176,7 @@ describe('the popover of several events', () => {
     expect(within(items[1] as HTMLElement).queryByRole('button')).toBeNull(); // read-only
     await user.click(within(dialog).getByRole('button', { name: 'Modifier, Famille' }));
     const form = await screen.findByRole('dialog', { name: "Modifier l'événement" });
-    expect((within(form).getByLabelText('Date de début') as HTMLInputElement).value).toBe('2026-12-03');
+    expect(dayOf(form, 'Date de début')).toBe('2026-12-03');
     const place = within(form).getByLabelText('Lieu');
     await user.clear(place);
     await user.type(place, 'Thoune');

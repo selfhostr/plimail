@@ -309,8 +309,8 @@ describe('chat photo', () => {
     await renderApp('/chat');
     await chatProfileReady();
     await user.click(await screen.findByRole('button', { name: /^Noé ?Profil et réglages$/ }));
-    await user.click(await screen.findByRole('button', { name: /Modifier la photo$/ }));
-    await user.click(await screen.findByRole('button', { name: 'Ajouter' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Modifier mon profil' }));
+    await user.click(await screen.findByRole('button', { name: 'Ajouter une photo' }));
     const dialog = await screen.findByRole('dialog', { name: 'Photo de profil' });
     // Saving waits for a picture.
     expect(
@@ -325,10 +325,8 @@ describe('chat photo', () => {
       timeout: 6000,
     });
     await waitFor(() => expect(document.querySelector('img[src^="/api/chat/photos/"]')).toBeTruthy());
-    // The profile menu offers to change it and to remove it.
-    await user.click(screen.getByRole('button', { name: /^Noé ?Profil et réglages$/ }));
-    await user.click(await screen.findByRole('button', { name: /Modifier la photo$/ }));
-    expect(await screen.findByRole('button', { name: 'Changer' })).toBeTruthy();
+    // The window stays open, and now offers to change it and to remove it.
+    expect(await screen.findByRole('button', { name: 'Changer la photo' })).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Retirer' }));
     await waitFor(() => {
       const mine = [...document.querySelectorAll<HTMLImageElement>('img[src^="/api/chat/photos/"]')];
@@ -341,8 +339,8 @@ describe('chat photo', () => {
     await renderApp('/chat');
     await chatProfileReady();
     await user.click(await screen.findByRole('button', { name: /^Noé ?Profil et réglages$/ }));
-    await user.click(await screen.findByRole('button', { name: /Modifier la photo$/ }));
-    await user.click(await screen.findByRole('button', { name: 'Ajouter' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Modifier mon profil' }));
+    await user.click(await screen.findByRole('button', { name: 'Ajouter une photo' }));
     const dialog = await screen.findByRole('dialog', { name: 'Photo de profil' });
     fireEvent.change(within(dialog).getByLabelText('Choisir une image', { selector: 'input' }), {
       target: { files: [new File(['gif'], 'a.gif', { type: 'image/gif' })] },

@@ -168,10 +168,10 @@ for (const light of [false, true]) {
     await page.goto('/chat');
     await toTop(page);
     await page.getByRole('button', { name: /^Noé ?Profil et réglages$/ }).click();
-    await page.getByRole('menuitem', { name: /Décoration/ }).click();
+    await page.getByRole('menuitem', { name: 'Modifier mon profil' }).click();
     const grid = page.getByRole('radiogroup', { name: 'Décoration' });
     await expect(grid).toBeVisible();
-    await expect(grid.getByRole('radio')).toHaveCount(15);
+    await expect(grid.getByRole('radio')).toHaveCount(16);
     // A decoration is unique in an organisation: three are worn by others (greyed, with who wears them), none by me.
     for (const taken of [/^Mythique/, /^Diamant/, /^Inferno/]) {
       await expect(page.getByRole('radio', { name: taken })).toHaveAttribute('aria-disabled', 'true');
@@ -184,7 +184,7 @@ for (const light of [false, true]) {
     await expect(page.getByRole('radio', { name: /^Phénix/ })).toHaveAttribute('aria-checked', 'true');
     await page.waitForLoadState('networkidle');
     await shot(page, `choice-${theme}`);
-    for (const cell of await grid.getByRole('radio').all())
+    for (const cell of (await grid.getByRole('radio').all()).slice(1))
       await expect(cell.locator('img[data-decoration], img[src*=decorations]')).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(grid).toBeHidden();

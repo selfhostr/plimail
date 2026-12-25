@@ -1,3 +1,4 @@
+import { splitLinks } from '@plimail/contract/chat-markdown';
 import { type ReactNode, useEffect, useRef } from 'react';
 import { Button as AriaButton, Heading } from 'react-aria-components';
 import type { Occurrence } from '../../app/api.ts';
@@ -102,6 +103,24 @@ function Place({ children }: { children: string }) {
   );
 }
 
+/** The description as written: its line breaks kept, its web addresses opening apart. */
+function Notes({ text }: { text: string }) {
+  return (
+    <p className={s.description}>
+      {splitLinks(text).map((p, i) =>
+        p.href ? (
+          // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one text never move
+          <a key={i} href={p.href} target="_blank" rel="noopener noreferrer">
+            {p.text}
+          </a>
+        ) : (
+          p.text
+        ),
+      )}
+    </p>
+  );
+}
+
 function CalendarRow({ occurrence: o }: { occurrence: Occurrence }) {
   const calendar = useActions().calendarOf(o.calendarId);
   if (!calendar) return null;
@@ -142,7 +161,7 @@ function Rest({
           {t.agenda.attendees} : {people.join(', ')}
         </p>
       )}
-      {o.description && <p className={s.description}>{o.description}</p>}
+      {o.description && <Notes text={o.description} />}
       <Invitation occurrence={o} close={close} />
       {o.readOnly && <p className={s.meta}>{t.agenda.readOnly}</p>}
       {(!o.readOnly || end) && (

@@ -40,6 +40,7 @@ export const tc: Shape<typeof fc> = {
           ? 'Forse'
           : 'Nessuna risposta',
   print: 'Stampa',
+  otherEndDay: 'Fine in un altro giorno',
   originalTime: (when: string, zone: string) => `Orario originale: ${when} (${zone})`,
   shortcuts: 'Scorciatoie: t oggi, j successivo, k precedente, w settimana, m mese, l elenco',
   guestsUntold: 'Gli invitati arrivati con un file importato non saranno avvisati.',
@@ -175,7 +176,7 @@ export const tc: Shape<typeof fc> = {
 };
 
 export const tr: Shape<typeof fr> = {
-  none: 'Nessuno',
+  none: 'Nessun promemoria',
   custom: 'Personalizzato…',
   absolute: 'In una data precisa…',
   add: 'Aggiungi un promemoria',
@@ -211,7 +212,7 @@ export const tr: Shape<typeof fr> = {
 };
 
 export const trc: Shape<typeof ftrc> = {
-  never: 'Mai',
+  never: 'Non si ripete',
   presets: {
     DAILY: 'Ogni giorno',
     WEEKLY: 'Ogni settimana',

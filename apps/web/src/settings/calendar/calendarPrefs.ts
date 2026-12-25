@@ -65,7 +65,7 @@ export function useSetCalendarPref() {
     setWeekStart: (weekStart: WeekStart) => patch.mutate({ weekStart }),
     setWorkingHours: (workingHours: WorkingHours) => patch.mutate({ workingHours }),
     setEventReminder: (eventReminderMinutes: number) => patch.mutate({ eventReminderMinutes }),
-    /** An empty id goes back to « the last calendar used ». */
+    /** Where the first event goes, until one was created; an empty id sets none. */
     setDefaultCalendar: (defaultCalendarId: string) => patch.mutate({ defaultCalendarId }),
   };
 }
@@ -80,7 +80,7 @@ export function useCalendarView(): { zone: string; firstDay: number } {
 
 const LAST_KEY = 'plimail.lastCalendar';
 
-/** The calendar the last event was created in, on this browser: where a new event goes when no default is set. */
+/** The calendar the last event was created in, on this browser: where a new event goes. */
 export function lastCalendarId(): string {
   try {
     return localStorage.getItem(LAST_KEY) ?? '';
@@ -98,16 +98,17 @@ export function rememberCalendar(id: string): void {
 }
 
 /**
- * The calendar a new event starts in: the default of Réglages > Agenda, else the last one used, else the first
- * visible one that can be written to. A choice that is gone or read-only is skipped.
+ * The calendar a new event starts in: the last one used, else (before any event) the default of Réglages > Agenda,
+ * else the first one shown. A calendar that is gone, read-only (not in `writable`) or hidden is skipped.
  */
 export function pickCalendar<C extends { id: string; visible: boolean }>(
   writable: readonly C[],
   defaultId: string,
   lastId: string,
 ): string {
-  for (const id of [defaultId, lastId]) {
-    if (id && writable.some((c) => c.id === id)) return id;
+  const shown = writable.filter((c) => c.visible);
+  for (const id of [lastId, defaultId]) {
+    if (id && shown.some((c) => c.id === id)) return id;
   }
-  return (writable.find((c) => c.visible) ?? writable[0])?.id ?? '';
+  return (shown[0] ?? writable[0])?.id ?? '';
 }

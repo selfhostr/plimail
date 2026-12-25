@@ -25,7 +25,7 @@ async function openPicker() {
   await chatProfileReady();
   await user.click(await screen.findByRole('button', { name: /^Noé ?Profil et réglages$/ }));
   const menu = await screen.findByRole('dialog', { name: /Profil et réglages/ });
-  await user.click(within(menu).getByRole('menuitem', { name: /Décoration/ }));
+  await user.click(within(menu).getByRole('menuitem', { name: 'Modifier mon profil' }));
   const grid = await screen.findByRole('radiogroup', { name: 'Décoration' });
   return { user, grid, queryClient };
 }
@@ -60,7 +60,10 @@ describe('the decorations around a photo', () => {
       expect(document.querySelector('img[data-decoration]')).toBeNull();
       await user.click(await screen.findByRole('button', { name: /^Noé ?Profil et réglages$/ }));
       const menu = await screen.findByRole('dialog', { name: /Profil et réglages/ });
-      expect(within(menu).queryByRole('menuitem', { name: /Décoration/ })).toBeNull();
+      await user.click(within(menu).getByRole('menuitem', { name: 'Modifier mon profil' }));
+      const mine = await screen.findByRole('dialog', { name: 'Mon profil' });
+      expect(within(mine).getByRole('button', { name: /photo$/ })).toBeTruthy();
+      expect(within(mine).queryByRole('radiogroup')).toBeNull();
     } finally {
       localStorage.removeItem('plimail.mock.decorationsOff');
     }
@@ -99,8 +102,10 @@ describe('the picker', () => {
   it('shows the fifteen and « none »; the ones worn by someone else are greyed, with who wears them', async () => {
     const { grid } = await openPicker();
     const cells = within(grid).getAllByRole('radio');
-    expect(cells).toHaveLength(15);
-    for (const c of cells) expect(c.querySelector('img[src^="/api/chat/decorations/images/"]')).toBeTruthy();
+    expect(cells).toHaveLength(16);
+    const [none, ...worn] = cells;
+    expect(none?.getAttribute('aria-label')).toBe('Aucune');
+    for (const c of worn) expect(c.querySelector('img[src^="/api/chat/decorations/images/"]')).toBeTruthy();
     // The mock has three taken: Inferno, Diamant and Mythique (Mythique is no exception).
     const taken = cells.filter((c) => c.getAttribute('aria-disabled') === 'true');
     expect(taken.map((c) => c.getAttribute('aria-label'))).toEqual([
@@ -110,7 +115,6 @@ describe('the picker', () => {
     ]);
     expect(within(cell('Mythique')).getByText(/^Porté par /)).toBeTruthy();
     expect(cell('Or').hasAttribute('aria-disabled')).toBe(false);
-    expect(screen.getByRole('button', { name: 'Aucune' })).toBeTruthy();
   });
 
   it('wears one at once, changes it, takes it off with « none », and does nothing on a greyed one', async () => {
@@ -122,7 +126,7 @@ describe('the picker', () => {
     await user.click(cell('Cosmos'));
     await waitFor(() => expect(cell('Cosmos').getAttribute('aria-checked')).toBe('true'));
     expect(cell('Or').getAttribute('aria-checked')).toBe('false');
-    await user.click(screen.getByRole('button', { name: 'Aucune' }));
+    await user.click(cell('Aucune'));
     await waitFor(() => expect(cell('Cosmos').getAttribute('aria-checked')).toBe('false'));
   });
 

@@ -1,7 +1,7 @@
-// The profile (the round avatar at the foot of the rail) opens a small menu to its right: the name, Contacts, Réglages,
+// The profile (the round avatar at the foot of the rail) opens a small menu to its right: the name, Réglages,
 // Se déconnecter, then the theme switch. About and What's new live in Réglages > Système.
 
-import { IconContacts, IconSettings } from '@plimail/ui';
+import { IconSettings } from '@plimail/ui';
 import { useNavigate } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import {
@@ -111,15 +111,11 @@ export function ProfileMenu({
           className={p.menu}
           onAction={(key) => {
             if (key === 'logout') void signOut();
-            else if (key === 'settings' || key === 'contacts') go(`/${key}`);
+            else if (key === 'settings') go('/settings');
           }}
         >
           <MenuSection aria-label={name ? undefined : ps.menu.label}>
             {name ? <Header className={w.name}>{name}</Header> : null}
-            <MenuItem id="contacts" className={p.item}>
-              <IconContacts />
-              {ps.menu.contacts}
-            </MenuItem>
             <MenuItem id="settings" className={p.item}>
               <IconSettings />
               {ps.menu.settings}

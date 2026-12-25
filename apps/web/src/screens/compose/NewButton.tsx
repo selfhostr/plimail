@@ -1,5 +1,5 @@
 // "Écrire" in the left column: the button opens the floating window, the icon beside it the window of its own.
-import { Button, IconCompose } from '@plimail/ui';
+import { Button, IconPlus } from '@plimail/ui';
 import { Button as AriaButton } from 'react-aria-components';
 import { t } from '../../strings.ts';
 import { IconPopOut } from './icons.tsx';
@@ -18,7 +18,7 @@ export function NewButton({ className }: { className?: string }) {
     <div className={[n.split, className].filter(Boolean).join(' ')}>
       <Button
         variant="primary"
-        icon={<IconCompose />}
+        icon={<IconPlus />}
         className={n.main}
         onPress={() => openCompose({ mode: 'new' })}
       >

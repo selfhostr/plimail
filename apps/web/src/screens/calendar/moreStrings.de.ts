@@ -40,6 +40,7 @@ export const tc: Shape<typeof fc> = {
           ? 'Vielleicht'
           : 'Noch keine Antwort',
   print: 'Drucken',
+  otherEndDay: 'Anderer Endtag',
   originalTime: (when: string, zone: string) => `Ursprüngliche Zeit: ${when} (${zone})`,
   shortcuts: 'Tastenkürzel: t heute, j nächster, k vorheriger, w Woche, m Monat, l Liste',
   guestsUntold: 'Gäste aus einer importierten Datei werden nicht benachrichtigt.',
@@ -175,7 +176,7 @@ export const tc: Shape<typeof fc> = {
 };
 
 export const tr: Shape<typeof fr> = {
-  none: 'Keine',
+  none: 'Keine Erinnerung',
   custom: 'Benutzerdefiniert…',
   absolute: 'Zu einem bestimmten Datum…',
   add: 'Erinnerung hinzufügen',
@@ -211,7 +212,7 @@ export const tr: Shape<typeof fr> = {
 };
 
 export const trc: Shape<typeof ftrc> = {
-  never: 'Nie',
+  never: 'Wird nicht wiederholt',
   presets: {
     DAILY: 'Jeden Tag',
     WEEKLY: 'Jede Woche',

@@ -1,6 +1,6 @@
 // The top of the left column on the Discussions screen: « Nouveau message » (a menu: message, team, voice room), the search, the text teams with their
 // unread counters, the voice rooms, then the people: the bots, and those the user has a conversation with.
-import { Button, cx, IconCompose, IconSearch, NavItem } from '@plimail/ui';
+import { Button, cx, IconPlus, IconSearch, NavItem } from '@plimail/ui';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { lazy, type ReactNode, Suspense, useState } from 'react';
 import { Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
@@ -147,7 +147,7 @@ export function ChatNav() {
   return (
     <>
       <MenuTrigger>
-        <Button variant="primary" icon={<IconCompose />} className={n.primary} data-create>
+        <Button variant="primary" icon={<IconPlus />} className={n.primary} data-create>
           {tc.newMessage}
         </Button>
         <Popover placement="bottom start" offset={6} className={m.popover} aria-label={tb.menu.create}>

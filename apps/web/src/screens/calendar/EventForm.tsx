@@ -1,17 +1,28 @@
-import { useId, useState } from 'react';
+import { type ReactNode, useId, useState } from 'react';
 import { Button as AriaButton, Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import type { Calendar } from '../../app/api.ts';
 import { t } from '../../strings.ts';
 import { EventColorChoice } from './ColorChoice.tsx';
 import { calendarColor, eventColorsOf } from './color.ts';
-import { type Draft, draftProblem, ruleStartOf, withStart } from './draft.ts';
+import { type Draft, draftProblem, ruleStartOf, withEndTime, withStart } from './draft.ts';
 import s from './EventForm.module.css';
+import {
+  BellIcon,
+  CalendarIcon,
+  GuestsIcon,
+  PlaceIcon,
+  RepeatIcon,
+  TextIcon,
+  WhenIcon,
+} from './formIcons.tsx';
 import { Guests } from './Guests.tsx';
-import { trc } from './moreStrings.ts';
+import { tc, trc } from './moreStrings.ts';
+import { DatePick, TimeInput } from './Pickers.tsx';
 import { RecurrenceEditor } from './RecurrenceEditor.tsx';
 import { ReminderEditor } from './ReminderEditor.tsx';
 import { problemOf } from './recurrence.ts';
 import { useRecurrenceSupport } from './recurrenceQueries.ts';
+import { Select } from './Select.tsx';
 
 type Props = {
   draft: Draft;
@@ -25,6 +36,18 @@ type Props = {
   onCancel: () => void;
   onDelete?: () => void;
 };
+
+/** One field of the form: its icon, then what it holds. */
+function Row({ icon, children }: { icon: ReactNode; children: ReactNode }) {
+  return (
+    <div className={s.row}>
+      <span className={s.icon} aria-hidden="true">
+        {icon}
+      </span>
+      <div className={s.control}>{children}</div>
+    </div>
+  );
+}
 
 /** The form of an event, in a dialog: the same for a new event and for an existing one. */
 export function EventForm({
@@ -55,6 +78,8 @@ export function EventForm({
       ? problemOf(draft.recurrence, ruleStart, rules)
       : null;
   const set = (patch: Partial<Draft>) => onChange({ ...draft, ...patch });
+  // The last day is written only when it says something: a whole day, or another day than the first.
+  const endShown = draft.allDay || draft.endDay !== draft.startDay;
   const calendar = calendars.find((c) => c.id === draft.calendarId);
   const colors = eventColorsOf(calendar, calendars);
   // Another calendar may not offer the colour chosen: the event then goes back to its calendar's.
@@ -98,7 +123,7 @@ export function EventForm({
               if (!draftProblem(draft, zone, rules) && !badGuest && draft.calendarId) onSubmit();
             }}
           >
-            <Heading slot="title" className={s.heading}>
+            <Heading slot="title" className="sr-only">
               {editing ? f.editTitle : f.newTitle}
             </Heading>
 
@@ -115,115 +140,59 @@ export function EventForm({
               onChange={(e) => set({ summary: e.currentTarget.value })}
             />
 
-            <div className={s.row}>
-              <span className={s.label}>{f.start}</span>
-              <div className={s.fields}>
-                <input
-                  type="date"
-                  aria-label={f.startDate}
-                  className={s.input}
+            <Row icon={<WhenIcon />}>
+              <div className={s.when}>
+                <DatePick
+                  label={f.startDate}
                   value={draft.startDay}
-                  onChange={(e) => onChange(withStart(draft, { startDay: e.currentTarget.value }))}
+                  onChange={(startDay) => onChange(withStart(draft, { startDay }))}
+                  other={
+                    endShown
+                      ? undefined
+                      : {
+                          action: tc.otherEndDay,
+                          label: f.endDate,
+                          value: draft.endDay,
+                          onChange: (endDay) => set({ endDay }),
+                        }
+                  }
                 />
                 {!draft.allDay && (
-                  <input
-                    type="time"
-                    aria-label={f.startTime}
-                    className={s.input}
+                  <TimeInput
+                    label={f.startTime}
                     value={draft.startTime}
-                    onChange={(e) => onChange(withStart(draft, { startTime: e.currentTarget.value }))}
+                    onChange={(startTime) => onChange(withStart(draft, { startTime }))}
                   />
                 )}
-              </div>
-            </div>
-            <div className={s.row}>
-              <span className={s.label}>{f.end}</span>
-              <div className={s.fields}>
-                <input
-                  type="date"
-                  aria-label={f.endDate}
-                  className={s.input}
-                  value={draft.endDay}
-                  onChange={(e) => set({ endDay: e.currentTarget.value })}
-                />
+                {(!draft.allDay || endShown) && (
+                  <span className={s.dash} aria-hidden="true">
+                    –
+                  </span>
+                )}
+                {endShown && (
+                  <DatePick label={f.endDate} value={draft.endDay} onChange={(endDay) => set({ endDay })} />
+                )}
                 {!draft.allDay && (
-                  <input
-                    type="time"
-                    aria-label={f.endTime}
-                    className={s.input}
+                  <TimeInput
+                    label={f.endTime}
                     value={draft.endTime}
-                    onChange={(e) => set({ endTime: e.currentTarget.value })}
+                    onChange={(endTime) => onChange(withEndTime(draft, endTime))}
                   />
                 )}
-                <label className={s.check}>
+                <label className={s.switch}>
+                  {f.allDay}
                   <input
                     type="checkbox"
+                    role="switch"
+                    aria-checked={draft.allDay}
                     checked={draft.allDay}
                     onChange={(e) => set({ allDay: e.currentTarget.checked })}
                   />
-                  {f.allDay}
                 </label>
               </div>
-            </div>
+            </Row>
 
-            <div className={s.row}>
-              <label className={s.label} htmlFor={`${id}-where`}>
-                {f.location}
-              </label>
-              <input
-                id={`${id}-where`}
-                className={s.input}
-                value={draft.location}
-                onChange={(e) => set({ location: e.currentTarget.value })}
-              />
-            </div>
-
-            <div className={s.row}>
-              <label className={s.label} htmlFor={`${id}-cal`}>
-                {f.calendar}
-              </label>
-              <select
-                id={`${id}-cal`}
-                className={s.input}
-                value={draft.calendarId}
-                onChange={(e) => setCalendar(e.currentTarget.value)}
-              >
-                {choices.length === 0 && <option value="">{f.noCalendar}</option>}
-                {choices.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.displayName ?? c.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {calendar && (
-              <div className={s.row}>
-                <span className={s.label} aria-hidden="true">
-                  {f.color}
-                </span>
-                <EventColorChoice
-                  legend={f.color}
-                  calendarLabel={f.calendarColor}
-                  calendarColor={calendarColor(calendar)}
-                  colors={colors}
-                  value={draft.color}
-                  onChange={(color) => set({ color })}
-                />
-              </div>
-            )}
-
-            <div className={s.row} data-top>
-              <span className={s.label}>{f.reminder}</span>
-              <ReminderEditor
-                value={draft.reminders}
-                onChange={(reminders) => set({ reminders })}
-                zone={zone}
-              />
-            </div>
-
-            <div className={s.row} data-top>
-              <span className={s.label}>{f.repeat}</span>
+            <Row icon={<RepeatIcon />}>
               {ruleStart && (
                 <RecurrenceEditor
                   value={draft.recurrence}
@@ -239,10 +208,30 @@ export function EventForm({
                   {f.customRule}
                 </span>
               )}
-            </div>
+            </Row>
 
-            <div className={s.row} data-top>
-              <span className={s.label}>{f.guests}</span>
+            <Row icon={<BellIcon />}>
+              <ReminderEditor
+                value={draft.reminders}
+                onChange={(reminders) => set({ reminders })}
+                zone={zone}
+              />
+            </Row>
+
+            <Row icon={<PlaceIcon />}>
+              <label className="sr-only" htmlFor={`${id}-where`}>
+                {f.location}
+              </label>
+              <input
+                id={`${id}-where`}
+                className={s.input}
+                placeholder={f.locationPlaceholder}
+                value={draft.location}
+                onChange={(e) => set({ location: e.currentTarget.value })}
+              />
+            </Row>
+
+            <Row icon={<GuestsIcon />}>
               {draft.organizerIsMe ? (
                 <Guests
                   value={draft.attendees}
@@ -252,20 +241,53 @@ export function EventForm({
               ) : (
                 <span className={s.note}>{draft.attendees.map((g) => g.name ?? g.email).join(', ')}</span>
               )}
-            </div>
+            </Row>
 
-            <div className={s.row} data-top>
-              <label className={s.label} htmlFor={`${id}-desc`}>
+            <Row icon={<TextIcon />}>
+              <label className="sr-only" htmlFor={`${id}-desc`}>
                 {f.description}
               </label>
               <textarea
                 id={`${id}-desc`}
                 className={s.textarea}
+                placeholder={f.descriptionPlaceholder}
                 rows={3}
                 value={draft.description}
                 onChange={(e) => set({ description: e.currentTarget.value })}
               />
-            </div>
+            </Row>
+
+            <Row icon={<CalendarIcon />}>
+              <div className={s.where}>
+                <label className="sr-only" htmlFor={`${id}-cal`}>
+                  {f.calendar}
+                </label>
+                <Select
+                  block
+                  id={`${id}-cal`}
+                  swatch={calendar ? calendarColor(calendar) : undefined}
+                  value={draft.calendarId}
+                  onChange={(e) => setCalendar(e.currentTarget.value)}
+                >
+                  {choices.length === 0 && <option value="">{f.noCalendar}</option>}
+                  {choices.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.displayName ?? c.name}
+                    </option>
+                  ))}
+                </Select>
+                {calendar && (
+                  <EventColorChoice
+                    legend={f.color}
+                    calendarLabel={f.calendarColor}
+                    calendarColor={calendarColor(calendar)}
+                    colors={colors}
+                    value={draft.color}
+                    onChange={(color) => set({ color })}
+                  />
+                )}
+              </div>
+            </Row>
 
             {message && (
               <p role="alert" className={s.error}>

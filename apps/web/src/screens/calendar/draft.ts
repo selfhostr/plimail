@@ -387,3 +387,20 @@ export function withStart(d: Draft, patch: { startDay?: string; startTime?: stri
     endTime: timeText(moved.getUTCHours() * 60 + moved.getUTCMinutes()),
   };
 }
+
+/**
+ * A new end time. Within a day, or overnight for less than 24 hours, an end before the start is the next day's,
+ * and one at or after it comes back to the day of the start; a longer event keeps its last day.
+ */
+export function withEndTime(d: Draft, endTime: string): Draft {
+  const next = { ...d, endTime };
+  const day = parseIsoDay(d.startDay);
+  const start = parseTime(d.startTime);
+  const end = parseTime(endTime);
+  if (!day || start === null || end === null) return next;
+  const tomorrow = isoDay(addDays(day, 1));
+  const was = parseTime(d.endTime);
+  const overnight = d.endDay === tomorrow && was !== null && was < start;
+  if (d.endDay !== d.startDay && !overnight) return next;
+  return { ...next, endDay: end < start ? tomorrow : d.startDay };
+}

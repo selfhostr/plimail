@@ -3,7 +3,6 @@
 import { route } from '@plimail/client';
 import {
   IconCalendar,
-  IconCompose,
   IconContacts,
   IconFolder,
   IconInbox,
@@ -72,7 +71,7 @@ function useDebounced<T>(value: T, ms: number): T {
 }
 
 const groupIcon: Record<string, ReactNode> = {
-  compose: <IconCompose />,
+  compose: <IconPlus />,
   newEvent: <IconPlus />,
   'go:unified': <IconInbox />,
   'go:mail': <IconMail />,

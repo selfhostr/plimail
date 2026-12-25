@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { tr } from './moreStrings.ts';
+import { DatePick, TimeInput } from './Pickers.tsx';
 import s from './ReminderEditor.module.css';
 import {
   MAX_MINUTES,
@@ -13,6 +14,7 @@ import {
   type Unit,
   unitOf,
 } from './reminders.ts';
+import { Select } from './Select.tsx';
 import { instantAt, isoDay, parseIsoDay, wall } from './zone.ts';
 
 type Kind = 'none' | 'custom' | 'absolute' | `m:${number}`;
@@ -72,8 +74,8 @@ export function ReminderEditor({
         return (
           <div key={rowKey} className={s.row}>
             <div className={s.line}>
-              <select
-                className={s.select}
+              <Select
+                block
                 aria-label={tr.rowLabel(i)}
                 value={kind}
                 onChange={(e) => pick(i, e.currentTarget.value as Kind)}
@@ -86,7 +88,7 @@ export function ReminderEditor({
                 ))}
                 <option value="custom">{tr.custom}</option>
                 <option value="absolute">{tr.absolute}</option>
-              </select>
+              </Select>
               {value.length > 0 && (
                 <AriaButton
                   className={s.remove}
@@ -127,8 +129,7 @@ export function ReminderEditor({
                       replace(i, relative(Math.min(n * UNIT_MINUTES[unit], MAX_MINUTES)));
                     }}
                   />
-                  <select
-                    className={s.select}
+                  <Select
                     aria-label={tr.unit(i)}
                     value={unit}
                     onChange={(e) => {
@@ -143,7 +144,7 @@ export function ReminderEditor({
                         {tr.units[u]}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </>
               )}
 
@@ -197,20 +198,8 @@ function AbsoluteFields({
   };
   return (
     <>
-      <input
-        className={s.date}
-        type="date"
-        aria-label={tr.date(index)}
-        value={isoDay(w.day)}
-        onChange={(e) => set(e.currentTarget.value, time)}
-      />
-      <input
-        className={s.time}
-        type="time"
-        aria-label={tr.time(index)}
-        value={time}
-        onChange={(e) => set(isoDay(w.day), e.currentTarget.value)}
-      />
+      <DatePick label={tr.date(index)} value={isoDay(w.day)} onChange={(day) => set(day, time)} />
+      <TimeInput keep label={tr.time(index)} value={time} onChange={(hhmm) => set(isoDay(w.day), hhmm)} />
     </>
   );
 }

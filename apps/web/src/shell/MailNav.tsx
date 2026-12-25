@@ -5,10 +5,10 @@ import {
   EmptyState,
   IconArchive,
   IconChevronDown,
-  IconCompose,
   IconDrafts,
   IconFolder,
   IconInbox,
+  IconPlus,
   IconSent,
   IconSpam,
   IconTrash,
@@ -177,7 +177,7 @@ export function MailNav({ compact = false }: { compact?: boolean }) {
       {compact ? (
         <Button
           variant="primary"
-          icon={<IconCompose />}
+          icon={<IconPlus />}
           className={s.primary}
           onPress={() => openCompose({ mode: 'new' })}
         >

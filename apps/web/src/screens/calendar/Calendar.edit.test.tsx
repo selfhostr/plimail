@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as fx from '../../mocks/fixtures.ts';
 import { server } from '../../mocks/server.ts';
 import { emitCommand } from '../../palette/bus.ts';
+import { dayOf } from '../../test/pickDay.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 
 beforeEach(() => {
@@ -116,7 +117,7 @@ describe('agenda, creating an event', () => {
       { keys: '[/MouseLeft]' },
     ]);
     const form = await screen.findByRole('dialog', { name: 'Nouvel événement' });
-    expect((within(form).getByLabelText('Date de début') as HTMLInputElement).value).toBe('2026-12-02');
+    expect(dayOf(form, 'Date de début')).toBe('2026-12-02');
     expect((within(form).getByLabelText('Heure de début') as HTMLInputElement).value).toBe('17:00');
     expect((within(form).getByLabelText('Heure de fin') as HTMLInputElement).value).toBe('18:00');
     await user.type(within(form).getByLabelText('Titre'), 'Café');
@@ -166,7 +167,7 @@ describe('agenda, creating an event', () => {
     await user.click(screen.getByRole('button', { name: 'Nouvel événement' }));
     const form = await screen.findByRole('dialog', { name: 'Nouvel événement' });
     // Today, 14:20: the next full hour.
-    expect((within(form).getByLabelText('Date de début') as HTMLInputElement).value).toBe('2026-12-01');
+    expect(dayOf(form, 'Date de début')).toBe('2026-12-01');
     expect((within(form).getByLabelText('Heure de début') as HTMLInputElement).value).toBe('15:00');
     expect(router.state.location.search).toEqual({ week: '2026-11-30' });
     await user.click(within(form).getByRole('button', { name: 'Annuler' }));
@@ -175,7 +176,7 @@ describe('agenda, creating an event', () => {
     await user.click(screen.getByRole('button', { name: 'Mois' }));
     await user.click(await screen.findByRole('button', { name: 'Nouvel événement, jeudi 10 décembre 2026' }));
     const month = await screen.findByRole('dialog', { name: 'Nouvel événement' });
-    expect((within(month).getByLabelText('Date de début') as HTMLInputElement).value).toBe('2026-12-10');
+    expect(dayOf(month, 'Date de début')).toBe('2026-12-10');
     expect((within(month).getByLabelText('Heure de début') as HTMLInputElement).value).toBe('09:00');
   });
 
@@ -187,7 +188,7 @@ describe('agenda, creating an event', () => {
     const start = within(form).getByLabelText('Heure de début') as HTMLInputElement;
     fireEvent.change(start, { target: { value: '16:30' } });
     expect((within(form).getByLabelText('Heure de fin') as HTMLInputElement).value).toBe('17:30');
-    await user.click(within(form).getByRole('checkbox', { name: 'Journée entière' }));
+    await user.click(within(form).getByRole('switch', { name: 'Toute la journée' }));
     expect(within(form).queryByLabelText('Heure de début')).toBeNull();
   });
 
@@ -197,8 +198,11 @@ describe('agenda, creating an event', () => {
     await renderApp(week);
     await user.click(screen.getByRole('button', { name: 'Nouvel événement' }));
     const form = await screen.findByRole('dialog', { name: 'Nouvel événement' });
-    const end = within(form).getByLabelText('Heure de fin') as HTMLInputElement;
-    fireEvent.change(end, { target: { value: '14:00' } });
+    // An end time alone would be the next day's: the last day is set before the first.
+    fireEvent.click(within(form).getByRole('button', { name: /^Date de début : / }));
+    fireEvent.click(screen.getByRole('button', { name: 'Autre jour de fin' }));
+    const month = screen.getByRole('dialog', { name: 'Date de fin' });
+    fireEvent.click(month.querySelector('[data-day="2026-11-30"]') as HTMLElement);
     await user.click(within(form).getByRole('button', { name: 'Créer' }));
     expect((await within(form).findByRole('alert')).textContent).toBe('La fin doit venir après le début.');
     expect(sent).toHaveLength(0);

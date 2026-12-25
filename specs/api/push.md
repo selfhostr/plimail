@@ -102,7 +102,7 @@ The decrypted JSON an app gets for new mail, at most 2897 bytes (1760 with the p
   one instance (`X-Push-Limit` of its answers, 600 when it does not say) and the instance keeps to it, for all its
   users together (`packages/push/src/relayBudget.ts`). Someone who takes far more than the others is refused first,
   then the silent pushes. When the minute is spent, or on a 429, a real message waits once, 30 s at most, and tries
-  again; a silent one is dropped. What is dropped leaves one warning a minute and user. 404 or 410 (the relay, or FCM/APNs through
+  again, unless the mail or the chat message was read or deleted meanwhile; a silent one is dropped. What is dropped leaves one warning a minute and user. 404 or 410 (the relay, or FCM/APNs through
   it, says the device is gone) deletes the install. Other failures are logged with the install id.
   `lastPushAt` is set on each delivered push.
 

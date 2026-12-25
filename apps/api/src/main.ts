@@ -428,6 +428,7 @@ const chatPush = createChatPusher({
   isDoNotDisturb: chatReads.isDoNotDisturb,
   rules: chatReads.rules,
   badge: chatReads.badge,
+  isUnread: chatReads.isUnread,
 });
 // Search by meaning (specs/search-semantic.md): on unless PLIMAIL_SEMANTIC=0; without the model files it stays
 // off by itself (full-text search only).

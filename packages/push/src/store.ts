@@ -280,6 +280,21 @@ export class PushStore {
     return row?.snippet || null;
   }
 
+  /** Whether one of these messages is still there and unread: false, and a late push has nothing left to announce. */
+  async anyUnread(ids: string[]): Promise<boolean> {
+    const uuids = ids.filter((id) => /^[0-9a-f-]{36}$/i.test(id));
+    if (uuids.length < ids.length) return true;
+    const row = await this.db
+      .selectFrom('messages')
+      .select('id')
+      .where('id', 'in', uuids)
+      .where('is_read', '=', false)
+      .where('is_deleted', '=', false)
+      .limit(1)
+      .executeTakeFirst();
+    return !!row;
+  }
+
   /** Unread INBOX mail over the user's enabled accounts: the home screen badge. */
   async unreadCount(userId: string): Promise<number> {
     return (await this.unreadCounts([userId])).get(userId) ?? 0;

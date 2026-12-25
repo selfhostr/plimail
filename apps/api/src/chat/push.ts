@@ -85,9 +85,20 @@ export type ChatPushDeps = {
    * included). Read once per user and push; a failure or a missing function leaves `badgeCount` out.
    */
   badge?: (userId: string) => Promise<number>;
+  /**
+   * Whether the message is still to be read by the user (not read, not deleted, still a member). Asked when a push had
+   * to wait. Absent, or a failure: it is.
+   */
+  isUnread?: (
+    userId: string,
+    message: Pick<ChatPushMessage, 'conversationId' | 'messageId' | 'seq'>,
+  ) => Promise<boolean>;
   now?: () => number;
   env?: NodeJS.ProcessEnv;
 };
+
+/** A push that took this long waited for a limit or for the relay. */
+const LATE_MS = 1_000;
 
 export type ChatPushOutcome =
   | 'sent'
@@ -266,9 +277,15 @@ export function createChatPusher(deps: ChatPushDeps): ChatPusher {
       shown.delete(key); // reinsert last, so the cap evicts the oldest
       shown.set(key, { messageId: message.messageId, seq: message.seq });
       if (shown.size > COALESCE_CAP) shown.delete(shown.keys().next().value as string);
+      // One install may have waited: a read in the meantime found nothing shown yet, so its push goes out now.
+      if (now() - at >= LATE_MS && !(await stillUnread(message, userId)))
+        await readQuietly(userId, message.conversationId, message.seq);
     }
     return { outcome: apps + web > 0 ? 'sent' : (seen ?? 'none'), apps, web };
   }
+
+  const stillUnread = async (message: ChatPushMessage, userId: string): Promise<boolean> =>
+    (await deps.isUnread?.(userId, message).catch(() => true)) ?? true;
 
   async function mayReach(userId: string): Promise<boolean> {
     const known = await deps.reachable?.(userId).catch(() => true);
@@ -293,6 +310,7 @@ export function createChatPusher(deps: ChatPushDeps): ChatPusher {
     return fanOutToDevices(deps.fanout, userId, (d) => chatPushBody(message, userId, d, badge), {
       feature: CHAT_PUSH_FEATURE,
       send: { ttl: CHAT_PUSH_TTL_SECONDS, urgency: 'high' },
+      wanted: () => stillUnread(message, userId),
     });
   }
 

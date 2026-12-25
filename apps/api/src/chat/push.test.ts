@@ -325,6 +325,47 @@ describe('chat push', () => {
     expect((await off.notify(msg(), [BOB])).size).toBe(0);
   });
 
+  it('a push held back by a limit is given up once the message is read, and taken off the phone that had it', async () => {
+    let clock = 0;
+    let unread = true;
+    const sent: string[] = [];
+    const pusher = createChatPusher({
+      fanout: {
+        devices: {
+          any: async () => true,
+          targets: async () => [
+            { ...device('d1'), platform: 'ios' },
+            { ...device('d2'), platform: 'ios' },
+          ],
+          removeIds: async () => {},
+          touch: async () => {},
+        },
+        send: async (target, body) => {
+          const { type } = JSON.parse(String(body)) as { type: string };
+          sent.push(`${(target as PushDeviceTarget).id} ${type}`);
+          if ((target as PushDeviceTarget).id === 'd2' && type === 'chat_message')
+            throw Object.assign(new Error('limited'), { statusCode: 429 });
+        },
+        log: { warn: () => {}, error: () => {} },
+        retry: {
+          sleep: async () => {
+            clock += 30_000;
+            unread = false;
+          },
+        },
+      },
+      log: { info: () => {}, warn: () => {}, error: () => {} },
+      attention: () => null,
+      rules: async () => ({ quietHours: null }),
+      isUnread: async () => unread,
+      now: () => clock,
+      env: {},
+    });
+    expect((await pusher.notify(msg(), [BOB])).get(BOB)).toBe('sent');
+    expect(sent.slice(0, 2)).toEqual(['d1 chat_message', 'd2 chat_message']);
+    expect(sent.slice(2).sort()).toEqual(['d1 chat_read', 'd2 chat_read']);
+  });
+
   describe('to browsers (Web Push)', () => {
     it('goes to every browser of the member, in the shape of the mail push, without messageId', async () => {
       const s = setup({

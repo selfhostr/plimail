@@ -22,8 +22,8 @@
 .head {
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 10px var(--space-6) 14px;
+  gap: var(--space-6);
+  padding: var(--space-4) var(--space-6) var(--space-6);
 }
 
 .photo {

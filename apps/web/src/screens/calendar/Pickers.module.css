@@ -3,7 +3,7 @@
 .pill {
   box-sizing: border-box;
   height: var(--size-primary-button);
-  padding: 0 14px;
+  padding: 0 var(--space-6);
   border: 1px solid transparent;
   border-radius: var(--radius-block);
   background: var(--c-line);
@@ -199,7 +199,7 @@
 }
 
 .choice[data-swatch] select {
-  padding-left: 34px;
+  padding-left: var(--space-16);
 }
 
 .swatch {

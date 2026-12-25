@@ -38,6 +38,11 @@ const GLYPHS: Record<string, string[]> = {
   // The period of the agenda and the title of the event open in its list, to the validated mockup.
   'screens/calendar/DateJump.module.css': ['3px'],
   'screens/calendar/ListView.module.css': ['calc(var(--fs-xl) + 4px)'],
+  // The title of the event being written, a step above the largest text and following Taille du texte.
+  'screens/calendar/EventForm.module.css': ['4px'],
+  // The initials in the photo of the profile (96 px) and of its menu (44 px).
+  'screens/chat/ProfileDialog.module.css': ['40px'],
+  'screens/chat/ProfileMenuPanel.module.css': ['18px'],
   'screens/compose/Compose.module.css': ['9px'],
   // Collapsed sidebar: the label of a button is hidden by a zero size.
   'shell/Shell.module.css': ['0'],

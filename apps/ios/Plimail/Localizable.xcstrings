@@ -346,25 +346,25 @@
         }
       }
     },
-    "%lld chiffres saisis sur %@" : {
+    "%lld chiffres saisis sur %lld" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld digits entered out of %@"
+            "value" : "%lld of %lld digits entered"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld Ziffern von %@ eingegeben"
+            "value" : "%lld von %lld Ziffern eingegeben"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld cifre inserite su %@"
+            "value" : "%lld cifre inserite su %lld"
           }
         }
       }
@@ -12458,19 +12458,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The QR code appears in Plimail on a computer:\\nSettings › Security › Devices."
+            "value" : "The QR code appears in Plimail on a computer:\nSettings › Security › Devices."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Der QR-Code erscheint in Plimail am Computer:\\nEinstellungen › Sicherheit › Geräte."
+            "value" : "Der QR-Code erscheint in Plimail am Computer:\nEinstellungen › Sicherheit › Geräte."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Il codice QR compare in Plimail sul computer:\\nImpostazioni › Sicurezza › Dispositivi."
+            "value" : "Il codice QR compare in Plimail sul computer:\nImpostazioni › Sicurezza › Dispositivi."
           }
         }
       }

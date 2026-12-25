@@ -141,9 +141,9 @@ function isSuspect(lit, rel) {
   if (lit.ctx && lit.ctx.within) return false;
   const s = textOf(lit);
   const bare = s.replace(/%[0-9$.]*[@lduf]+/g, ' ');
-  const french = /[àâçéèêëîïôûùüÿœ]/i.test(bare) || (/\s/.test(bare) && /[A-Za-zÀ-ÿ]{3}/.test(bare) && !EN_WORDS.test(bare)) || /^[A-ZÉ][a-zé']{3,}…?$/.test(s);
+  const french = /[àâçéèêëîïôûùüÿœ]/i.test(bare) || (/\s/.test(bare) && /[A-Za-zÀ-ÿ]{3}/.test(bare) && !EN_WORDS.test(bare)) || /^[A-ZÉ][a-zé'-]{3,}…?$/.test(s);
   if (!french) return false;
-  if (/^[\x00-\x7f]*$/.test(s) && !/\s/.test(s) && !/^[A-Z][a-z]+$/.test(s)) return false;
+  if (/^[\x00-\x7f]*$/.test(s) && !/\s/.test(s) && !/^[A-Z][a-z-]+$/.test(s)) return false;
   if (/<\w|\{|\}|https?:|\w\/\w|^\s*$|\.swift|--|%@\s*=|==|\\\\/.test(s) && !/« |’/.test(s)) return false;
   if (ignore.files.some((f) => rel.includes(f))) return false;
   if (lit.callee && ignore.callees.includes(lit.callee)) return false;
@@ -204,6 +204,7 @@ export function checkCatalog(name, catalog, expected) {
       }
       for (const { variant, value } of vals) {
         const tag = `${where}: ${lang}${variant ? '/' + variant : ''} of ${JSON.stringify(k)}`;
+        if (/\\[nt]/.test(value) && !/\\[nt]/.test(k)) problems.push(`${tag} shows a backslash: a line break is one in the JSON`);
         if (!value.trim()) problems.push(`${tag} is empty`);
         if (/—/.test(value)) problems.push(`${tag} has an em dash`);
         if (/\(s\)/.test(value)) problems.push(`${tag} has a "(s)" plural`);

@@ -213,7 +213,7 @@ public enum ReminderSchedule {
     public static let days = 14
 
     /// The words of a reminder whose event is not named.
-    public static let hiddenTitle = "Rendez-vous"
+    public static let hiddenTitle = String(localized: "Rendez-vous", bundle: .module)
 
     /// The notifications to schedule at `now`: due later, the nearest first, at most `limit`.
     public static func plan(

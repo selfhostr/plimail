@@ -97,7 +97,7 @@ struct LockView: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
-            length.map { String(localized: "\(pin.count) chiffres saisis sur \($0)") }
+            length.map { limit in String(localized: "\(pin.count) chiffres saisis sur \(limit)") }
                 ?? String(localized: "\(pin.count) chiffres saisis"))
     }
 

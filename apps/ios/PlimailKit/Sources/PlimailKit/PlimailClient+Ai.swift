@@ -291,7 +291,7 @@ extension PlimailClient {
                         let name = event
                         event = "message"
                         guard let json = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any]
-                        else { throw AiFailure(code: nil, message: "Réponse illisible.") }
+                        else { throw AiFailure(code: nil, message: nil) }
                         switch name {
                         case "delta":
                             if let piece = json["text"] as? String { continuation.yield(.delta(piece)) }

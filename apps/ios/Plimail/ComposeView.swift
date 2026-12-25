@@ -938,15 +938,25 @@ struct ComposeView: View {
         // « Dans 1 heure », once more after a lost answer, is the same time.
         let date = sendKey.sameChoice(date, for: message)
         if !again, asksFirst(message, at: date) { return }
+        // As in `send`: the composer can be closed before the answer.
+        let opened = store.compose?.id
+        let reopen = MailStore.ComposeRequest(draft: currentDraft, files: files, reopened: true)
         let offline = store.isOffline
+        let value = sendKey.key(for: message, at: date)
+        let sent = sendKey
         do {
             try await store.client.schedule(
-                message, at: date, timeZone: TimeZone.current.identifier, clientKey: sendKey.key(for: message, at: date),
-                offline: offline)
+                message, at: date, timeZone: TimeZone.current.identifier, clientKey: value, offline: offline)
             dismiss()
             store.mailChanged()
             store.show(String(localized: "Envoi programmé \(SendLaterLabel.text(for: date, format: store.preferences.timeFormat))"))
         } catch let refusal as SendFailure {
+            guard store.compose?.id == opened else {
+                if refusal.isCertain { return store.show(refusal.scheduleText, isError: true) }
+                var key = sent
+                key.failed(refusal)
+                return store.doubt(reopen, key: key)
+            }
             sendKey.failed(refusal)
             // An earlier version is there already: said as such, not as a failure to try again.
             if refusal.isAnotherMessage, asksFirst(message, at: date) { return }

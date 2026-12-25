@@ -146,6 +146,19 @@ import Testing
         #expect(key.key(for: message("a")) != first)
     }
 
+    /// Opened again after a send nobody knows the end of: the server settles the same message by its key; after `check_sent` it
+    /// refuses that key, so it asks.
+    @Test func aMessageOpenedAgainInDoubtDoesNotGoTwiceInSilence() {
+        var key = SendKey()
+        let first = key.key(for: message("a"))
+        var reopened = key
+        #expect(reopened.question(before: message("a")) == nil)
+        #expect(reopened.key(for: message("a")) == first, "the server gives the first answer again")
+        #expect(key.question(before: message("b")) == .sendToo(wasLater: false))
+        key.failed(.doubt)
+        #expect(key.question(before: message("a")) == .sendAgain)
+    }
+
     @Test func theKeyGoesWithTheSend() async throws {
         let transport = FixtureTransport()
         let client = PlimailClient(

@@ -28,5 +28,6 @@ import Testing
         #expect(read(["status": "failed", "error": "x", "code": "check_sent"]).outcome == .unknown)
         #expect(read(["status": "lost"]).outcome == .failed(nil))
         #expect(read(["status": "unknown"]).outcome == .unknown)
+        #expect(read(["status": "failed", "error": "x", "code": "check_sent"]).checkSent && !read(["status": "unknown"]).checkSent)
     }
 }

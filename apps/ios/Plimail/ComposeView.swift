@@ -26,7 +26,7 @@ struct ComposeView: View {
     let reopened: Bool
     @State private var fromId: String?
     /// The signature was removed from this message (the web's "Retirer la signature").
-    @State private var signatureOff = false
+    @State private var signatureOff: Bool
     @State private var to: [String]
     @State private var cc: [String]
     @State private var bcc: [String]
@@ -47,12 +47,12 @@ struct ComposeView: View {
     @State private var quoteResolved: Bool
     @State private var resolvingQuote = false
     @State private var templates: [MailTemplate] = []
-    @State private var highPriority = false
-    @State private var readReceipt = false
+    @State private var highPriority: Bool
+    @State private var readReceipt: Bool
     @State private var sending = false
     @State private var choosingTime = false
     /// The same for the send and for « Envoyer plus tard »: what is known of the last message handed to the server.
-    @State private var sendKey = SendKey()
+    @State private var sendKey: SendKey
     /// Asked when another version may have left already; `againAt` for « Envoyer plus tard ».
     @State private var confirmingAgain = false
     @State private var question: SendQuestion?
@@ -77,11 +77,15 @@ struct ComposeView: View {
 
     init(
         draft: Draft, files: [OutgoingMessage.File] = [], missed: MissedFiles = MissedFiles(), reopened: Bool = false,
-        failure: String? = nil
+        failure: String? = nil, sendKey: SendKey = SendKey()
     ) {
         self.draft = draft
         self.reopened = reopened
         _missed = State(initialValue: missed)
+        _sendKey = State(initialValue: sendKey)
+        _signatureOff = State(initialValue: draft.signatureOff)
+        _highPriority = State(initialValue: draft.priority == .high)
+        _readReceipt = State(initialValue: draft.readReceipt)
         _startingFiles = State(initialValue: draft.forwarded.filter { $0.contentId == nil })
         _failure = State(initialValue: failure ?? (draft.losesPictures ? Self.losesPictures : nil))
         _to = State(initialValue: draft.to)
@@ -706,6 +710,9 @@ struct ComposeView: View {
         next.forwarded = forwarded
         next.quotedBodyHtml = quoteHtml
         next.quoteResolved = quoteResolved
+        next.priority = highPriority ? .high : .normal
+        next.readReceipt = readReceipt
+        next.signatureOff = signatureOff
         return next
     }
 
@@ -866,8 +873,13 @@ struct ComposeView: View {
         // The server holds it a little longer than the toast shows "Annuler", so that a late tap still stops it.
         message.undoSeconds = Int(MailStore.undoSeconds) + 2
         if !again, asksFirst(message, at: nil) { return }
+        // The composer can be closed while the files are still on their way.
+        let opened = store.compose?.id
+        let reopen = MailStore.ComposeRequest(draft: currentDraft, files: files, reopened: true)
+        let value = sendKey.key(for: message)
+        let sent = sendKey
         do {
-            let outcome = try await store.client.send(message, key: sendKey.key(for: message))
+            let outcome = try await store.client.send(message, key: value)
             dismiss()
             store.mailChanged()
             switch outcome {
@@ -878,15 +890,20 @@ struct ComposeView: View {
                     String(localized: "Envoyé, mais refusé pour : \(rejected.joined(separator: ", "))"), isError: true)
             case .held(let pendingId, _):
                 // The closure outlives this view: it holds the store, not the environment.
-                let reopen = MailStore.ComposeRequest(draft: currentDraft, files: files, reopened: true)
                 store.show(
                     String(localized: "Message envoyé"),
                     undo: {
                         Task { await Self.cancel(pendingId, store: store, reopen: reopen) }
                     })
-                Task { await store.watchSend(pendingId, held: .seconds(message.undoSeconds ?? 0), reopen: reopen) }
+                Task { await store.watchSend(pendingId, held: .seconds(message.undoSeconds ?? 0), reopen: reopen, key: sent) }
             }
         } catch let refusal as SendFailure {
+            guard store.compose?.id == opened else {
+                if refusal.isCertain { return store.show(refusal.text, isError: true) }
+                var key = sent
+                key.failed(refusal)
+                return store.doubt(reopen, key: key)
+            }
             sendKey.failed(refusal)
             if !refusal.isAnotherMessage || !asksFirst(message, at: nil) { failure = refusal.text }
         } catch {

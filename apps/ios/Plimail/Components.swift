@@ -355,6 +355,45 @@ struct ToastView: View {
     }
 }
 
+/// Under the status bar while a mail may have left or not (`MailStore.doubtful`): the way back to the whole message.
+struct DoubtBar: View {
+    @Environment(MailStore.self) private var store
+
+    var body: some View {
+        if let message = store.doubtful.first {
+            HStack(spacing: 4) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(message.draft.subject.isEmpty ? String(localized: "(sans objet)") : message.draft.subject)
+                        .plimailFont(14, weight: .semibold).foregroundStyle(Color.ink).lineLimit(1)
+                    Text(HeldSend.unknown.text)
+                        .plimailFont(13).foregroundStyle(Color.ink2).lineLimit(3)
+                }
+                Spacer(minLength: 0)
+                Button(HeldSend.reopen.text) { store.reopenDoubtful(message) }
+                    .plimailFont(14, weight: .semibold)
+                    .foregroundStyle(Color.ink)
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("doubtBarReopen")
+                Button {
+                    store.forgetDoubtful(message)
+                } label: {
+                    Image(systemName: "xmark").plimailFont(15).foregroundStyle(Color.ink2)
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .accessibilityLabel("Fermer")
+                .accessibilityIdentifier("doubtBarClose")
+            }
+            .buttonStyle(.plain)
+            .padding(.leading, 16)
+            .padding(.trailing, 4)
+            .padding(.vertical, 4)
+            .background(Color.warning.opacity(0.18))
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("doubtBar")
+        }
+    }
+}
+
 /// A placeholder in the middle of an empty or failed list: a symbol, the text, and "Réessayer" after a failure.
 struct EmptyState: View {
     let text: String

@@ -19,6 +19,8 @@ final class MailStore {
         var reopened = false
         /// Why it is open again: said at the top of the composer.
         var failure: String?
+        /// What is known of its last send, when it may have left: sent again, it asks or keeps its key.
+        var sendKey: SendKey?
     }
 
     struct Toast: Identifiable {
@@ -52,6 +54,9 @@ final class MailStore {
     /// show them would show the defaults.
     private(set) var preferencesLoaded = false
     var compose: ComposeRequest?
+    /// The messages that may have left, or not, whose composer is closed: kept here whole until they are opened again or
+    /// dismissed (DoubtBar).
+    private(set) var doubtful: [ComposeRequest] = []
 
     func setDisplayName(_ name: String?) { user.displayName = name }
 
@@ -396,8 +401,9 @@ final class MailStore {
 
     /// Follows a held send once its time of « Annuler » is over, while the app runs: says when the mail server takes its time,
     /// and brings the message back if it did not leave.
-    /// `held`: the time of « Annuler », counted from now on this phone: the server's clock may say another hour.
-    func watchSend(_ pendingId: String, held: Duration, reopen: ComposeRequest) async {
+    /// `held`: the time of « Annuler », counted from now on this phone: the server's clock may say another hour. `key`: the
+    /// send's.
+    func watchSend(_ pendingId: String, held: Duration, reopen: ComposeRequest, key: SendKey) async {
         var said = 0
         let until = ContinuousClock.now + held
         try? await Task.sleep(until: until + .seconds(1), clock: .continuous)
@@ -420,7 +426,9 @@ final class MailStore {
                     compose = again
                     return
                 case .unknown?:
-                    return show(HeldSend.unknown.text, isError: true)
+                    var key = key
+                    if status.checkSent { key.failed(.doubt) }
+                    return doubt(reopen, key: key)
                 case nil:
                     if status.awaitingServer, let notice = HeldSend.notice(after: elapsed, said: said) {
                         said = notice.said
@@ -429,9 +437,29 @@ final class MailStore {
                 }
             }
             // After the question, not before: an app that comes back after an hour still learns the outcome.
-            guard elapsed < HeldSend.watch else { return show(HeldSend.unknown.text, isError: true) }
+            guard elapsed < HeldSend.watch else { return doubt(reopen, key: key) }
             try? await Task.sleep(for: .seconds(HeldSend.pause(after: elapsed)))
         }
+    }
+
+    /// Nobody knows whether it left: said, and kept to be opened again. Never opened by itself: sent once more, it could
+    /// arrive twice.
+    func doubt(_ message: ComposeRequest, key: SendKey) {
+        var again = message
+        again.sendKey = key
+        again.failure = HeldSend.unknown.text
+        doubtful.append(again)
+        show(HeldSend.unknown.text, isError: true)
+    }
+
+    func reopenDoubtful(_ message: ComposeRequest) {
+        guard compose == nil else { return }
+        forgetDoubtful(message)
+        compose = message
+    }
+
+    func forgetDoubtful(_ message: ComposeRequest) {
+        doubtful.removeAll { $0.id == message.id }
     }
 
     func undoToast() {

@@ -17,6 +17,9 @@ public struct HeldSendStatus: Sendable, Equatable {
     public var outcome: Outcome?
     /// The mail server has the whole message and has not answered yet; a server before it never says so.
     public var awaitingServer: Bool
+    /// `check_sent`: the server refuses the key of the send from now on. Otherwise the same message under the same key gets the
+    /// answer of the first time.
+    public var checkSent = false
 
     public init(outcome: Outcome?, awaitingServer: Bool = false) {
         self.outcome = outcome
@@ -33,6 +36,7 @@ public struct HeldSendStatus: Sendable, Equatable {
         default: outcome = nil
         }
         awaitingServer = json["awaitingServer"] as? Bool == true
+        checkSent = json["code"] as? String == SendFailure.checkSent
     }
 }
 
@@ -65,6 +69,8 @@ public enum HeldSend {
         fr: "Le message est peut-être parti : vérifiez Envoyés.", en: "The message may have been sent: check Sent.",
         de: "Die Nachricht wurde möglicherweise gesendet: Ordner Gesendet prüfen.",
         it: "Il messaggio potrebbe essere stato inviato: controlla Posta inviata.")
+    /// Opens such a message again.
+    public static let reopen = Translated(fr: "Rouvrir", en: "Reopen", de: "Erneut öffnen", it: "Riapri")
 }
 
 extension PlimailClient {

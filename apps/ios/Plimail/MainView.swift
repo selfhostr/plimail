@@ -45,6 +45,8 @@ struct MainView: View {
                 CallBar()
                 // What was shared from another app and is on its way, or could not go.
                 ShareBar()
+                // A mail that may have left, to open again.
+                DoubtBar()
             }
         }
         // Over the tabs, at the bottom of the screen whatever the keyboard does (it would lift the bar, then drop it).
@@ -146,7 +148,9 @@ struct MainView: View {
             CallScreen().environment(store)
         }
         .sheet(item: $store.compose) { request in
-            ComposeView(draft: request.draft, files: request.files, missed: request.missed, reopened: request.reopened, failure: request.failure)
+            ComposeView(
+                draft: request.draft, files: request.files, missed: request.missed, reopened: request.reopened, failure: request.failure,
+                sendKey: request.sendKey ?? SendKey())
                 .environment(store)
                 .environment(\.timeFormat, store.preferences.timeFormat)
         }

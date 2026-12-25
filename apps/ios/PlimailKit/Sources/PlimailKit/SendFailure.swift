@@ -40,6 +40,9 @@ public struct SendFailure: Error, Sendable, Equatable {
     /// Nothing went under this key, whatever an earlier try did (specs/api/mail-send.md, « What a failure says »).
     public var isNotSent: Bool { code == Self.notSent }
 
+    /// What a held send ended in when nobody knows whether it left, and its key is spent.
+    public static let doubt = SendFailure(code: checkSent, isCertain: false)
+
     public var mayHaveLeft: Bool { code == Self.checkSent }
 
     /// The server knows the key with another content: the first message may have left, this one did not. Asked about, not a failure.

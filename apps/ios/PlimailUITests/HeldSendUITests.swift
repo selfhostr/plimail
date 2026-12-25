@@ -46,7 +46,8 @@ final class HeldSendUITests: XCTestCase {
         XCTAssertTrue((app.descendants(matching: .any)["bodyField"].firstMatch.value as? String ?? "").contains("Avec plaisir"))
     }
 
-    /// The mail server took it and never answered: it may have left, so it is not offered to be sent again.
+    /// The mail server took it and never answered: it may have left, so it does not come back by itself. Opened again, it is
+    /// whole, and does not go a second time without a question.
     @MainActor
     func testAMessageThatMayHaveLeftDoesNotComeBack() throws {
         XCTAssertTrue(MockServerControl.setHeldSend("uncertain"))
@@ -54,6 +55,12 @@ final class HeldSendUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["toastText"].waitForLabel("Le message est peut-être parti : vérifiez Envoyés.", timeout: 40))
         sleep(3)
         XCTAssertFalse(app.textFields["subjectField"].exists, "no composer")
+        app.buttons["doubtBarReopen"].tap()
+        XCTAssertTrue(app.textFields["subjectField"].waitForExistence(timeout: 20))
+        XCTAssertTrue((app.descendants(matching: .any)["bodyField"].firstMatch.value as? String ?? "").contains("Avec plaisir"))
+        app.buttons["sendButton"].tap()
+        XCTAssertTrue(app.buttons["sendAgain"].waitForExistence(timeout: 10), "it asks")
+        XCTAssertEqual(MockServerControl.composed("sent").count, 1)
     }
 
     @MainActor

@@ -415,6 +415,11 @@ public struct Draft: Sendable, Hashable {
     public var forwarded: [ForwardedPart] = []
     /// The saved copy has pictures in its text, which this app, writing plain text, would drop.
     public var losesPictures = false
+    /// The options of a message that comes back from a send: no saved draft holds them.
+    public var priority = OutgoingMessage.Priority.normal
+    public var readReceipt = false
+    /// The signature was removed from it.
+    public var signatureOff = false
 
     public init(
         to: [String] = [], cc: [String] = [], bcc: [String] = [], subject: String = "", body: String = "",

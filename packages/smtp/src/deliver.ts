@@ -43,6 +43,8 @@ export type Delivery = {
   draft?: DraftPointer | null;
   /** The original this message answers or forwards: marked once the message is accepted. */
   handled?: HandledOriginal;
+  /** The uploads its files came from: freed once it is sent, never before. */
+  uploads?: readonly string[];
 };
 
 export type DeliverDeps = {

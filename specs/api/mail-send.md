@@ -1125,13 +1125,25 @@ body is the file itself; `Content-Type` is the file's type (anything that is not
 `/`, `\` or control character. The type is never trusted for serving: the file is only ever attached to a
 message, never served back.
 
-The file is kept in Postgres, owner only, for 24 hours after it was last used by a draft, a send or a scheduled
-send; the next upload sweeps what expired. A user keeps at most 100 MB at once.
+The file is kept in Postgres, owner only, at most 24 hours after it was last used by a draft, a send or a scheduled
+send. A user keeps at most 100 MB at once, the files given to the assistant included ([ai.md](ai.md#files)). A file is
+deleted before that:
+
+- when the message that names it has left (a scheduled one marked as sent included). Not while it is held, undone,
+  scheduled, refused or perhaps sent (`check_sent`, `uncertain`): the user may open it again. The answer under the
+  idempotency key is stored first: a retry that names files gone with its message gets that answer (the same for the
+  `clientKey` of a scheduled send), not `Attachment not found`;
+- when the composer deletes it (`mailSend.deleteAttachment`): a file taken off, and all of them when the user turns
+  encryption on.
+
+A draft that is saved over, deleted or scheduled frees nothing: a composer open on another device, or a send that is
+undone, may still name its files.
 
 **201**: `{ "id": uuid, "filename", "contentType", "size": number, "expiresAt": iso, "inline"?: true }`. `inline` is
 there for a PNG, JPEG, GIF or WebP picture: a draft may name it in `inlineUploads`.
 **Errors**: `400 Invalid attachment filename`; `413 { error: "Attachment too large", maxBytes: 26214400 }`, or
-`code: "attachment_storage_full"` when the user already keeps 100 MB; `415` for an empty body; `429
+`code: "attachment_storage_full"` when the user already keeps 100 MB (`error` says what fills them and when room comes
+back); `415` for an empty body; `429
 { code: "rate_limited" }` (60 a minute, `Retry-After`).
 
 ## mailSend.deleteAttachment

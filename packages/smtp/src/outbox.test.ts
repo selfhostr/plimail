@@ -206,6 +206,26 @@ describe('a held send after its process stopped (keys shared, held jobs not)', (
     expect(keys.get('u', 'k')).toBeNull();
   });
 
+  it('says check_sent to a retry without its files, when the answer was never stored and the process stopped', async () => {
+    const keys = new IdempotencyCache(Date.now);
+    const store = keys.store.bind(keys);
+    vi.spyOn(keys, 'store').mockImplementation((u, k, v) => {
+      if (!('pending' in v)) throw new Error('db down');
+      store(u, k, v);
+    });
+    const { outbox, prepare, send } = setup(undefined, { idempotency: keys });
+    await outbox.send('u', held, 'k', prepare);
+    // held, not started: nothing is settled for another process
+    expect(await setup(undefined, { idempotency: keys }).outbox.replay('u', 'k')).toBeNull();
+    await vi.advanceTimersByTimeAsync(10_000 + 1_000);
+    expect(send).toHaveBeenCalledOnce();
+    const restarted = setup(undefined, { idempotency: keys });
+    const answer = { status: 409, body: { error: expect.any(String), code: 'check_sent' } };
+    expect(await restarted.outbox.replay('u', 'k')).toEqual(answer);
+    expect(await restarted.outbox.send('u', held, 'k', restarted.prepare)).toEqual(answer);
+    expect(await restarted.outbox.replay('u', 'other')).toBeNull();
+  });
+
   it('does not start SMTP when the started mark cannot be stored: fails the send and frees the key', async () => {
     const keys = new IdempotencyCache(Date.now);
     const store = keys.store.bind(keys);

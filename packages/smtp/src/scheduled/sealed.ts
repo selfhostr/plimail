@@ -65,6 +65,8 @@ export type ScheduledPayload = {
   compose?: Record<string, unknown>;
   /** The original this message answers or forwards: marked once the message actually left. */
   handled?: { messageId: string; kind: 'reply' | 'replyAll' | 'forward' };
+  /** The uploads its files were copied from: freed once it is sent. */
+  uploads?: string[];
   /** V1.1 (PGP): a payload with `pgp: true` is not sendable here. */
   pgp?: boolean;
 };

@@ -100,7 +100,14 @@ import { attachmentsOf, BODY_FETCH_TIMEOUT_MS, bodyRow, withTimeout } from '../m
 import { MailOps } from '../mail/engine.ts';
 import { refOf } from '../mail/store.ts';
 import type { Api } from '../route.ts';
-import { deleteUpload, storeUpload, UPLOADS_PER_MINUTE, uploadName, uploadType } from '../send/uploads.ts';
+import {
+  deleteUpload,
+  storeUpload,
+  UPLOADS_FULL,
+  UPLOADS_PER_MINUTE,
+  uploadName,
+  uploadType,
+} from '../send/uploads.ts';
 
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -1072,7 +1079,7 @@ export function registerAiRoutes(api: Api): void {
       const stored = await storeUpload(deps.db, userId, { filename: name, contentType, data }, new Date());
       if (stored === 'full') {
         return c.json(
-          { error: 'Too many files kept', code: 'attachment_storage_full', maxBytes: AI_FILE_MAX_BYTES },
+          { error: UPLOADS_FULL, code: 'attachment_storage_full', maxBytes: AI_FILE_MAX_BYTES },
           413,
         );
       }

@@ -626,9 +626,19 @@ export class ScheduledSender {
     });
     if (ok) {
       this.leases.delete(row.claim_token as string);
+      await this.freeUploads(row);
       this.d.changed(row.user_id, row.id, 'sent');
     }
     return ok;
+  }
+
+  private async freeUploads(row: Row): Promise<void> {
+    try {
+      const uploads = open<ScheduledPayload>(row.payload_enc, this.d.key, aad.payload(row))?.uploads;
+      if (uploads?.length) await this.d.bookkeeping.freeUploads?.(row.user_id, uploads);
+    } catch (err) {
+      this.log.warn({ err, id: row.id }, 'uploads of a sent message not freed');
+    }
   }
 
   /** Sends whose process stopped refreshing their claim: each taken over with a new token first. */

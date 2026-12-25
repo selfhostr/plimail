@@ -39,6 +39,7 @@ import {
   resolveIdentity,
   type SendServices,
 } from './sending.ts';
+import { freeUploads } from './uploads.ts';
 
 type Row = Selectable<DB['scheduled_messages']>;
 
@@ -232,6 +233,8 @@ async function buildSpec(
   ctx: ScheduledContext,
   userId: string,
   body: Record<string, unknown>,
+  /** The uploads its files came from, kept until it is sent. */
+  uploads: readonly string[],
   keepId?: string,
 ) {
   const input = validateSendInput(body);
@@ -265,6 +268,7 @@ async function buildSpec(
     ...(input.readReceipt ? { readReceipt: true } : {}),
     ...(input.composeFont ? { composeFont: input.composeFont } : {}),
     ...(input.handled ? { handled: input.handled } : {}),
+    ...(uploads.length ? { uploads: [...uploads] } : {}),
     ...(compose && typeof compose === 'object' && !Array.isArray(compose)
       ? { compose: compose as Record<string, unknown> }
       : {}),
@@ -383,6 +387,16 @@ async function lostHold(db: Database, userId: string, id: string): Promise<Answe
   });
 }
 
+/** Frees the uploads a message that has left was scheduled from. Never throws. */
+async function freeUploadsOf(ctx: ScheduledContext, row: Row): Promise<void> {
+  try {
+    const payload = open<ScheduledPayload>(row.payload_enc, ctx.svc.key, aad.payload(rowKey(row)));
+    await freeUploads(ctx.db, row.user_id, payload?.uploads ?? []);
+  } catch (err) {
+    ctx.log.warn({ err, id: row.id }, 'scheduled: uploads not freed');
+  }
+}
+
 type Sets = UpdateObject<DB, 'scheduled_messages'>;
 
 /** One scoped change: SET `sets` WHERE id, user and status in `from` (plus `where`), returning the row. */
@@ -407,29 +421,44 @@ async function scoped(
 
 // ── Routes ──────────────────────────────────────────────────────────────────
 
-export async function createScheduled(ctx: ScheduledContext, userId: string, body: Record<string, unknown>) {
+const answerExisting = (r: { id: string; send_at: Date | string; status: string }) =>
+  ok({ id: r.id, sendAt: iso(r.send_at), status: r.status });
+
+/** The answer of the message this `clientKey` already scheduled, or null. */
+export async function alreadyCreated(
+  ctx: ScheduledContext,
+  userId: string,
+  clientKey: unknown,
+): Promise<Answer | null> {
+  if (typeof clientKey !== 'string' || !UUID_RE.test(clientKey)) return null;
+  const r = await ctx.db
+    .selectFrom('scheduled_messages')
+    .select(['id', 'send_at', 'status'])
+    .where('user_id', '=', userId)
+    .where('client_key', '=', clientKey)
+    .executeTakeFirst();
+  return r ? answerExisting(r) : null;
+}
+
+export async function createScheduled(
+  ctx: ScheduledContext,
+  userId: string,
+  body: Record<string, unknown>,
+  uploads: readonly string[] = [],
+) {
   const { db } = ctx;
   if (typeof body.clientKey !== 'string' || !UUID_RE.test(body.clientKey)) {
     return fail(400, 'clientKey must be a UUID');
   }
   const clientKey = body.clientKey;
-  const existing = () =>
-    db
-      .selectFrom('scheduled_messages')
-      .select(['id', 'send_at', 'status'])
-      .where('user_id', '=', userId)
-      .where('client_key', '=', clientKey)
-      .executeTakeFirst();
-  const answerExisting = (r: { id: string; send_at: Date | string; status: string }) =>
-    ok({ id: r.id, sendAt: iso(r.send_at), status: r.status });
-  const first = await existing();
-  if (first) return answerExisting(first);
+  const first = await alreadyCreated(ctx, userId, clientKey);
+  if (first) return first;
 
   let spec: Spec;
   let sendAt: Date;
   try {
     sendAt = checkSendAt(body.sendAt, ctx.svc.now());
-    spec = await buildSpec(ctx, userId, body);
+    spec = await buildSpec(ctx, userId, body, uploads);
   } catch (err) {
     return sendErrorAnswer(err);
   }
@@ -470,8 +499,7 @@ export async function createScheduled(ctx: ScheduledContext, userId: string, bod
   }
   if ('again' in stored) return answerExisting(stored.again);
   if (!stored.created) {
-    const r = await existing();
-    return r ? answerExisting(r) : NOT_FOUND();
+    return (await alreadyCreated(ctx, userId, clientKey)) ?? NOT_FOUND();
   }
   // Only now the scheduled row is the copy: the draft it was written in goes.
   const draft = body.draft;
@@ -746,6 +774,7 @@ export async function updateScheduled(
   userId: string,
   id: string,
   body: Record<string, unknown>,
+  uploads: readonly string[] = [],
 ): Promise<Answer> {
   const { db } = ctx;
   const editToken = typeof body.editToken === 'string' ? body.editToken : '';
@@ -774,7 +803,8 @@ export async function updateScheduled(
   try {
     if (!sendNow) sendAt = checkSendAt(body.sendAt, ctx.svc.now());
     const before = open<ScheduledPayload>(current.payload_enc, ctx.svc.key, aad.payload(rowKey(current)));
-    spec = await buildSpec(ctx, userId, body, before?.messageId);
+    const all = [...new Set([...(before?.uploads ?? []), ...uploads])];
+    spec = await buildSpec(ctx, userId, body, all, before?.messageId);
   } catch (err) {
     return sendErrorAnswer(err);
   }
@@ -1103,7 +1133,7 @@ export async function sendScheduledAnyway(
 export async function markScheduledSent(ctx: ScheduledContext, userId: string, id: string): Promise<Answer> {
   const done = await ctx.db
     .transaction()
-    .execute(async (tx): Promise<{ state: string } | { done: true } | null> => {
+    .execute(async (tx): Promise<{ state: string } | { sent: Row } | null> => {
       const row = await owned(tx, userId, id, true);
       if (!row) return null;
       if (row.status !== 'uncertain') return { state: row.status };
@@ -1122,10 +1152,11 @@ export async function markScheduledSent(ctx: ScheduledContext, userId: string, i
         .where('id', '=', row.id)
         .execute();
       await tx.deleteFrom('scheduled_message_attachments').where('scheduled_id', '=', row.id).execute();
-      return { done: true };
+      return { sent: row };
     });
   if (!done) return NOT_FOUND();
   if ('state' in done) return stateFail(done.state);
+  await freeUploadsOf(ctx, done.sent);
   changed(ctx, userId, id, 'sent');
   return ok({ status: 'sent' });
 }

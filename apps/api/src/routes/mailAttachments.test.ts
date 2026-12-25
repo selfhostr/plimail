@@ -199,7 +199,7 @@ describe('mailSend.deleteAttachment', () => {
 });
 
 describe('uploadedAttachments', () => {
-  it('goes out with the message, next to the files sent in the body, and the file stays for the next use', async () => {
+  it('goes out with the message, next to the files sent in the body', async () => {
     const a = await json(await upload('report.pdf', 'PDFDATA', 'application/pdf'));
     const res = await post('/api/mail/send', {
       accountId,
@@ -213,9 +213,6 @@ describe('uploadedAttachments', () => {
     const sent = sentFiles()[1] as { content: Buffer; contentType: string };
     expect(Buffer.from(sent.content).toString()).toBe('PDFDATA');
     expect(sent.contentType).toBe('application/pdf');
-    expect(
-      (await t.pool.query('SELECT 1 FROM mail_attachment_uploads WHERE id = $1', [a.id])).rows,
-    ).toHaveLength(1);
   });
 
   it('is 404 for a file that is not the user’s, expired or unknown, and nothing is sent', async () => {

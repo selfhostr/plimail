@@ -61,6 +61,7 @@ import { PgIdempotencyKeys } from './pgIdempotency.ts';
 import { renderPgpMime } from './pgpMime.ts';
 import { sealOf } from './seal.ts';
 import type { AccountRow, MessageRow, SendStore } from './store.ts';
+import { freeUploads } from './uploads.ts';
 
 export const MAILER = 'Plimail';
 
@@ -637,11 +638,13 @@ export function sendBookkeeping(
   mailbox: SendMailbox,
   push: Push,
   log: Logger,
+  db: Database | null = null,
 ): SendBookkeeping {
   return {
     sentFolder: (accountId) => store.sentFolder(accountId),
     writeSentRow: (accountId, folder, uid, meta) => store.writeSentRow(accountId, folder, uid, meta),
     deleteSentDraft: (userId, draft) => deleteSentDraft(store, mailbox, push, log, userId, draft),
+    ...(db ? { freeUploads: (userId, ids) => freeUploads(db, userId, ids) } : {}),
     learnRecipients: (userId, addresses, at) => store.learnRecipients(userId, addresses, at),
     recordSeal: (userId, built) => store.recordSeal(userId, sealOf(built)),
     markHandled: (userId, handled) => markHandled(store, mailbox, push, log, userId, handled),
@@ -755,7 +758,7 @@ export function createSendServices(o: CreateSendServicesOptions): SendServices {
   const now = o.now ?? Date.now;
   const deliver: DeliverDeps = {
     mailbox: o.mailbox,
-    bookkeeping: sendBookkeeping(o.store, o.mailbox, o.push, o.log),
+    bookkeeping: sendBookkeeping(o.store, o.mailbox, o.push, o.log, o.db ?? null),
     log: o.log,
     ...(o.later ? { later: o.later } : {}),
   };

@@ -8,6 +8,7 @@ import {
   holdMs,
   IdempotencyCache,
   type IdempotencyKeys,
+  type IdempotencyValue,
   isMaybeSentMark,
   MAYBE_SENT_MARK,
   type StoredHeldAnswer,
@@ -116,6 +117,34 @@ export class Outbox {
     }
   }
 
+  private replayHeld(answer: HeldAnswer): SendAnswer {
+    return { status: 200, body: { ...answer, remainingMs: this.remaining(answer.sendAt) } };
+  }
+
+  /** The answer a key already settles; null when it holds none, or a held send that never started here. */
+  private known(userId: string, cached: IdempotencyValue | null): SendAnswer | null {
+    if (!cached) return null;
+    if (cached === 'inflight') return { status: 409, body: { error: ALREADY_SENDING } };
+    // An earlier attempt may have delivered it: never again without the user, who checks Sent.
+    if (isMaybeSentMark(cached)) return { status: 409, body: { error: MAYBE_SENT, code: CHECK_SENT } };
+    if (!('pending' in cached)) return { status: 200, body: cached };
+    const { started, ...answer } = cached as StoredHeldAnswer;
+    // The job is here (pending, sending, or just finished): replay it.
+    if (this.held.status(userId, answer.pendingId).status !== 'unknown') return this.replayHeld(answer);
+    // Not here: another process holds it, or held it and stopped. Once it started delivering, it may
+    // have gone out: never send again, the client checks Sent.
+    return started ? { status: 409, body: { error: MAYBE_SENT, code: CHECK_SENT } } : null;
+  }
+
+  /**
+   * What a retry gets when its files are no longer there: a sent message frees its uploads, after its answer is kept.
+   * Null when the key settles nothing.
+   */
+  async replay(userId: string, idempotencyHeader: unknown): Promise<SendAnswer | null> {
+    const key = IdempotencyCache.key(idempotencyHeader);
+    return key ? this.known(userId, await this.idempotency.get(userId, key)) : null;
+  }
+
   /** `keep` is called when the job is held: what it returns is then called at the end of the job. */
   private async sendOrHold(
     userId: string,
@@ -131,21 +160,11 @@ export class Outbox {
 
     if (key) {
       const cached = await this.idempotency.get(userId, key);
-      if (cached === 'inflight') return { status: 409, body: { error: ALREADY_SENDING } };
-      // An earlier attempt may have delivered it: never again without the user, who checks Sent.
-      if (isMaybeSentMark(cached)) return { status: 409, body: { error: MAYBE_SENT, code: CHECK_SENT } };
-      if (cached && !('pending' in cached)) return { status: 200, body: cached };
-      if (cached && 'pending' in cached) {
-        const { started, ...answer } = cached as StoredHeldAnswer;
-        const replay = {
-          status: 200,
-          body: { ...answer, remainingMs: this.remaining(answer.sendAt) },
-        } as const;
-        // The job is here (pending, sending, or just finished): replay it.
-        if (this.held.status(userId, answer.pendingId).status !== 'unknown') return replay;
-        // Not here: another process holds it, or held it and stopped. Once it started delivering, it may
-        // have gone out: never send again, the client checks Sent.
-        if (started) return { status: 409, body: { error: MAYBE_SENT, code: CHECK_SENT } };
+      const known = this.known(userId, cached);
+      if (known) return known;
+      if (cached && typeof cached === 'object' && 'pending' in cached) {
+        const answer = cached;
+        const replay = this.replayHeld(answer);
         // Never started and well past its time: its process stopped before delivering (a crash). The key is
         // freed and this sends anew. Before that, a live replica may still start it: replay.
         if (this.now() <= Date.parse(answer.sendAt) + HELD_LOST_AFTER_MS) return replay;
@@ -199,6 +218,13 @@ export class Outbox {
         this.log.error({ err }, 'idempotency key store failed: a retry of this send may send it again');
       }
     };
+    // After `remember`: a retry whose files are gone finds the answer to replay.
+    const freeUploads = async () => {
+      if (!job.uploads?.length) return;
+      await this.deps.bookkeeping
+        .freeUploads?.(userId, job.uploads)
+        .catch((err) => this.log.warn({ err }, 'uploads of a sent message not freed'));
+    };
     // A failed delivery frees the key for a retry, unless the message may have gone out: then the key
     // keeps the "may have been sent" mark, and a retry gets 409 check_sent instead of sending it twice.
     const settleFailure = async (err: unknown): Promise<boolean> => {
@@ -241,6 +267,7 @@ export class Outbox {
               onAwaitingAnswer: awaiting,
             });
             await remember(result);
+            await freeUploads();
             return result;
           } catch (err) {
             if (await settleFailure(err)) throw new MaybeSentError(err);
@@ -274,6 +301,7 @@ export class Outbox {
     try {
       const result = await deliverAndRecord(job, this.deps);
       await remember(result);
+      await freeUploads();
       return { status: 200, body: result };
     } catch (err) {
       if (await settleFailure(err)) return { status: 500, body: { error: MAYBE_SENT, code: CHECK_SENT } };

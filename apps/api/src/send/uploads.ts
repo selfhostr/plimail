@@ -1,6 +1,8 @@
 // Attachments uploaded once (`mailSend.uploadAttachment`) and named by id in drafts and sends. Kept in Postgres,
-// owner only, until 24 hours after the last time a draft or send used them: an autosave then carries an id,
-// not the file again.
+// owner only: an autosave then carries an id, not the file again. They go when the message that carries them is sent,
+// when the composer deletes them, and at the latest 24 hours after the last time a draft or send used them. Never with a
+// draft that is replaced or deleted: another composer, or a send that is undone, may still name them. The assistant keeps its files here too (ai/files.ts), under ids no
+// message names; chat files and signature images have their own tables.
 
 import type { Database, Logger } from '@plimail/core';
 import { MAX_ATTACHMENT_BYTES } from '@plimail/smtp';
@@ -23,6 +25,9 @@ export const UPLOAD_TTL_MS = 24 * 3_600_000;
 export const MAX_LIVE_BYTES = 4 * MAX_ATTACHMENT_BYTES;
 export const MAX_UPLOAD_BYTES = MAX_ATTACHMENT_BYTES;
 export const UPLOADS_PER_MINUTE = 60;
+/** The 413 of a user at MAX_LIVE_BYTES. */
+export const UPLOADS_FULL =
+  'Your files waiting to be sent, with those given to the assistant, take up 100 MB. Room comes back when their message is sent, when you remove a file, and at the latest 24 hours after a file was last used.';
 
 // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it refuses
 const BAD_NAME = /[/\\\x00-\x1f\x7f]/;
@@ -185,6 +190,28 @@ export async function deleteUploads(db: Database, userId: string, ids: readonly 
 }
 
 /**
+ * Deletes the uploads of a message that has left. One that a save or a send is reading at
+ * this moment is left alone: it is still in use, and expires by itself.
+ */
+export async function freeUploads(db: Database, userId: string, ids: readonly string[]): Promise<void> {
+  const known = ids.filter((id) => UUID.test(id));
+  if (!known.length) return;
+  const t = tables(db);
+  await t
+    .deleteFrom('mail_attachment_uploads')
+    .where('id', 'in', (eb) =>
+      eb
+        .selectFrom('mail_attachment_uploads')
+        .select('id')
+        .where('id', 'in', known)
+        .where('user_id', '=', userId)
+        .forUpdate()
+        .skipLocked(),
+    )
+    .execute();
+}
+
+/**
  * One live file of the user, kept for another 24 hours; its bytes only when asked. Undefined when it is not theirs
  * or has expired.
  */
@@ -227,7 +254,7 @@ export class UploadsError extends Error {
  * Turns `body.uploadedAttachments` into entries of `body.attachments`, as the composer's own base64 files, so
  * the send, the scheduled send and the draft check and attach them the way they do every other file. A file
  * that is not the user's, or expired, is `Attachment not found`; the sizes count in the 25 MB before any file
- * is read. Using a file keeps it for another 24 hours. Returns how many were added. `reserve` hears the bytes of
+ * is read. Using a file keeps it for another 24 hours. Returns the ids it named. `reserve` hears the bytes of
  * the files about to be read, and refuses them by throwing.
  */
 export async function expandUploads(
@@ -237,17 +264,17 @@ export async function expandUploads(
   shape: 'content' | 'contentBase64',
   now: Date,
   reserve?: (bytes: number) => void,
-): Promise<number> {
+): Promise<string[]> {
   const asked = body.uploadedAttachments;
-  if (asked === undefined) return 0;
+  if (asked === undefined) return [];
   delete body.uploadedAttachments;
   if (!Array.isArray(asked)) throw new UploadsError(400, 'uploadedAttachments must be an array');
   if (asked.length > 100) throw new UploadsError(400, 'Too many attachments (max 100)');
   if (asked.some((id) => typeof id !== 'string' || !UUID.test(id))) {
     throw new UploadsError(404, 'Attachment not found');
   }
-  const ids = [...new Set(asked as string[])];
-  if (!ids.length) return 0;
+  const ids = [...new Set((asked as string[]).map((id) => id.toLowerCase()))];
+  if (!ids.length) return [];
   const t = tables(db);
   const sizes = await t
     .selectFrom('mail_attachment_uploads')
@@ -290,7 +317,7 @@ export async function expandUploads(
       : { filename: r.filename, contentBase64: data, contentType: r.content_type };
   });
   body.attachments = [...(Array.isArray(body.attachments) ? body.attachments : []), ...added];
-  return added.length;
+  return ids;
 }
 
 const INLINE_REF = /src="upload:([0-9a-f-]{36})"/g;

@@ -59,6 +59,8 @@ export interface SendBookkeeping {
    * throws for a refusal; emits `drafts_changed` when it deleted something.
    */
   deleteSentDraft(userId: string, draft: DraftPointer): Promise<void>;
+  /** Deletes the uploads (`mailSend.uploadAttachment`) of a message that has left. */
+  freeUploads?(userId: string, ids: readonly string[]): Promise<void>;
   /** Upserts each address into the user's `Personal` address book (send_count, last_sent). */
   learnRecipients(userId: string, addresses: string[], at: Date): Promise<void>;
   /**

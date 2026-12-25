@@ -7,6 +7,7 @@ import {
   deleteUpload,
   MAX_UPLOAD_BYTES,
   storeUpload,
+  UPLOADS_FULL,
   UPLOADS_PER_MINUTE,
   uploadName,
   uploadType,
@@ -44,7 +45,7 @@ export function registerMailAttachmentRoutes(api: Api): void {
       if (stored === 'full') {
         return c.json(
           {
-            error: 'Too many files waiting to be sent',
+            error: UPLOADS_FULL,
             code: 'attachment_storage_full',
             maxBytes: MAX_UPLOAD_BYTES,
           },

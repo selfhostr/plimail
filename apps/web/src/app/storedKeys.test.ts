@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
-  adoptOldReminders,
+  adoptOld,
   clearHow,
   forgetKeys,
   forgetOthers,
@@ -70,7 +70,7 @@ describe('what stays in localStorage', () => {
     localStorage.setItem('plimail.compose.b.1', draft(1));
     forgetOthers('b', true);
     expect(left()).toEqual([...DEVICE, 'plimail-offline-user', 'plimail.compose.b.1'].sort());
-    // The same user again: their own choices are not lost, the lists of before are.
+    // The same user again: their own choices are not lost.
     localStorage.clear();
     fill();
     forgetOthers('a', false);
@@ -92,9 +92,9 @@ describe('what stays in localStorage', () => {
     const old = JSON.stringify({ closed: { k: '2026-12-24T10:00:00.000Z' }, snoozed: {} });
     localStorage.setItem('plimail-offline-user', 'a');
     localStorage.setItem('plimail.reminders.v1', old);
-    adoptOldReminders('b');
+    adoptOld('b');
     expect(left()).toEqual(['plimail-offline-user', 'plimail.reminders.v1']);
-    adoptOldReminders('a');
+    adoptOld('a');
     expect(left()).toEqual(['plimail-offline-user', 'plimail.reminders.a']);
     expect(localStorage.getItem('plimail.reminders.a')).toBe(old);
     // Someone else's: not taken, and gone.
@@ -121,15 +121,87 @@ describe('what stays in localStorage', () => {
     expect(howLeft()).toBe('keep');
   });
 
-  it('with nobody signed in, a text waits for its author seven days', () => {
+  const DAY = 86_400_000;
+  const CHAT = 'plimail.chat.drafts.a.t1';
+  /** A mail and a message of the Messagerie, written at `at`. */
+  const texts = (at: number) => {
+    localStorage.setItem('plimail.compose.a.1', draft(at));
+    localStorage.setItem(CHAT, JSON.stringify({ at, left: true, texts: [['c', 'Bonjour']] }));
+  };
+
+  it('a text waits for its author seven days from the day they left, whatever its own age', () => {
+    vi.useFakeTimers();
+    try {
+      const day0 = Date.now();
+      texts(day0 - 8 * DAY);
+      localStorage.setItem('plimail.compose.a.saved', draft(day0, true));
+      localStorage.setItem('plimail.compose.a.bad', '{nope');
+      noteHow('keep');
+      forgetSignedOut();
+      const kept = [CHAT, 'plimail-left', 'plimail-left-at', 'plimail.compose.a.1'].sort();
+      expect(left()).toEqual(kept);
+      // Another tab says it again: the days do not start over.
+      vi.setSystemTime(day0 + 6 * DAY);
+      noteHow('keep');
+      forgetSignedOut();
+      expect(left()).toEqual(kept);
+      vi.setSystemTime(day0 + 7 * DAY + 1);
+      forgetSignedOut();
+      expect(left().filter((k) => k.startsWith('plimail.'))).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a text kept before the day was noted gets it at the first page, and seven days from there', () => {
     const now = Date.now();
-    localStorage.setItem('plimail.compose.a.old', draft(now - 8 * 86_400_000));
-    localStorage.setItem('plimail.compose.a.new', draft(now - 6 * 86_400_000));
-    localStorage.setItem('plimail.compose.a.saved', draft(now, true));
-    localStorage.setItem('plimail.compose.a.bad', '{nope');
-    localStorage.setItem('plimail.theme', 'light');
+    texts(now - 30 * DAY);
+    localStorage.setItem('plimail-left', 'keep');
     forgetSignedOut(now);
-    expect(left()).toEqual(['plimail.compose.a.new', 'plimail.theme']);
+    forgetSignedOut(now + 7 * DAY);
+    expect(left()).toEqual(expect.arrayContaining([CHAT, 'plimail.compose.a.1']));
+    forgetSignedOut(now + 7 * DAY + 1);
+    expect(left()).toEqual(['plimail-left', 'plimail-left-at']);
+  });
+
+  it('a sign-in ends that count; someone else signing in drops the texts at once', () => {
+    texts(Date.now());
+    noteHow('keep');
+    localStorage.setItem('plimail-left-at', '1');
+    forgetOthers('a', false);
+    clearHow();
+    expect(left()).toEqual([CHAT, 'plimail.compose.a.1'].sort());
+    noteHow('keep');
+    forgetSignedOut();
+    expect(left()).toContain('plimail.compose.a.1');
+    forgetOthers('b', false);
+    clearHow();
+    expect(left()).toEqual([]);
+  });
+
+  it('the recent addresses and searches of before are taken over once, by the user of this browser', () => {
+    const old = () => {
+      localStorage.setItem('plimail.compose.recents', '[{"email":"x@y.test","name":null}]');
+      localStorage.setItem('plimail.search.recent', '["facture"]');
+    };
+    localStorage.setItem('plimail-offline-user', 'a');
+    old();
+    forgetOthers('a', false);
+    expect(left()).toEqual(['plimail-offline-user', 'plimail.recipients.a', 'plimail.searches.a']);
+    expect(localStorage.getItem('plimail.searches.a')).toBe('["facture"]');
+    // A list already kept per user is not replaced.
+    localStorage.setItem('plimail.searches.a', '["loyer"]');
+    old();
+    forgetOthers('a', false);
+    expect(localStorage.getItem('plimail.searches.a')).toBe('["loyer"]');
+    // Someone else's, or nobody known: not taken, and gone.
+    old();
+    forgetOthers('b', true);
+    expect(left()).toEqual(['plimail-offline-user']);
+    localStorage.clear();
+    old();
+    forgetOthers('b', false);
+    expect(left()).toEqual([]);
   });
 
   it('keeps the devices of the voice rooms, not the volume of each person', () => {

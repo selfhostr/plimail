@@ -73,6 +73,7 @@ async function leaveTraces(user = fx.me.id) {
 
 const DEVICE = [
   'plimail-left',
+  'plimail-left-at',
   'plimail.language',
   'plimail.mail.listWidth',
   'plimail.seenVersion',

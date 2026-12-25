@@ -5,6 +5,8 @@ options:
   deploymentTarget:
     iOS: "17.0"
   developmentLanguage: fr
+  # The languages the app is translated into (the String Catalogs). Left out, the app stays in French.
+  knownRegions: [fr, en, de, it]
   createIntermediateGroups: true
 packages:
   PlimailKit:

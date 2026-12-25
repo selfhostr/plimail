@@ -7,11 +7,11 @@ import { MenuIcon } from './actions/MenuIcon.tsx';
 import { IconMailOpen, IconMoveTo } from './icons.tsx';
 import type { Entry } from './items.ts';
 import { LabelFormDialog } from './labels/LabelFormDialogLazy.tsx';
-import { LabelPopover } from './labels/LabelMenu.tsx';
 import { useLabelActions, useLabelMap, useLabels } from './labels/labels.ts';
 import { lb } from './labels/strings.ts';
+import { LabelPopover, MovePopover } from './later.tsx';
 import s from './MailScreen.module.css';
-import { MovePopover, type MoveTarget } from './MoveMenu.tsx';
+import type { MoveTarget } from './MoveMenu.tsx';
 
 export function BulkBar({
   selected,

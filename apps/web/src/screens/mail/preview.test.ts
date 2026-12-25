@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { inlineUrl, previewKind } from './AttachmentPreview.tsx';
-import { folderNameError } from './Dialogs.tsx';
+import { folderNameError } from './folderName.ts';
 
 describe('attachment preview', () => {
   it('previews images and PDFs', () => {

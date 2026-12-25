@@ -26,6 +26,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import dagger.Module
 import dagger.Provides
@@ -58,6 +62,9 @@ internal sealed interface ChatPicture {
     class Still(val bitmap: ImageBitmap) : ChatPicture
 
     class Animated(val drawable: Drawable) : ChatPicture
+
+    /** The picture is there but too large to be drawn here (its canvas, or the memory it needs): said, never left blank. */
+    data object Refused : ChatPicture
 }
 
 /** Where the chat gets its pictures and files from: the server, through the signed-in client. */
@@ -229,11 +236,13 @@ internal class ChatMediaLoader @Inject constructor(
         decodes.withPermit { withContext(Dispatchers.Default) { decode(input, maxPx, animate) } }
     } catch (e: CancellationException) {
         throw e
+    } catch (_: CanvasTooLarge) {
+        ChatPicture.Refused
     } catch (_: Exception) {
         null
     } catch (_: OutOfMemoryError) {
         bytes.evictAll()
-        null
+        ChatPicture.Refused
     }
 
     override suspend fun picture(path: String, maxPx: Int, animate: Boolean): ChatPicture? = picture(maxPx, animate) { fetch(path) }
@@ -385,7 +394,7 @@ internal class ChatMediaLoader @Inject constructor(
             }
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             read(bounds)
-            if (!canvasFits(bounds.outWidth, bounds.outHeight, bounds.outMimeType, animated = false)) return null
+            if (!canvasFits(bounds.outWidth, bounds.outHeight, bounds.outMimeType, animated = false)) return ChatPicture.Refused
             var sample = 1
             while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxPx) sample *= 2
             return read(BitmapFactory.Options().apply { inSampleSize = sample })?.let { ChatPicture.Still(it.asImageBitmap()) }
@@ -414,15 +423,19 @@ internal fun ChatImage(
     contentDescription: String? = null,
     local: Boolean = false,
     placeholder: @Composable () -> Unit = {},
+    /** Told when the picture is too large to be drawn (the screen then offers another way to see it). */
+    onRefused: () -> Unit = {},
 ) {
     val media = LocalChatMedia.current
     var picture by remember(path) { mutableStateOf<ChatPicture?>(null) }
     LaunchedEffect(path, animate, maxPx, local) {
         picture = path?.let { if (local) media.localPicture(it, maxPx) else media.picture(it, maxPx, animate) }
+        if (picture == ChatPicture.Refused) onRefused()
     }
     when (val p = picture) {
         is ChatPicture.Still -> Image(p.bitmap, contentDescription = contentDescription, modifier = modifier, contentScale = contentScale)
         is ChatPicture.Animated -> PlayingGif(p.drawable, modifier, contentScale)
+        ChatPicture.Refused -> TooLargeNote(modifier)
         null -> androidx.compose.foundation.layout.Box(modifier) { placeholder() }
     }
 }
@@ -446,5 +459,19 @@ private fun PlayingGif(drawable: Drawable, modifier: Modifier, contentScale: Con
         onDispose {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && drawable is AnimatedImageDrawable) drawable.stop()
         }
+    }
+}
+
+/** « Image trop grande pour être affichée »: in the place of a picture the app refuses to draw. */
+@Composable
+internal fun TooLargeNote(modifier: Modifier = Modifier) {
+    androidx.compose.foundation.layout.Box(modifier.testTag("pictureTooLarge"), contentAlignment = androidx.compose.ui.Alignment.Center) {
+        androidx.compose.material3.Text(
+            androidx.compose.ui.res.stringResource(R.string.chat_image_too_large),
+            style = androidx.compose.ui.text.TextStyle(fontSize = 13.sp),
+            color = io.selfhostr.plimail.core.designsystem.PlimailTheme.colors.ink2,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier.padding(8.dp),
+        )
     }
 }

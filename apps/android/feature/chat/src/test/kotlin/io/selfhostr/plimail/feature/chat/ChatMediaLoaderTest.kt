@@ -108,7 +108,7 @@ class ChatMediaLoaderTest {
         files["/huge.gif"] = gif(65_535)
         assertTrue(media.picture("/small.gif", 720, animate = true) is ChatPicture.Animated)
         assertTrue(media.picture("/wide.gif", 720, animate = true) is ChatPicture.Still)
-        assertNull(media.picture("/huge.gif", 720, animate = true))
+        assertEquals(ChatPicture.Refused, media.picture("/huge.gif", 720, animate = true))
     }
 
     @Test

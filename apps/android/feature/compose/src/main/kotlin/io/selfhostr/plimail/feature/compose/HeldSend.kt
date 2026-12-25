@@ -126,13 +126,13 @@ class SendWatcher(
 
     private val watched = ConcurrentHashMap<String, Job>()
 
-    private val _reopens = MutableSharedFlow<DraftRef>(extraBufferCapacity = 1)
+    private val _reopens = MutableSharedFlow<HeldReopen>(extraBufferCapacity = 1)
 
     /** The draft a tap on « Rouvrir » asks to open: the navigation of the app collects it. */
-    val reopens: SharedFlow<DraftRef> = _reopens.asSharedFlow()
+    val reopens: SharedFlow<HeldReopen> = _reopens.asSharedFlow()
 
     /** [pendingId] is held with [draft] as its copy: kept on the phone until the send is over. */
-    fun track(pendingId: String, draft: DraftRef) = store.put(HeldEntry(HeldEntry.Kind.Held, pendingId, draft))
+    fun track(pendingId: String, draft: DraftRef, options: ReopenOptions = ReopenOptions()) = store.put(HeldEntry(HeldEntry.Kind.Held, pendingId, draft, options))
 
     /** The composer saw the end of [pendingId] itself (it is on screen, with the message). */
     fun release(pendingId: String) = store.remove(pendingId)
@@ -141,11 +141,13 @@ class SendWatcher(
      * Takes over [pendingId]: its window ends in [startsInMs], and [elapsedMs] have passed since the end of it. [subject]
      * is what the person is told it was about. [draft] is the copy to reopen (read from the store when null).
      */
-    fun watch(pendingId: String, subject: String?, startsInMs: Long = 0, elapsedMs: Long = 0, draft: DraftRef? = null) {
+    fun watch(pendingId: String, subject: String?, startsInMs: Long = 0, elapsedMs: Long = 0, draft: DraftRef? = null, options: ReopenOptions = ReopenOptions()) {
         if (watched.containsKey(pendingId)) return
         val quoted = subject.forToast()
-        val copy = draft ?: store.all().firstOrNull { it.pendingId == pendingId }?.draft
-        if (draft != null) track(pendingId, draft)
+        val kept = store.all().firstOrNull { it.pendingId == pendingId }
+        val copy = draft ?: kept?.draft
+        val opts = if (draft != null) options else kept?.options ?: options
+        if (draft != null) track(pendingId, draft, options)
         watched[pendingId] = scope.launch {
             try {
                 delay(startsInMs + 1_000)
@@ -158,8 +160,8 @@ class SendWatcher(
                         if (said > 0) undo.tellLater(ToastText(R.string.compose_sent, subject = quoted))
                     }
                     HeldEnd.Cancelled -> store.remove(pendingId)
-                    is HeldEnd.Failed -> ended(HeldEntry.Kind.Failed, pendingId, copy, quoted)
-                    HeldEnd.Unknown -> ended(HeldEntry.Kind.Unknown, pendingId, copy, quoted)
+                    is HeldEnd.Failed -> ended(HeldEntry.Kind.Failed, pendingId, copy, opts, quoted)
+                    HeldEnd.Unknown -> ended(HeldEntry.Kind.Unknown, pendingId, copy, opts, quoted)
                 }
             } finally {
                 watched.remove(pendingId)
@@ -171,13 +173,13 @@ class SendWatcher(
     fun resume() {
         store.all().forEach { entry ->
             when (entry.kind) {
-                HeldEntry.Kind.Held -> watch(entry.pendingId, null, draft = entry.draft)
-                else -> if (!watched.containsKey(entry.pendingId)) tell(entry.kind, entry.pendingId, entry.draft, null)
+                HeldEntry.Kind.Held -> watch(entry.pendingId, null, draft = entry.draft, options = entry.options)
+                else -> if (!watched.containsKey(entry.pendingId)) tell(entry.kind, entry.pendingId, entry.draft, entry.options, null)
             }
         }
     }
 
-    private fun ended(kind: HeldEntry.Kind, pendingId: String, draft: DraftRef?, subject: String?) {
+    private fun ended(kind: HeldEntry.Kind, pendingId: String, draft: DraftRef?, options: ReopenOptions, subject: String?) {
         if (draft == null) {
             // Nothing to reopen: told as before.
             store.remove(pendingId)
@@ -185,18 +187,18 @@ class SendWatcher(
             return
         }
         // Kept until the person has been told: a kill between the end and the next opening does not lose the way back.
-        store.put(HeldEntry(kind, pendingId, draft))
-        tell(kind, pendingId, draft, subject)
+        store.put(HeldEntry(kind, pendingId, draft, options))
+        tell(kind, pendingId, draft, options, subject)
     }
 
     private val told = ConcurrentHashMap.newKeySet<String>()
 
-    private fun tell(kind: HeldEntry.Kind, pendingId: String, draft: DraftRef, subject: String?) {
+    private fun tell(kind: HeldEntry.Kind, pendingId: String, draft: DraftRef, options: ReopenOptions, subject: String?) {
         // Once per process: the app coming to the front again does not tell it twice.
         if (!told.add(pendingId)) return
         undo.tellLater(
             ToastText(textOf(kind), subject = subject),
-            action = ToastAction(R.string.compose_reopen) { _reopens.tryEmit(draft) },
+            action = ToastAction(R.string.compose_reopen) { _reopens.tryEmit(HeldReopen(draft, options)) },
             onShown = { store.remove(pendingId) },
         )
     }

@@ -114,5 +114,6 @@
     <string name="invite_replier_declined">a refusé</string>
     <string name="invite_replier_other">a répondu</string>
     <string name="invite_gone">Cette invitation n\'est plus ouverte : elle a été annulée ou remplacée.</string>
+    <string name="invite_no_calendar">Aucun agenda ne permet d\'ajouter l\'événement : rien n\'a été mis dans un agenda. Ajoutez un agenda dans Agenda pour l\'y voir.</string>
     <string name="invite_failed">La réponse n\'a pas pu être envoyée.</string>
 </resources>

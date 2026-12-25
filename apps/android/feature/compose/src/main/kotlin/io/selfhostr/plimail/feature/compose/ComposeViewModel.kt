@@ -75,6 +75,7 @@ class ComposeViewModel @Inject constructor(
 
     /** The saved draft this composer was asked to open (a failed send brought back). */
     private var reopened: DraftRef? = null
+    private var reopenedOptions = ReopenOptions()
 
     /** Text the composer opens with (the assistant's reply), put in the body. */
     private var initialText: String? = null
@@ -117,9 +118,10 @@ class ComposeViewModel @Inject constructor(
     private val scheduleKey: String = UUID.randomUUID().toString()
 
     /** Opens the composer once for its destination; later calls (recomposition, rotation) do nothing. */
-    fun start(mode: ComposeMode, sourceId: String?, initialText: String? = null, link: MailtoLink? = null, sharedId: String? = null, draft: DraftRef? = null) {
+    fun start(mode: ComposeMode, sourceId: String?, initialText: String? = null, link: MailtoLink? = null, sharedId: String? = null, draft: DraftRef? = null, options: ReopenOptions = ReopenOptions()) {
         if (started) return
         this.reopened = draft
+        this.reopenedOptions = options
         started = true
         this.link = link.takeIf { mode == ComposeMode.New }
         this.initialText = initialText?.takeIf { it.isNotBlank() }
@@ -165,7 +167,7 @@ class ComposeViewModel @Inject constructor(
                 val back = reopened
                 if (back != null) {
                     val saved = repo.openDraft(back, identities) ?: throw IOException("The draft is not there")
-                    return@launch resume(saved, identities, emptyList())
+                    return@launch resume(saved.copy(highPriority = reopenedOptions.highPriority, readReceipt = reopenedOptions.readReceipt), identities, emptyList())
                 }
                 val id = sourceId
                 val start = if (id != null) {
@@ -724,7 +726,7 @@ class ComposeViewModel @Inject constructor(
     /** The undo window, then the outcome (spec mail-send, "Undo send"). */
     private fun hold(pendingId: String, windowMs: Long) {
         heldId = pendingId
-        _state.value.draft?.let { watcher?.track(pendingId, it) }
+        _state.value.draft?.let { watcher?.track(pendingId, it, optionsOf(_state.value)) }
         heldJob?.cancel()
         heldJob = viewModelScope.launch {
             var left = ((windowMs + 999) / 1000).toInt()
@@ -762,12 +764,14 @@ class ComposeViewModel @Inject constructor(
      */
     override fun onCleared() = handOver()
 
+    private fun optionsOf(s: ComposeUiState) = ReopenOptions(s.highPriority, s.readReceipt)
+
     internal fun handOver() {
         val id = heldId ?: return
         when (val phase = _state.value.phase) {
-            is SendPhase.Held -> watcher?.watch(id, _state.value.subject, startsInMs = phase.secondsLeft * 1_000L, draft = _state.value.draft)
+            is SendPhase.Held -> watcher?.watch(id, _state.value.subject, startsInMs = phase.secondsLeft * 1_000L, draft = _state.value.draft, options = optionsOf(_state.value))
             SendPhase.Delivering ->
-                watcher?.watch(id, _state.value.subject, elapsedMs = (System.nanoTime() - watchedAt) / 1_000_000, draft = _state.value.draft)
+                watcher?.watch(id, _state.value.subject, elapsedMs = (System.nanoTime() - watchedAt) / 1_000_000, draft = _state.value.draft, options = optionsOf(_state.value))
             else -> Unit
         }
     }

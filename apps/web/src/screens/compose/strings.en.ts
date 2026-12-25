@@ -56,6 +56,10 @@ export const tc: Shape<typeof fr> = {
   changedTimeTitle: 'Schedule for this time as well?',
   changedTimeText:
     'The server did not confirm the previous scheduling: it may already be scheduled, for another time. You have chosen another time. Do you want to schedule the message for this time as well?',
+  unsureSendText:
+    'The server did not confirm that the previous version was sent: it may already be gone. Do you want to send this version as well?',
+  unsureScheduleText:
+    'The server did not confirm that the previous version was scheduled: it may already be. Do you want to schedule this version as well?',
   templates: 'Templates',
   noTemplates: 'No templates. Create some in Settings, Mail.',
   options: 'Message options',

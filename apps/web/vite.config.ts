@@ -6,6 +6,7 @@ import { defineConfig, type Plugin } from 'vite';
 import { noJsonSchema } from './build/noJsonSchema.ts';
 import { precompress } from './build/precompress.ts';
 import { renderBodyFont } from './build/renderBodyFont.ts';
+import { lateTexts, texts } from './build/texts.ts';
 import { webRoutes } from './build/webRoutes.ts';
 
 // The manifest and the icons, copied to the site root in every build. They live apart from `publicDir`, which
@@ -83,6 +84,8 @@ const webVersion =
   (JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version?: string })
     .version ?? 'dev';
 
+const src = fileURLToPath(new URL('./src', import.meta.url));
+
 export default defineConfig(({ mode }) => ({
   plugins: [
     react(),
@@ -90,9 +93,9 @@ export default defineConfig(({ mode }) => ({
     themeInit,
     noBotApi,
     noJsonSchema(),
-    ...(mode === 'mock'
-      ? []
-      : [webRoutes(fileURLToPath(new URL('../../packages/contract/src', import.meta.url)))]),
+    webRoutes(fileURLToPath(new URL('../../packages/contract/src', import.meta.url))),
+    texts(src),
+    lateTexts(src),
     renderBodyFont(),
     pwaFiles(),
     emojiFiles(),

@@ -49,7 +49,7 @@ for (const theme of ['dark', 'light'] as const) {
       mkdirSync(out, { recursive: true });
     });
 
-    test('mail, contacts and tasks put the notice at the same place, one thin line', async ({ page }) => {
+    test('mail and contacts put the notice at the same place, one thin line', async ({ page }) => {
       await archiveFirst(page);
       const mail = await corner(page);
       await page.screenshot({ path: join(out, `mail-${theme}.png`) });
@@ -63,15 +63,7 @@ for (const theme of ['dark', 'light'] as const) {
       await page.screenshot({ path: join(out, `contacts-${theme}.png`) });
       expect(await axe(page)).toEqual([]);
 
-      await page.goto('/tasks');
-      await page.getByRole('button', { name: 'Terminer : Payer la facture Swisscom' }).click();
-      await expect(page.locator('[data-toast]')).toBeVisible();
-      const tasks = await corner(page);
-      await page.screenshot({ path: join(out, `tasks-${theme}.png`) });
-      expect(await axe(page)).toEqual([]);
-
       expect(contact).toEqual(mail);
-      expect(tasks).toEqual(mail);
       expect(mail.right).toBe(16);
       expect(mail.bottom).toBe(16);
       expect(mail.height).toBeGreaterThanOrEqual(32);

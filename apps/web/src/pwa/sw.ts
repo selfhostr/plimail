@@ -157,7 +157,9 @@ sw.addEventListener('fetch', ((event: FetchEv) => {
       const cache = await caches.open(SHELL_CACHE);
       // The page is keyed by one entry: every client-side route is the same HTML.
       const key = strategy === 'shell-page' ? '/' : request;
-      const cached = await cache.match(key);
+      // `ignoreVary`: a server that varies on the origin would have a file kept by a plain request (i18n/keep.ts) refused to
+      // the module that imports it. One address is one file here, whoever asks.
+      const cached = await cache.match(key, { ignoreVary: true });
       if (strategy === 'immutable' && cached) return cached;
       // `no-cache`: the page is revalidated with the server, never answered from the browser's HTTP cache.
       const fresh = (strategy === 'shell-page' ? fetch('/', { cache: 'no-cache' }) : fetch(request)).then(

@@ -25,6 +25,10 @@ async function go(page: Page, path: string) {
 async function together(page: Page) {
   await page.clock.setFixedTime(NOW);
   await page.goto('/settings/general');
+  await page
+    .getByRole('navigation', { name: 'Sections des réglages' })
+    .getByRole('link', { name: 'Courrier' })
+    .click();
   await page.waitForLoadState('networkidle');
   const keep = page.getByRole('switch', { name: 'Regrouper les mails par conversation' });
   await expect(keep).not.toBeChecked();

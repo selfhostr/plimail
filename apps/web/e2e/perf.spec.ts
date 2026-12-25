@@ -125,6 +125,20 @@ test('first paint of the unified INBOX', async ({ page }) => {
   expect(firstRowMs).toBeLessThan(10_000);
 });
 
+test('the second page of the list is asked for once at the start', async ({ page }) => {
+  await setUp(page);
+  const asked: string[] = [];
+  page.on('request', (r) => {
+    const url = new URL(r.url());
+    if (url.pathname === '/api/mail/messages') asked.push(url.searchParams.get('offset') ?? '0');
+  });
+  await page.goto('/mail');
+  await expect(listRegion(page).locator('[data-row]').first()).toBeVisible();
+  await expect.poll(() => asked).toContain('50');
+  await page.waitForTimeout(1_500);
+  expect(asked).toEqual([...new Set(asked)]);
+});
+
 test('a fast scroll over 10 000 rows pages in and keeps drawing', async ({ page }) => {
   await setUp(page);
   await page.goto('/mail');

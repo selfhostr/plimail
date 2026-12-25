@@ -10,6 +10,7 @@ import * as fx from '../../mocks/fixtures.ts';
 import { server } from '../../mocks/server.ts';
 import { findFromPicker, sendLater } from '../../test/fromPicker.ts';
 import { renderApp } from '../../test/renderApp.tsx';
+import { savedDraftOf } from './savedDraft.ts';
 import { useCompose } from './store.ts';
 
 beforeAll(() => {
@@ -658,32 +659,28 @@ describe('the key of a send', () => {
       const parked = Object.keys(localStorage).find((k) => k.includes('.sent.'));
       expect(parked).toBeTruthy();
       const [accountId, folder, uid] = decodeURIComponent((parked ?? '').split('.sent.')[1] ?? '').split('/');
-      return { seen, pointer: { uid: Number(uid), folder, accountId } };
+      return { seen, pointer: { uid: Number(uid), folder: folder ?? '', accountId: accountId ?? '' } };
     }
-    const reopened = (pointer: unknown, html: string, text: string) => ({
-      from: `account:${fx.accounts[1]?.id}`,
-      to: [{ email: 'mathieu@selfhostr.test', name: null }],
-      cc: [],
-      bcc: [],
-      subject: 'Point',
-      html,
-      text,
-      attachments: [],
-      reply: null,
-      pointer,
-      signature: 'auto',
-      priority: 'normal',
-      readReceipt: false,
-    });
+    // As Drafts gives it back: the real `savedDraftOf` of the server's answer (its cleaned HTML), not a draft built here.
+    const reopened = (pointer: { uid: number; folder: string; accountId: string }, html: string) =>
+      savedDraftOf(
+        {
+          to_addresses: [{ name: '', email: 'mathieu@selfhostr.test' }],
+          cc_addresses: [],
+          subject: 'Point',
+          uid: pointer.uid,
+          folder: pointer.folder,
+          account_id: pointer.accountId,
+        } as never,
+        { html, text: '' } as never,
+        `account:${fx.accounts[1]?.id}`,
+        [],
+      );
 
     it('sent unchanged goes under the same key although the server wrote its HTML otherwise', async () => {
       const { seen, pointer } = await closedWithDoubt();
-      // What the server's cleaning gives back: the same words, other markup.
-      act(() =>
-        useCompose
-          .getState()
-          .reopen(reopened(pointer, '<p><strong>Bon</strong>jour<br /></p>', 'Bonjour') as never),
-      );
+      // What the server's cleaning gives back: the same words, the markup written otherwise (`<br />`).
+      act(() => useCompose.getState().reopen(reopened(pointer, '<p>Bonjour<br /></p>') as never));
       await findFromPicker(document.body, 5000);
       const back = screen.getByRole('region', { name: 'Nouveau message' });
       await within(back).findByRole('button', { name: /^Envoyer/ });
@@ -695,17 +692,81 @@ describe('the key of a send', () => {
 
     it('still asks when the words changed', async () => {
       const { seen, pointer } = await closedWithDoubt();
-      act(() =>
-        useCompose
-          .getState()
-          .reopen(reopened(pointer, '<p>Bonjour tout le monde</p>', 'Bonjour tout le monde') as never),
-      );
+      act(() => useCompose.getState().reopen(reopened(pointer, '<p>Bonjour tout le monde</p>') as never));
       await findFromPicker(document.body, 5000);
       const back = screen.getByRole('region', { name: 'Nouveau message' });
       await within(back).findByRole('button', { name: /^Envoyer/ });
       await press(back);
-      expect(await screen.findByText('Envoyer cette version aussi ?')).toBeTruthy();
+      const dialog = await screen.findByRole('alertdialog');
+      expect(within(dialog).getByText('Envoyer cette version aussi ?')).toBeTruthy();
+      // Not known to be an edit: the words do not claim one.
+      expect(dialog.textContent).toContain('elle est peut-être déjà partie');
+      expect(dialog.textContent).not.toMatch(/modifié/);
       expect(seen).toHaveLength(1);
+    });
+  });
+
+  describe('the first time of a relative choice', () => {
+    async function lostAt(label: string, now: Date) {
+      vi.setSystemTime(now);
+      const seen: { key: string; sendAt: string }[] = [];
+      server.use(
+        http.post(`*${route('mailSend.createScheduled').path}`, async ({ request }) => {
+          const body = (await request.json()) as { clientKey: string; sendAt: string };
+          seen.push({ key: body.clientKey, sendAt: body.sendAt });
+          if (seen.length === 1) return HttpResponse.error();
+          return HttpResponse.json(
+            { id: crypto.randomUUID(), sendAt: body.sendAt, status: 'scheduled' },
+            { status: 201 },
+          );
+        }),
+      );
+      const { pane } = await openFilled();
+      await sendLater(pane, label);
+      await within(pane).findByRole('alert');
+      return { seen, pane };
+    }
+
+    it('is not kept two hours later: « Dans 1 heure » asks, and confirming takes the hour just chosen', async () => {
+      const { seen, pane } = await lostAt('Dans 1 heure', new Date(2026, 10, 30, 9, 0));
+      vi.setSystemTime(new Date(2026, 10, 30, 11, 0));
+      await sendLater(pane, 'Dans 1 heure');
+      const dialog = await screen.findByRole('alertdialog');
+      expect(within(dialog).getByText('Programmer aussi pour cette heure ?')).toBeTruthy();
+      expect(seen).toHaveLength(1);
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Programmer' }));
+      await waitFor(() => expect(seen).toHaveLength(2));
+      expect(seen[1]?.key).not.toBe(seen[0]?.key);
+      expect(new Date(seen[1]?.sendAt ?? '').getTime()).toBe(new Date(2026, 10, 30, 12, 0).getTime());
+    });
+
+    it('is not kept forty minutes later either', async () => {
+      const { seen, pane } = await lostAt('Dans 1 heure', new Date(2026, 10, 30, 9, 0));
+      vi.setSystemTime(new Date(2026, 10, 30, 9, 40));
+      await sendLater(pane, 'Dans 1 heure');
+      expect(await screen.findByText('Programmer aussi pour cette heure ?')).toBeTruthy();
+      expect(seen).toHaveLength(1);
+    });
+
+    it('« Demain matin » at 23:50 then at 00:10 is not the same morning', async () => {
+      const { seen, pane } = await lostAt('Demain matin, 8:00', new Date(2026, 10, 30, 23, 50));
+      vi.setSystemTime(new Date(2026, 11, 1, 0, 10));
+      await sendLater(pane, 'Demain matin, 8:00');
+      expect(await screen.findByText('Programmer aussi pour cette heure ?')).toBeTruthy();
+      expect(seen).toHaveLength(1);
+    });
+
+    it('says in words that the time is too close', async () => {
+      server.use(
+        http.post(`*${route('mailSend.createScheduled').path}`, () =>
+          HttpResponse.json({ error: 'too soon', code: 'too_soon' }, { status: 400 }),
+        ),
+      );
+      const { pane } = await openFilled();
+      await sendLater(pane, 'Dans 1 heure');
+      expect((await within(pane).findByRole('alert')).textContent).toBe(
+        'L’heure choisie est trop proche : choisissez une heure au moins une minute plus tard.',
+      );
     });
   });
 });

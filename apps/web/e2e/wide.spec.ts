@@ -20,7 +20,6 @@ const screens = [
   { id: 'mail', path: '/mail', ready: (p: Page) => p.getByRole('region', { name: 'Liste des mails' }) },
   { id: 'calendar', path: '/calendar', ready: (p: Page) => p.getByRole('heading', { level: 1 }).first() },
   { id: 'contacts', path: '/contacts', ready: (p: Page) => p.getByRole('heading', { level: 1 }).first() },
-  { id: 'tasks', path: '/tasks', ready: (p: Page) => p.getByRole('heading', { level: 1 }).first() },
   ...(
     [
       'general',

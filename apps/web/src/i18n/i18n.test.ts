@@ -1,3 +1,9 @@
+import germanFirst from 'virtual:texts/de-first';
+import germanRest from 'virtual:texts/de-rest';
+import englishFirst from 'virtual:texts/en-first';
+import englishRest from 'virtual:texts/en-rest';
+import italianFirst from 'virtual:texts/it-first';
+import italianRest from 'virtual:texts/it-rest';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   currentLanguage,
@@ -10,9 +16,6 @@ import {
   registeredStrings,
   setLanguage,
 } from './core.ts';
-import german from './de.ts';
-import english from './en.ts';
-import italian from './it.ts';
 import { detectLanguage, LANGUAGES, toLanguage } from './languages.ts';
 
 // Registers every French tree, so the walk below sees all of them.
@@ -41,7 +44,11 @@ function at(tree: unknown, path: string[]): unknown {
 
 afterEach(() => setLanguage('fr'));
 
-const complete = { English: english, German: german, Italian: italian } as const;
+const complete = {
+  English: { ...englishFirst, ...englishRest },
+  German: { ...germanFirst, ...germanRest },
+  Italian: { ...italianFirst, ...italianRest },
+};
 
 describe.each(Object.entries(complete))('%s', (_name, tree) => {
   it('has a tree for every French namespace', () => {

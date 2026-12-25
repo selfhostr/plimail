@@ -51,6 +51,8 @@ test('« + n » opens the rest of its day, the arrow unfolds all of it', async (
   const dialog = page.getByRole('dialog', { name: 'vendredi 25 décembre 2026' });
   await dialog.getByRole('listitem').getByRole('button').click();
   await expect(page.getByRole('dialog').getByRole('button', { name: 'Modifier' })).toBeVisible();
+  // Escape is heard from inside the dialog: wait for the focus to be there (without it, 2 runs out of 8 kept the dialog).
+  await page.waitForFunction(() => document.activeElement?.closest('[role="dialog"]'));
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   const before = await box(page, '[data-all-day]');

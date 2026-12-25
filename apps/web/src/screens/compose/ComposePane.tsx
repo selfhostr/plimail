@@ -112,6 +112,7 @@ import {
   looseFingerprint,
   recall,
   remember,
+  sameMessage,
   sendFingerprint,
   verdictOf,
 } from './sendKey.ts';
@@ -159,6 +160,9 @@ function usePreferences() {
 const forwardedFiles = (d: ComposeDraft) => (d.reply?.forwardedAttachments ?? []).filter((f) => !f.contentId);
 
 type Rel = 'hour' | 'tomorrow' | 'monday';
+
+/** A relative choice made again within this of the first one is that same choice. */
+const SAME_TIME_MS = 10 * 60 * 1000;
 
 export function ComposePane({ session }: { session: ComposeSession }) {
   return <ComposeLoader key={session.key} session={session} />;
@@ -900,7 +904,7 @@ export function ComposeForm(props: {
     const owner = user ?? '';
     const prior = recall(owner, localId);
     // A draft the server kept comes back with its HTML cleaned there: it is compared by its words.
-    const same = prior ? (prior.loose && prior.lf !== undefined ? prior.lf === lf : prior.fp === fp) : false;
+    const same = prior ? sameMessage(prior, { fp, lf }, pgpc.sign) : false;
     if (prior && asked) forget(owner, localId);
     else if (prior && same) {
       // The server said it may have gone: the person is told so, and decides at the next « Envoyer ».
@@ -911,7 +915,9 @@ export function ComposeForm(props: {
       const was = prior.loose && prior.lf !== undefined ? prior.lf : prior.fp;
       const now = prior.loose && prior.lf !== undefined ? lf : fp;
       const timed = extraOf(was).includes('@') && extraOf(now).includes('@');
-      return { ask: timed && contentOf(was) === contentOf(now) ? 'time' : 'changed' };
+      if (timed && contentOf(was) === contentOf(now)) return { ask: 'time' };
+      // Compared by words after a round trip through the server: a difference there is not known to be an edit.
+      return { ask: prior.loose && prior.lf !== undefined ? 'unsure' : 'changed' };
     }
     return { key: uuid(), reused: false };
   };
@@ -946,7 +952,7 @@ export function ComposeForm(props: {
     await chain.current; // a save in flight gives the pointer to the copy the server deletes once sent
     const ready = outgoing(draftRef.current);
     const fp = sendFingerprint(ready, `sign:${pgpc.sign}`);
-    const lf = looseFingerprint(ready, `sign:${pgpc.sign}`);
+    const lf = looseFingerprint(ready, `sign:${pgpc.sign}`, signatureHtml ?? '');
     const found = keyFor(fp, lf, asked);
     if ('ask' in found) {
       setBusy(false);
@@ -1004,15 +1010,21 @@ export function ComposeForm(props: {
     // « Dans 1 heure » is the same choice at any time: the hour it gives is not part of what was chosen.
     const extra = `${rel ? `in:${rel}` : chosen.toISOString()}@${timeZone}`;
     const fp = sendFingerprint(ready, extra);
-    const lf = looseFingerprint(ready, extra);
+    const lf = looseFingerprint(ready, extra, signatureHtml ?? '');
     const found = keyFor(fp, lf, asked);
     if ('ask' in found) {
       setBusy(false);
       return setAskNew({ at: chosen, ...(rel ? { rel } : {}), encrypt: false, kind: found.ask });
     }
     const { key, reused } = found;
-    // The same relative choice again keeps the hour of the first try: that is what the key was given for.
-    const at = rel && reused && found.when ? new Date(found.when) : chosen;
+    // The same relative choice again keeps the hour of the first try, while that is still about the hour just
+    // chosen: two hours later « Dans 1 heure » is another time, and it is asked about as such.
+    const first = rel && reused && found.when ? new Date(found.when) : null;
+    if (first && Math.abs(first.getTime() - chosen.getTime()) > SAME_TIME_MS && !asked) {
+      setBusy(false);
+      return setAskNew({ at: chosen, rel, encrypt: false, kind: 'time' });
+    }
+    const at = first ?? chosen;
     const when = at.toISOString();
     let reached = false;
     try {
@@ -1054,6 +1066,7 @@ export function ComposeForm(props: {
         return setAskNew({ at: chosen, ...(rel ? { rel } : {}), encrypt: false, kind: 'scheduled' });
       if (reached && err instanceof ApiError && err.status === 409)
         return setError(t.composer.scheduleUnknown);
+      if (err instanceof ApiError && err.code === 'too_soon') return setError(t.composer.scheduleTooSoon);
       setError(errorText(err, t.composer.scheduleFailed));
     }
   };

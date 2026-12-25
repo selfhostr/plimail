@@ -143,10 +143,30 @@ export const PrintSheet = lazyRouteComponent(
   'PrintSheet',
 );
 
+// The windows and menus of the mail list that an action opens (screens/mail/later.tsx): one chunk.
+const windows = () => import('../screens/mail/windows.ts');
+export const ConfirmDialog = lazyRouteComponent(windows, 'ConfirmDialog');
+export const NameDialog = lazyRouteComponent(windows, 'NameDialog');
+export const MovePopover = lazyRouteComponent(windows, 'MovePopover');
+export const FolderMovePopover = lazyRouteComponent(windows, 'FolderMovePopover');
+export const LabelPopover = lazyRouteComponent(windows, 'LabelPopover');
+export const ContextMenu = lazyRouteComponent(windows, 'ContextMenu');
+export const WhatsNewWindow = lazyRouteComponent(
+  () => import('../pages/WhatsNewWindow.tsx'),
+  'WhatsNewWindow',
+);
+
 type Lazy = { preload?: () => Promise<unknown> | undefined };
 
 const all: Lazy[] = [
   ReadingPane,
+  ConfirmDialog,
+  NameDialog,
+  MovePopover,
+  FolderMovePopover,
+  LabelPopover,
+  ContextMenu,
+  WhatsNewWindow,
   { preload: () => reminderNotify().then(() => undefined) },
   LockScreen,
   SignOutWaiting,

@@ -6,12 +6,13 @@ import { installInputModality } from './a11y/inputModality.ts';
 import { createQueryClient } from './app/api.ts';
 import { startEarlyQueries } from './app/earlyStart.ts';
 import { startFirstScreenClock, whenFirstScreenReady } from './app/firstScreen.ts';
-import { load, ReadingPane } from './app/lazy.ts';
+import { ContextMenu, load, ReadingPane } from './app/lazy.ts';
 import { installPageErrors } from './app/pageErrors.ts';
 import { restoring } from './app/restoring.ts';
 import { makeRouter, preloadScreens } from './app/router.tsx';
 import { forgetSignedOut } from './app/storedKeys.ts';
 import { initLanguage } from './i18n/core.ts';
+import { keepLanguage } from './i18n/keep.ts';
 import { LanguageRoot } from './i18n/react.tsx';
 import { knownUser, prepareOffline } from './offline/offline.ts';
 import { ErrorBoundary } from './pages/ErrorBoundary.tsx';
@@ -45,6 +46,7 @@ async function main() {
     });
     useCompose.subscribe(recheckReload);
     registerAppWorker().catch((err) => console.warn('service worker: not registered', err));
+    void whenFirstScreenReady().then(() => keepLanguage());
   }
   const root = document.getElementById('root');
   if (!root) throw new Error('#root is missing');
@@ -65,7 +67,7 @@ async function main() {
   // page has nothing else to do. The reading pane comes first: a mail is opened within seconds.
   startFirstScreenClock(6_000);
   void whenFirstScreenReady().then(() => {
-    void load(ReadingPane);
+    void load(ReadingPane, ContextMenu);
     const idle = window.requestIdleCallback ?? ((fn: () => void) => setTimeout(fn, 1));
     setTimeout(() => idle(() => void preloadScreens(), { timeout: 4_000 }), 1_000);
   });

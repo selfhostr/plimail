@@ -35,6 +35,30 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
+describe('what came before the copy is kept', () => {
+  const saved = async (changed: boolean) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const kv = memoryStore();
+    const qc = new QueryClient();
+    qc.setQueryData(['auth.me'], { user: { id: 'u1' } });
+    qc.setQueryData(['accounts.list'], [{ id: 'a' }]);
+    qc.setQueryData(['search.messages', { q: 'x' }], {});
+    const stop = startPersistence(qc, kv, 'u1', changed);
+    await vi.advanceTimersByTimeAsync(1_000);
+    stop();
+    vi.useRealTimers();
+    return (await kv.keys('queries')).sort();
+  };
+
+  it('is saved: the session has always come by then', async () => {
+    expect(await saved(false)).toEqual(['["accounts.list"]', '["auth.me"]']);
+  });
+
+  it('is the session alone when someone else was here until now', async () => {
+    expect(await saved(true)).toEqual(['["auth.me"]']);
+  });
+});
+
 describe('what is kept', () => {
   it('keeps what reading needs, not searches nor settings', () => {
     expect(isKept(['mail.getBody', { id: 'a' }])).toBe(true);

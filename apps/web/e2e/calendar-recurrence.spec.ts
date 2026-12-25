@@ -79,6 +79,10 @@ for (const theme of ['dark', 'light'] as const) {
         .getByRole('button', { name: /Dentiste/ })
         .first()
         .click();
+      await page
+        .getByRole('complementary', { name: 'Dentiste' })
+        .getByRole('button', { name: 'Modifier' })
+        .click();
       await page.getByRole('button', { name: 'Supprimer' }).click();
       const ask = page.getByRole('alertdialog', { name: 'Supprimer un événement récurrent' });
       await expect(ask.getByRole('button', { name: 'Cet événement et les suivants' })).toBeVisible();

@@ -157,14 +157,18 @@ test('the wide window keeps its column and has no menu button', async ({ page })
 test('the agenda header keeps one line, its title short, its controls apart', async ({ page }) => {
   await open(page, '/calendar?week=2026-12-07');
   const title = page.getByRole('heading', { level: 1 });
-  await expect(title).toHaveText('7–13 déc. 2026');
-  const t = await title.evaluate((el) => ({
-    height: el.getBoundingClientRect().height,
-    line: Number.parseFloat(getComputedStyle(el).lineHeight) || 24,
-  }));
+  await expect(title).toHaveText('7–13 décembre 2026');
+  const t = await title
+    .locator('button > span')
+    .first()
+    .evaluate((el) => ({
+      height: el.getBoundingClientRect().height,
+      line: Number.parseFloat(getComputedStyle(el).lineHeight) || 24,
+    }));
   expect(t.height).toBeLessThan(t.line * 1.5);
   const header = 'header[data-print-header]';
-  expect(overlaps(await boxesOf(page, `${header} > h1, ${header} button`))).toEqual([]);
+  expect(overlaps(await boxesOf(page, `${header} button, ${header} label`))).toEqual([]);
+  expect((await page.locator(header).boundingBox())?.height).toBeLessThanOrEqual(72);
   // The view is picked from a menu.
   await page.getByRole('button', { name: /^Vue/ }).click();
   await page.getByRole('menuitemradio', { name: 'Mois' }).click();

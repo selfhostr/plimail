@@ -74,7 +74,7 @@ export const screens: Screen[] = [
   },
   { name: 'Colonne de gauche (Agenda)', url: '/calendar', scope: SIDEBAR_TOP },
   { name: 'Agenda', url: CALENDAR_WEEK, scope: 'main', sample: 3 },
-  { name: 'Agenda, jour', url: `${CALENDAR_WEEK}&view=day`, scope: 'main', sample: 3 },
+  { name: 'Agenda, liste', url: `${CALENDAR_WEEK}&view=list`, scope: 'main', sample: 3 },
   { name: 'Agenda, mois', url: `${CALENDAR_WEEK}&view=month`, scope: 'main', sample: 3 },
   {
     name: 'Événement (agenda)',

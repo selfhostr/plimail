@@ -80,7 +80,6 @@ for (const theme of ['dark', 'light'] as const) {
 
     test('a search opens the event', async ({ page }) => {
       await open(page, '/calendar?week=2026-11-30');
-      await page.getByRole('button', { name: 'Rechercher', exact: true }).click();
       await page.getByRole('searchbox').fill('dent');
       await page
         .getByRole('button', { name: /Dentiste/ })

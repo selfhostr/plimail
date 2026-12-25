@@ -216,29 +216,6 @@
         }
       }
     },
-    "(sans titre)" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "(untitled)"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "(ohne Titel)"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "(senza titolo)"
-          }
-        }
-      }
-    },
     "%@ à %@" : {
       "extractionState" : "manual",
       "localizations" : {

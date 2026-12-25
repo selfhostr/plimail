@@ -231,7 +231,7 @@ public enum ReminderSchedule {
                 if hidesDetails { shown.location = nil }
                 return ReminderNotification(
                     id: ReminderNotification.prefix + reminder.key, fireDate: reminder.at,
-                    title: hidesDetails ? hiddenTitle : reminder.summary.trimmingCharacters(in: .whitespaces).nilIfEmpty ?? String(localized: "(sans titre)", bundle: .module),
+                    title: hidesDetails ? hiddenTitle : reminder.summary.trimmingCharacters(in: .whitespaces).nilIfEmpty ?? String(localized: "Sans titre", bundle: .module),
                     body: body(shown, calendar: calendar, format: format, locale: locale),
                     eventId: reminder.eventId, start: reminder.start)
             }

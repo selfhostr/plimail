@@ -1,7 +1,7 @@
 import XCTest
 
 /// What the reader says of a mail that is not all it looks like: a sender the server could not confirm, text beside the signed
-/// one, a draft saved encrypted by the web.
+/// one, a draft saved encrypted by the web; and a draft's files, which must not get lost on the way.
 final class MailWarningsUITests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
@@ -11,12 +11,12 @@ final class MailWarningsUITests: XCTestCase {
     private static let warning = "Le serveur n'a pas pu confirmer que ce mail vient bien de cette adresse."
 
     @MainActor
-    private func launchSignedIn(language: String = "fr") -> XCUIApplication {
+    private func launchSignedIn(language: String = "fr", extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         let pairing = "\(MockServerControl.url)/qr#pair=" + "pair" + String(repeating: "A", count: 39)
         app.launchArguments += [
             "-reset", "-AppleLanguages", "(\(language))", "-AppleLocale", "\(language)_CH", "-qrPayload", pairing, "-toastSeconds", "10",
-        ]
+        ] + extra
         app.launch()
         XCTAssertTrue(app.buttons["scanQRButton"].waitForExistence(timeout: 20))
         app.buttons["scanQRButton"].tap()
@@ -102,5 +102,61 @@ final class MailWarningsUITests: XCTestCase {
         XCTAssertEqual(toast.label, "Ce brouillon est chiffré. Ouvrez-le dans Plimail sur le web, avec votre clé.")
         shot("brouillon-chiffre")
         XCTAssertFalse(app.textFields["subjectField"].exists, "no composer")
+    }
+
+    @MainActor
+    private func openTheDraft(_ app: XCUIApplication) {
+        openMailbox("mailbox-Personnel-Drafts", in: app)
+        XCTAssertTrue(app.staticTexts["Sortie vélo dimanche"].waitForExistence(timeout: 20))
+        app.staticTexts["Sortie vélo dimanche"].firstMatch.tap()
+        XCTAssertTrue(app.textFields["subjectField"].waitForExistence(timeout: 20))
+    }
+
+    private func parts(_ body: [String: Any]?) -> [String] {
+        (body?["forwardedAttachments"] as? [[String: Any]] ?? []).compactMap { $0["part"] as? String }
+    }
+
+    /// A draft opened again shows its files, keeps them when it is saved again, and sends them.
+    @MainActor
+    func testADraftOpenedAgainKeepsItsFiles() throws {
+        XCTAssertTrue(MockServerControl.giveTheDraftFiles())
+        let app = launchSignedIn()
+        openTheDraft(app)
+        XCTAssertTrue(app.staticTexts["parcours.pdf"].waitForExistence(timeout: 10), "its files are shown")
+        shot("brouillon-pieces-jointes")
+        app.textFields["subjectField"].tap()
+        app.textFields["subjectField"].typeText(" matin")
+        app.buttons["cancelComposeButton"].tap()
+        XCTAssertTrue(app.buttons["Enregistrer le brouillon"].waitForExistence(timeout: 10))
+        app.buttons["Enregistrer le brouillon"].tap()
+        XCTAssertTrue(app.textFields["subjectField"].waitForDisappearance(timeout: 15))
+        XCTAssertEqual(parts(MockServerControl.composed("drafts").last), ["2", "3"])
+
+        app.staticTexts["Sortie vélo dimanche"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Retirer carte.png"].waitForExistence(timeout: 20))
+        app.buttons["Retirer carte.png"].tap()
+        app.buttons["sendButton"].tap()
+        XCTAssertTrue(app.staticTexts["toastText"].waitForLabel("Message envoyé"))
+        XCTAssertEqual(parts(MockServerControl.composed("sent").last), ["2"], "but the one removed")
+    }
+
+    /// A file that could not be attached: « Envoyer » asks, and sends only when told to.
+    @MainActor
+    func testSendStopsForAMissedFile() throws {
+        let app = launchSignedIn(extra: ["-uiTestMissedFile", "devis.pdf"])
+        openTheDraft(app)
+        app.buttons["sendButton"].tap()
+        let anyway = app.buttons["sendWithoutMissed"]
+        XCTAssertTrue(anyway.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["« devis.pdf » n'a pas pu être joint. Envoyer le message sans ce fichier ?"].exists)
+        shot("fichier-manquant")
+        app.buttons["Continuer l'écriture"].tap()
+        XCTAssertTrue(anyway.waitForDisappearance(timeout: 10))
+        XCTAssertTrue(MockServerControl.composed("sent").isEmpty, "nothing left")
+        app.buttons["sendButton"].tap()
+        XCTAssertTrue(anyway.waitForExistence(timeout: 10))
+        anyway.tap()
+        XCTAssertTrue(app.staticTexts["toastText"].waitForLabel("Message envoyé"))
+        XCTAssertEqual(MockServerControl.composed("sent").count, 1)
     }
 }

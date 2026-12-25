@@ -138,6 +138,12 @@ enum MockServerControl {
     /// The draft « Sortie vélo dimanche » was saved encrypted by the web.
     static func encryptTheDraft() -> Bool { call("mail?encryptedDraft=1") }
 
+    /// The draft « Sortie vélo dimanche » holds two files, `parcours.pdf` (part 2) and `carte.png` (part 3).
+    static func giveTheDraftFiles() -> Bool { call("mail?draftFiles=1") }
+
+    /// The bodies of the messages sent (`sent`) and of the drafts saved (`drafts`), oldest first.
+    static func composed(_ kind: String) -> [[String: Any]] { get("compose")?[kind] as? [[String: Any]] ?? [] }
+
     /// « Rendez-vous signé » has a third part after its signature.
     static func forgeTheSignedMail() -> Bool { call("mail?forged=1") }
 

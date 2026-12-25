@@ -13,6 +13,8 @@ final class MailStore {
         let id = UUID()
         var draft: Draft
         var files: [OutgoingMessage.File] = []
+        /// Those that could not be read.
+        var missed = UITestMissedFile.initial
         /// Why it is open again: said at the top of the composer.
         var failure: String?
     }

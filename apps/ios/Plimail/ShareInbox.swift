@@ -221,11 +221,15 @@ final class ShareInbox {
             guard job.owner == owner else { return outbox.release(job) }
             waiting.removeAll { $0.id == job.id }
             var files: [OutgoingMessage.File] = []
+            var missed = MissedFiles()
             for (index, file) in job.files.enumerated() {
-                guard let data = try? Data(contentsOf: outbox.file(job.id, index), options: .mappedIfSafe) else { continue }
+                guard let data = try? Data(contentsOf: outbox.file(job.id, index), options: .mappedIfSafe) else {
+                    missed.miss(file.name)
+                    continue
+                }
                 files.append(OutgoingMessage.File(filename: file.name, contentType: file.contentType, data: data))
             }
-            let request = MailStore.ComposeRequest(draft: Draft(subject: job.subject, body: job.text), files: files)
+            let request = MailStore.ComposeRequest(draft: Draft(subject: job.subject, body: job.text), files: files, missed: missed)
             composing = (job, request.id)
             store.compose = request
             if files.count < job.files.count {

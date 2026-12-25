@@ -39,6 +39,8 @@ struct ComposeView: View {
     @State private var forwarded: [ForwardedPart]
     /// The original as HTML, nil while it is not fetched or when the original has no HTML.
     @State private var quoteHtml: String?
+    /// The files `forwarded` started with, to tell when one was removed.
+    @State private var startingFiles: [ForwardedPart]
     @State private var quoteResolved: Bool
     @State private var resolvingQuote = false
     @State private var templates: [MailTemplate] = []
@@ -53,6 +55,11 @@ struct ComposeView: View {
     @State private var failure: String?
     @State private var importing = false
     @State private var photos: [PhotosPickerItem] = []
+    @State private var addingPhotos = false
+    @State private var missed: MissedFiles
+    /// Asked before the message goes without a missed file: `later` for « Envoyer plus tard ».
+    @State private var confirmingMissed = false
+    @State private var later = false
     @State private var assisting = false
     @State private var confirmingDiscard = false
     @State private var suggestions: [Contact] = []
@@ -63,8 +70,10 @@ struct ComposeView: View {
     @State private var saving = false
     @FocusState private var focus: Field?
 
-    init(draft: Draft, files: [OutgoingMessage.File] = [], failure: String? = nil) {
+    init(draft: Draft, files: [OutgoingMessage.File] = [], missed: MissedFiles = MissedFiles(), failure: String? = nil) {
         self.draft = draft
+        _missed = State(initialValue: missed)
+        _startingFiles = State(initialValue: draft.forwarded.filter { $0.contentId == nil })
         _failure = State(initialValue: failure)
         _to = State(initialValue: draft.to)
         _cc = State(initialValue: draft.cc)
@@ -132,6 +141,16 @@ struct ComposeView: View {
                         Task { await deleteAndClose() }
                     }
                     : MenuAction(title: String(localized: "Abandonner"), role: .destructive, identifier: "discardAndClose") { dismiss() },
+            ]
+        }
+        .themedConfirmation(
+            missed.question, isPresented: $confirmingMissed, cancel: String(localized: "Continuer l'écriture")
+        ) {
+            [
+                MenuAction(title: String(localized: "Envoyer quand même"), identifier: "sendWithoutMissed") {
+                    missed = MissedFiles()
+                    if later { choosingTime = true } else { Task { await send() } }
+                }
             ]
         }
     }
@@ -355,7 +374,10 @@ struct ComposeView: View {
                 MenuAction(
                     title: String(localized: "Envoyer plus tard"), symbol: "clock", enabled: !sending && hasRecipient,
                     identifier: "sendLaterOption"
-                ) { choosingTime = true },
+                ) {
+                    if stopsForMissed(later: true) { return }
+                    choosingTime = true
+                },
             ])
         ]
         sections.append(
@@ -448,12 +470,13 @@ struct ComposeView: View {
     /// Something the user would lose by closing.
     private var hasContent: Bool {
         to != draft.to || cc != draft.cc || subject != draft.subject || text != draft.body || !files.isEmpty
-            || !(toText + ccText + bccText).isEmpty || bcc != draft.bcc
+            || !(toText + ccText + bccText).isEmpty || bcc != draft.bcc || forwardedChips != startingFiles
     }
 
     /// Everything a draft saves, to tell when it changed.
     private var content: String {
-        [fromId ?? "", to.joined(separator: ","), cc.joined(separator: ","), bcc.joined(separator: ","), subject, text]
+        [fromId ?? "", to.joined(separator: ","), cc.joined(separator: ","), bcc.joined(separator: ","), subject, text,
+         forwardedChips.map(\.id).joined(separator: ",")]
             .joined(separator: "\u{1F}")
     }
 
@@ -529,6 +552,7 @@ struct ComposeView: View {
             urls = picked
         case .failure(let error):
             if (error as? CocoaError)?.code != .userCancelled {
+                missed.miss(nil)
                 failure = String(localized: "Impossible d'ouvrir ce fichier.")
             }
             return
@@ -540,10 +564,11 @@ struct ComposeView: View {
             defer { if access { url.stopAccessingSecurityScopedResource() } }
             guard let data = try? Data(contentsOf: url) else {
                 unreadable.append(url.lastPathComponent)
+                missed.miss(url.lastPathComponent)
                 continue
             }
             let type = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
-            attach(OutgoingMessage.File(filename: url.lastPathComponent, contentType: type, data: data))
+            attach(OutgoingMessage.File(filename: url.lastPathComponent, contentType: type, data: data), named: url.lastPathComponent)
         }
         if !unreadable.isEmpty {
             failure = String(localized: "Impossible de lire \(unreadable.joined(separator: ", ")).")
@@ -552,11 +577,14 @@ struct ComposeView: View {
 
     private func addPhotos(_ items: [PhotosPickerItem]) async {
         guard !items.isEmpty else { return }
+        addingPhotos = true
+        defer { addingPhotos = false }
         // A photo kept in iCloud may not download: say so rather than let the message go without it.
-        var missed = 0
+        var lost = 0
         for item in items {
             guard let data = try? await item.loadTransferable(type: Data.self) else {
-                missed += 1
+                lost += 1
+                missed.miss(nil)
                 continue
             }
             let type = item.supportedContentTypes.first
@@ -564,12 +592,12 @@ struct ComposeView: View {
             attach(
                 OutgoingMessage.File(
                     filename: "Photo-\(number).\(type?.preferredFilenameExtension ?? "jpg")",
-                    contentType: type?.preferredMIMEType ?? "image/jpeg", data: data))
+                    contentType: type?.preferredMIMEType ?? "image/jpeg", data: data), named: nil)
         }
-        if missed > 0 {
-            failure = missed == 1
+        if lost > 0 {
+            failure = lost == 1
                 ? String(localized: "Une photo n'a pas pu être ajoutée.")
-                : String(localized: "\(missed) photos n'ont pas pu être ajoutées.")
+                : String(localized: "\(lost) photos n'ont pas pu être ajoutées.")
         }
         photos = []
     }
@@ -613,6 +641,7 @@ struct ComposeView: View {
                 }
             }
             forwarded = parts
+            startingFiles = forwardedChips
             quoteResolved = true
         } catch {
             quoteHtml = nil
@@ -626,14 +655,17 @@ struct ComposeView: View {
         }
     }
 
-    private func attach(_ file: OutgoingMessage.File) {
+    /// `name`: as the user knows the file, nil for a photo.
+    private func attach(_ file: OutgoingMessage.File, named name: String?) {
         let total = files.reduce(0) { $0 + $1.data.count } + file.data.count
         guard total <= Self.maxAttachmentBytes else {
             failure = String(localized: "Les pièces jointes dépassent 25 Mo.")
+            missed.miss(name)
             return
         }
         failure = nil
         files.append(file)
+        missed.attached(name)
     }
 
     /// What the composer holds, to open it again after a cancelled send.
@@ -661,14 +693,20 @@ struct ComposeView: View {
             inReplyTo: draft.inReplyTo, references: draft.references, bodyHasSignature: suppressesSignature)
     }
 
+    /// A forward whose files are not here (yet) would be saved without them.
+    private var lacksFiles: Bool { draft.kind == .forward && !quoteResolved }
+
+    /// Not with files: every save would send them again.
+    private var canAutosave: Bool { hasContent && files.isEmpty && forwardedChips.isEmpty && !lacksFiles && !sending }
+
     private func autosave() async {
-        guard hasContent, files.isEmpty, forwardedChips.isEmpty, savedContent != content, store.sample == nil else { return }
+        guard canAutosave, savedContent != content, store.sample == nil else { return }
         do {
             try await Task.sleep(for: .seconds(Self.autosaveDelay))
         } catch {
             return
         }
-        guard !sending else { return }
+        guard canAutosave else { return }
         _ = await saveDraft()
     }
 
@@ -684,7 +722,9 @@ struct ComposeView: View {
         saving = true
         defer { saving = false }
         do {
-            saved = try await store.client.saveDraft(outgoing(sender), replacing: saved)
+            var message = outgoing(sender)
+            message.forwarded = forwardedChips
+            saved = try await store.client.saveDraft(message, replacing: saved)
             savedContent = snapshot
             store.mailChanged()
             return true
@@ -697,8 +737,12 @@ struct ComposeView: View {
     private func saveAndClose() async {
         let store = self.store
         if store.sample == nil {
-            guard files.isEmpty, forwardedChips.isEmpty else {
-                failure = String(localized: "Un brouillon ne garde pas les pièces jointes : retirez-les ou envoyez.")
+            guard files.isEmpty else {
+                failure = String(localized: "Un brouillon ne garde pas les fichiers que vous venez d'ajouter : retirez-les ou envoyez.")
+                return
+            }
+            guard !lacksFiles else {
+                failure = Self.filesNotLoaded
                 return
             }
             guard await saveDraft() else { return }
@@ -722,6 +766,18 @@ struct ComposeView: View {
         }
         dismiss()
         store.show(String(localized: "Brouillon supprimé"))
+    }
+
+    private static var filesNotLoaded: String {
+        String(localized: "Les pièces jointes du message d'origine ne sont pas chargées : fermez et rouvrez le message.")
+    }
+
+    /// Asks first when a file the user chose is not in the message.
+    private func stopsForMissed(later: Bool) -> Bool {
+        guard !missed.isEmpty else { return false }
+        self.later = later
+        confirmingMissed = true
+        return true
     }
 
     /// The message as it stands, or nil (with `failure` set) when it cannot go yet.
@@ -748,8 +804,12 @@ struct ComposeView: View {
             failure = String(localized: "Le message d'origine se charge, réessayez dans un instant.")
             return nil
         }
+        guard !addingPhotos else {
+            failure = String(localized: "Les photos se chargent, réessayez dans un instant.")
+            return nil
+        }
         guard quoteResolved || store.sample != nil else {
-            failure = String(localized: "Les pièces jointes du message d'origine ne sont pas chargées : fermez et rouvrez le message.")
+            failure = Self.filesNotLoaded
             return nil
         }
         var message = OutgoingMessage(
@@ -764,7 +824,7 @@ struct ComposeView: View {
     private func send() async {
         let store = self.store
         let model = self.model
-        guard var message = readyMessage() else { return }
+        guard var message = readyMessage(), !stopsForMissed(later: false) else { return }
         if store.sample != nil {
             dismiss()
             return

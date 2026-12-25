@@ -353,6 +353,35 @@ public struct ForwardedPart: Sendable, Hashable, Identifiable {
     }
 }
 
+/// The files the user chose that could not be attached: the message does not go without them before they are asked.
+public struct MissedFiles: Sendable, Hashable {
+    private var names: [String]
+    /// Those the phone gives no name for: a photo that did not download.
+    private var unnamed = 0
+
+    public init(_ names: [String] = []) { self.names = names }
+
+    public var isEmpty: Bool { names.isEmpty && unnamed == 0 }
+
+    public mutating func miss(_ name: String?) {
+        guard let name else { return unnamed += 1 }
+        if !names.contains(name) { names.append(name) }
+    }
+
+    /// The same file was attached after all.
+    public mutating func attached(_ name: String?) {
+        if let name { names.removeAll { $0 == name } } else { unnamed = max(0, unnamed - 1) }
+    }
+
+    /// What is asked before sending.
+    public var question: String {
+        let count = names.count + unnamed
+        if count > 1 { return "\(count) fichiers n'ont pas pu être joints. Envoyer le message sans eux ?" }
+        if let name = names.first { return "« \(name) » n'a pas pu être joint. Envoyer le message sans ce fichier ?" }
+        return "Un fichier n'a pas pu être joint. Envoyer le message sans lui ?"
+    }
+}
+
 /// What a reply or a forward starts with.
 public struct Draft: Sendable, Hashable {
     public enum Kind: Sendable, Hashable {
@@ -405,15 +434,20 @@ public struct Draft: Sendable, Hashable {
     }
 
     /// A draft from the Drafts folder, opened again: its recipients, subject and text as saved, the signature
-    /// included, and its uid so that the next save replaces it. Nil when the server gave no uid to replace.
+    /// included, its files, and its uid so that the next save replaces it. Nil when the server gave no uid to replace.
     public static func resuming(_ message: MessageDetail, body: MessageBody?) -> Draft? {
         guard let uid = Int(message.uid), uid > 0 else { return nil }
-        return Draft(
+        var draft = Draft(
             to: message.to.map(\.email), cc: message.cc.map(\.email), bcc: (body?.bcc ?? []).map(\.email),
             subject: message.subject ?? "", body: body?.plainText ?? "", inReplyTo: message.inReplyTo,
             references: message.references, accountId: message.accountId,
             saved: DraftPointer(uid: uid, folder: message.folder, accountId: message.accountId),
             bodyHasSignature: true)
+        // The server takes them from the saved copy, which goes only once the message has left.
+        draft.forwarded = (body?.attachments ?? []).map {
+            ForwardedPart(messageId: message.id, part: $0.part, filename: $0.filename, size: $0.size)
+        }
+        return draft
     }
 
     /// What opening a message of the Drafts folder does.

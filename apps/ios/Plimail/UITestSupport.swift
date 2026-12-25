@@ -85,3 +85,8 @@ extension View {
         #endif
     }
 }
+
+/// `-uiTestMissedFile <name>`: the composer opens as if this file could not be attached.
+enum UITestMissedFile {
+    static let initial = MissedFiles(UserDefaults.standard.string(forKey: "uiTestMissedFile").map { [$0] } ?? [])
+}

@@ -166,9 +166,44 @@ private func query(_ transport: FixtureTransport) -> [URLQueryItem] {
         #expect(draft.saved == DraftPointer(uid: 31, folder: "Drafts", accountId: personnel))
         #expect(draft.accountId == personnel)
         #expect(draft.bodyHasSignature)
+        #expect(draft.forwarded.isEmpty)
         var noUid = detail
         noUid.uid = ""
         #expect(Draft.resuming(noUid, body: body) == nil, "without a uid a save could not replace it")
+    }
+
+    @Test func aDraftKeepsItsFiles() async throws {
+        let (client, transport) = try await signedIn()
+        let detail = try await client.message(id: draftId)
+        var body = try await client.body(messageId: draftId)
+        body.attachments = [Attachment(part: "2", filename: "parcours.pdf", type: "application/pdf", size: 48213)]
+        let draft = try #require(Draft.resuming(detail, body: body))
+        #expect(draft.forwarded == [ForwardedPart(messageId: draftId, part: "2", filename: "parcours.pdf", size: 48213)])
+
+        var message = OutgoingMessage(from: from, to: draft.to, subject: draft.subject, body: draft.body)
+        message.forwarded = draft.forwarded
+        func sent() -> [String]? {
+            (transport.lastBody?["forwardedAttachments"] as? [[String: Any]])?.map { "\($0["messageId"] ?? "")/\($0["part"] ?? "")" }
+        }
+        _ = try await client.saveDraft(message, replacing: draft.saved)
+        #expect(sent() == ["\(draftId)/2"], "saved again")
+        _ = try await client.send(message, key: "k")
+        #expect(sent() == ["\(draftId)/2"], "sent")
+    }
+
+    @Test func aMissedFileIsAskedAboutUntilItIsAttached() {
+        var missed = MissedFiles()
+        #expect(missed.isEmpty)
+        missed.miss("devis.pdf")
+        missed.attached("autre.pdf")
+        missed.attached(nil)
+        #expect(missed.question == "« devis.pdf » n'a pas pu être joint. Envoyer le message sans ce fichier ?")
+        missed.miss(nil)
+        #expect(missed.question == "2 fichiers n'ont pas pu être joints. Envoyer le message sans eux ?")
+        missed.attached("devis.pdf")
+        #expect(missed.question == "Un fichier n'a pas pu être joint. Envoyer le message sans lui ?")
+        missed.attached(nil)
+        #expect(missed.isEmpty)
     }
 }
 

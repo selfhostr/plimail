@@ -872,6 +872,8 @@ var sessionEnded = false;
 const freshRecovery = () => ({ server: 'new', email: null, pending: null, calls: [] });
 var recovery = freshRecovery();
 var heldSend = { status: 'sent' };
+// The bodies the composer posted, oldest first: `GET /__mock/compose`.
+const composed = { sent: [], drafts: [] };
 var aiMode = false;
 var aiContexts = [];
 const portalLog = { hits: 0, withCredentials: 0, hosts: [] };
@@ -988,6 +990,7 @@ const mockServer = createServer(async (req, res) => {
     heldSend = { status: url.searchParams.get('status') ?? 'sent', awaiting: url.searchParams.get('awaiting') === '1' };
     return send(res, 200, heldSend);
   }
+  if (route === 'GET /__mock/compose') return send(res, 200, composed);
   if (route === 'GET /__mock/ai') {
     if (url.searchParams.get('on') === '1') aiMode = true;
     return send(res, 200, { contexts: aiContexts });
@@ -1035,6 +1038,8 @@ const mockServer = createServer(async (req, res) => {
     sessionEnded = false;
     recovery = freshRecovery();
     heldSend = { status: 'sent' };
+    composed.sent = [];
+    composed.drafts = [];
     aiMode = false;
     aiContexts = [];
     portalLog.hits = 0;
@@ -1112,6 +1117,14 @@ const mockServer = createServer(async (req, res) => {
       const draft = Object.values(messages).flatMap((l) => l.messages).find((m) => m.id.startsWith('c1a20009'));
       draft.snippet = '-----BEGIN PGP MESSAGE-----';
       Object.assign(bodies[draft.id], { pgp: 'encrypted', html: null, text: '' });
+    }
+    // `draftFiles=1`: the saved draft holds two files.
+    if (url.searchParams.get('draftFiles') === '1') {
+      const draft = Object.values(messages).flatMap((l) => l.messages).find((m) => m.id.startsWith('c1a20009'));
+      bodies[draft.id].attachments = [
+        { part: '2', filename: 'parcours.pdf', type: 'application/pdf', size: 48213 },
+        { part: '3', filename: 'carte.png', type: 'image/png', size: 90112 },
+      ];
     }
     if (url.searchParams.get('forged') === '1') forgedPart = true;
     if (url.searchParams.get('verified')) verifiedMode = url.searchParams.get('verified');
@@ -1436,8 +1449,9 @@ const mockServer = createServer(async (req, res) => {
     return send(res, 200, { messages: found, query: url.searchParams.get('q') ?? '' });
   }
   if (route === 'POST /api/mail/draft') {
-    const { accountId } = await readJson(req);
-    if (!accountId) return send(res, 400, { error: 'accountId required' });
+    const body = await readJson(req);
+    if (!body.accountId) return send(res, 400, { error: 'accountId required' });
+    composed.drafts.push(body);
     draftUid += 1;
     return send(res, 200, { uid: draftUid, folder: 'Drafts' });
   }
@@ -1487,7 +1501,9 @@ const mockServer = createServer(async (req, res) => {
   }
   if (route === 'POST /api/mail/sync') return send(res, 200, { ok: true });
   if (route === 'POST /api/mail/send') {
-    const { to, undoSeconds } = await readJson(req);
+    const body = await readJson(req);
+    const { to, undoSeconds } = body;
+    composed.sent.push(body);
     if (!Array.isArray(to) || to.length === 0)
       return send(res, 400, { error: 'At least one recipient is required' });
     // Held for undoSeconds, as the server does: "Annuler" can still stop it.

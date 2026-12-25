@@ -432,6 +432,7 @@ extension PlimailClient {
     /// stored. Returns where the new copy is, or nil when the server could not tell its uid. The files are not
     /// sent: like the web composer, autosave waits while files are attached.
     public func saveDraft(_ message: OutgoingMessage, replacing previous: DraftPointer?) async throws -> DraftPointer? {
+        let forwarded = Self.forwardedParts(message)
         let body = Components.Schemas.SaveDraftBody(
             accountId: message.from.accountId,
             aliasId: message.from.aliasId,
@@ -447,7 +448,8 @@ extension PlimailClient {
             references: message.references,
             existingUid: previous.map { Double($0.uid) },
             existingFolder: previous?.folder,
-            existingAccountId: previous?.accountId
+            existingAccountId: previous?.accountId,
+            forwardedAttachments: forwarded.isEmpty ? nil : forwarded
         )
         return try await signedIn {
             switch try await client.mailSendSaveDraft(body: .json(body)) {

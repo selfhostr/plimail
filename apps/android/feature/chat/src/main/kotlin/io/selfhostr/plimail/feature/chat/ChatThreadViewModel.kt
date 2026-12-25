@@ -367,7 +367,14 @@ internal class ChatThreadViewModel @Inject constructor(
         viewModelScope.launch { recorder.state.collect { r -> _state.update { it.copy(recorder = r) } } }
         viewModelScope.launch { ChatFocus.refresh.collect { if (it == id) syncSoon() } }
         // The socket is back: the line over the composer that said the connection was gone goes with it.
-        viewModelScope.launch { live.connected.collect { if (it) clearNetworkNotice() } }
+        // Lost: the cut begins here, not when the socket is back: the poll goes on meanwhile and often reads first.
+        viewModelScope.launch {
+            var held = false
+            live.connected.collect {
+                if (it) clearNetworkNotice() else if (held) cut = true
+                held = it
+            }
+        }
         viewModelScope.launch {
             for (ask in again) {
                 load?.join()
@@ -418,6 +425,7 @@ internal class ChatThreadViewModel @Inject constructor(
         load?.cancel()
         load = viewModelScope.launch {
             if (refreshing) _state.update { it.copy(refreshing = true) }
+            var read = false
             try {
                 val myId = repository.myId()
                 val features = repository.features()
@@ -439,6 +447,7 @@ internal class ChatThreadViewModel @Inject constructor(
                     ).withNew(known, page.messages)
                 }
                 cut = false
+                read = true
                 markRead()
                 // Who is on, who has a photo and what each shows change slowly: one read of the members every few ticks, and on a pull.
                 if (ticks++ % DIRECTORY_EVERY == 0 || refreshing || peopleStale) {
@@ -457,6 +466,8 @@ internal class ChatThreadViewModel @Inject constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                // The messages could not be read: those of the next read are new to the reader.
+                if (!read) cut = true
                 _state.update {
                     it.copy(loading = false, refreshing = false, error = if (it.messages.isEmpty()) e.toChatError(ChatError.Load) else null)
                 }
@@ -469,20 +480,22 @@ internal class ChatThreadViewModel @Inject constructor(
         load?.cancel()
         load = viewModelScope.launch {
             if (refreshing) _state.update { it.copy(refreshing = true) }
+            var read = false
             try {
                 val myId = repository.myId()
                 val features = repository.features()
                 if (postId != null) {
-                    val read = repository.post(id, postId)
+                    val post = repository.post(id, postId)
                     _state.update {
                         val known = it.messages.mapTo(HashSet()) { m -> m.id }
                         it.copy(
-                            myId = myId, features = features, messages = listOf(read.post) + read.replies, postHeading = read.heading,
-                            postBodyStart = read.bodyStart, loading = false, refreshing = false, error = null,
+                            myId = myId, features = features, messages = listOf(post.post) + post.replies, postHeading = post.heading,
+                            postBodyStart = post.bodyStart, loading = false, refreshing = false, error = null,
                             notice = if (it.notice == ChatError.Network) null else it.notice,
-                        ).withNew(known, read.replies)
+                        ).withNew(known, post.replies)
                     }
                     cut = false
+                    read = true
                 } else {
                     val page = repository.posts(id)
                     _state.update {
@@ -510,6 +523,8 @@ internal class ChatThreadViewModel @Inject constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                // The messages could not be read: those of the next read are new to the reader.
+                if (!read) cut = true
                 _state.update {
                     val nothing = if (it.postId != null) it.messages.isEmpty() else it.postList.isEmpty()
                     it.copy(loading = false, refreshing = false, error = if (nothing) e.toChatError(ChatError.Load) else null)

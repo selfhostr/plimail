@@ -83,6 +83,12 @@ export type SentMark = {
   at: number;
   /** The server said `check_sent`: it may have gone, and sending it again is for the person to decide. */
   maybe?: true;
+  /** The same message by its words alone (sendKey.ts `looseFingerprint`). */
+  lf?: string;
+  /** It came with a draft the server kept: its HTML was cleaned there, so only `lf` can tell a change. */
+  loose?: true;
+  /** A scheduled send: the time the first try asked for, which the same choice made again keeps. */
+  when?: string;
 };
 
 export type ComposeDraft = {

@@ -251,6 +251,10 @@ export const t = defineStrings('shell', {
       'Le serveur de mail vérifie encore le message, cela peut prendre quelques minutes. Vous pouvez fermer cette fenêtre : l’envoi continue.',
     sendUnknown: 'Le message est peut-être parti : vérifiez Envoyés.',
     scheduleUnknown: 'Le message est peut-être déjà programmé : vérifiez Programmés.',
+    scheduleTooSoon: 'L’heure choisie est trop proche : choisissez une heure au moins une minute plus tard.',
+    scheduleGone:
+      'La programmation a été annulée ou a échoué. Votre message est conservé : programmez-le de nouveau.',
+    scheduledOnItsWay: 'Le message est déjà en cours d’envoi ou parti.',
     undoTooLate: 'Trop tard : le message est parti.',
     undoFailed: "L'annulation a échoué : vérifiez Envoyés.",
     loadFailed: 'Impossible de charger le message.',

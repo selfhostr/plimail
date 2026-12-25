@@ -192,7 +192,10 @@ export function parkSend(user: string, pointer: DraftPointer, mark: SentMark, no
       if (!old?.send || now - old.send.at > PARKED_DAY) localStorage.removeItem(k);
     }
     // `saved`: the server has the text; this holds the doubt only.
-    localStorage.setItem(parkedKey(user, pointer), JSON.stringify({ at: now, saved: true, send: mark }));
+    localStorage.setItem(
+      parkedKey(user, pointer),
+      JSON.stringify({ at: now, saved: true, send: { ...mark, loose: true } }),
+    );
   } catch {
     // Storage full or blocked: the doubt is lost with this page.
   }

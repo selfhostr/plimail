@@ -77,6 +77,138 @@ export function sendFingerprint(d: ComposeDraft, extra = ''): string {
   return `${extra}|${hash(JSON.stringify(norm))}`;
 }
 
+/** The tags whose meaning survives the server's cleaning and the editor, under the name they are kept by. */
+const KEPT_TAGS: Record<string, string> = {
+  a: 'a',
+  b: 'strong',
+  strong: 'strong',
+  i: 'em',
+  em: 'em',
+  u: 'u',
+  s: 's',
+  strike: 's',
+  del: 's',
+  sub: 'sub',
+  sup: 'sup',
+  code: 'code',
+  pre: 'pre',
+  ul: 'ul',
+  ol: 'ol',
+  li: 'li',
+  table: 'table',
+  tr: 'tr',
+  td: 'td',
+  th: 'th',
+  blockquote: 'blockquote',
+  h1: 'h1',
+  h2: 'h2',
+  h3: 'h3',
+  h4: 'h4',
+  h5: 'h5',
+  h6: 'h6',
+  img: 'img',
+};
+
+const attrOf = (tag: string, name: string): string | null => {
+  const m = new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'i').exec(tag);
+  return m ? (m[1] ?? m[2] ?? '') : null;
+};
+
+/** A style as the server's cleaning writes it (`color: #f00` and `color:#f00` are one). */
+const styleOf = (v: string): string => v.toLowerCase().replace(/\s+/g, '').replace(/;+$/, '');
+
+/**
+ * What a text says, by its words and by what survives of its markup when a server cleans it and an editor writes it
+ * again: where its links lead, which pictures it holds (by address), bold, italic, underline, strike-through,
+ * lists, table cells, quotes, headings and the styles written on it. Never the attributes the cleaning rewrites
+ * (`<br />`, `rel`, `target`, the spacing of a style).
+ */
+function wordsOf(html: unknown): string {
+  if (typeof html !== 'string') return '';
+  return html
+    .replace(/<\/?([a-z][a-z0-9]*)\b[^>]*>/gi, (tag: string, raw: string) => {
+      const name = raw.toLowerCase();
+      const closing = tag.startsWith('</');
+      if (['br', 'p', 'div'].includes(name)) {
+        const style = !closing ? attrOf(tag, 'style') : null;
+        return closing || name === 'br' ? ' ' : style ? ` [${name} ${styleOf(style)}] ` : ' ';
+      }
+      const kept = KEPT_TAGS[name];
+      if (!kept) {
+        const style = !closing ? attrOf(tag, 'style') : null;
+        return style ? `[${styleOf(style)}]` : '';
+      }
+      if (closing) return ` </${kept}> `;
+      const href = kept === 'a' ? attrOf(tag, 'href') : null;
+      const src = kept === 'img' ? attrOf(tag, 'src') : null;
+      const style = attrOf(tag, 'style');
+      const where =
+        href ?? (src === null ? null : /^(?:data:|cid:|blob:|\/api\/)/i.test(src) ? '#picture' : src);
+      return ` <${kept}${where !== null ? ` ${where}` : ''}${style ? ` ${styleOf(style)}` : ''}> `;
+    })
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;|&#0*34;/gi, '"')
+    .replace(/&#0*39;|&apos;/gi, "'")
+    .replace(/&amp;/gi, '&')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * The message by its words, who it is for and its files, never by its markup. A draft the server kept comes back
+ * with its HTML cleaned by the server (`<br>` written `<br />`, styles and link attributes rewritten), so it is
+ * compared by this when its mark came with such a draft: the same words are the same message, and a real change of
+ * words is still told.
+ */
+export function looseFingerprint(d: ComposeDraft, extra = '', signatureHtml = ''): string {
+  const input = sendInput(d) as Record<string, unknown>;
+  const files = d.attachments.map((a) => [
+    a.filename,
+    a.contentType,
+    a.size,
+    a.content ? hash(a.content) : '',
+  ]);
+  const norm = {
+    accountId: input.accountId,
+    aliasId: input.aliasId,
+    to: addressesOf(input.to as string[]),
+    cc: addressesOf(input.cc as string[] | undefined),
+    bcc: addressesOf(input.bcc as string[] | undefined),
+    subject: typeof input.subject === 'string' ? input.subject.trim() : input.subject,
+    // What a reopened draft holds in its one text: the message, the signature the server adds (`auto`) and the quote.
+    words: [
+      wordsOf(input.body),
+      d.signature === 'auto' ? wordsOf(signatureHtml) : '',
+      wordsOf(input.quotedBodyHtml) || wordsOf(input.quotedBody),
+    ]
+      .filter(Boolean)
+      .join(' '),
+    forwarded: input.forwardedAttachments ?? [],
+    encrypt: !!d.encrypt,
+    files,
+  };
+  return `${extra}|${hash(JSON.stringify(norm))}`;
+}
+
+/**
+ * Is it the message of `prior` once more? A mark that came with a draft of the server is compared by its words, except
+ * for a signed message: the server keeps nothing of what it says, so a change the words miss would be said to be sent.
+ */
+export function sameMessage(
+  prior: Pick<Pending, 'fp' | 'lf' | 'loose'>,
+  now: { fp: string; lf: string },
+  signed: boolean,
+): boolean {
+  if (prior.loose && prior.lf !== undefined) return !signed && prior.lf === now.lf;
+  return prior.fp === now.fp;
+}
+
+/** What a fingerprint says of the time or the mode, before its `|`. */
+export const extraOf = (fp: string): string => fp.slice(0, fp.lastIndexOf('|'));
+export const contentOf = (fp: string): string => fp.slice(fp.lastIndexOf('|') + 1);
+
 export function recall(owner: string, localId: string, now = Date.now()): Pending | null {
   const p = owner ? (readLocal(owner, localId)?.send ?? null) : (loose.get(localId) ?? null);
   if (p && (typeof p.key !== 'string' || typeof p.fp !== 'string' || now - p.at > KEEP_MS)) {
@@ -91,7 +223,7 @@ export function remember(
   owner: string,
   localId: string,
   draft: ComposeDraft,
-  p: { key: string; fp: string; maybe?: true },
+  p: { key: string; fp: string; lf?: string; maybe?: true; when?: string },
   now = Date.now(),
 ) {
   const mark = { ...p, at: now };

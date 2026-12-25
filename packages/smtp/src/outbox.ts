@@ -186,16 +186,24 @@ export class Outbox {
 
   /**
    * What a key makes of a new request for the same message: its answer, `lost` for a held send that never left and
-   * whose process stopped, or `free` for one that was undone.
+   * whose process stopped, or `undone` or `failed` for one that did not go and whose key could not be freed then.
    */
-  private settled(userId: string, value: IdempotencyEntry['value']): SendAnswer | 'lost' | 'free' {
+  private settled(
+    userId: string,
+    value: IdempotencyEntry['value'],
+  ): SendAnswer | 'lost' | 'undone' | 'failed' {
     if (value === 'inflight') return { status: 409, body: { error: ALREADY_SENDING } };
     // An earlier attempt may have delivered it: never again without the user, who checks Sent.
     if (isMaybeSentMark(value)) return { status: 409, body: { error: MAYBE_SENT, code: CHECK_SENT } };
     if (!('pending' in value)) return { status: 200, body: value };
     const { started, ...answer } = value as StoredHeldAnswer;
-    const { status } = this.held.status(userId, answer.pendingId);
-    if (status === 'cancelled') return 'free';
+    const now = this.held.status(userId, answer.pendingId);
+    const { status } = now;
+    if (status === 'cancelled') return 'undone';
+    if (now.status === 'failed')
+      return now.code === CHECK_SENT
+        ? { status: 409, body: { error: MAYBE_SENT, code: CHECK_SENT } }
+        : 'failed';
     // The job is here (pending, sending, or just finished): replay it.
     if (status !== 'unknown') return this.replayHeld(answer);
     // Not here: another process holds it, or held it and stopped. Once it started delivering, it may
@@ -266,7 +274,7 @@ export class Outbox {
         const { pendingId } = before.value as HeldAnswer;
         // Compare and delete: of two retries past the window, only the one that frees this exact answer
         // sends; the other finds the key taken (or already freed and taken again) and gets 409.
-        const freed = await this.idempotency.releaseLost(userId, key, pendingId);
+        const freed = await this.idempotency.releaseLost(userId, key, pendingId, answer === 'failed');
         if (answer === 'lost') {
           if (!freed) return { status: 409, body: { error: ALREADY_SENDING } };
           this.log.warn({ pendingId }, 'held send lost before delivery: sending it again');

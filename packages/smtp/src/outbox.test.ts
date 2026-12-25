@@ -257,6 +257,56 @@ describe('a held send after its process stopped (keys shared, held jobs not)', (
     expect(send).toHaveBeenCalledOnce();
   });
 
+  it.each(['undone', 'refused'])(
+    'sends anew a held send that was %s when its key could not be freed',
+    async (how) => {
+      const keys = new IdempotencyCache(Date.now);
+      const down = vi.spyOn(keys, 'release').mockImplementation(() => {
+        throw new Error('db down');
+      });
+      let refuse = how === 'refused';
+      const { outbox, prepare, send } = setup(
+        async () => {
+          if (refuse) throw Object.assign(new Error('554 no'), { responseCode: 554 });
+          return { accepted: ['b@x'], rejected: [] };
+        },
+        { idempotency: keys },
+      );
+      const { pendingId } = (await outbox.send('u', held, 'k', prepare)).body as { pendingId: string };
+      if (how === 'undone') await outbox.held.cancel('u', pendingId);
+      else await vi.advanceTimersByTimeAsync(10_000 + 1_000);
+      expect(outbox.held.status('u', pendingId).status).toBe(how === 'undone' ? 'cancelled' : 'failed');
+      expect(keys.get('u', 'k')).not.toBeNull();
+      down.mockRestore();
+      refuse = false;
+      const calls = vi.mocked(send).mock.calls.length;
+      expect(await outbox.send('u', body, 'k', prepare)).toEqual({ status: 200, body: { ok: true } });
+      expect(vi.mocked(send).mock.calls.length).toBe(calls + 1);
+    },
+  );
+
+  it('says check_sent of a held send that may have gone, when its mark could not be stored', async () => {
+    const keys = new IdempotencyCache(Date.now);
+    const store = keys.store.bind(keys);
+    vi.spyOn(keys, 'store').mockImplementation((u, k, v) => {
+      if ('maybeSent' in v) throw new Error('db down');
+      store(u, k, v);
+    });
+    const { outbox, prepare, send } = setup(
+      async () => {
+        throw Object.assign(new Error('closed'), { smtpStage: { mailFromSent: true, bodyStarted: true } });
+      },
+      { idempotency: keys },
+    );
+    await outbox.send('u', held, 'k', prepare);
+    await vi.advanceTimersByTimeAsync(10_000 + 1_000);
+    expect(await outbox.send('u', held, 'k', prepare)).toMatchObject({
+      status: 409,
+      body: { code: 'check_sent' },
+    });
+    expect(send).toHaveBeenCalledOnce();
+  });
+
   it('retries the started mark briefly and sends once it is stored', async () => {
     const keys = new IdempotencyCache(Date.now);
     const store = keys.store.bind(keys);

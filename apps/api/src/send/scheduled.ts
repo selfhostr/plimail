@@ -431,23 +431,30 @@ async function scoped(
 
 type Existing = Pick<Row, 'id' | 'send_at' | 'status' | 'content'>;
 
-const existingOf = async (db: Database, userId: string, clientKey: string): Promise<Existing | undefined> =>
+/** `lock`: as it is until the end of the transaction, whoever restores, resumes, sends, purges or deletes it. */
+const existingOf = async (
+  db: Database,
+  userId: string,
+  clientKey: string,
+  lock = false,
+): Promise<Existing | undefined> =>
   db
     .selectFrom('scheduled_messages')
     .select(['id', 'send_at', 'status', 'content'])
     .where('user_id', '=', userId)
     .where('client_key', '=', clientKey)
+    .$if(lock, (q) => q.forUpdate())
     .executeTakeFirst();
 
 /**
  * The answer to a second create with one `clientKey`: the message it made, or `409 send_changed` when this one surely
- * says something else. Null when that first message will not leave (deleted, or refused by the mail server): the
- * corrected one is scheduled.
+ * says something else. Null when that first message will not leave (deleted, or refused by the mail server), whatever
+ * this one says: it is scheduled. Never `200` then: an app says « scheduled », and the text would be nowhere.
  */
 function answerExisting(r: Existing, now: SendContent | null): Answer | null {
+  if (r.status === 'cancelled' || r.status === 'failed') return null;
   if (!contentChanged(r.content as SendContent | null, now))
     return ok({ id: r.id, sendAt: iso(r.send_at), status: r.status });
-  if (r.status === 'cancelled' || r.status === 'failed') return null;
   return fail(409, SCHEDULED_CHANGED, { code: SEND_CHANGED_CODE });
 }
 
@@ -506,13 +513,14 @@ export async function createScheduled(
   const clientKey = body.clientKey;
   const before = await existingOf(db, userId, clientKey);
   // Kept by an older version, without what it said.
-  if (before && !before.content) return answerExisting(before, null) as Answer;
+  const old = before && !before.content && answerExisting(before, null);
+  if (old) return old;
 
   let spec: Spec;
   let sendAt: Date;
   let content: SendContent | null;
   try {
-    const known = (before?.content as SendContent | undefined)?.files;
+    const known = (before?.content as SendContent | null | undefined)?.files;
     const answer = before && answerExisting(before, contentOfBody(ctx, userId, body, { uploads, known }));
     if (answer) return answer;
     sendAt = checkSendAt(body.sendAt, ctx.svc.now());
@@ -526,7 +534,7 @@ export async function createScheduled(
   try {
     stored = await db.transaction().execute(async (tx) => {
       await lockUser(tx, userId);
-      const other = await existingOf(tx, userId, clientKey);
+      const other = await existingOf(tx, userId, clientKey, true);
       const again = other && answerExisting(other, content);
       if (again) return { again };
       // The create rate lives in Postgres (created_at), so it holds across restarts.
@@ -539,16 +547,12 @@ export async function createScheduled(
       }
       await checkLimits(tx, userId, 1, bytesOf(spec.payload, spec.attachments));
       // The first one stays as it is in the list, deleted or failed; the key is this one's.
-      if (other) {
-        const freed = await tx
+      if (other)
+        await tx
           .updateTable('scheduled_messages')
           .set({ client_key: randomUUID() })
           .where('id', '=', other.id)
-          .where('status', 'in', ['cancelled', 'failed'])
-          .executeTakeFirst();
-        if (Number(freed.numUpdatedRows) === 0)
-          return { again: fail(409, SCHEDULED_CHANGED, { code: SEND_CHANGED_CODE }) };
-      }
+          .execute();
       return storeScheduled(tx, ctx.svc.key, {
         userId,
         accountId: spec.accountId,

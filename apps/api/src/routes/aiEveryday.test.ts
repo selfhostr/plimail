@@ -289,7 +289,9 @@ describe('Plimail and the model', () => {
   it('explains Plimail on demand, with the names the user reads', async () => {
     script([{ name: 'plimail_help', args: { topic: 'rules' } }], 'Dans Réglages.');
     const a = await w.ask('Comment je crée une règle ?');
-    expect(given()[0]?.help).toContain('Courrier > Règles > "Nouvelle règle"');
+    expect(given()[0]?.help).toContain(
+      'Courrier > Tri et réponse automatiques > Règles, "Gérer", "Nouvelle règle"',
+    );
     // It is of no one's data: nothing to show as read.
     expect(a.reads).toEqual([]);
     expect(system()).not.toContain('Nouvelle règle');

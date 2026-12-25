@@ -26,6 +26,8 @@ const DEVICE = new Set([
   'plimail-signout-unfinished',
   // How the last one left, for the other tabs (`noteHow`).
   'plimail-left',
+  // And when (`leftAt`).
+  'plimail-left-at',
 ]);
 /**
  * By user id, without content, and kept because losing them would show again what was already dealt with: when the
@@ -43,12 +45,18 @@ export const RECIPIENTS = 'plimail.recipients.';
 export const SEARCHES = 'plimail.searches.';
 /** The keys that name their user, right after the prefix and up to the next dot. */
 const OWNED = [COMPOSE, CHAT_DRAFTS, UNSENT, RECIPIENTS, SEARCHES, 'plimail.notices.'];
-/** The same lists as they were before they were kept per user: nobody's, never read again. */
-const OLD = ['plimail.compose.recents', 'plimail.search.recent', 'plimail.reminders.v1'];
+export const remindersKey = (user: string) => `plimail.reminders.${user}`;
+/** The same lists as they were before they were kept per user, and their name since: `adoptOld`. */
+const ADOPTED: Record<string, (user: string) => string> = {
+  'plimail.compose.recents': (user) => RECIPIENTS + user,
+  'plimail.search.recent': (user) => SEARCHES + user,
+  'plimail.reminders.v1': remindersKey,
+};
+const OLD = Object.keys(ADOPTED);
 /** The devices are the browser's, the volume given to each person is not (rooms/prefs.ts). */
 const ROOMS = 'plimail.rooms.prefs';
 
-/** How long a message the server never took waits here for its author, once nobody is signed in. */
+/** How long a message the server never took waits here for its author, from the day they left (`leftAt`). */
 export const DRAFT_DAYS = 7;
 
 /** One per tab: two of them never write over each other. */
@@ -143,14 +151,33 @@ export function noteHow(how: How): void {
   if (howLeft() === 'drop') return;
   try {
     localStorage.setItem(HOW, how);
+    leftAt();
   } catch {
     // storage blocked: the other tabs hear of nothing anyway
   }
 }
 
+const LEFT_AT = 'plimail-left-at';
+
+/**
+ * When the last user left: noted once, and until the next sign-in, however many tabs say so. Now when nothing says it
+ * (texts kept before this was noted), or when it says a day to come.
+ */
+function leftAt(now = Date.now()): number {
+  try {
+    const at = Number(localStorage.getItem(LEFT_AT));
+    if (at > 0 && at <= now) return at;
+    localStorage.setItem(LEFT_AT, String(now));
+  } catch {
+    // storage full or blocked: noted at the next page
+  }
+  return now;
+}
+
 export function clearHow(): void {
   try {
     localStorage.removeItem(HOW);
+    localStorage.removeItem(LEFT_AT);
   } catch {}
 }
 
@@ -162,16 +189,17 @@ export function forgetKeys(user: string | null, stays: string | null, kept: read
   }
 }
 
-const OLD_REMINDERS = 'plimail.reminders.v1';
-export const remindersKey = (user: string) => `plimail.reminders.${user}`;
-
-/** The reminders closed before they were kept per user become those of `me`, once, when the browser was theirs. */
-export function adoptOldReminders(me: string): void {
+/** The lists written before they were kept per user become those of `me`, once, when the browser was theirs. */
+export function adoptOld(me: string): void {
   try {
-    const old = localStorage.getItem(OLD_REMINDERS);
-    if (old === null || localStorage.getItem(LAST_USER) !== me) return;
-    if (localStorage.getItem(remindersKey(me)) === null) localStorage.setItem(remindersKey(me), old);
-    localStorage.removeItem(OLD_REMINDERS);
+    if (localStorage.getItem(LAST_USER) !== me) return;
+    for (const key of OLD) {
+      const old = localStorage.getItem(key);
+      const own = ADOPTED[key]?.(me);
+      if (old === null || !own) continue;
+      if (localStorage.getItem(own) === null) localStorage.setItem(own, old);
+      localStorage.removeItem(key);
+    }
   } catch {
     // storage blocked: they were not kept either
   }
@@ -179,7 +207,7 @@ export function adoptOldReminders(me: string): void {
 
 /** `me` is signed in: nothing of anyone else stays. `changed`: someone else was remembered here until now. */
 export function forgetOthers(me: string, changed: boolean): void {
-  adoptOldReminders(me);
+  adoptOld(me);
   for (const key of keys()) {
     const owner = ownerOf(key);
     if (owner === null ? changed || OLD.includes(key) : owner !== me) drop(key);
@@ -188,8 +216,5 @@ export function forgetOthers(me: string, changed: boolean): void {
 
 /** A page that starts with nobody signed in: only the texts still waited for stay, and not for ever. */
 export function forgetSignedOut(now = Date.now()): void {
-  for (const key of keys()) {
-    const at = unsavedDraft(key)?.at;
-    if (at === undefined || now - at > DRAFT_DAYS * 86_400_000) drop(key);
-  }
+  for (const key of keys()) if (!unsavedDraft(key) || now - leftAt(now) > DRAFT_DAYS * 86_400_000) drop(key);
 }

@@ -1,7 +1,7 @@
 // Which reminders are due now, from the events around now and the server's list; and what the user did with them
 // (closed, put off), kept on this device.
 import type { CallResult, RouteById } from '@plimail/client';
-import { adoptOldReminders, remindersKey } from '../../app/storedKeys.ts';
+import { adoptOld, remindersKey } from '../../app/storedKeys.ts';
 import { dueAt, type Reminder } from './reminders.ts';
 
 type DueReminderT = CallResult<RouteById<'calendar.dueReminders'>>['reminders'][number];
@@ -105,7 +105,7 @@ export function visibleNow(all: Due[], seen: Seen, now: Date): Due[] {
  */
 export function loadSeen(user: string | undefined, now: Date): Seen {
   if (!user) return { closed: {}, snoozed: {} };
-  adoptOldReminders(user);
+  adoptOld(user);
   try {
     const raw = JSON.parse(localStorage.getItem(remindersKey(user)) ?? '{}') as Partial<Seen>;
     const keep = (m: Record<string, string> | undefined) =>

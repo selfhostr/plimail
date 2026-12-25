@@ -4,7 +4,7 @@
 // the device stay (`storedKeys.ts`). A call that got no answer is never a reason to come here.
 //
 // What was being written and the server never took is the exception, and is always said: a sign-out asks first
-// (`askLeave`); a session that died keeps it here for its author, at most DRAFT_DAYS and until someone else signs
+// (`askLeave`); a session that died keeps it here for its author, at most DRAFT_DAYS from then and until someone else signs
 // in; five wrong PINs drop it, since the person in front of the screen may not be its author.
 import { useSyncExternalStore } from 'react';
 import { forgetOffline, lastUser } from '../offline/offline.ts';

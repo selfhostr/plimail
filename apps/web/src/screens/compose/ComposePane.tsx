@@ -853,14 +853,15 @@ export function ComposeForm(props: {
     return uuid();
   };
 
-  /** What the end of a send says of its key: kept when the message may have gone, freed otherwise. */
-  const settleKey = (key: string, fp: string, err?: unknown, reached = true) => {
+  /**
+   * What the end of a send says of its key. It was written down before the request left, so that a page closed
+   * meanwhile still knows it: it is kept when the message may have gone, freed on an answer or a refusal.
+   */
+  const settleKey = (draft: ComposeDraft, key: string, err?: unknown) => {
     const owner = user ?? '';
-    if (!reached) return; // nothing was asked of the server: what an earlier try left stays
-    if (err === undefined) return forget(owner, localId);
-    if (isSendChanged(err)) return remember(owner, localId, { key, fp: '' });
-    if (isUncertain(err)) return remember(owner, localId, { key, fp });
-    forget(owner, localId);
+    if (err === undefined) return forget(owner, localId, draft);
+    if (isSendChanged(err)) return remember(owner, localId, draft, { key, fp: '' });
+    if (!isUncertain(err)) forget(owner, localId, draft);
   };
 
   const doSend = async (encrypt = false, asked = false) => {
@@ -869,7 +870,7 @@ export function ComposeForm(props: {
     clearTimeout(timer.current);
     await chain.current; // a save in flight gives the pointer to the copy the server deletes once sent
     const ready = outgoing(draftRef.current);
-    const fp = sendFingerprint(ready);
+    const fp = sendFingerprint(ready, `sign:${pgpc.sign}`);
     const key = keyFor(fp, asked);
     if (key === null) {
       setBusy(false);
@@ -882,13 +883,14 @@ export function ComposeForm(props: {
     try {
       const send = (body: SendBody) => {
         reached = true;
+        remember(user ?? '', localId, ready, { key, fp });
         return api.call(route('mailSend.send'), { body }, { headers: { 'X-Idempotency-Key': key } });
       };
       const res =
         pgpc.sign || encrypt
           ? await send(await pgpc.build(ready, undo, encrypt))
           : await withFiles(ready, (d) => send(sendBody(d, undo)));
-      settleKey(key, fp);
+      settleKey(ready, key);
       finished.current = true;
       if (user) rememberRecipients(user, recipientsOf(ready));
       dropUploads();
@@ -906,7 +908,7 @@ export function ComposeForm(props: {
         showToast({ text: t.composer.sent });
       }
     } catch (err) {
-      settleKey(key, fp, err, reached);
+      if (reached) settleKey(ready, key, err);
       setBusy(false);
       if (reached && isSendChanged(err)) return setAskNew({ at: null, encrypt });
       // A 409 of an unknown kind (the first try still going, a code of a newer server) is not a failure to retry.
@@ -932,9 +934,10 @@ export function ComposeForm(props: {
     try {
       await withFiles(ready, (d) => {
         reached = true;
+        remember(user ?? '', localId, ready, { key, fp });
         return api.call(route('mailSend.createScheduled'), { body: scheduledBody(d, at, timeZone, key) });
       });
-      settleKey(key, fp);
+      settleKey(ready, key);
       finished.current = true;
       if (user) rememberRecipients(user, recipientsOf(ready));
       dropUploads();
@@ -951,9 +954,11 @@ export function ComposeForm(props: {
         ),
       });
     } catch (err) {
-      settleKey(key, fp, err, reached);
+      if (reached) settleKey(ready, key, err);
       setBusy(false);
       if (reached && isSendChanged(err)) return setAskNew({ at, encrypt: false });
+      if (reached && err instanceof ApiError && err.status === 409)
+        return setError(t.composer.scheduleUnknown);
       setError(errorText(err, t.composer.scheduleFailed));
     }
   };

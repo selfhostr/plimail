@@ -1,7 +1,8 @@
 import { ApiError, NetworkError } from '@plimail/client';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { ComposeDraft } from './draft.ts';
-import { isSendChanged, isUncertain, recall, remember, sendFingerprint } from './sendKey.ts';
+import { keepLocal } from './localDraft.ts';
+import { forget, isSendChanged, isUncertain, recall, remember, sendFingerprint } from './sendKey.ts';
 
 beforeEach(() => localStorage.clear());
 
@@ -67,6 +68,15 @@ describe('the fingerprint of a send', () => {
     expect(sendFingerprint(d)).not.toBe(sendFingerprint(draft()));
   });
 
+  it('leaves out what the reader does not receive, and counts what is signed', () => {
+    const base = sendFingerprint(draft({ reply: null }));
+    const handled = {
+      handled: { messageId: 'm', kind: 'reply' as const },
+    } as unknown as ComposeDraft['reply'];
+    expect(sendFingerprint(draft({ reply: handled }))).toBe(base);
+    expect(sendFingerprint(draft(), 'sign:true')).not.toBe(sendFingerprint(draft(), 'sign:false'));
+  });
+
   it('compares files by what they are, not by their upload id', () => {
     const one = sendFingerprint(draft({ attachments: [file({ id: 'x', uploadId: 'u1' })] }));
     expect(sendFingerprint(draft({ attachments: [file({ id: 'y', uploadId: 'u2' })] }))).toBe(one);
@@ -77,9 +87,17 @@ describe('the fingerprint of a send', () => {
 describe('what an answer says of the send', () => {
   it('is uncertain without an answer, on a server error and on 409, and final on a refusal', () => {
     expect(isUncertain(new NetworkError('mailSend.send', new Error('x')))).toBe(true);
-    expect(isUncertain(new ApiError('mailSend.send', 500, { error: 'x' }))).toBe(true);
+    expect(isUncertain(new ApiError('mailSend.send', 500, { error: 'Internal server error' }))).toBe(true);
     expect(isUncertain(new ApiError('mailSend.send', 409, { error: 'x', code: 'check_sent' }))).toBe(true);
     expect(isUncertain(new ApiError('mailSend.send', 400, { error: 'x' }))).toBe(false);
+    // 500: the mail server's refusal is final; check_sent and the unforeseen error are not; a body that is not ours neither.
+    expect(
+      isUncertain(new ApiError('mailSend.send', 500, { error: 'Failed to send message. Please try again.' })),
+    ).toBe(false);
+    expect(isUncertain(new ApiError('mailSend.send', 500, { error: 'x', code: 'check_sent' }))).toBe(true);
+    expect(isUncertain(new ApiError('mailSend.send', 500, { error: 'Internal server error' }))).toBe(true);
+    expect(isUncertain(new ApiError('mailSend.send', 500, 'Internal Server Error'))).toBe(true);
+    expect(isUncertain(new ApiError('mailSend.send', 502, 'Bad Gateway'))).toBe(true);
     expect(isUncertain(new ApiError('mailSend.send', 503, { error: 'x' }))).toBe(false);
     expect(isUncertain(new Error('pgp'))).toBe(false);
     expect(isSendChanged(new ApiError('mailSend.send', 409, { error: 'x', code: 'send_changed' }))).toBe(
@@ -89,11 +107,31 @@ describe('what an answer says of the send', () => {
 });
 
 describe('what is kept', () => {
-  it('is read again from the browser after a reload, and lapses after a day', () => {
-    remember('u', 'l', { key: 'k', fp: 'f' }, 1000);
-    localStorage.setItem('plimail.sendkey.u.m', JSON.stringify({ key: 'k2', fp: 'f', at: 1000 }));
+  it('lives with the copy of the message in this browser, and lapses after a day', () => {
+    const d = draft({ subject: 'x' });
+    remember('u', 'l', d, { key: 'k', fp: 'f' }, 1000);
     expect(recall('u', 'l', 2000)?.key).toBe('k');
-    expect(recall('u', 'm', 2000)?.key).toBe('k2');
+    // Written in the copy itself, so that it goes where the copy goes.
+    expect(JSON.parse(localStorage.getItem('plimail.compose.u.l') ?? '{}').send.key).toBe('k');
+    // Another user finds nothing, and what the typing writes again keeps it.
+    expect(recall('v', 'l', 2000)).toBeNull();
+    keepLocal('u', 'l', draft({ subject: 'xy' }));
+    expect(recall('u', 'l', 2000)?.key).toBe('k');
     expect(recall('u', 'l', 1000 + 25 * 3600_000)).toBeNull();
+    expect(JSON.parse(localStorage.getItem('plimail.compose.u.l') ?? '{}').send).toBeUndefined();
+  });
+
+  it('is never written for a message to be encrypted', () => {
+    const d = draft({ encrypt: true } as Partial<ComposeDraft>);
+    keepLocal('u', 'e', d);
+    remember('u', 'e', d, { key: 'k', fp: 'f' });
+    expect(recall('u', 'e')?.key).toBe('k');
+    expect(Object.keys(localStorage).filter((k) => k.startsWith('plimail.compose.'))).toEqual([]);
+    expect(JSON.stringify({ ...localStorage })).not.toContain('"fp"');
+  });
+
+  it('a message of no copy keeps nothing once freed', () => {
+    forget('u', 'none');
+    expect(localStorage.length).toBe(0);
   });
 });

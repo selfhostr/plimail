@@ -37,7 +37,7 @@ afterEach(() => {
 });
 
 type Seen = { key: string | null; subject: string };
-type Outcome = 'lost' | 'refused' | 'changed' | 'busy' | 'ok';
+type Outcome = 'lost' | 'hang' | 'refused' | 'changed' | 'busy' | 'refused500' | 'unforeseen' | 'ok';
 
 /** `mailSend.send` answering as `outcomes` say, one per request; every request is written down. */
 function sendsAs(...outcomes: Outcome[]): Seen[] {
@@ -48,6 +48,11 @@ function sendsAs(...outcomes: Outcome[]): Seen[] {
       seen.push({ key: request.headers.get('x-idempotency-key'), subject: body.subject });
       const outcome = outcomes[seen.length - 1] ?? 'ok';
       if (outcome === 'lost') return HttpResponse.error();
+      if (outcome === 'hang') return new Promise<Response>(() => {});
+      if (outcome === 'refused500')
+        return HttpResponse.json({ error: 'Failed to send message. Please try again.' }, { status: 500 });
+      if (outcome === 'unforeseen')
+        return HttpResponse.json({ error: 'Internal server error' }, { status: 500 });
       if (outcome === 'refused') return HttpResponse.json({ error: 'Invalid recipient' }, { status: 400 });
       if (outcome === 'busy')
         return HttpResponse.json(
@@ -142,15 +147,61 @@ describe('the key of a send', () => {
     );
   });
 
-  it('remembers an uncertain send across a reload of the page', async () => {
-    const seen = sendsAs('lost');
+  it('after a reload, the same message goes under the same key, with no question', async () => {
+    const seen = sendsAs('lost', 'ok');
     const { pane, unmount } = await openFilled();
+    await userEvent.type(screen.getByRole('textbox', { name: 'Corps du message' }), 'Bonjour');
     await press(pane);
     await within(pane).findByRole('alert');
-    const kept = Object.keys(localStorage).filter((k) => k.startsWith('plimail.sendkey.'));
-    expect(kept).toHaveLength(1);
-    expect(JSON.parse(localStorage.getItem(kept[0] ?? '') ?? '{}').key).toBe(seen[0]?.key);
     unmount();
+    useCompose.setState({ sessions: [], toast: null });
+    await renderApp('/mail');
+    await findFromPicker(document.body, 5000);
+    const back = screen.getByRole('region', { name: 'Nouveau message' });
+    await waitFor(() =>
+      expect((screen.getByRole('textbox', { name: 'Objet' }) as HTMLInputElement).value).toBe('Point'),
+    );
+    await press(back);
+    await waitFor(() => expect(seen).toHaveLength(2));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(seen[1]?.key).toBe(seen[0]?.key);
+  });
+
+  it('a page lost while the request is on its way goes on under the same key', async () => {
+    const seen = sendsAs('hang', 'ok');
+    const { pane, unmount } = await openFilled();
+    await userEvent.type(screen.getByRole('textbox', { name: 'Corps du message' }), 'Bonjour');
+    await press(pane);
+    await waitFor(() => expect(seen).toHaveLength(1));
+    unmount();
+    useCompose.setState({ sessions: [], toast: null });
+    await renderApp('/mail');
+    await findFromPicker(document.body, 5000);
+    const back = screen.getByRole('region', { name: 'Nouveau message' });
+    await waitFor(() =>
+      expect((screen.getByRole('textbox', { name: 'Objet' }) as HTMLInputElement).value).toBe('Point'),
+    );
+    await within(back).findByRole('button', { name: /^Envoyer/ });
+    await press(back);
+    await waitFor(() => expect(seen).toHaveLength(2));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(seen[1]?.key).toBe(seen[0]?.key);
+  });
+
+  it('does not ask after a 500 that says the mail server refused, and asks after one it did not foresee', async () => {
+    const seen = sendsAs('refused500', 'unforeseen', 'ok');
+    const { pane } = await openFilled();
+    await press(pane);
+    await within(pane).findByRole('alert');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Objet' }), ' a');
+    await press(pane);
+    await waitFor(() => expect(seen).toHaveLength(2));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    await within(pane).findByRole('alert');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Objet' }), 'b');
+    await press(pane);
+    expect(await screen.findByText('Envoyer cette version aussi ?')).toBeTruthy();
+    expect(seen).toHaveLength(2);
   });
 
   it('keeps the key of a scheduled send while nothing changed, and asks when it did', async () => {
@@ -175,5 +226,18 @@ describe('the key of a send', () => {
     await sendLater(pane, 'Demain matin, 8:00');
     expect(await screen.findByText('Programmer cette version aussi ?')).toBeTruthy();
     expect(keys).toHaveLength(1);
+  });
+
+  it('says of a scheduled send that answers 409 of an unknown kind that it may be scheduled', async () => {
+    server.use(
+      http.post(`*${route('mailSend.createScheduled').path}`, () =>
+        HttpResponse.json({ error: 'odd', code: 'odd' }, { status: 409 }),
+      ),
+    );
+    const { pane } = await openFilled();
+    await sendLater(pane, 'Demain matin, 8:00');
+    expect((await within(pane).findByRole('alert')).textContent).toBe(
+      'Le message est peut-être déjà programmé : vérifiez Programmés.',
+    );
   });
 });

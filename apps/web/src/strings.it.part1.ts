@@ -288,6 +288,7 @@ export const part1: Pick<
     sendWaitingLong:
       'Il server di posta sta ancora verificando il messaggio, può richiedere qualche minuto. Puoi chiudere questa finestra: l’invio continua.',
     sendUnknown: 'Il messaggio potrebbe essere stato inviato: controlla Posta inviata.',
+    scheduleUnknown: 'Il messaggio potrebbe essere già programmato: controlla Programmati.',
     undoTooLate: 'Troppo tardi: il messaggio è stato inviato.',
     undoFailed: 'Annullamento non riuscito: controlla Posta inviata.',
     loadFailed: 'Impossibile caricare il messaggio.',

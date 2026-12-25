@@ -5,19 +5,18 @@
 // gone), and a definite refusal or a send that was answered frees the key (nothing is left to guard).
 import { ApiError, NetworkError, ResponseMismatchError } from '@plimail/client';
 import { type ComposeDraft, sendInput } from './draft.ts';
+import { markSend, readLocal, type SentMark } from './localDraft.ts';
 
 /** The code of the server for a key it knows under another content (409). */
 export const SEND_CHANGED = 'send_changed';
 
-/** What the browser remembers of a send whose answer is uncertain. */
-export type Pending = { key: string; fp: string; at: number };
+/** What is remembered of a send whose answer may never come (the mark of its copy in this browser, localDraft.ts). */
+export type Pending = SentMark;
 
 /** The server keeps a key 24 h: a longer memory only asks a question about a message it forgot. */
 const KEEP_MS = 24 * 60 * 60 * 1000;
-const PREFIX = 'plimail.sendkey.';
-const memory = new Map<string, Pending>();
-
-const slot = (owner: string, localId: string) => `${PREFIX}${owner}.${localId}`;
+/** Without a signed-in user (the form on its own): this page only. */
+const loose = new Map<string, Pending>();
 
 /** A short hash of a long text (the base64 of a file): the same bytes give the same value. */
 function hash(text: string): string {
@@ -51,7 +50,12 @@ const samePictures = (html: unknown): unknown =>
  * from what leaves (an encrypted body differs at every try). `extra` adds what a scheduled send also carries.
  */
 export function sendFingerprint(d: ComposeDraft, extra = ''): string {
-  const { uploadedAttachments: _ids, attachments: _files, ...rest } = sendInput(d) as Record<string, unknown>;
+  const {
+    uploadedAttachments: _ids,
+    attachments: _files,
+    handled: _handled,
+    ...rest
+  } = sendInput(d) as Record<string, unknown>;
   const files = d.attachments.map((a) => [
     a.filename,
     a.contentType,
@@ -74,16 +78,7 @@ export function sendFingerprint(d: ComposeDraft, extra = ''): string {
 }
 
 export function recall(owner: string, localId: string, now = Date.now()): Pending | null {
-  const k = slot(owner, localId);
-  let p = memory.get(k) ?? null;
-  if (!p) {
-    try {
-      const raw = localStorage.getItem(k);
-      p = raw ? (JSON.parse(raw) as Pending) : null;
-    } catch {
-      p = null;
-    }
-  }
+  const p = owner ? (readLocal(owner, localId)?.send ?? null) : (loose.get(localId) ?? null);
   if (p && (typeof p.key !== 'string' || typeof p.fp !== 'string' || now - p.at > KEEP_MS)) {
     forget(owner, localId);
     return null;
@@ -91,37 +86,51 @@ export function recall(owner: string, localId: string, now = Date.now()): Pendin
   return p;
 }
 
-export function remember(owner: string, localId: string, p: { key: string; fp: string }, now = Date.now()) {
-  const v: Pending = { ...p, at: now };
-  const k = slot(owner, localId);
-  memory.set(k, v);
-  try {
-    localStorage.setItem(k, JSON.stringify(v));
-  } catch {
-    // This page still remembers it.
+/** Written down before the request leaves, so that a page closed or crashed meanwhile still knows the key. */
+export function remember(
+  owner: string,
+  localId: string,
+  draft: ComposeDraft,
+  p: { key: string; fp: string },
+  now = Date.now(),
+) {
+  const mark = { ...p, at: now };
+  if (owner) markSend(owner, localId, draft, mark);
+  else loose.set(localId, mark);
+}
+
+export function forget(owner: string, localId: string, draft?: ComposeDraft) {
+  if (!owner) loose.delete(localId);
+  else if (draft) markSend(owner, localId, draft, null);
+  else {
+    const held = readLocal(owner, localId);
+    if (held?.send) markSend(owner, localId, held.draft, null);
   }
 }
 
-export function forget(owner: string, localId: string) {
-  const k = slot(owner, localId);
-  memory.delete(k);
-  try {
-    localStorage.removeItem(k);
-  } catch {
-    // Nothing kept.
-  }
-}
+/** The words of the server's own answer to an error it did not foresee (apps/api/src/middleware.ts). */
+const UNFORESEEN = 'Internal server error';
 
 /**
  * Did the request of the send, once made, leave it unknown whether the message went? No answer (network, timeout, an
- * answer that cannot be read), a 5xx other than 503 (the server may have delivered, then failed), 408, and a 409
- * (`check_sent`, or the first still going). Any other refusal is final: nothing went.
+ * answer that cannot be read), a 409 (`check_sent`, or the first still going), 408, and a 5xx that does not say the
+ * mail server refused: a 500 `check_sent` (the connection ended after the data), a 500 of an error the server did not
+ * foresee, a 502 or 504 from a proxy. A 500 that carries a message of the mail server's refusal (the server frees the
+ * key then) and a 503 (sending is off, or busy) are final, like any other refusal: nothing went.
  */
 export function isUncertain(err: unknown): boolean {
   if (err instanceof NetworkError || err instanceof ResponseMismatchError) return true;
   if (!(err instanceof ApiError)) return false;
   if (err.code === SEND_CHANGED) return false;
-  return err.status === 408 || err.status === 409 || (err.status >= 500 && err.status !== 503);
+  if (err.status === 408 || err.status === 409) return true;
+  if (err.status === 500) return err.code === 'check_sent' || !isRefusalBody(err.body);
+  return err.status >= 500 && err.status !== 503;
+}
+
+/** The body of a 500 the send route answers for a failed delivery: its own words, not the unforeseen error's. */
+function isRefusalBody(body: unknown): boolean {
+  const error = (body as { error?: unknown } | null)?.error;
+  return typeof error === 'string' && error !== UNFORESEEN;
 }
 
 export const isSendChanged = (err: unknown): boolean => err instanceof ApiError && err.code === SEND_CHANGED;

@@ -288,6 +288,7 @@ export const part1: Pick<
     sendWaitingLong:
       'The mail server is still checking the message, which can take a few minutes. You can close this window: sending goes on.',
     sendUnknown: 'The message may have been sent: check Sent.',
+    scheduleUnknown: 'The message may already be scheduled: check Scheduled.',
     undoTooLate: 'Too late: the message has been sent.',
     undoFailed: 'Undo failed: check Sent.',
     loadFailed: "Couldn't load the message.",

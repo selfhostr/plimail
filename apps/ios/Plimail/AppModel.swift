@@ -151,6 +151,7 @@ final class AppModel {
     /// to open them. Not the credential (the caller knows whether it is gone).
     nonisolated static func forgetLocalMail() {
         pinVerifier.forget()
+        biometryGuard.forget()
         MailCache.purge(root: MailCache.root)
         AttachmentFile.removeCopies(in: FileManager.default.temporaryDirectory)
     }
@@ -526,6 +527,7 @@ final class AppModel {
     private func signedIn(_ user: User) async {
         // The PIN's verifier of whoever was here before is not this user's: the next unlock the server accepts makes theirs.
         Self.pinVerifier.forget()
+        Self.biometryGuard.forget()
         // Someone else's kept mail, or another server's, goes before this user's is kept.
         if let kept = MailCache.session(root: MailCache.root), kept.user.id != user.id || kept.serverURL != client?.serverURL {
             MailCache.purge(root: MailCache.root)
@@ -576,7 +578,12 @@ final class AppModel {
         guard case .mail = screen, client === self.client, client.hasCredential else { return }
         lockSettings = settings
         // No PIN any more (removed on the web): nothing to check offline.
-        if !settings.hasPin { Self.pinVerifier.forget() }
+        if !settings.hasPin {
+            Self.pinVerifier.forget()
+            Self.biometryGuard.forget()
+        } else if !locked {
+            Self.biometryGuard.learn(Biometry.state())
+        }
         rememberSession()
     }
 
@@ -656,6 +663,8 @@ final class AppModel {
 
     /// The verifier of the account's PIN this phone keeps, for a server that cannot be reached (PinVerifier).
     nonisolated static let pinVerifier = PinVerifier(store: KeychainSecretStore())
+    /// The faces and fingers that open the app: those of the last accepted PIN (BiometryGuard).
+    nonisolated static let biometryGuard = BiometryGuard(store: KeychainSecretStore(service: "plimail.biometry", account: "state"))
 
     /// The account's PIN, checked by the server (five wrong ones sign this device out). When the server does not answer
     /// and an unlock it accepted earlier left a verifier on this phone, the phone checks it itself; a server that answers
@@ -711,13 +720,17 @@ final class AppModel {
     /// The server accepted this PIN (an unlock, a PIN set or changed): its verifier replaces the old one, the slow hash off
     /// the main thread. A sign-out between the two voids it (the ticket is taken now).
     func pinAccepted(_ pin: String) {
+        Self.biometryGuard.trust(Biometry.state())
         let verifier = Self.pinVerifier
         let ticket = verifier.ticket()
         Task.detached(priority: .utility) { verifier.enroll(pin: pin, since: ticket) }
     }
 
     /// The PIN was removed: nothing to check offline any more, whatever happens to the refresh after it.
-    func pinRemoved() { Self.pinVerifier.forget() }
+    func pinRemoved() {
+        Self.pinVerifier.forget()
+        Self.biometryGuard.forget()
+    }
 
     /// The server cannot be reached: the verifier decides. The slow hash runs off the main thread.
     private func unlockOffline(
@@ -725,6 +738,7 @@ final class AppModel {
     ) async -> UnlockResult? {
         switch await Task.detached(priority: .userInitiated, operation: { verifier.check(pin: pin) }).value {
         case .accepted:
+            Self.biometryGuard.trust(Biometry.state())
             locked = false
             unlocks += 1
             if let late { whenServerAnswersLate(late, pin: pin, verifier: verifier, openedOnTheVerifier: true, lockAtEntry: lockAtEntry) }
@@ -754,6 +768,7 @@ final class AppModel {
                 // The phone opened on a PIN the server refuses (changed on the web): locked again, until the right one.
                 guard openedOnTheVerifier else { return }
                 verifier.forget()
+                Self.biometryGuard.distrust()
                 locked = true
             case .signedOut:
                 sessionEnded()
@@ -768,6 +783,7 @@ final class AppModel {
         locked = false
         unlocks += 1
         // The owner: the wrong PINs of the past months do not add up to an erasure.
+        Self.biometryGuard.learn(Biometry.state())
         let verifier = Self.pinVerifier
         Task.detached(priority: .utility) { verifier.clearCount() }
     }

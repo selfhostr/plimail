@@ -31,7 +31,8 @@ type Args<R extends RouteContract> =
     ? [input?: CallInput<R>, init?: CallInit]
     : [input: CallInput<R>, init?: CallInit];
 
-export type CallInit = { signal?: AbortSignal };
+/** `headers`: the request headers a route reads (`headers` of its contract), such as `X-Idempotency-Key`. */
+export type CallInit = { signal?: AbortSignal; headers?: Record<string, string> };
 
 /** A 4xx or 5xx answer. `message` and `code` come from the contract's error body when there is one. */
 export class ApiError extends Error {
@@ -192,7 +193,7 @@ export function createClient(options: ClientOptions = {}): Client {
       body?: unknown;
     };
     const url = baseUrl + buildPath(route.path, params) + buildQuery(query);
-    const headers: Record<string, string> = { Accept: 'application/json' };
+    const headers: Record<string, string> = { ...init?.headers, Accept: 'application/json' };
     if (route.method !== 'GET') headers['X-Requested-With'] = 'Plimail';
     if (body !== undefined) headers['Content-Type'] = 'application/json';
 

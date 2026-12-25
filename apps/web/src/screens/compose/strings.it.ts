@@ -40,6 +40,12 @@ export const tc: Shape<typeof fr> = {
   confirmMissingAttachment: 'Il testo menziona un allegato, ma nessun file è allegato.',
   sendAnyway: 'Invia',
   scheduleAnyway: 'Programma',
+  changedSendTitle: 'Inviare anche questa versione?',
+  changedSendText:
+    "Il server non ha confermato l'invio della versione precedente: potrebbe essere già partita. Hai modificato il messaggio da allora. Vuoi inviare anche questa versione?",
+  changedScheduleTitle: 'Programmare anche questa versione?',
+  changedScheduleText:
+    'Il server non ha confermato la programmazione della versione precedente: potrebbe essere già programmata. Hai modificato il messaggio da allora. Vuoi programmare anche questa versione?',
   templates: 'Modelli',
   noTemplates: 'Nessun modello. Creane in Impostazioni, Posta.',
   options: 'Opzioni del messaggio',

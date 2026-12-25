@@ -33,7 +33,7 @@ import {
 import { remoteImagesMode } from '../mail/queries.ts';
 import { Attachments, type Upload } from './Attachments.tsx';
 import s from './Compose.module.css';
-import { ConfirmSend } from './ConfirmSend.tsx';
+import { ConfirmChanged, ConfirmSend } from './ConfirmSend.tsx';
 import { preSendWarnings, type Warning } from './checks.ts';
 import { useChrome } from './chrome.ts';
 import { composeFontOf } from './defaults.ts';
@@ -93,6 +93,7 @@ import { SendButton } from './SendButton.tsx';
 import { SignatureBlock } from './Signature.tsx';
 import { savedDraftOf } from './savedDraft.ts';
 import { pickSender } from './sender.ts';
+import { forget, isSendChanged, isUncertain, recall, remember, sendFingerprint } from './sendKey.ts';
 import { signatureOf } from './signature.ts';
 import { type ComposeSession, useCompose } from './store.ts';
 import { tc } from './strings.ts';
@@ -549,6 +550,8 @@ export function ComposeForm(props: {
   const [confirm, setConfirm] = useState<{ warnings: Warning[]; at: Date | null; encrypt: boolean } | null>(
     null,
   );
+  /** The earlier version may have gone (no answer came), and this one is not it: asked before it takes a new key. */
+  const [askNew, setAskNew] = useState<{ at: Date | null; encrypt: boolean } | null>(null);
 
   // The latest content, read by saves and sends that start from timers and key handlers.
   const [draftRef] = useState<LiveDraft>(() => liveDraft(initial));
@@ -837,21 +840,55 @@ export function ComposeForm(props: {
 
   const recipientsOf = (d: ComposeDraft) => [...d.to, ...d.cc, ...d.bcc];
 
-  const doSend = async (encrypt = false) => {
+  /**
+   * The key of this send: the earlier one when the content is the same as then (the answer was lost), a new one
+   * otherwise. `null` when the content changed after an answer that never came and the person has not been asked.
+   */
+  const keyFor = (fp: string, asked: boolean): string | null => {
+    const owner = user ?? '';
+    const prior = recall(owner, localId);
+    if (prior && prior.fp === fp) return prior.key;
+    if (prior && !asked) return null;
+    if (prior) forget(owner, localId);
+    return uuid();
+  };
+
+  /** What the end of a send says of its key: kept when the message may have gone, freed otherwise. */
+  const settleKey = (key: string, fp: string, err?: unknown, reached = true) => {
+    const owner = user ?? '';
+    if (!reached) return; // nothing was asked of the server: what an earlier try left stays
+    if (err === undefined) return forget(owner, localId);
+    if (isSendChanged(err)) return remember(owner, localId, { key, fp: '' });
+    if (isUncertain(err)) return remember(owner, localId, { key, fp });
+    forget(owner, localId);
+  };
+
+  const doSend = async (encrypt = false, asked = false) => {
     setError(null);
     setBusy(true);
     clearTimeout(timer.current);
     await chain.current; // a save in flight gives the pointer to the copy the server deletes once sent
     const ready = outgoing(draftRef.current);
+    const fp = sendFingerprint(ready);
+    const key = keyFor(fp, asked);
+    if (key === null) {
+      setBusy(false);
+      return setAskNew({ at: null, encrypt });
+    }
     // Undo off: held for a second all the same, so that the window does not stay open on a mail server that takes
     // minutes to accept the message. A refusal brings the message back, as after an undo delay.
     const undo = Math.max(1, undoSeconds);
+    let reached = false;
     try {
-      const send = (body: SendBody) => api.call(route('mailSend.send'), { body });
+      const send = (body: SendBody) => {
+        reached = true;
+        return api.call(route('mailSend.send'), { body }, { headers: { 'X-Idempotency-Key': key } });
+      };
       const res =
         pgpc.sign || encrypt
           ? await send(await pgpc.build(ready, undo, encrypt))
           : await withFiles(ready, (d) => send(sendBody(d, undo)));
+      settleKey(key, fp);
       finished.current = true;
       if (user) rememberRecipients(user, recipientsOf(ready));
       dropUploads();
@@ -869,23 +906,35 @@ export function ComposeForm(props: {
         showToast({ text: t.composer.sent });
       }
     } catch (err) {
+      settleKey(key, fp, err, reached);
       setBusy(false);
+      if (reached && isSendChanged(err)) return setAskNew({ at: null, encrypt });
+      // A 409 of an unknown kind (the first try still going, a code of a newer server) is not a failure to retry.
+      if (reached && err instanceof ApiError && err.status === 409) return setError(t.composer.sendUnknown);
       setError(pgpErrorText(err) ?? errorText(err, t.composer.sendFailed));
     }
   };
 
-  const doSchedule = async (at: Date) => {
+  const doSchedule = async (at: Date, asked = false) => {
     setError(null);
     setBusy(true);
     clearTimeout(timer.current);
     await chain.current;
     const ready = outgoing(draftRef.current);
+    const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
+    const fp = sendFingerprint(ready, `${at.toISOString()}@${timeZone}`);
+    const key = keyFor(fp, asked);
+    if (key === null) {
+      setBusy(false);
+      return setAskNew({ at, encrypt: false });
+    }
+    let reached = false;
     try {
-      const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
-      const key = uuid();
-      await withFiles(ready, (d) =>
-        api.call(route('mailSend.createScheduled'), { body: scheduledBody(d, at, timeZone, key) }),
-      );
+      await withFiles(ready, (d) => {
+        reached = true;
+        return api.call(route('mailSend.createScheduled'), { body: scheduledBody(d, at, timeZone, key) });
+      });
+      settleKey(key, fp);
       finished.current = true;
       if (user) rememberRecipients(user, recipientsOf(ready));
       dropUploads();
@@ -902,14 +951,16 @@ export function ComposeForm(props: {
         ),
       });
     } catch (err) {
+      settleKey(key, fp, err, reached);
       setBusy(false);
+      if (reached && isSendChanged(err)) return setAskNew({ at, encrypt: false });
       setError(errorText(err, t.composer.scheduleFailed));
     }
   };
 
   /** Send now (`at` null) or later, once the checks pass and the warnings, if any, are confirmed. */
   const request = (at: Date | null) => {
-    if (busy || confirm) return;
+    if (busy || confirm || askNew) return;
     const stop = blocked(encrypt);
     if (stop) return setError(stop);
     if (at && (pgpc.sign || encrypt)) return setError(pgp.compose.notScheduled);
@@ -923,6 +974,14 @@ export function ComposeForm(props: {
     const encrypt = confirm?.encrypt ?? false;
     setConfirm(null);
     void (at ? doSchedule(at) : doSend(encrypt));
+  };
+
+  /** « Envoyer quand même » to the question about an earlier version that may have gone: this one takes a new key. */
+  const changedConfirmed = () => {
+    const at = askNew?.at ?? null;
+    const encrypt = askNew?.encrypt ?? false;
+    setAskNew(null);
+    void (at ? doSchedule(at, true) : doSend(encrypt, true));
   };
 
   // The window always goes. A draft the server did not take stays in this browser and is tried again
@@ -1517,6 +1576,12 @@ export function ComposeForm(props: {
         schedule={!!confirm?.at}
         onCancel={() => setConfirm(null)}
         onConfirm={confirmed}
+      />
+      <ConfirmChanged
+        open={askNew !== null}
+        schedule={!!askNew?.at}
+        onCancel={() => setAskNew(null)}
+        onConfirm={changedConfirmed}
       />
 
       <ModalOverlay

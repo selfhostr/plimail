@@ -1,0 +1,179 @@
+// The idempotency key of a send: kept while the content is the same, a new one only after a question when the
+// content changed after an answer that never came (sendKey.ts).
+import { route } from '@plimail/client';
+import { screen, waitFor, within } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
+import { HttpResponse, http } from 'msw';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { composeState, resetComposeMock } from '../../mocks/compose.ts';
+import * as fx from '../../mocks/fixtures.ts';
+import { server } from '../../mocks/server.ts';
+import { findFromPicker, sendLater } from '../../test/fromPicker.ts';
+import { renderApp } from '../../test/renderApp.tsx';
+import { useCompose } from './store.ts';
+
+beforeAll(() => {
+  const empty = () => Object.assign([], { item: () => null }) as unknown as DOMRectList;
+  Range.prototype.getClientRects = empty;
+  Range.prototype.getBoundingClientRect = () => new DOMRect(0, 0, 0, 0);
+  document.elementFromPoint = () => null;
+});
+
+beforeEach(() => {
+  server.use(
+    http.get(`*${route('auth.getPreferences').path}`, () =>
+      HttpResponse.json({ ...fx.preferences, defaultSender: `account:${fx.accounts[1]?.id}` }),
+    ),
+  );
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(2026, 10, 30, 9, 0));
+  resetComposeMock();
+  localStorage.clear();
+  useCompose.setState({ sessions: [], toast: null });
+});
+afterEach(() => {
+  vi.useRealTimers();
+  useCompose.setState({ sessions: [], toast: null });
+});
+
+type Seen = { key: string | null; subject: string };
+type Outcome = 'lost' | 'refused' | 'changed' | 'busy' | 'ok';
+
+/** `mailSend.send` answering as `outcomes` say, one per request; every request is written down. */
+function sendsAs(...outcomes: Outcome[]): Seen[] {
+  const seen: Seen[] = [];
+  server.use(
+    http.post(`*${route('mailSend.send').path}`, async ({ request }) => {
+      const body = (await request.json()) as { subject: string };
+      seen.push({ key: request.headers.get('x-idempotency-key'), subject: body.subject });
+      const outcome = outcomes[seen.length - 1] ?? 'ok';
+      if (outcome === 'lost') return HttpResponse.error();
+      if (outcome === 'refused') return HttpResponse.json({ error: 'Invalid recipient' }, { status: 400 });
+      if (outcome === 'busy')
+        return HttpResponse.json(
+          { error: 'This message is already being sent.', code: 'odd' },
+          { status: 409 },
+        );
+      if (outcome === 'changed')
+        return HttpResponse.json({ error: 'Another message', code: 'send_changed' }, { status: 409 });
+      return HttpResponse.json({ ok: true, sentFolder: 'Sent' });
+    }),
+  );
+  return seen;
+}
+
+async function openFilled() {
+  const view = await renderApp('/mail');
+  await userEvent.click(screen.getByRole('button', { name: 'Écrire' }));
+  const pane = await screen.findByRole('region', { name: 'Nouveau message' });
+  await findFromPicker(pane);
+  await userEvent.type(screen.getByRole('combobox', { name: 'À' }), 'mathieu@selfhostr.test{Enter}');
+  await userEvent.type(screen.getByRole('textbox', { name: 'Objet' }), 'Point');
+  return { ...view, pane };
+}
+
+const press = (pane: HTMLElement) => userEvent.click(within(pane).getByRole('button', { name: /^Envoyer/ }));
+
+describe('the key of a send', () => {
+  it('sends a key, and the same one again when the answer was lost and nothing changed', async () => {
+    const seen = sendsAs('lost', 'ok');
+    const { pane } = await openFilled();
+    await press(pane);
+    await within(pane).findByRole('alert');
+    await press(pane);
+    await waitFor(() => expect(seen).toHaveLength(2));
+    expect(seen[0]?.key).toMatch(/^[0-9a-f-]{36}$/);
+    expect(seen[1]?.key).toBe(seen[0]?.key);
+  });
+
+  it('asks before a corrected message goes after a lost answer, then sends it under a new key', async () => {
+    const seen = sendsAs('lost', 'ok');
+    const { pane } = await openFilled();
+    await press(pane);
+    await within(pane).findByRole('alert');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Objet' }), ' corrigé');
+    await press(pane);
+    expect(await screen.findByText('Envoyer cette version aussi ?')).toBeTruthy();
+    expect(seen).toHaveLength(1);
+    // Back to the message: the text is still there, nothing went.
+    await userEvent.click(screen.getByRole('button', { name: 'Revenir au message' }));
+    expect((screen.getByRole('textbox', { name: 'Objet' }) as HTMLInputElement).value).toBe('Point corrigé');
+    expect(seen).toHaveLength(1);
+    await press(pane);
+    const dialog = await screen.findByRole('alertdialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Envoyer' }));
+    await waitFor(() => expect(seen).toHaveLength(2));
+    expect(seen[1]?.subject).toBe('Point corrigé');
+    expect(seen[1]?.key).not.toBe(seen[0]?.key);
+  });
+
+  it('does not ask after a refusal: nothing went', async () => {
+    const seen = sendsAs('refused', 'ok');
+    const { pane } = await openFilled();
+    await press(pane);
+    await within(pane).findByRole('alert');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Objet' }), ' corrigé');
+    await press(pane);
+    await waitFor(() => expect(seen).toHaveLength(2));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(seen[1]?.key).not.toBe(seen[0]?.key);
+  });
+
+  it('shows the same question when the server says the key is known under another content', async () => {
+    const seen = sendsAs('changed', 'ok');
+    const { pane } = await openFilled();
+    await press(pane);
+    const dialog = await screen.findByRole('alertdialog');
+    expect(within(dialog).getByText('Envoyer cette version aussi ?')).toBeTruthy();
+    expect((screen.getByRole('textbox', { name: 'Objet', hidden: true }) as HTMLInputElement).value).toBe(
+      'Point',
+    );
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Envoyer' }));
+    await waitFor(() => expect(seen).toHaveLength(2));
+    expect(seen[1]?.key).not.toBe(seen[0]?.key);
+  });
+
+  it('does not read a 409 of an unknown code as a failure to retry', async () => {
+    sendsAs('busy');
+    const { pane } = await openFilled();
+    await press(pane);
+    expect((await within(pane).findByRole('alert')).textContent).toBe(
+      'Le message est peut-être parti : vérifiez Envoyés.',
+    );
+  });
+
+  it('remembers an uncertain send across a reload of the page', async () => {
+    const seen = sendsAs('lost');
+    const { pane, unmount } = await openFilled();
+    await press(pane);
+    await within(pane).findByRole('alert');
+    const kept = Object.keys(localStorage).filter((k) => k.startsWith('plimail.sendkey.'));
+    expect(kept).toHaveLength(1);
+    expect(JSON.parse(localStorage.getItem(kept[0] ?? '') ?? '{}').key).toBe(seen[0]?.key);
+    unmount();
+  });
+
+  it('keeps the key of a scheduled send while nothing changed, and asks when it did', async () => {
+    const keys: string[] = [];
+    let n = 0;
+    server.use(
+      http.post(`*${route('mailSend.createScheduled').path}`, async ({ request }) => {
+        const body = (await request.json()) as { clientKey: string; sendAt: string };
+        keys.push(body.clientKey);
+        if (++n === 1) return HttpResponse.error();
+        composeState.scheduled.push(body);
+        return HttpResponse.json(
+          { id: fx.accounts[0]?.id, sendAt: body.sendAt, status: 'scheduled' },
+          { status: 201 },
+        );
+      }),
+    );
+    const { pane } = await openFilled();
+    await sendLater(pane, 'Demain matin, 8:00');
+    await within(pane).findByRole('alert');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Objet' }), ' corrigé');
+    await sendLater(pane, 'Demain matin, 8:00');
+    expect(await screen.findByText('Programmer cette version aussi ?')).toBeTruthy();
+    expect(keys).toHaveLength(1);
+  });
+});

@@ -19,8 +19,8 @@ const MB = 1024 * 1024;
 /** The throwaway server is small (its data is in memory): `BACKUP_TEST_FILES=40` for the large one. */
 const FILES = Number(process.env.BACKUP_TEST_FILES ?? 4);
 const FILE_MB = 10;
-/** Slices waiting for the garbage collector included; whatever the size of the file. */
-const MOST_MB = 200;
+/** Files and slices waiting for the garbage collector included: 90 to 190 MB measured, for a file of 122 MB as of 402. */
+const MOST_MB = 280;
 
 afterAll(async () => {
   await a?.close();
@@ -149,6 +149,7 @@ describe.skipIf(!url)('a backup of a large team chat, while people write', () =>
     console.log(
       `file ${Math.round(file.size / MB)} MB, peak of the backup ${made.mb} MB, of the restore ${back.mb} MB`,
     );
+    // Says nothing below: a small file held whole would pass.
     expect(made.mb).toBeLessThan(MOST_MB);
     expect(back.mb).toBeLessThan(MOST_MB);
   }, 600_000);

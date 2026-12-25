@@ -1780,7 +1780,7 @@ export async function adminListOrgs(db: Database): Promise<ChatAdminOrg[]> {
     file_bytes: string;
   }>`
     SELECT o.id, o.name, o.created_at,
-      (SELECT coalesce(sum(a.size), 0)::text FROM chat_attachments a WHERE a.org_id = o.id) AS file_bytes,
+      (SELECT coalesce(sum(a.size), 0)::text FROM chat_attachments a WHERE a.org_id = o.id AND octet_length(a.data) > 0) AS file_bytes,
       (SELECT count(*)::int FROM chat_org_people p WHERE p.org_id = o.id) AS member_count
     FROM chat_orgs o ORDER BY lower(o.name), o.id`.execute(db);
   return rows.map((r) => ({

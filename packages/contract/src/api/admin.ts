@@ -98,10 +98,10 @@ export const SettingsPatch = z.object({
 // ── Backup and restore (specs/api/admin.md#backup-format) ─────────────────
 
 /**
- * The archive format a server writes; a reader refuses a newer one. 2: `BackupEnvelope` around the whole archive of
- * format 1, encrypted. A file of format 1 (`BackupManifest`, only its secrets encrypted) still restores.
+ * The archive format a server writes; a reader refuses a newer one. 3: format 2 with the team chat beside the archive, in
+ * encrypted parts. 2: `BackupEnvelope` around the whole archive of format 1, encrypted. A file of format 1 (`BackupManifest`, only its secrets encrypted) still restores.
  */
-export const BACKUP_FORMAT = 2;
+export const BACKUP_FORMAT = 3;
 /** The format of the archive inside, the one that holds the records. */
 export const BACKUP_CONTENT_FORMAT = 1;
 /** The shortest passphrase an encrypted backup accepts. */
@@ -136,6 +136,8 @@ export const BackupReauthRefusal = ErrorBody.extend({
 export const BackupPrepareBody = z.object({
   /** Default true. False: no password, key or token leaves the server (see the spec for what is lost). */
   includeSecrets: z.boolean().optional(),
+  /** Default true. False: the messages of the team chat only name their files. */
+  includeChatFiles: z.boolean().optional(),
   /** Always required (it encrypts and signs the file); never stored. */
   passphrase: z.string().max(BACKUP_PASSPHRASE_MAX).optional(),
 });
@@ -234,10 +236,10 @@ const BackupKdf = z.object({
   p: z.number().int(),
 });
 
-/** `manifest.json` of a format 2 backup: what it takes to open the encrypted archive beside it, nothing else. */
+/** `manifest.json` of a backup of format 2 or 3: what it takes to open the encrypted archive beside it, nothing else. */
 export const BackupEnvelope = z.object({
   kind: z.literal('plimail-backup'),
-  format: z.literal(2),
+  format: z.union([z.literal(2), z.literal(BACKUP_FORMAT)]),
   backupId: z.uuid(),
   encryption: z.object({
     kdf: BackupKdf,
@@ -261,6 +263,8 @@ export const BackupManifest = z.object({
   files: z.array(z.object({ path: z.string(), size: Count, sha256: Sha256 })),
   /** False: the secret fields were left out on export (see the spec); the block below still signs the file. */
   includesSecrets: z.boolean(),
+  /** Format 3: the team chat is beside this archive, with the bytes of its files or not. */
+  chat: z.object({ files: z.boolean() }).optional(),
   /** Always present: the passphrase authenticates every backup, with or without secrets. */
   secrets: z.object({
     kdf: BackupKdf,

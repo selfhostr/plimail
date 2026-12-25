@@ -1742,6 +1742,22 @@ const APP_MIGRATIONS: Migration[] = [
       'ALTER TABLE scheduled_messages ADD COLUMN IF NOT EXISTS content JSONB',
     ],
   },
+  {
+    // specs/api/admin.md#backup-team-chat: a backup file on its way out or in, 1 MiB a row, encrypted as it leaves or came
+    // (apps/api/src/backup/stage.ts). The container has no disk of its own and little memory. Rows live for one request
+    // or one download. Unlogged: nothing to keep after a crash, and neither the WAL nor a replica carries the file. New
+    // table only: an older image ignores it.
+    name: '0107_backup_chunks',
+    statements: [
+      `CREATE UNLOGGED TABLE IF NOT EXISTS backup_chunks (
+        file_id     UUID NOT NULL,
+        seq         INTEGER NOT NULL CHECK (seq >= 0),
+        data        BYTEA NOT NULL,
+        created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        PRIMARY KEY (file_id, seq)
+      )`,
+    ],
+  },
 ];
 /**
  * Every migration, apps/api's and the mail engine's (@plimail/core: pending_flag_pushes, ...), run in the

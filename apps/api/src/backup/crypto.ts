@@ -100,11 +100,14 @@ function transform(cipher: { update(data: Buffer): Buffer }, from: Buffer, to: B
   for (let at = 0; at < from.length; at += SLICE) cipher.update(from.subarray(at, at + SLICE)).copy(to, at);
 }
 
-/** The whole archive sealed: nonce (12 bytes), tag (16), ciphertext. */
-export function sealArchive(keys: BackupKeys, backupId: string, archive: Buffer): Buffer {
+/** The bytes `sealArchive` adds. */
+export const SEAL_BYTES = 28;
+
+/** The whole archive (or the part `id`) sealed: nonce (12 bytes), tag (16), ciphertext. */
+export function sealArchive(keys: BackupKeys, backupId: string, archive: Buffer, id = ARCHIVE_ID): Buffer {
   const iv = randomBytes(12);
   const cipher = createCipheriv('aes-256-gcm', keys.enc, iv, { authTagLength: 16 });
-  cipher.setAAD(aadOf(backupId, ARCHIVE_ID));
+  cipher.setAAD(aadOf(backupId, id));
   const out = Buffer.allocUnsafe(28 + archive.length);
   transform(cipher, archive, out.subarray(28));
   cipher.final();
@@ -113,12 +116,17 @@ export function sealArchive(keys: BackupKeys, backupId: string, archive: Buffer)
   return out;
 }
 
-/** The archive, or null when the key, the backup or the bytes do not match. */
-export function openArchive(keys: BackupKeys, backupId: string, sealed: Buffer): Buffer | null {
+/** The archive (or the part `id`), or null when the key, the backup, the id or the bytes do not match. */
+export function openArchive(
+  keys: BackupKeys,
+  backupId: string,
+  sealed: Buffer,
+  id = ARCHIVE_ID,
+): Buffer | null {
   if (sealed.length < 28) return null;
   try {
     const decipher = createDecipheriv('aes-256-gcm', keys.enc, sealed.subarray(0, 12), { authTagLength: 16 });
-    decipher.setAAD(aadOf(backupId, ARCHIVE_ID));
+    decipher.setAAD(aadOf(backupId, id));
     decipher.setAuthTag(sealed.subarray(12, 28));
     const out = Buffer.allocUnsafe(sealed.length - 28);
     transform(decipher, sealed.subarray(28), out);

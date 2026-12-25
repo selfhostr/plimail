@@ -1,13 +1,21 @@
 // Reads, checks and restores a `plimail-backup` archive (specs/api/admin.md#adminbackuprestore). Every
 // check runs before the first write: the archive, each checksum, the passphrase, the manifest's MAC, each
-// sealed secret and each record. The write is one transaction: everything or nothing.
+// sealed secret and each record, the streamed ones of the team chat too. The write is one transaction: everything or
+// nothing.
 import { BACKUP_FORMAT, BackupEnvelope, BackupManifest, BackupRecord } from '@plimail/contract';
 import { type Database, encrypt, encryptBytes } from '@plimail/core';
 import { PURPOSE as SCHEDULED_PURPOSE } from '@plimail/smtp';
 import { type RawBuilder, sql } from 'kysely';
 import type { z } from 'zod';
 import { BACKFILL_KEY } from '../mail/inlineImagesBackfill.ts';
-import { type ArchiveLimits, BackupFileError, sha256Hex, unpackArchive } from './archive.ts';
+import {
+  type ArchiveLimits,
+  BackupFileError,
+  DEFAULT_ARCHIVE_LIMITS,
+  sha256Hex,
+  unpackArchive,
+} from './archive.ts';
+import { CHAT_ENTRY_MAX_BYTES, isChatEntry, readChat, type StreamedRow } from './chat.ts';
 import {
   type BackupKeys,
   checkPassphrase,
@@ -15,6 +23,7 @@ import {
   type Kdf,
   macMatches,
   openArchive,
+  SEAL_BYTES,
   type Sealed,
   unseal,
 } from './crypto.ts';
@@ -30,8 +39,11 @@ import {
   SYSTEM_EMAIL_KEY,
   type Warning,
 } from './export.ts';
+import { readStaged, type StagedFile } from './stage.ts';
+import { readEntries } from './stream.ts';
 import {
   type ColumnSpec,
+  type ColumnTypes,
   columnTypes,
   DROP_ROW,
   ENTITIES,
@@ -39,6 +51,7 @@ import {
   RECORDS,
   type RecordSpec,
   type Row,
+  SETUP_RECORDS,
 } from './tables.ts';
 
 type Manifest = z.output<typeof BackupManifest>;
@@ -55,6 +68,9 @@ export type ParsedBackup = {
   /** False for a file of format 1: everything but its secrets can be read without the passphrase. */
   encrypted: boolean;
   counts: Record<string, number>;
+  /** The messages of the team chat and what hangs from them, read from the file as they are asked for; null in a file
+   * from before the team chat was in backups. */
+  chat: { files: boolean; read(db: Database): AsyncGenerator<StreamedRow, unknown, undefined> } | null;
 };
 
 const tampered = (what: string) =>
@@ -79,7 +95,7 @@ async function openKeys(
   return keys;
 }
 
-/** The archive of the records inside a format 2 file, and the keys that opened it. */
+/** The archive of the records inside a file (of format 2, or the first two entries of format 3), and the keys that opened it. */
 export async function openEnvelope(
   entries: Map<string, Buffer>,
   raw: unknown,
@@ -98,7 +114,97 @@ export async function openEnvelope(
   return { archive, opened: { backupId, kdf: encryption.kdf, keys } };
 }
 
-/** Checks and decodes an uploaded backup file. Throws BackupFileError for anything wrong with it. */
+const ENVELOPE_MAX_BYTES = 64 * 1024;
+
+/** The format a file says it has, from its first entry; undefined when that cannot be read. */
+async function formatOf(db: Database, file: StagedFile): Promise<unknown> {
+  try {
+    const first = readEntries(readStaged(db, file), (p) =>
+      p === 'manifest.json' ? ENVELOPE_MAX_BYTES : null,
+    );
+    for await (const { data } of first) return JSON.parse(data.toString('utf8')).format;
+  } catch {
+    // What is wrong with it is said by the reader of the older formats, which reads anything.
+  }
+  return undefined;
+}
+
+/**
+ * Checks and decodes an uploaded backup file, waiting in the database. Throws BackupFileError for anything wrong with
+ * it, the streamed part included: all of it is read here once, a part at a time.
+ */
+export async function openBackup(
+  db: Database,
+  file: StagedFile,
+  passphrase: string | undefined,
+  limits: ArchiveLimits = DEFAULT_ARCHIVE_LIMITS,
+): Promise<ParsedBackup> {
+  const format = await formatOf(db, file);
+  checkFormat(format);
+  if (format !== BACKUP_FORMAT) {
+    const upload = Buffer.allocUnsafe(file.size);
+    let at = 0;
+    for await (const chunk of readStaged(db, file)) at += chunk.copy(upload, at);
+    return readBackup(upload, passphrase, limits);
+  }
+  const entriesOf = (from: Database) =>
+    readEntries(readStaged(from, file), (path) => {
+      if (path === 'manifest.json') return ENVELOPE_MAX_BYTES;
+      if (path === ARCHIVE_FILE) return Math.min(file.size, limits.maxUnpackedBytes + SEAL_BYTES);
+      return isChatEntry(path) ? CHAT_ENTRY_MAX_BYTES : null;
+    });
+  const entries = entriesOf(db);
+  try {
+    const head = new Map<string, Buffer>();
+    for (const path of ['manifest.json', ARCHIVE_FILE]) {
+      const next = await entries.next();
+      if (next.done || next.value.path !== path)
+        throw new BackupFileError('invalid_backup', 'The backup does not hold the files its manifest names.');
+      head.set(path, next.value.data);
+    }
+    const { archive, opened } = await openEnvelope(head, readManifest(head), passphrase);
+    head.clear();
+    const inner = await unpackArchive(archive, limits);
+    const content = await readContent(inner, readManifest(inner), passphrase, opened);
+    const { chat } = content.manifest;
+    if (!chat)
+      throw new BackupFileError('invalid_backup', 'The backup does not say what it holds of the team chat.');
+    const { keys, backupId } = opened;
+    const streamed = readChat(entries, keys, backupId);
+    let step = await streamed.next();
+    while (!step.done) step = await streamed.next();
+    return {
+      ...content,
+      fileSha256: file.sha256,
+      encrypted: true,
+      counts: { ...content.counts, ...withoutZeros(step.value) },
+      chat: {
+        files: chat.files,
+        read: async function* (from) {
+          const again = entriesOf(from);
+          try {
+            // The two entries read above.
+            await again.next();
+            await again.next();
+            yield* readChat(again, keys, backupId);
+          } finally {
+            await again.return();
+          }
+        },
+      },
+    };
+  } finally {
+    await entries.return();
+  }
+}
+
+const withoutZeros = (counts: Record<string, number>) =>
+  Object.fromEntries(Object.entries(counts).filter(([, n]) => n > 0));
+
+/**
+ * Checks and decodes a backup file of format 1 or 2, held in memory: from before the team chat was in backups. Throws
+ * BackupFileError for anything wrong with it.
+ */
 export async function readBackup(
   upload: Buffer,
   passphrase: string | undefined,
@@ -108,15 +214,24 @@ export async function readBackup(
   const entries = await unpackArchive(upload, limits);
   const raw = readManifest(entries);
   // Format 1, made before the whole file was encrypted: the upload is the archive of the records itself.
-  if (raw.format !== BACKUP_FORMAT) {
-    return { ...(await readContent(entries, raw, passphrase)), fileSha256, encrypted: false };
+  if (raw.format !== 2) {
+    if (raw.format === BACKUP_FORMAT)
+      throw new BackupFileError('invalid_backup', 'The backup file is damaged.');
+    return noChat({ ...(await readContent(entries, raw, passphrase)), fileSha256, encrypted: false });
   }
   const { archive, opened } = await openEnvelope(entries, raw, passphrase);
   // The encrypted copy is done with: it would stay in memory beside the archive and its records.
   entries.clear();
   const inner = await unpackArchive(archive, limits);
   const content = await readContent(inner, readManifest(inner), passphrase, opened);
-  return { ...content, fileSha256, encrypted: true };
+  return noChat({ ...content, fileSha256, encrypted: true });
+}
+
+/** A file of an older format never says it holds the team chat: one that does was taken out of a newer one. */
+function noChat(backup: Omit<ParsedBackup, 'chat'>): ParsedBackup {
+  if (backup.manifest.chat)
+    throw new BackupFileError('invalid_backup', 'The team chat of the backup is missing.');
+  return { ...backup, chat: null };
 }
 
 /** The manifest as parsed JSON, once it says it is a backup of a format this server reads. */
@@ -134,13 +249,17 @@ export function readManifest(entries: Map<string, Buffer>): { format?: unknown }
   if (head?.kind !== 'plimail-backup') {
     throw new BackupFileError('invalid_backup', 'The file is not a Plimail backup.');
   }
-  if (typeof head.format === 'number' && head.format > BACKUP_FORMAT) {
+  checkFormat(head.format);
+  return head;
+}
+
+function checkFormat(format: unknown): void {
+  if (typeof format === 'number' && format > BACKUP_FORMAT) {
     throw new BackupFileError(
       'unsupported_format',
-      `This backup was made by a newer Plimail (format ${head.format}); this server reads format ${BACKUP_FORMAT}.`,
+      `This backup was made by a newer Plimail (format ${format}); this server reads format ${BACKUP_FORMAT}.`,
     );
   }
-  return head;
 }
 
 /** Checks and decodes the archive that holds the records (format 1). */
@@ -149,7 +268,7 @@ async function readContent(
   raw: unknown,
   passphrase: string | undefined,
   opened?: OpenedKeys,
-): Promise<Omit<ParsedBackup, 'fileSha256' | 'encrypted'>> {
+): Promise<Omit<ParsedBackup, 'fileSha256' | 'encrypted' | 'chat'>> {
   const parsed = BackupManifest.safeParse(raw);
   if (!parsed.success) throw new BackupFileError('invalid_backup', 'The backup manifest is not valid.');
   const manifest = parsed.data;
@@ -243,7 +362,7 @@ async function readContent(
       if (!rec.success)
         throw new BackupFileError('invalid_backup', `A line of ${e.file} is not a backup record.`);
       const spec = RECORD_BY_KIND.get(rec.data.kind);
-      if (!spec || spec.entity !== entity) {
+      if (!spec || spec.entity !== entity || spec.streamed) {
         throw new BackupFileError(
           'invalid_backup',
           `${e.file} holds an unknown record kind: ${rec.data.kind}.`,
@@ -342,6 +461,11 @@ function normalized(r: RecordSpec, row: Row, includesSecrets: boolean): Row {
   if (r.kind === 'systemSetting' && row.key === PASSWORDS_OFF) return { ...row, value: 'false' };
   if (r.kind === 'scheduledMessage')
     return { ...row, status: 'paused', pause_reason: 'restored', status_before: null };
+  // Its token is not in the backup, and no hash is ever this text: off, until it is given a new one.
+  if (r.kind === 'chatBot' && !row.token_hash)
+    return { ...row, token_hash: `none:${String(row.id)}`, enabled: false };
+  // The webhooks are not in the backup: the message keeps its name.
+  if (r.kind === 'chatMessage' && !includesSecrets) return { ...row, webhook_id: null };
   return row;
 }
 
@@ -382,8 +506,6 @@ export type InstanceState = {
   marker: RestoreMarker | null;
   /** The system settings (the restore marker aside): the plan warns about the sensitive ones it changes. */
   settings: Record<string, string>;
-  /** Organisations of the team chat: no backup holds them, a restore deletes them. */
-  chatOrgs: number;
   /** Everything here: whether a backup already restored is still what the server holds. */
   fingerprint: string;
   /** What people did: whether the plan they were shown still holds. */
@@ -442,14 +564,12 @@ export async function instanceState(db: Database): Promise<InstanceState> {
   byPeople.system_settings = settingRows.length;
   const fingerprint = sha256Hex(JSON.stringify({ counts, users, settings }));
   const planFingerprint = sha256Hex(JSON.stringify({ counts: byPeople, users, settings }));
-  const { rows: orgs } = await sql<{ n: string | number }>`SELECT count(*) AS n FROM chat_orgs`.execute(db);
   return {
     counts,
     users,
     forwards,
     marker,
     settings,
-    chatOrgs: Number(orgs[0]?.n ?? 0),
     fingerprint,
     planFingerprint,
   };
@@ -600,6 +720,40 @@ function comesBack(backup: ParsedBackup, state: InstanceState): Warning[] {
   return out;
 }
 
+/** What becomes of the conversations: those of this server, and those of the backup. */
+function chatWarnings(backup: ParsedBackup, chatHere: boolean): Warning[] {
+  if (!backup.chat) {
+    return [
+      chatHere
+        ? {
+            code: 'chat_deleted',
+            message:
+              'This backup was made before backups held the team chat: the organisations, conversations and messages on this server are deleted, and none comes back.',
+          }
+        : {
+            code: 'chat_absent',
+            message:
+              'This backup was made before backups held the team chat: no conversation comes back with it.',
+          },
+    ];
+  }
+  const out: Warning[] = [];
+  if (chatHere) {
+    out.push({
+      code: 'chat_goes_back',
+      message:
+        'The team chat goes back to the day of the backup: the messages and files sent since are deleted for good.',
+    });
+  }
+  if (!backup.chat.files && (backup.counts.chatFile ?? 0) > 0) {
+    out.push({
+      code: 'chat_no_files',
+      message: `This backup was made without the files of the team chat (${backup.counts.chatFile}): their messages come back with their names only, and those on this server are deleted.`,
+    });
+  }
+  return out;
+}
+
 const isRestored = (backup: ParsedBackup, state: InstanceState) =>
   state.marker?.backupId === backup.manifest.backupId && state.marker.fingerprint === state.fingerprint;
 
@@ -670,13 +824,7 @@ export function planRestore(
     code: 'passkeys_excluded',
     message: 'Passkeys are not in backups: users sign in with their password and add their passkeys again.',
   });
-  if (state.chatOrgs > 0 && !alreadyRestored) {
-    warnings.push({
-      code: 'chat_deleted',
-      message:
-        'Backups do not hold the team chat: its organisations, conversations and messages on this server are deleted.',
-    });
-  }
+  if (!alreadyRestored) warnings.push(...chatWarnings(backup, (state.counts.chat_orgs ?? 0) > 0));
   if (!staysSignedIn) {
     warnings.push({
       code: 'signed_out',
@@ -775,8 +923,11 @@ function columnValue(
   key: string,
   res: Resolver,
   versionOf: (id: string) => number | undefined,
+  bytes: Buffer | null,
 ): unknown {
   const c: ColumnSpec = r.columns[col] === true ? {} : (r.columns[col] as ColumnSpec);
+  // None: the file was not in the backup. No stored file is empty, so its row says it is missing.
+  if (c.bytes) return bytes ?? Buffer.alloc(0);
   if (value === null || value === undefined) return null;
   if (typeof value === 'object' && !Array.isArray(value)) {
     const marker = value as { $secret?: unknown; $file?: unknown; $bytes?: unknown };
@@ -826,6 +977,46 @@ function columnValue(
   return value;
 }
 
+const ROWS_PER_INSERT = 100;
+
+async function insertRows(
+  trx: Database,
+  r: RecordSpec,
+  types: Map<string, string>,
+  rows: ReadonlyArray<{ row: Row; bytes: Buffer | null }>,
+  cell: (col: string, row: Row, bytes: Buffer | null) => unknown,
+): Promise<void> {
+  const cols = Object.keys(r.columns).filter((c) => types.has(c));
+  const values: RawBuilder<unknown>[] = rows.map(
+    ({ row, bytes }) =>
+      sql`(${sql.join(cols.map((c) => (c in row ? sql`${cell(c, row, bytes)}` : sql`DEFAULT`)))})`,
+  );
+  const overriding = r.identity ? sql`OVERRIDING SYSTEM VALUE` : sql``;
+  try {
+    await sql`INSERT INTO ${sql.table(r.table)} (${sql.join(cols.map((c) => sql.ref(c)))}) ${overriding} VALUES ${sql.join(values)}`.execute(
+      trx,
+    );
+  } catch (err) {
+    throw new UnfitRows(r.kind, err);
+  }
+}
+
+/**
+ * The next number of an identity column is over every one written, and over those this server already gave: an open tab
+ * or a phone may still remember them.
+ */
+async function continueNumbering(trx: Database, types: ColumnTypes): Promise<void> {
+  for (const r of RECORDS) {
+    if (!r.identity || !types.has(r.table)) continue;
+    const { rows } = await sql<{ s: string }>`
+      SELECT pg_get_serial_sequence(${r.table}, ${r.identity}) AS s`.execute(trx);
+    const sequence = rows[0]?.s;
+    if (!sequence) throw new Error(`${r.table}.${r.identity} has no sequence`);
+    await sql`SELECT setval(${sequence}::regclass, GREATEST((SELECT last_value FROM ${sql.raw(sequence)}),
+      (SELECT max(${sql.ref(r.identity)}) FROM ${sql.table(r.table)})))`.execute(trx);
+  }
+}
+
 export type ExecuteOptions = {
   encryptionKey: string;
   planHash: string;
@@ -860,12 +1051,12 @@ export async function executeRestore(
       }
 
       await sql`TRUNCATE ${sql.join(CACHE_TABLES.map((t) => sql.table(t)))} CASCADE`.execute(trx);
+      // The team chat hangs from its organisations, not from users: left there, whoever administers the restored
+      // instance could read the previous one's messages. First, so that no message is changed as its author goes.
+      await sql`TRUNCATE chat_orgs CASCADE`.execute(trx);
       // Cascades to every table that hangs from a user (accounts, calendars, contacts, sessions...).
       await sql`DELETE FROM users`.execute(trx);
       await sql`DELETE FROM oidc_providers`.execute(trx);
-      // The team chat hangs from its organisations, not from users: left there, whoever administers the restored
-      // instance could read the previous one's messages. A backup holds no chat (tables.ts), so it starts empty.
-      await sql`DELETE FROM chat_orgs`.execute(trx);
       await sql`DELETE FROM system_settings`.execute(trx);
       // Without secrets the backup has no instance key: this instance keeps its own.
       if (backup.includesSecrets) await sql`DELETE FROM instance_keys`.execute(trx);
@@ -886,34 +1077,63 @@ export async function executeRestore(
           return f;
         },
       };
-      let total = 0;
-      for (const r of RECORDS) {
-        const records = backup.records.get(r.kind) ?? [];
+      const insert = async (r: RecordSpec, rows: Array<{ row: Row; bytes: Buffer | null }>) => {
         const tableTypes = types.get(r.table);
-        if (!records.length || !tableTypes) continue;
-        const cols = Object.keys(r.columns).filter((c) => tableTypes.has(c));
-        for (let i = 0; i < records.length; i += 100) {
-          const batch = records.slice(i, i + 100).map((row) => normalized(r, row, backup.includesSecrets));
-          const values: RawBuilder<unknown>[] = batch.map(
-            (row) =>
-              sql`(${sql.join(
-                cols.map((c) =>
-                  c in row
-                    ? sql`${columnValue(r, c, row[c], tableTypes.get(c) as string, row, opts.encryptionKey, res, (id) => versions.get(id))}`
-                    : sql`DEFAULT`,
-                ),
-              )})`,
+        if (!rows.length || !tableTypes) return;
+        await insertRows(
+          trx,
+          r,
+          tableTypes,
+          rows.map((x) => ({ ...x, row: normalized(r, x.row, backup.includesSecrets) })),
+          (col, row, bytes) =>
+            columnValue(
+              r,
+              col,
+              row[col],
+              tableTypes.get(col) as string,
+              row,
+              opts.encryptionKey,
+              res,
+              (id) => versions.get(id),
+              bytes,
+            ),
+        );
+      };
+      let total = 0;
+      for (const r of SETUP_RECORDS) {
+        const records = backup.records.get(r.kind) ?? [];
+        if (!records.length) continue;
+        for (let i = 0; i < records.length; i += ROWS_PER_INSERT) {
+          await insert(
+            r,
+            records.slice(i, i + ROWS_PER_INSERT).map((row) => ({ row, bytes: null })),
           );
-          try {
-            await sql`INSERT INTO ${sql.table(r.table)} (${sql.join(cols.map((c) => sql.ref(c)))}) VALUES ${sql.join(values)}`.execute(
-              trx,
-            );
-          } catch (err) {
-            throw new UnfitRows(r.kind, err);
-          }
         }
         total += records.length;
         opts.onProgress?.(r.kind, total);
+      }
+      if (backup.chat) {
+        let spec: RecordSpec | null = null;
+        let batch: Array<{ row: Row; bytes: Buffer | null }> = [];
+        const flush = async () => {
+          const rows = batch;
+          batch = [];
+          if (spec) await insert(spec, rows);
+          total += rows.length;
+        };
+        for await (const { spec: of, row, bytes } of backup.chat.read(trx)) {
+          if (spec && of !== spec) {
+            await flush();
+            opts.onProgress?.(spec.kind, total);
+          }
+          spec = of;
+          batch.push({ row, bytes });
+          // One file at a time in memory.
+          if (bytes || batch.length >= ROWS_PER_INSERT) await flush();
+        }
+        await flush();
+        if (spec) opts.onProgress?.((spec as RecordSpec).kind, total);
+        await continueNumbering(trx, types);
       }
       const after = await instanceState(trx);
       const marker: RestoreMarker = {

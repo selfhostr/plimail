@@ -20,7 +20,7 @@ import { createTestDb, PGLITE_EXTENSIONS, type TestDb } from './testing/db.ts';
  * extension lives): its dollar-quoted body must create or replace `public.plimail_*` functions and nothing else.
  */
 const PLAIN_OK =
-  /^(CREATE TABLE IF NOT EXISTS|CREATE (UNIQUE )?INDEX IF NOT EXISTS|CREATE EXTENSION IF NOT EXISTS|CREATE OR REPLACE FUNCTION public\.plimail_|CREATE SEQUENCE IF NOT EXISTS plimail_|CREATE OR REPLACE TRIGGER plimail_|INSERT INTO)/;
+  /^(CREATE (UNLOGGED )?TABLE IF NOT EXISTS|CREATE (UNIQUE )?INDEX IF NOT EXISTS|CREATE EXTENSION IF NOT EXISTS|CREATE OR REPLACE FUNCTION public\.plimail_|CREATE SEQUENCE IF NOT EXISTS plimail_|CREATE OR REPLACE TRIGGER plimail_|INSERT INTO)/;
 const OUR_FUNCTION = /CREATE OR REPLACE FUNCTION public\.plimail_\w+/g;
 /** In a DO block, to catch the error of a role that may not create it (the search extensions). */
 const EXTENSION = /CREATE EXTENSION IF NOT EXISTS \w+ WITH SCHEMA public/g;
@@ -755,6 +755,7 @@ describe('applying to a database in each state', () => {
       'ai_conversation_messages',
       'ai_conversations',
       'auth_event_details',
+      'backup_chunks',
       'body_index_skips',
       'caldav_account_reminder_mutes',
       'calendar_event_search',

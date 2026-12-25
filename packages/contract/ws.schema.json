@@ -466,6 +466,10 @@
                       "waveform",
                       "transcript"
                     ]
+                  },
+                  "missing": {
+                    "type": "boolean",
+                    "description": "Always `true`."
                   }
                 },
                 "required": [

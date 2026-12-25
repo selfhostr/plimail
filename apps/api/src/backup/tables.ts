@@ -6,7 +6,7 @@
 
 import type { Database } from '@plimail/core';
 import { aad as scheduledAad } from '@plimail/smtp';
-import { sql } from 'kysely';
+import { type RawBuilder, sql } from 'kysely';
 
 /** How a secret column is carried. `enc`: `enc:v1` under ENCRYPTION_KEY, decrypted out and re-encrypted in.
  * `plain`: kept as stored (a hash, a key the client already protects). `sealed`: scheduled-send bytes. */
@@ -19,8 +19,10 @@ export type ColumnSpec = {
   secret?: SecretCodec;
   /** The value a backup without secrets carries instead (default null), or DROP_ROW. */
   without?: unknown;
-  /** Bytes moved to `files/<kind>/<row id>` instead of the line. */
+  /** Bytes moved to `files/<kind>/<first key column>` instead of the line. */
   file?: true;
+  /** In a streamed record: bytes that follow the line in slices, or null when the backup is made without them. */
+  bytes?: true;
 };
 
 export type Row = Record<string, unknown>;
@@ -47,6 +49,13 @@ export type RecordSpec = {
    * restore is not refused for those (backup/restore.ts).
    */
   byPeople?: string;
+  /**
+   * The rows do not wait in memory: they go to `chat/<n>.enc`, a few at a time (backup/chat.ts). No secret column, and
+   * an insert order like the others'.
+   */
+  streamed?: true;
+  /** The column numbered by an identity: written as it was, then its sequence goes on from the highest. */
+  identity?: string;
   /** Additional data of the `sealed` columns. */
   aad?: Record<string, SealedAad>;
   /** Changes a row on its way out (`withSecrets` false: the secret columns are already blanked). */
@@ -54,7 +63,6 @@ export type RecordSpec = {
 };
 
 const AI_REMOVED = 'AI is removed (the V1 plan)';
-const CHAT_V1 = 'team chat v1: not part of a backup yet (a restore starts with an empty chat)';
 const NONE = 'false';
 const SCHEDULED_ACTIVE = `status IN ('scheduled', 'paused', 'editing')`;
 
@@ -466,15 +474,6 @@ export const RECORDS: readonly RecordSpec[] = [
     },
   },
   {
-    table: 'chat_decorations',
-    kind: 'chatDecoration',
-    entity: 'users',
-    v: 1,
-    key: ['user_id'],
-    columns: { user_id: true, worn: true, updated_at: true },
-    dropped: { org_id: 'the organisation of the user, filled by a trigger when the row is written' },
-  },
-  {
     table: 'calendar_reminder_mutes',
     kind: 'calendarReminderMute',
     entity: 'calendars',
@@ -694,6 +693,457 @@ export const RECORDS: readonly RecordSpec[] = [
     },
   },
   {
+    // The team chat (specs/api/admin.md#backup-team-chat). Its conversations are private: they are in the file, encrypted
+    // with the rest of it. The small tables first, then what hangs from a message, streamed.
+    table: 'chat_orgs',
+    kind: 'chatOrg',
+    entity: 'chat',
+    v: 1,
+    key: ['id'],
+    columns: {
+      id: true,
+      name: true,
+      created_at: true,
+    },
+  },
+  {
+    // Before the members: their trigger finds each of them here already.
+    table: 'chat_org_people',
+    kind: 'chatPerson',
+    entity: 'chat',
+    v: 1,
+    key: ['org_id', 'user_id'],
+    columns: {
+      org_id: true,
+      user_id: true,
+      external: true,
+      created_at: true,
+    },
+  },
+  {
+    table: 'chat_org_members',
+    kind: 'chatMember',
+    entity: 'chat',
+    v: 1,
+    key: ['org_id', 'user_id'],
+    columns: {
+      org_id: true,
+      user_id: true,
+      role: true,
+      created_at: true,
+    },
+  },
+  {
+    // After the people of the organisations: its trigger reads the organisation of the user there.
+    table: 'chat_decorations',
+    kind: 'chatDecoration',
+    entity: 'users',
+    v: 1,
+    key: ['user_id'],
+    columns: { user_id: true, worn: true, updated_at: true },
+    dropped: { org_id: 'the organisation of the user, filled by a trigger when the row is written' },
+  },
+  {
+    table: 'chat_member_addresses',
+    kind: 'chatMemberAddress',
+    entity: 'chat',
+    v: 1,
+    key: ['org_id', 'user_id'],
+    columns: {
+      org_id: true,
+      user_id: true,
+      address: true,
+    },
+  },
+  {
+    table: 'chat_presence_settings',
+    kind: 'chatPresence',
+    entity: 'chat',
+    v: 1,
+    key: ['user_id'],
+    columns: {
+      user_id: true,
+      status: true,
+      calendar_dnd: true,
+      updated_at: true,
+    },
+  },
+  {
+    table: 'chat_profile_photos',
+    kind: 'chatPhoto',
+    entity: 'chat',
+    v: 1,
+    key: ['user_id'],
+    columns: {
+      user_id: true,
+      image: { file: true },
+      etag: true,
+      updated_at: true,
+    },
+  },
+  {
+    table: 'chat_profile_details',
+    kind: 'chatProfile',
+    entity: 'chat',
+    v: 1,
+    key: ['user_id'],
+    columns: {
+      user_id: true,
+      status_text: true,
+      status_emoji: true,
+      status_expires_at: true,
+      job_title: true,
+      updated_at: true,
+    },
+  },
+  {
+    table: 'chat_conversations',
+    kind: 'chatConversation',
+    entity: 'chat',
+    v: 1,
+    key: ['id'],
+    columns: {
+      id: true,
+      org_id: true,
+      kind: true,
+      name: true,
+      direct_key: true,
+      created_by: true,
+      created_at: true,
+      last_message_at: true,
+    },
+  },
+  {
+    table: 'chat_conversation_members',
+    kind: 'chatConversationMember',
+    entity: 'chat',
+    v: 1,
+    key: ['conversation_id', 'user_id'],
+    columns: {
+      org_id: true,
+      conversation_id: true,
+      user_id: true,
+      last_read_seq: true,
+      joined_at: true,
+    },
+  },
+  {
+    table: 'chat_conversation_settings',
+    kind: 'chatConversationSettings',
+    entity: 'chat',
+    v: 1,
+    key: ['conversation_id', 'user_id'],
+    columns: {
+      conversation_id: true,
+      user_id: true,
+      notifications: true,
+      hidden: true,
+      everywhere: true,
+    },
+  },
+  {
+    table: 'chat_posts_channels',
+    kind: 'chatPostsChannel',
+    entity: 'chat',
+    v: 1,
+    key: ['conversation_id'],
+    columns: {
+      conversation_id: true,
+      org_id: true,
+      created_at: true,
+    },
+  },
+  {
+    // Without its token an address is worth nothing, and none can be given again: another webhook is made.
+    table: 'chat_webhooks',
+    kind: 'chatWebhook',
+    entity: 'chat',
+    v: 1,
+    key: ['id'],
+    columns: {
+      id: true,
+      org_id: true,
+      conversation_id: true,
+      name: true,
+      token_hash: { secret: 'plain', without: DROP_ROW },
+      created_by: true,
+      created_at: true,
+      last_used_at: true,
+    },
+  },
+  {
+    // Without its token a bot comes back off, until it is given a new one (backup/restore.ts, `normalized`).
+    table: 'chat_bots',
+    kind: 'chatBot',
+    entity: 'chat',
+    v: 1,
+    key: ['id'],
+    columns: {
+      id: true,
+      org_id: true,
+      name: true,
+      prefix: true,
+      token_hash: { secret: 'plain' },
+      enabled: true,
+      created_by: true,
+      created_at: true,
+    },
+    dropped: { last_seen_at: 'activity, not setup' },
+    onExport: (row) => {
+      if (!row.token_hash) row.enabled = false;
+    },
+  },
+  {
+    table: 'chat_bot_commands',
+    kind: 'chatBotCommand',
+    entity: 'chat',
+    v: 1,
+    // A bot says its commands again each time it starts.
+    byPeople: NONE,
+    key: ['bot_id', 'name'],
+    columns: {
+      bot_id: true,
+      name: true,
+      description: true,
+      usage: true,
+      position: true,
+    },
+  },
+  {
+    table: 'chat_bot_channels',
+    kind: 'chatBotChannel',
+    entity: 'chat',
+    v: 1,
+    key: ['org_id'],
+    columns: {
+      org_id: true,
+      conversation_id: true,
+      created_at: true,
+    },
+  },
+  {
+    table: 'chat_rooms',
+    kind: 'chatRoom',
+    entity: 'chat',
+    v: 1,
+    key: ['id'],
+    columns: {
+      id: true,
+      org_id: true,
+      name: true,
+      access: true,
+      max_participants: true,
+      created_by: true,
+      created_at: true,
+    },
+  },
+  {
+    table: 'chat_room_members',
+    kind: 'chatRoomMember',
+    entity: 'chat',
+    v: 1,
+    key: ['room_id', 'user_id'],
+    columns: {
+      org_id: true,
+      room_id: true,
+      user_id: true,
+      joined_at: true,
+    },
+  },
+  {
+    table: 'chat_room_hidden',
+    kind: 'chatRoomHidden',
+    entity: 'chat',
+    v: 1,
+    key: ['room_id', 'user_id'],
+    columns: {
+      room_id: true,
+      user_id: true,
+    },
+  },
+  {
+    table: 'chat_messages',
+    kind: 'chatMessage',
+    entity: 'chat',
+    v: 1,
+    streamed: true,
+    // People write all day: a plan of restore is not refused for a message, here nor below.
+    byPeople: NONE,
+    identity: 'seq',
+    key: ['seq'],
+    columns: {
+      id: true,
+      seq: true,
+      org_id: true,
+      conversation_id: true,
+      author_id: true,
+      webhook_id: true,
+      source: true,
+      author_name: true,
+      body: true,
+      card: true,
+      mentions: true,
+      created_at: true,
+    },
+    // Without secrets the webhooks are not carried; the message keeps its name.
+    onExport: (row, withSecrets) => {
+      if (!withSecrets) row.webhook_id = null;
+    },
+  },
+  {
+    table: 'chat_message_edits',
+    kind: 'chatMessageEdit',
+    entity: 'chat',
+    v: 1,
+    streamed: true,
+    byPeople: NONE,
+    key: ['message_id'],
+    columns: {
+      message_id: true,
+      org_id: true,
+      conversation_id: true,
+      edited_at: true,
+      deleted_at: true,
+      edited_by: true,
+    },
+  },
+  {
+    table: 'chat_message_replies',
+    kind: 'chatReply',
+    entity: 'chat',
+    v: 1,
+    streamed: true,
+    byPeople: NONE,
+    key: ['message_id'],
+    columns: {
+      message_id: true,
+      org_id: true,
+      conversation_id: true,
+      reply_to: true,
+    },
+  },
+  {
+    table: 'chat_post_meta',
+    kind: 'chatPost',
+    entity: 'chat',
+    v: 1,
+    streamed: true,
+    byPeople: NONE,
+    key: ['message_id'],
+    columns: {
+      message_id: true,
+      org_id: true,
+      conversation_id: true,
+      title: true,
+      parent_id: true,
+    },
+  },
+  {
+    table: 'chat_bot_messages',
+    kind: 'chatBotMessage',
+    entity: 'chat',
+    v: 1,
+    streamed: true,
+    byPeople: NONE,
+    key: ['message_id'],
+    columns: {
+      message_id: true,
+      bot_id: true,
+    },
+  },
+  {
+    table: 'chat_reactions',
+    kind: 'chatReaction',
+    entity: 'chat',
+    v: 1,
+    streamed: true,
+    byPeople: NONE,
+    key: ['message_id', 'user_id', 'emoji'],
+    columns: {
+      org_id: true,
+      conversation_id: true,
+      message_id: true,
+      user_id: true,
+      emoji: true,
+      created_at: true,
+    },
+  },
+  {
+    table: 'chat_link_previews',
+    kind: 'chatLinkPreview',
+    entity: 'chat',
+    v: 1,
+    streamed: true,
+    byPeople: NONE,
+    key: ['id'],
+    columns: {
+      id: true,
+      message_id: true,
+      org_id: true,
+      conversation_id: true,
+      position: true,
+      url: true,
+      site_name: true,
+      title: true,
+      description: true,
+      video: true,
+      image_url: true,
+      image_width: true,
+      image_height: true,
+      removed: true,
+      created_at: true,
+    },
+  },
+  {
+    table: 'chat_attachments',
+    kind: 'chatFile',
+    entity: 'chat',
+    v: 1,
+    streamed: true,
+    byPeople: NONE,
+    // One not sent yet is deleted after a day.
+    where: 'message_id IS NOT NULL',
+    key: ['id'],
+    columns: {
+      id: true,
+      org_id: true,
+      conversation_id: true,
+      message_id: true,
+      uploaded_by: true,
+      filename: true,
+      content_type: true,
+      size: true,
+      width: true,
+      height: true,
+      data: { bytes: true },
+      created_at: true,
+    },
+  },
+  {
+    table: 'chat_voice_notes',
+    kind: 'chatVoiceNote',
+    entity: 'chat',
+    v: 1,
+    streamed: true,
+    byPeople: NONE,
+    where: 'attachment_id IN (SELECT id FROM chat_attachments WHERE message_id IS NOT NULL)',
+    key: ['attachment_id'],
+    columns: {
+      attachment_id: true,
+      org_id: true,
+      conversation_id: true,
+      duration_ms: true,
+      waveform: true,
+      status: true,
+      transcript: true,
+      language: true,
+      words: true,
+      summary: true,
+      created_at: true,
+      updated_at: true,
+    },
+  },
+  {
     table: 'pgp_keys',
     kind: 'pgpKey',
     entity: 'pgp',
@@ -898,33 +1348,6 @@ export const EXCLUDED: Readonly<Record<string, string>> = {
   secure_message_replies: 'removed feature',
   ai_conversations: 'chat history of the assistant: private to each user, not part of a backup',
   ai_conversation_messages: 'chat history of the assistant: private to each user, not part of a backup',
-  chat_orgs: CHAT_V1,
-  chat_org_members: CHAT_V1,
-  chat_org_people: CHAT_V1,
-  chat_conversations: CHAT_V1,
-  chat_conversation_members: CHAT_V1,
-  chat_messages: CHAT_V1,
-  chat_webhooks: CHAT_V1,
-  chat_presence_settings: CHAT_V1,
-  chat_profile_photos: CHAT_V1,
-  chat_profile_details: CHAT_V1,
-  chat_member_addresses: CHAT_V1,
-  chat_attachments: CHAT_V1,
-  chat_reactions: CHAT_V1,
-  chat_message_edits: CHAT_V1,
-  chat_message_replies: CHAT_V1,
-  chat_voice_notes: CHAT_V1,
-  chat_posts_channels: CHAT_V1,
-  chat_post_meta: CHAT_V1,
-  chat_rooms: CHAT_V1,
-  chat_room_members: CHAT_V1,
-  chat_bots: CHAT_V1,
-  chat_bot_commands: CHAT_V1,
-  chat_bot_channels: CHAT_V1,
-  chat_bot_messages: CHAT_V1,
-  chat_conversation_settings: CHAT_V1,
-  chat_room_hidden: CHAT_V1,
-  chat_link_previews: CHAT_V1,
   sent_seals:
     'fingerprints of the mails sent in the last 30 days: they serve the mail cache, which is not carried',
   sender_server_votes: 'the name of the receiving server is learnt again from the mail the account syncs',
@@ -936,12 +1359,17 @@ export const EXCLUDED: Readonly<Record<string, string>> = {
   integration_config: 'OAuth clients of the admin page: entered again after a restore',
   category_list_sources: 'V1.1 categories',
   schema_migrations: 'schema bookkeeping of this instance',
+  backup_chunks: 'a backup file on its way out or in',
 };
 
 export const RECORD_BY_KIND: ReadonlyMap<string, RecordSpec> = new Map(RECORDS.map((r) => [r.kind, r]));
 
+/** The records written as lines of the archive, and those of the streamed part, each in insert order. */
+export const SETUP_RECORDS: readonly RecordSpec[] = RECORDS.filter((r) => !r.streamed);
+export const STREAMED_RECORDS: readonly RecordSpec[] = RECORDS.filter((r) => r.streamed);
+
 /** Every entity file name, in order. */
-export const ENTITIES: readonly string[] = [...new Set(RECORDS.map((r) => r.entity))];
+export const ENTITIES: readonly string[] = [...new Set(SETUP_RECORDS.map((r) => r.entity))];
 
 export type ColumnTypes = Map<string, Map<string, string>>;
 
@@ -962,6 +1390,18 @@ export async function columnTypes(db: Database): Promise<ColumnTypes> {
     table.set(r.column_name, r.data_type);
   }
   return out;
+}
+
+/**
+ * A column of the team chat as its record carries it: a time as text, to the microsecond (a Date keeps milliseconds, and
+ * the files of a message are a microsecond apart, in their order), a list as a list whatever the driver makes of it.
+ */
+export function exactColumn(r: RecordSpec, column: string, types: ColumnTypes): RawBuilder<unknown> {
+  const type = types.get(r.table)?.get(column);
+  if (type === 'timestamp with time zone')
+    return sql`to_char(${sql.ref(column)} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS ${sql.ref(column)}`;
+  if (type === 'ARRAY') return sql`to_jsonb(${sql.ref(column)}) AS ${sql.ref(column)}`;
+  return sql.ref(column);
 }
 
 /** Tables and columns of the schema the backup has no decision for (`table` or `table.column`). */

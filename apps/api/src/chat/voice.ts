@@ -222,7 +222,9 @@ export async function audioOf(
     SELECT data, content_type, filename FROM chat_attachments
     WHERE id = ${attachmentId}::uuid AND org_id = ${orgId}::uuid AND message_id IS NOT NULL`.execute(db);
   const r = rows[0];
-  return r ? { data: Buffer.from(r.data), contentType: r.content_type, filename: r.filename } : null;
+  return r?.data.length
+    ? { data: Buffer.from(r.data), contentType: r.content_type, filename: r.filename }
+    : null;
 }
 
 /** The message a voice note was sent with. */

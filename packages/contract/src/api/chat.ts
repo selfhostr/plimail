@@ -170,6 +170,8 @@ export const ChatAttachment = z.object({
   url: z.string(),
   /** Set for a voice note (specs/api/chat-voice.md), null for any other file. Since v2.2; optional for older servers. */
   voice: ChatVoice.nullable().optional(),
+  /** The server was restored from a backup made without the files: only what is said here is left of it. Else absent. */
+  missing: z.literal(true).optional(),
 });
 export type ChatAttachment = z.infer<typeof ChatAttachment>;
 

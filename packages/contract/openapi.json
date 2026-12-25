@@ -58995,6 +58995,9 @@
           "includeSecrets": {
             "type": "boolean"
           },
+          "includeChatFiles": {
+            "type": "boolean"
+          },
           "passphrase": {
             "type": "string",
             "maxLength": 1024
@@ -60083,6 +60086,10 @@
               "waveform",
               "transcript"
             ]
+          },
+          "missing": {
+            "type": "boolean",
+            "description": "Always `true`."
           }
         },
         "required": [

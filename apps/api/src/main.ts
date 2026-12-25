@@ -29,6 +29,7 @@ import { AuthPasswordVerifier } from './auth/passwordVerifier.ts';
 import { createAuthServices, EngineMailConnections } from './auth/services.ts';
 import { SIEVE_RETRY_MS, startAutoreplyResponder } from './autoreply/responder.ts';
 import { maintainSieve } from './autoreply/service.ts';
+import { pruneStaged } from './backup/stage.ts';
 import {
   ensureBaseSchema,
   openSchemaCheckDb,
@@ -588,6 +589,11 @@ const housekeeping = [
   ),
   setInterval(
     () => pruneAuthEvents(db).catch((err) => log.error({ err }, 'auth events not pruned')),
+    60 * 60 * 1000,
+  ),
+  // specs/api/admin.md#backup-team-chat: a backup file left by a process that died while it was made, sent or received.
+  setInterval(
+    () => pruneStaged(db).catch((err) => log.error({ err }, 'left backup files not pruned')),
     60 * 60 * 1000,
   ),
   setInterval(

@@ -4,7 +4,14 @@
 import { CHAT_SEARCH_PAGE_MAX, CHAT_VOICE_MAX_BYTES, chatRoutes } from '@plimail/contract';
 import type { Context } from 'hono';
 import { tooMany } from '../auth/http.ts';
-import { deletePendingFile, openFile, storeFile, UPLOADS_PER_MINUTE, VoiceTypeError } from '../chat/files.ts';
+import {
+  deletePendingFile,
+  FILE_MISSING,
+  openFile,
+  storeFile,
+  UPLOADS_PER_MINUTE,
+  VoiceTypeError,
+} from '../chat/files.ts';
 import {
   downloadSlots,
   fileBody,
@@ -221,6 +228,13 @@ export function registerChatV2Routes(api: Api): void {
     if (!file) {
       release();
       return notFound(c);
+    }
+    if (file.missing) {
+      release();
+      return c.json(
+        { error: 'This file was not in the backup this server was restored from', code: FILE_MISSING },
+        404,
+      );
     }
     // Only a sniffed raster image is shown in the page; anything else is a download, and a type a browser would
     // run or apply is served as opaque bytes.

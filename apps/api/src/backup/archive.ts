@@ -6,10 +6,11 @@ import { createHash } from 'node:crypto';
 import { pipeline } from 'node:stream/promises';
 import { createGunzip, createGzip } from 'node:zlib';
 
-// A backup is held in memory, on servers that may have 1 GB: nothing below makes a second copy of it.
+// What is packed here is held in memory, on servers that may have 1 GB: nothing below makes a second copy of it. The
+// file as a whole, with the team chat, goes through backup/stream.ts, a slice at a time.
 const CHUNK = 256 * 1024;
 
-const BLOCK = 512;
+export const BLOCK = 512;
 const NAME_MAX = 100;
 /** Archive paths: lower-case segments of letters, digits, `.`, `_` and `-`, at most 4 deep. */
 const PATH_RE = /^[a-z0-9][a-z0-9._-]*(?:\/[a-z0-9][a-z0-9._-]*){0,3}$/;
@@ -77,7 +78,7 @@ export function overRestoreLimit(
 export const overLimitText = (o: OverLimit): string =>
   `${o.what === 'file' ? 'The backup file' : 'The content of the backup'} is ${o.size} bytes and this server restores at most ${o.max}. To restore it, set BACKUP_MAX_BYTES=${o.setting} (or more) in the configuration of the server and restart it.`;
 
-const padded = (size: number) => Math.ceil(size / BLOCK) * BLOCK;
+export const padded = (size: number) => Math.ceil(size / BLOCK) * BLOCK;
 
 /** The bytes these entries unpack to. */
 export const unpackedSize = (entries: ReadonlyArray<{ data: Buffer }>): number =>
@@ -96,7 +97,8 @@ function octal(value: number, width: number): string {
   return `${value.toString(8).padStart(width - 1, '0')}\0`;
 }
 
-function header(path: string, size: number, mtime: number): Buffer {
+export function tarHeader(path: string, size: number, mtime: number): Buffer {
+  if (!validArchivePath(path)) throw new Error(`invalid archive path: ${path}`);
   const h = Buffer.alloc(BLOCK, 0);
   h.write(path, 0, NAME_MAX, 'utf8');
   h.write(octal(0o644, 8), 100, 'ascii');
@@ -123,8 +125,7 @@ export async function packArchive(
   const mtime = Math.floor(now / 1000);
   function* tar(): Generator<Buffer> {
     for (const { path, data } of entries) {
-      if (!validArchivePath(path)) throw new Error(`invalid archive path: ${path}`);
-      yield header(path, data.length, mtime);
+      yield tarHeader(path, data.length, mtime);
       if (data.length) yield data;
       const pad = (BLOCK - (data.length % BLOCK)) % BLOCK;
       if (pad) yield Buffer.alloc(pad, 0);
@@ -176,6 +177,31 @@ function readOctal(buf: Buffer, start: number, width: number): number {
   return Number.parseInt(text, 8);
 }
 
+/** The path and size of an entry; refuses a damaged header, anything but a regular file, and an unsafe path. */
+export function readTarHeader(h: Buffer): { path: string; size: number } {
+  let sum = 0;
+  for (let i = 0; i < BLOCK; i++) sum += i >= 148 && i < 156 ? 32 : (h[i] as number);
+  if (readOctal(h, 148, 8) !== sum)
+    throw new BackupFileError('invalid_backup', 'A backup archive header is damaged.');
+  const type = String.fromCharCode(h[156] as number);
+  const prefix = h.subarray(345, 500).toString('utf8').replace(/\0.*$/s, '');
+  const path = h.subarray(0, NAME_MAX).toString('utf8').replace(/\0.*$/s, '');
+  if (type !== '0' && type !== '\0') {
+    throw new BackupFileError(
+      'invalid_backup',
+      `The backup holds an entry that is not a plain file: ${path}`,
+    );
+  }
+  if (prefix || !validArchivePath(path)) {
+    throw new BackupFileError('invalid_backup', 'The backup holds an entry with an unsafe path.');
+  }
+  const size = readOctal(h, 124, 12);
+  if (!Number.isSafeInteger(size)) {
+    throw new BackupFileError('invalid_backup', 'The backup archive is cut short.');
+  }
+  return { path, size };
+}
+
 /**
  * Unzips and unpacks an archive, refusing a bomb (unpacked size bounded in absolute terms and by ratio),
  * anything but regular files, unsafe or repeated paths, and a damaged header. The files are views of one buffer.
@@ -211,25 +237,9 @@ export async function unpackArchive(
       throw new BackupFileError('invalid_backup', 'The backup archive is cut short.');
     const h = tar.subarray(offset, offset + BLOCK);
     if (h.every((b) => b === 0)) break;
-    let sum = 0;
-    for (let i = 0; i < BLOCK; i++) sum += i >= 148 && i < 156 ? 32 : (h[i] as number);
-    if (readOctal(h, 148, 8) !== sum)
-      throw new BackupFileError('invalid_backup', 'A backup archive header is damaged.');
-    const type = String.fromCharCode(h[156] as number);
-    const prefix = h.subarray(345, 500).toString('utf8').replace(/\0.*$/s, '');
-    const path = h.subarray(0, NAME_MAX).toString('utf8').replace(/\0.*$/s, '');
-    if (type !== '0' && type !== '\0') {
-      throw new BackupFileError(
-        'invalid_backup',
-        `The backup holds an entry that is not a plain file: ${path}`,
-      );
-    }
-    if (prefix || !validArchivePath(path)) {
-      throw new BackupFileError('invalid_backup', 'The backup holds an entry with an unsafe path.');
-    }
+    const { path, size } = readTarHeader(h);
     if (files.has(path)) throw new BackupFileError('invalid_backup', `The backup holds ${path} twice.`);
-    const size = readOctal(h, 124, 12);
-    if (!Number.isSafeInteger(size) || offset + BLOCK + size > tar.length) {
+    if (offset + BLOCK + size > tar.length) {
       throw new BackupFileError('invalid_backup', 'The backup archive is cut short.');
     }
     files.set(path, tar.subarray(offset + BLOCK, offset + BLOCK + size));

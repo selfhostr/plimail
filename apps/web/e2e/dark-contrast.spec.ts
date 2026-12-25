@@ -26,7 +26,6 @@ for (const s of screens.filter((x) => x.name !== 'Menu Répondre'))
 for (const o of [
   { name: 'Nouvel événement (formulaire)', url: '/calendar', prepare: press('Nouvel événement') },
   { name: 'Menu du profil', url: '/mail', prepare: press('Profil et réglages') },
-  { name: 'Nouvelle liste de tâches', url: '/tasks', prepare: press('Nouvelle liste') },
 ]) {
   states.set(o.name, o);
 }
@@ -41,7 +40,7 @@ for (const s of states.values()) {
     await settle(page);
     let found = await scanContrast(page);
     // A control enabled by data that lands during the scan keeps its disabled opacity for a frame or two (seen on
-    // « Nouvelle liste » of Tâches): only what is still painted a moment later is a finding.
+    // « Nouvelle liste » of the removed Tâches screen): only what is still painted a moment later is a finding.
     if (found.length > 0) {
       await page.waitForTimeout(500);
       found = await scanContrast(page);

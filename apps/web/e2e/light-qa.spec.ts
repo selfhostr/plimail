@@ -118,24 +118,6 @@ const screens: Screen[] = [
       ).toBeVisible();
     },
   },
-  {
-    name: 'tasks',
-    path: '/tasks',
-    ready: async (page) => {
-      await expect(page.getByText('Payer la facture Swisscom')).toBeVisible();
-    },
-  },
-  {
-    name: 'tasks-done-open',
-    path: '/tasks',
-    ready: async (page) => {
-      await expect(page.getByText('Payer la facture Swisscom')).toBeVisible();
-    },
-    act: async (page) => {
-      await page.getByRole('button', { name: 'Terminées (12)' }).click();
-      await expect(page.getByText('Lait')).toBeVisible();
-    },
-  },
   ...settings.map(
     ([section, title]): Screen => ({
       name: `settings-${section}`,

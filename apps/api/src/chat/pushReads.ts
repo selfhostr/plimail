@@ -12,7 +12,7 @@ import { unreadTotalOfUser, unreadTotalsOfUsers } from './store.ts';
 export function chatPushReads(
   db: Database,
   presence: Pick<ChatPresenceTracker, 'doNotDisturbAmong' | 'isDoNotDisturb'>,
-): Required<Pick<ChatPushDeps, 'reachable' | 'isDoNotDisturb' | 'rules' | 'badge'>> &
+): Required<Pick<ChatPushDeps, 'reachable' | 'isDoNotDisturb' | 'rules' | 'badge' | 'isUnread'>> &
   Pick<PushStore, 'list' | 'removeIds'> {
   const store = new PushStore(db);
   const flags = (ids: Iterable<string>) => new Map([...ids].map((id) => [id, true] as const));
@@ -68,5 +68,15 @@ export function chatPushReads(
       [],
     ),
     removeIds: (ids) => store.removeIds(ids),
+    isUnread: async (userId, message) => {
+      const { rows } = await sql`
+        SELECT 1 FROM chat_conversation_members m
+        JOIN chat_messages x ON x.conversation_id = m.conversation_id AND x.id = ${message.messageId}::uuid
+        WHERE m.conversation_id = ${message.conversationId}::uuid AND m.user_id = ${userId}::uuid
+          AND m.last_read_seq < x.seq
+          AND NOT EXISTS (SELECT 1 FROM chat_message_edits e
+            WHERE e.message_id = x.id AND e.deleted_at IS NOT NULL)`.execute(db);
+      return rows.length > 0;
+    },
   };
 }

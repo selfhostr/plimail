@@ -165,6 +165,19 @@ describe('sendWithRetry', () => {
     expect(slept).toHaveLength(2);
   });
 
+  it('does not try again what was read during the wait', async () => {
+    for (const err of [http(429), http(503)]) {
+      let calls = 0;
+      const send = async () => {
+        calls++;
+        throw err;
+      };
+      const options = { sleep: async () => {}, wanted: async () => false };
+      expect(await sendWithRetry(send, device('d1'), '{}', options, { urgency: 'high' })).toBe(false);
+      expect(calls).toBe(1);
+    }
+  });
+
   it('never retries a relay 502, a refusal, or an error that is not a network one', async () => {
     for (const err of [http(502), http(500), http(410), new Error('bad key'), new TypeError('bug')]) {
       let calls = 0;

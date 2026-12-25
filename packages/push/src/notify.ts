@@ -30,7 +30,7 @@ export type NotifierDeps = {
    * keeps the important-sender override out of Junk and Trash.
    */
   store: Pick<PushStore, 'list' | 'removeIds' | 'accountState' | 'unreadCount'> &
-    Partial<Pick<PushStore, 'notifyRules' | 'threadIds' | 'folderSpecialUse' | 'snippet'>>;
+    Partial<Pick<PushStore, 'notifyRules' | 'threadIds' | 'folderSpecialUse' | 'snippet' | 'anyUnread'>>;
   /** Null without VAPID keys: no browser subscription is pushed to, only the open pages (`live`). */
   send: PushSender | null;
   live?: LivePush;
@@ -405,6 +405,9 @@ export function createNewMailNotifier(deps: NotifierDeps): NewMailNotifier {
                     payload.badgeCount,
                   ),
                 ),
+              store.anyUnread
+                ? { wanted: async () => (await store.anyUnread?.(claimed.map((m) => m.id))) ?? true }
+                : {},
             )
           : Promise.resolve(0);
       const [, appsReached] = await Promise.all([browsers, apps]);

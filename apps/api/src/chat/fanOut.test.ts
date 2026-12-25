@@ -18,6 +18,7 @@ import {
   createTeam,
   deleteMessage,
   insertMessage,
+  markRead,
   messageOf,
   unreadTotal,
   unreadTotalOfUser,
@@ -160,6 +161,50 @@ describe('a changed message', () => {
   });
 });
 
+describe('a push that had to wait', () => {
+  const presence = { isDoNotDisturb: async () => false, doNotDisturbAmong: async () => new Set<string>() };
+
+  it('is for a member who has not read the message, while it is there', async () => {
+    const w = await world(5);
+    const [author, bob, cid, dan] = w.ids as [string, string, string, string];
+    const { isUnread } = chatPushReads(t.db, presence as never);
+    const message = { conversationId: w.team, messageId: w.message.id, seq: w.message.seq };
+    expect(await isUnread(bob, message)).toBe(true);
+    await markRead(t.db, w.org, w.team, bob, w.message.seq);
+    expect(await isUnread(bob, message)).toBe(false);
+    await q('DELETE FROM chat_conversation_members WHERE conversation_id = $1 AND user_id = $2', [
+      w.team,
+      dan,
+    ]);
+    expect(await isUnread(dan, message)).toBe(false);
+    expect(await isUnread(cid, message)).toBe(true);
+    await deleteMessage(t.db, w.org, w.team, w.message.id, author);
+    expect(await isUnread(cid, message)).toBe(false);
+  });
+
+  it('is for a mail still there and unread', async () => {
+    const [u] = await q("INSERT INTO users (username, password_hash) VALUES ('mail-wait', 'x') RETURNING id");
+    const [a] = await q(
+      "INSERT INTO email_accounts (user_id, name, email_address) VALUES ($1, 'A', 'a@example.test') RETURNING id",
+      [u.id],
+    );
+    const ids: string[] = [];
+    for (const uid of [1, 2]) {
+      const [m] = await q(
+        "INSERT INTO messages (account_id, uid, folder, is_read) VALUES ($1, $2, 'INBOX', false) RETURNING id",
+        [a.id, uid],
+      );
+      ids.push(m.id);
+    }
+    const store = new PushStore(t.db);
+    await q('UPDATE messages SET is_read = true WHERE id = $1', [ids[0]]);
+    expect(await store.anyUnread(ids)).toBe(true);
+    expect(await store.anyUnread(ids.slice(0, 1))).toBe(false);
+    await q('DELETE FROM messages WHERE id = $1', [ids[1]]);
+    expect(await store.anyUnread(ids)).toBe(false);
+  });
+});
+
 describe('the push of a message', () => {
   const NOW = Date.UTC(2026, 11, 17, 12, 0);
 
@@ -169,7 +214,8 @@ describe('the push of a message', () => {
     const presence = new ChatPresenceTracker({ db: () => db, hub, log, now: () => NOW });
     const store = new PushStore(db);
     const sent: Array<{ endpoint: string; badge: unknown }> = [];
-    const reads: Omit<ReturnType<typeof chatPushReads>, 'reachable'> & Pick<ChatPushDeps, 'reachable'> =
+    const reads: Omit<ReturnType<typeof chatPushReads>, 'reachable' | 'isUnread'> &
+      Pick<ChatPushDeps, 'reachable'> =
       way === 'together'
         ? chatPushReads(db, presence)
         : {

@@ -75,6 +75,8 @@ describe('createRelayBudget', () => {
     expect(team(b, 100, 1)).toBe(44);
     b.learn('0');
     expect(team(b, 1000, 2)).toBe(2000);
+    b.learn('2500000'); // seven digits: a limit all the same
+    expect(team(b, 1000, 2)).toBe(2000);
     for (const odd of [undefined, '-5', 'many', '1e9', ['40']]) {
       const fresh = createRelayBudget(() => 0);
       fresh.learn(odd);
@@ -111,7 +113,7 @@ describe('fanOutToDevices with a budget', () => {
     const warns: string[] = [];
     const slept: number[] = [];
     const removed: string[][] = [];
-    const push = (urgency?: Urgency) =>
+    const push = (urgency?: Urgency, wanted?: () => Promise<boolean>) =>
       fanOutToDevices(
         {
           devices: {
@@ -127,7 +129,7 @@ describe('fanOutToDevices with a budget', () => {
         },
         `user-${Math.random()}`,
         () => '{}',
-        urgency ? { send: { urgency } } : {},
+        { ...(urgency ? { send: { urgency } } : {}), ...(wanted ? { wanted } : {}) },
       );
     return { push, sent, warns, slept, removed };
   }
@@ -148,5 +150,19 @@ describe('fanOutToDevices with a budget', () => {
     const greedy = setup([{ reason: 'greedy' }, { reason: 'greedy' }]);
     expect(await greedy.push('high')).toBe(0);
     expect([...silent.slept, ...greedy.slept]).toEqual([]);
+  });
+
+  it('gives up after the wait, without a word, when the message was read meanwhile', async () => {
+    const s = setup([full(4_000), null]);
+    let asked = 0;
+    const wanted = async () => {
+      asked++;
+      return false;
+    };
+    expect(await s.push('high', wanted)).toBe(1); // the install that did not wait
+    expect(asked).toBe(1);
+    expect(s.warns).toEqual([]);
+    const failing = setup([full(4_000), null, null]);
+    expect(await failing.push('high', async () => Promise.reject(new Error('db down')))).toBe(2);
   });
 });

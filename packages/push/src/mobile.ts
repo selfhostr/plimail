@@ -184,6 +184,8 @@ export type RetryOptions = {
   sleep?: (ms: number) => Promise<void>;
   /** 0 to 1, spreads what waited for the same minute. Default Math.random. */
   random?: () => number;
+  /** Asked after a wait: whether the push is still worth sending. Absent, or a failure: it is. */
+  wanted?: () => Promise<boolean>;
 };
 
 /** Longest a real message waits for a limit to pass: later than that it is no longer a notification. */
@@ -208,6 +210,10 @@ async function waitForLimit(ms: number, urgency: PushSendOptions['urgency'], opt
   return true;
 }
 
+/** After a wait: false when the person has read, meanwhile and elsewhere, what the push announces. */
+const stillWanted = async (options: RetryOptions): Promise<boolean> =>
+  (await options.wanted?.().catch(() => true)) ?? true;
+
 const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /** Errors of the connection itself (Node's codes), and web-push's own socket timeout. */
@@ -226,7 +232,7 @@ export function isTransient(err: unknown): boolean {
 
 /**
  * `send` with a bounded number of retries on transient failures, and one more after a 429 (`waitForLimit`); the last
- * error is rethrown.
+ * error is rethrown. False when the push was given up after a wait, no longer wanted (`RetryOptions.wanted`).
  */
 export async function sendWithRetry(
   send: PushSender,
@@ -234,25 +240,27 @@ export async function sendWithRetry(
   body: string | Buffer,
   options: RetryOptions = {},
   sendOptions?: PushSendOptions,
-): Promise<void> {
+): Promise<boolean> {
   const delays = options.delays ?? [2_000];
   const sleep = options.sleep ?? defaultSleep;
   let waited = false;
   for (let attempt = 0; ; attempt++) {
     try {
       await (sendOptions ? send(target, body, sendOptions) : send(target, body));
-      return;
+      return true;
     } catch (err) {
       if ((err as { statusCode?: number })?.statusCode === 429 && !waited) {
         waited = true;
         const after = retryAfterMs(err, Date.now()) ?? LIMIT_WAIT_MS;
         if (!(await waitForLimit(after, sendOptions?.urgency, options))) throw err;
+        if (!(await stillWanted(options))) return false;
         attempt--;
         continue;
       }
       const delay = delays[attempt];
       if (delay === undefined || !isTransient(err)) throw err;
       await sleep(delay);
+      if (!(await stillWanted(options))) return false;
     }
   }
 }
@@ -294,9 +302,14 @@ export async function fanOutToDevices(
   bodyOf: (device: PushDeviceTarget) => string,
   /**
    * `platform`: only the installs of that app; `feature`: only the installs that declared it (`features` of their
-   * registration); `send`: TTL, urgency and topic of the push.
+   * registration); `send`: TTL, urgency and topic of the push; `wanted`: see RetryOptions.
    */
-  options: { platform?: MobilePlatform; feature?: string; send?: PushSendOptions } = {},
+  options: {
+    platform?: MobilePlatform;
+    feature?: string;
+    send?: PushSendOptions;
+    wanted?: () => Promise<boolean>;
+  } = {},
 ): Promise<number> {
   const { devices, send, log } = deps;
   try {
@@ -307,25 +320,27 @@ export async function fanOutToDevices(
     );
     const budget = deps.budget ?? instanceRelayBudget;
     let dropped = 0;
+    const retry: RetryOptions = { ...deps.retry, ...(options.wanted ? { wanted: options.wanted } : {}) };
+    const urgency = options.send?.urgency;
     /** Whether the push may go out now, or after a short wait when only the minute is spent. */
     const admitted = async (): Promise<boolean> => {
-      const refusal = budget.take(userId, options.send?.urgency);
+      const refusal = budget.take(userId, urgency);
       if (!refusal) return true;
-      if (refusal.reason !== 'full') return false;
-      if (!(await waitForLimit(refusal.waitMs, options.send?.urgency, deps.retry ?? {}))) return false;
-      return budget.take(userId, options.send?.urgency) === null;
+      if (refusal.reason === 'full' && (await waitForLimit(refusal.waitMs, urgency, retry))) {
+        if (!(await stillWanted(retry))) return false;
+        if (!budget.take(userId, urgency)) return true;
+      }
+      dropped++;
+      return false;
     };
     const gone: string[] = [];
     const delivered: string[] = [];
     await Promise.allSettled(
       targets.map(async (d) => {
         try {
-          if (!(await admitted())) {
-            dropped++;
-            return;
-          }
-          await sendWithRetry(send, d, deviceBody(d, bodyOf(d), log, userId), deps.retry, options.send);
-          delivered.push(d.id);
+          if (!(await admitted())) return;
+          const body = deviceBody(d, bodyOf(d), log, userId);
+          if (await sendWithRetry(send, d, body, retry, options.send)) delivered.push(d.id);
         } catch (err) {
           const status = (err as { statusCode?: number }).statusCode;
           if (status === 404 || status === 410) gone.push(d.id);

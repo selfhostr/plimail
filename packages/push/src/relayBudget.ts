@@ -2,6 +2,8 @@ import type { PushSendOptions } from './sender.ts';
 
 /** Pushes a relay takes from one instance in a minute when it does not say (`X-Push-Limit`): a relay from before. */
 export const DEFAULT_RELAY_LIMIT = 600;
+/** The most that is believed of a relay: past it, the limit is this one. */
+const MAX_RELAY_LIMIT = 1_000_000;
 /** The header in which the relay tells an instance its limit; 0 is none. */
 export const RELAY_LIMIT_HEADER = 'x-push-limit';
 const WINDOW_MS = 60_000;
@@ -77,7 +79,8 @@ export function createRelayBudget(now: () => number = Date.now): RelayBudget {
       return null;
     },
     learn(header) {
-      const said = typeof header === 'string' && /^\d{1,6}$/.test(header) ? Number(header) : null;
+      const said =
+        typeof header === 'string' && /^\d+$/.test(header) ? Math.min(Number(header), MAX_RELAY_LIMIT) : null;
       limit = said ?? DEFAULT_RELAY_LIMIT;
       reserve = said === null ? 0 : Math.floor(said / 10);
     },

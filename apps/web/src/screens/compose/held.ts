@@ -91,6 +91,7 @@ export function watchHeldSend(pendingId: string, untilMs: number, draft: Compose
 /** Undo: cancels the held send and reopens the message as it was. */
 export async function undoHeldSend(pendingId: string, draft: ComposeDraft) {
   const store = useCompose.getState();
+  useCompose.setState((st) => ({ undoing: st.undoing + 1 }));
   store.dismissToast();
   try {
     const res = await api.call(route('mailSend.cancelSend'), { params: { id: pendingId } });
@@ -102,6 +103,9 @@ export async function undoHeldSend(pendingId: string, draft: ComposeDraft) {
     }
   } catch {
     store.showToast({ text: t.composer.undoFailed });
+  } finally {
+    // After the message or the notice is there: a window of its own closes once it has neither.
+    useCompose.setState((st) => ({ undoing: st.undoing - 1 }));
   }
 }
 

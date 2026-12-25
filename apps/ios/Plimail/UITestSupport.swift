@@ -1,3 +1,4 @@
+import PlimailKit
 import PlimailPush
 import SwiftUI
 
@@ -88,5 +89,9 @@ extension View {
 
 /// `-uiTestMissedFile <name>`: the composer opens as if this file could not be attached.
 enum UITestMissedFile {
+    #if DEBUG
     static let initial = MissedFiles(UserDefaults.standard.string(forKey: "uiTestMissedFile").map { [$0] } ?? [])
+    #else
+    static let initial = MissedFiles()
+    #endif
 }

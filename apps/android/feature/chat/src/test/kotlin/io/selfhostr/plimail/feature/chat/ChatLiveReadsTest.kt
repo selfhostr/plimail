@@ -207,6 +207,51 @@ class ChatLiveReadsTest {
     }
 
     @Test
+    fun `the poll that reads before the socket is back marks what came during the cut`() = runTest {
+        val vm = thread(m8)
+        live.connected.value = false
+        routes.reset("GET $base/messages")
+        routes.on("GET $base/messages", 200, page(m8, m9, m10))
+        vm.sync()
+        vm.state.until { it.messages.size == 3 }
+        // Then the socket: nothing more to read, and the line stays.
+        live.connected.value = true
+        live.bus.emit(LiveEvent.Reconnected)
+        settle()
+        assertEquals("m9", vm.state.value.newFrom)
+        assertEquals(2, vm.state.value.newCount)
+    }
+
+    @Test
+    fun `what comes after a read that failed is new, even if the socket never said it was cut`() = runTest {
+        val vm = thread(m8)
+        routes.reset("GET $base/messages")
+        routes.on("GET $base/messages", 0, "")
+        vm.sync()
+        settle()
+        routes.reset("GET $base/messages")
+        routes.on("GET $base/messages", 200, page(m8, m9))
+        vm.sync()
+        val s = vm.state.until { it.messages.size == 2 }
+        assertEquals("m9", s.newFrom)
+        assertEquals(1, s.newCount)
+    }
+
+    @Test
+    fun `once read again without the socket, what the poll brings is not marked`() = runTest {
+        val vm = thread(m8)
+        live.connected.value = false
+        vm.sync()
+        settle()
+        routes.reset("GET $base/messages")
+        routes.on("GET $base/messages", 200, page(m8, m9))
+        vm.sync()
+        val s = vm.state.until { it.messages.size == 2 }
+        assertEquals(null, s.newFrom)
+        assertEquals(0, s.newCount)
+    }
+
+    @Test
     fun `a message that arrives without a cut is not marked as new`() = runTest {
         val vm = thread(m8)
         routes.reset("GET $base/messages")

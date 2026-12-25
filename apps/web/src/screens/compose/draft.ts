@@ -249,7 +249,7 @@ function uploadIds(d: ComposeDraft): string[] | null {
   return ids.length > 0 && ids.length === d.attachments.length ? ids : null;
 }
 
-function sendInput(d: ComposeDraft) {
+export function sendInput(d: ComposeDraft) {
   const sender = senderOf(d.from);
   const ids = uploadIds(d);
   return {

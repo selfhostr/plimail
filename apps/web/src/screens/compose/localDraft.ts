@@ -19,7 +19,15 @@ export type LocalEntry = {
   saved?: true;
   /** Files too large to keep in the browser: their names, to be attached again. */
   missingFiles?: string[];
+  /**
+   * The send asked of the server whose answer may never have come (sendKey.ts). It lives and dies with this copy:
+   * kept for the author, dropped with it, never shown to another user. Never written for a message to be encrypted.
+   */
+  send?: SentMark;
 };
+
+/** The idempotency key of a send under way or uncertain, and what the message was then (a hash, not the text). */
+export type SentMark = { key: string; fp: string; at: number };
 
 const keyOf = (user: string, id: string) => `${PREFIX}${user}.${id}`;
 const lockOf = (id: string) => `${PREFIX}${id}`;
@@ -79,10 +87,11 @@ function withoutPictures(html: string): { html: string; names: string[] } {
 /** Keeps `draft`; a blank one that was never saved leaves nothing. False when the browser refused it. */
 export function keepLocal(user: string, id: string, draft: ComposeDraft, saved = false): boolean {
   const key = keyOf(user, id);
+  const send = readLocal(user, id)?.send;
   inMemory.delete(key);
   if (draft.encrypt) {
     dropLocal(user, id);
-    inMemory.set(key, { draft, at: Date.now() });
+    inMemory.set(key, { draft, at: Date.now(), ...(send ? { send } : {}) });
     return true;
   }
   try {
@@ -93,7 +102,12 @@ export function keepLocal(user: string, id: string, draft: ComposeDraft, saved =
   } catch {
     return false;
   }
-  const entry: LocalEntry = { draft, at: Date.now(), ...(saved ? { saved: true as const } : {}) };
+  const entry: LocalEntry = {
+    draft,
+    at: Date.now(),
+    ...(saved ? { saved: true as const } : {}),
+    ...(send ? { send } : {}),
+  };
   const files = draft.attachments;
   if (files.reduce((n, a) => n + a.content.length, draft.html.length) <= NEVER_FITS && write(key, entry))
     return true;
@@ -124,6 +138,20 @@ export function readLocal(user: string, id: string): LocalEntry | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * Writes down (`mark`) or clears (null) the send of the copy `id`. Without a copy to hold it, only a send that is
+ * written down makes one. The copy of a message to be encrypted stays in this page, like the message.
+ */
+export function markSend(user: string, id: string, draft: ComposeDraft, mark: SentMark | null): void {
+  const held = readLocal(user, id);
+  if (!held && !mark) return;
+  const { send: _old, ...rest } = held ?? { draft, at: Date.now() };
+  const entry: LocalEntry = { ...rest, ...(mark ? { send: mark } : {}) };
+  const key = keyOf(user, id);
+  if (inMemory.has(key) || draft.encrypt) inMemory.set(key, entry);
+  else if (!write(key, entry)) inMemory.set(key, entry);
 }
 
 export function dropLocal(user: string, id: string): void {

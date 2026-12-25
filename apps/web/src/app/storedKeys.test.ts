@@ -65,6 +65,19 @@ describe('what stays in localStorage', () => {
     expect(left()).toContain('plimail.folders.collapsed');
   });
 
+  it('the key of a send under way goes where its copy goes: kept for its author, never shown to another', () => {
+    const withKey = JSON.stringify({ at: 1, send: { key: 'k', fp: 'f', at: 1 } });
+    localStorage.setItem('plimail.compose.a.s', withKey);
+    localStorage.setItem('plimail.compose.b.s', withKey);
+    // The one who left finds their copy with its key; the other user's copy is not theirs to keep.
+    forgetOthers('a', true);
+    expect(localStorage.getItem('plimail.compose.a.s')).toBe(withKey);
+    expect(localStorage.getItem('plimail.compose.b.s')).toBeNull();
+    // Texts dropped at sign-out: the key goes with them.
+    forgetKeys('a', null);
+    expect(localStorage.getItem('plimail.compose.a.s')).toBeNull();
+  });
+
   it('when someone signs in: nothing of the others, theirs untouched', () => {
     fill();
     localStorage.setItem('plimail.compose.b.1', draft(1));

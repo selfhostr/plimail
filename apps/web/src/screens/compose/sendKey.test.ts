@@ -1,0 +1,160 @@
+import { ApiError, LockedError, NetworkError, SessionExpiredError } from '@plimail/client';
+import { beforeEach, describe, expect, it } from 'vitest';
+import type { ComposeDraft } from './draft.ts';
+import { keepLocal } from './localDraft.ts';
+import {
+  forget,
+  isSendChanged,
+  isUncertain,
+  recall,
+  remember,
+  sendFingerprint,
+  verdictOf,
+} from './sendKey.ts';
+
+beforeEach(() => localStorage.clear());
+
+const draft = (over: Partial<ComposeDraft> = {}): ComposeDraft =>
+  ({
+    from: '',
+    to: [{ email: 'a@x.test', name: null }],
+    cc: [],
+    bcc: [],
+    subject: 's',
+    html: '<p>hi</p>',
+    text: 'hi',
+    attachments: [],
+    priority: 'normal',
+    readReceipt: false,
+    signature: 'auto',
+    ...over,
+  }) as unknown as ComposeDraft;
+
+const file = (over: object = {}) => ({
+  id: 'a',
+  filename: 'f.txt',
+  contentType: 'text/plain',
+  size: 3,
+  content: 'YWJj',
+  ...over,
+});
+
+describe('the fingerprint of a send', () => {
+  it('is the same for the same message, and changes with subject, body, recipients and files', () => {
+    const base = sendFingerprint(draft());
+    expect(sendFingerprint(draft())).toBe(base);
+    expect(sendFingerprint(draft({ subject: 't' }))).not.toBe(base);
+    expect(sendFingerprint(draft({ html: '<p>ho</p>' }))).not.toBe(base);
+    expect(sendFingerprint(draft({ bcc: [{ email: 'b@x.test', name: null }] }))).not.toBe(base);
+    expect(sendFingerprint(draft({ priority: 'high' }))).not.toBe(base);
+    expect(sendFingerprint(draft({ attachments: [file()] }))).not.toBe(base);
+  });
+
+  it('does not see a plain retry as a change', () => {
+    const r = (email: string, name = '') => ({ email, name });
+    const base = sendFingerprint(draft({ to: [r('a@x.test'), r('b@x.test')], subject: 's' }));
+    // order, spaces, letter case, display names
+    expect(
+      sendFingerprint(draft({ to: [r('B@X.test', 'Bob'), r(' a@x.test ', 'Ann')], subject: ' s ' })),
+    ).toBe(base);
+    expect(sendFingerprint(draft({ to: [r('a@x.test'), r('b@x.test'), r('a@x.test')] }))).toBe(base);
+    expect(sendFingerprint(draft({ to: [r('a@x.test'), r('c@x.test')] }))).not.toBe(base);
+  });
+
+  it('does not see a picture changing way as a change', () => {
+    const html = (src: string) => `<p>hi</p><img src="${src}" alt="x">`;
+    const one = sendFingerprint(draft({ html: html('data:image/png;base64,AAAA') }));
+    expect(sendFingerprint(draft({ html: html('cid:abc@x') }))).toBe(one);
+    expect(sendFingerprint(draft({ html: html('/api/mail/uploads/4f') }))).toBe(one);
+    expect(sendFingerprint(draft({ html: html('https://x.test/a.png') }))).not.toBe(one);
+  });
+
+  it('takes the text as written, so that an encrypted message sent again is the same', () => {
+    // The ciphertext is built at each try and never enters the fingerprint: only the draft does.
+    const d = draft({ encrypt: true } as Partial<ComposeDraft>);
+    expect(sendFingerprint(d)).toBe(sendFingerprint({ ...d }));
+    expect(sendFingerprint(d)).not.toBe(sendFingerprint(draft()));
+  });
+
+  it('leaves out what the reader does not receive, and counts what is signed', () => {
+    const base = sendFingerprint(draft({ reply: null }));
+    const handled = {
+      handled: { messageId: 'm', kind: 'reply' as const },
+    } as unknown as ComposeDraft['reply'];
+    expect(sendFingerprint(draft({ reply: handled }))).toBe(base);
+    expect(sendFingerprint(draft(), 'sign:true')).not.toBe(sendFingerprint(draft(), 'sign:false'));
+  });
+
+  it('compares files by what they are, not by their upload id', () => {
+    const one = sendFingerprint(draft({ attachments: [file({ id: 'x', uploadId: 'u1' })] }));
+    expect(sendFingerprint(draft({ attachments: [file({ id: 'y', uploadId: 'u2' })] }))).toBe(one);
+    expect(sendFingerprint(draft({ attachments: [file({ content: 'YWJk' })] }))).not.toBe(one);
+  });
+});
+
+describe('what an answer says of the send', () => {
+  it('tells what an answer frees: not_sent frees the key, a busy or refused request says nothing of an earlier try', () => {
+    const e = (status: number, body: unknown) => new ApiError('mailSend.send', status, body);
+    expect(verdictOf(e(502, { error: 'x', code: 'not_sent' }))).toBe('free');
+    expect(verdictOf(e(500, { error: 'x', code: 'not_sent' }))).toBe('free');
+    expect(verdictOf(e(500, { error: 'Failed to send message. Please try again.' }))).toBe('free');
+    for (const status of [503, 429, 401, 403, 423, 400, 404, 413])
+      expect(verdictOf(e(status, { error: 'x' }))).toBe('this');
+    expect(verdictOf(e(503, { error: 'x', code: 'smtp_disabled' }))).toBe('this');
+    expect(verdictOf(new SessionExpiredError('mailSend.send', 401, { error: 'x' }))).toBe('this');
+    expect(verdictOf(new LockedError('mailSend.send', 423, { error: 'x' }))).toBe('this');
+    expect(verdictOf(e(500, { error: 'Internal server error' }))).toBe('doubt');
+    expect(verdictOf(e(502, 'Bad Gateway'))).toBe('doubt');
+    expect(verdictOf(new NetworkError('mailSend.send', new Error('x')))).toBe('doubt');
+  });
+
+  it('is uncertain without an answer, on a server error and on 409, and final on a refusal', () => {
+    expect(isUncertain(new NetworkError('mailSend.send', new Error('x')))).toBe(true);
+    expect(isUncertain(new ApiError('mailSend.send', 500, { error: 'Internal server error' }))).toBe(true);
+    expect(isUncertain(new ApiError('mailSend.send', 409, { error: 'x', code: 'check_sent' }))).toBe(true);
+    expect(isUncertain(new ApiError('mailSend.send', 400, { error: 'x' }))).toBe(false);
+    // 500: the mail server's refusal is final; check_sent and the unforeseen error are not; a body that is not ours neither.
+    expect(
+      isUncertain(new ApiError('mailSend.send', 500, { error: 'Failed to send message. Please try again.' })),
+    ).toBe(false);
+    expect(isUncertain(new ApiError('mailSend.send', 500, { error: 'x', code: 'check_sent' }))).toBe(true);
+    expect(isUncertain(new ApiError('mailSend.send', 500, { error: 'Internal server error' }))).toBe(true);
+    expect(isUncertain(new ApiError('mailSend.send', 500, 'Internal Server Error'))).toBe(true);
+    expect(isUncertain(new ApiError('mailSend.send', 502, 'Bad Gateway'))).toBe(true);
+    expect(isUncertain(new ApiError('mailSend.send', 503, { error: 'x' }))).toBe(false);
+    expect(isUncertain(new Error('pgp'))).toBe(false);
+    expect(isSendChanged(new ApiError('mailSend.send', 409, { error: 'x', code: 'send_changed' }))).toBe(
+      true,
+    );
+  });
+});
+
+describe('what is kept', () => {
+  it('lives with the copy of the message in this browser, and lapses after a day', () => {
+    const d = draft({ subject: 'x' });
+    remember('u', 'l', d, { key: 'k', fp: 'f' }, 1000);
+    expect(recall('u', 'l', 2000)?.key).toBe('k');
+    // Written in the copy itself, so that it goes where the copy goes.
+    expect(JSON.parse(localStorage.getItem('plimail.compose.u.l') ?? '{}').send.key).toBe('k');
+    // Another user finds nothing, and what the typing writes again keeps it.
+    expect(recall('v', 'l', 2000)).toBeNull();
+    keepLocal('u', 'l', draft({ subject: 'xy' }));
+    expect(recall('u', 'l', 2000)?.key).toBe('k');
+    expect(recall('u', 'l', 1000 + 25 * 3600_000)).toBeNull();
+    expect(JSON.parse(localStorage.getItem('plimail.compose.u.l') ?? '{}').send).toBeUndefined();
+  });
+
+  it('is never written for a message to be encrypted', () => {
+    const d = draft({ encrypt: true } as Partial<ComposeDraft>);
+    keepLocal('u', 'e', d);
+    remember('u', 'e', d, { key: 'k', fp: 'f' });
+    expect(recall('u', 'e')?.key).toBe('k');
+    expect(Object.keys(localStorage).filter((k) => k.startsWith('plimail.compose.'))).toEqual([]);
+    expect(JSON.stringify({ ...localStorage })).not.toContain('"fp"');
+  });
+
+  it('a message of no copy keeps nothing once freed', () => {
+    forget('u', 'none');
+    expect(localStorage.length).toBe(0);
+  });
+});

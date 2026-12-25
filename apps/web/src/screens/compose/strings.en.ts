@@ -39,6 +39,12 @@ export const tc: Shape<typeof fr> = {
   confirmMissingAttachment: 'The text mentions an attachment, but no file is attached.',
   sendAnyway: 'Send',
   scheduleAnyway: 'Schedule',
+  changedSendTitle: 'Send this version too?',
+  changedSendText:
+    'The server did not confirm that the previous version was sent: it may already have gone. You have changed the message since. Do you want to send this version as well?',
+  changedScheduleTitle: 'Schedule this version too?',
+  changedScheduleText:
+    'The server did not confirm that the previous version was scheduled: it may already be. You have changed the message since. Do you want to schedule this version as well?',
   templates: 'Templates',
   noTemplates: 'No templates. Create some in Settings, Mail.',
   options: 'Message options',

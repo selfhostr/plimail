@@ -289,6 +289,7 @@ export const part1: Pick<
     sendWaitingLong:
       'Der Mailserver prüft die Nachricht noch, das kann einige Minuten dauern. Dieses Fenster kann geschlossen werden: Das Senden läuft weiter.',
     sendUnknown: 'Die Nachricht wurde möglicherweise gesendet: Ordner Gesendet prüfen.',
+    scheduleUnknown: 'Die Nachricht ist möglicherweise schon geplant: Ordner Geplant prüfen.',
     undoTooLate: 'Zu spät: Die Nachricht wurde gesendet.',
     undoFailed: 'Rückgängigmachen fehlgeschlagen: Ordner Gesendet prüfen.',
     loadFailed: 'Die Nachricht konnte nicht geladen werden.',

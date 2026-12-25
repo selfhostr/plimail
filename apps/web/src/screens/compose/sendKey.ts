@@ -1,0 +1,150 @@
+// The idempotency key of a send (`X-Idempotency-Key` of `mailSend.send`, `clientKey` of `mailSend.createScheduled`).
+// The server answers a key it knows with the answer of the first message under it, whatever the new one says. So:
+// the content unchanged keeps the key (a retry after a lost answer never sends twice), the content changed after an
+// answer that never came takes a new key, but only once the person has been asked (the earlier message may have
+// gone), and a definite refusal or a send that was answered frees the key (nothing is left to guard).
+import { ApiError, NetworkError, ResponseMismatchError } from '@plimail/client';
+import { type ComposeDraft, sendInput } from './draft.ts';
+import { markSend, readLocal, type SentMark } from './localDraft.ts';
+
+/** The code of the server for a key it knows under another content (409). */
+export const SEND_CHANGED = 'send_changed';
+
+/** What is remembered of a send whose answer may never come (the mark of its copy in this browser, localDraft.ts). */
+export type Pending = SentMark;
+
+/** The server keeps a key 24 h: a longer memory only asks a question about a message it forgot. */
+const KEEP_MS = 24 * 60 * 60 * 1000;
+/** Without a signed-in user (the form on its own): this page only. */
+const loose = new Map<string, Pending>();
+
+/** A short hash of a long text (the base64 of a file): the same bytes give the same value. */
+function hash(text: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 0x01000193);
+    h2 = Math.imul(h2 + c, 0x85ebca6b) ^ (h2 >>> 13);
+  }
+  return `${(h1 >>> 0).toString(36)}${(h2 >>> 0).toString(36)}`;
+}
+
+/** The address alone, as one value: letter case, spaces and a display name are not a change of recipient. */
+function bareAddress(r: string): string {
+  const m = /<([^<>]*)>\s*$/.exec(r);
+  return (m ? (m[1] ?? '') : r).trim().toLowerCase();
+}
+
+const addressesOf = (list: readonly string[] | undefined): string[] =>
+  [...new Set((list ?? []).map(bareAddress))].sort();
+
+/** A picture that goes from `data:` to `cid:`, or to another upload, is the same picture to the reader. */
+const PICTURE = /(<img\b[^>]*?\bsrc\s*=\s*)(["'])(?:data:|cid:|blob:|\/api\/)[^"']*\2/gi;
+const samePictures = (html: unknown): unknown =>
+  typeof html === 'string' ? html.replace(PICTURE, '$1$2#picture$2') : html;
+
+/**
+ * What the reader receives, as one text: sender, recipients, subject, body, options, the quote, and the files by
+ * what they are (name, type, size, bytes), never by their upload id. It is taken from the message as written, never
+ * from what leaves (an encrypted body differs at every try). `extra` adds what a scheduled send also carries.
+ */
+export function sendFingerprint(d: ComposeDraft, extra = ''): string {
+  const {
+    uploadedAttachments: _ids,
+    attachments: _files,
+    handled: _handled,
+    ...rest
+  } = sendInput(d) as Record<string, unknown>;
+  const files = d.attachments.map((a) => [
+    a.filename,
+    a.contentType,
+    a.size,
+    a.content ? hash(a.content) : '',
+  ]);
+  const norm = {
+    ...rest,
+    to: addressesOf(rest.to as string[]),
+    cc: addressesOf(rest.cc as string[] | undefined),
+    bcc: addressesOf(rest.bcc as string[] | undefined),
+    subject: typeof rest.subject === 'string' ? rest.subject.trim() : rest.subject,
+    body: samePictures(rest.body),
+    quotedBody: samePictures(rest.quotedBody),
+    quotedBodyHtml: samePictures(rest.quotedBodyHtml),
+    encrypt: !!d.encrypt,
+    files,
+  };
+  return `${extra}|${hash(JSON.stringify(norm))}`;
+}
+
+export function recall(owner: string, localId: string, now = Date.now()): Pending | null {
+  const p = owner ? (readLocal(owner, localId)?.send ?? null) : (loose.get(localId) ?? null);
+  if (p && (typeof p.key !== 'string' || typeof p.fp !== 'string' || now - p.at > KEEP_MS)) {
+    forget(owner, localId);
+    return null;
+  }
+  return p;
+}
+
+/** Written down before the request leaves, so that a page closed or crashed meanwhile still knows the key. */
+export function remember(
+  owner: string,
+  localId: string,
+  draft: ComposeDraft,
+  p: { key: string; fp: string },
+  now = Date.now(),
+) {
+  const mark = { ...p, at: now };
+  if (owner) markSend(owner, localId, draft, mark);
+  else loose.set(localId, mark);
+}
+
+export function forget(owner: string, localId: string, draft?: ComposeDraft) {
+  if (!owner) loose.delete(localId);
+  else if (draft) markSend(owner, localId, draft, null);
+  else {
+    const held = readLocal(owner, localId);
+    if (held?.send) markSend(owner, localId, held.draft, null);
+  }
+}
+
+/** The words of the server's own answer to an error it did not foresee (apps/api/src/middleware.ts). */
+const UNFORESEEN = 'Internal server error';
+/** The code of a 5xx after which nothing went, neither this request nor an earlier one with its key: the key is free. */
+export const NOT_SENT = 'not_sent';
+
+/**
+ * What an answer says of the message:
+ * - `free`: nothing went, and the key is free whatever an earlier try did. The server says so with `not_sent`; an older
+ *   one by the words of the mail server's refusal in a 500 (answered once the key was reserved).
+ * - `this`: nothing went for this request, but it may have been answered before the server read the key (busy, rate
+ *   limit, session, lock, a message too large or refused on its own): it says nothing of an earlier try.
+ * - `doubt`: the message may have gone (no answer, an answer that cannot be read, 408, 409, `check_sent`, a 5xx
+ *   that does not say otherwise).
+ */
+export type Verdict = 'free' | 'this' | 'doubt';
+
+export function verdictOf(err: unknown): Verdict {
+  if (err instanceof NetworkError || err instanceof ResponseMismatchError) return 'doubt';
+  if (!(err instanceof ApiError)) return 'this'; // failed here, before or without a request (PGP, a file)
+  if (err.code === SEND_CHANGED) return 'doubt';
+  if (err.status === 408 || err.status === 409) return 'doubt';
+  if (err.status >= 500 && err.code === NOT_SENT) return 'free';
+  if (err.status === 500) {
+    if (err.code === 'check_sent') return 'doubt';
+    return isRefusalBody(err.body) ? 'free' : 'doubt';
+  }
+  if (err.status === 503) return 'this';
+  return err.status > 500 ? 'doubt' : 'this';
+}
+
+/** Did the request leave it unknown whether the message went? */
+export const isUncertain = (err: unknown): boolean => verdictOf(err) === 'doubt';
+
+/** The body of a 500 the send route answers for a failed delivery: its own words, not the unforeseen error's. */
+function isRefusalBody(body: unknown): boolean {
+  const error = (body as { error?: unknown } | null)?.error;
+  return typeof error === 'string' && error !== UNFORESEEN;
+}
+
+export const isSendChanged = (err: unknown): boolean => err instanceof ApiError && err.code === SEND_CHANGED;

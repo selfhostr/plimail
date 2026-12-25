@@ -250,6 +250,7 @@ export const t = defineStrings('shell', {
     sendWaitingLong:
       'Le serveur de mail vérifie encore le message, cela peut prendre quelques minutes. Vous pouvez fermer cette fenêtre : l’envoi continue.',
     sendUnknown: 'Le message est peut-être parti : vérifiez Envoyés.',
+    scheduleUnknown: 'Le message est peut-être déjà programmé : vérifiez Programmés.',
     undoTooLate: 'Trop tard : le message est parti.',
     undoFailed: "L'annulation a échoué : vérifiez Envoyés.",
     loadFailed: 'Impossible de charger le message.',

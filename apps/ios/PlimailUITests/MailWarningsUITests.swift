@@ -140,6 +140,22 @@ final class MailWarningsUITests: XCTestCase {
         XCTAssertEqual(parts(MockServerControl.composed("sent").last), ["2"], "but the one removed")
     }
 
+    /// A draft of the web with a picture in its text: it is said, and it does not save itself without the picture.
+    @MainActor
+    func testADraftWithPicturesIsNotReplacedOnItsOwn() throws {
+        XCTAssertTrue(MockServerControl.giveTheDraftPictures())
+        let app = launchSignedIn()
+        openTheDraft(app)
+        XCTAssertTrue(app.staticTexts["errorMessage"].label.hasPrefix("Ce brouillon a des images dans son texte"))
+        shot("brouillon-images")
+        app.textFields["subjectField"].tap()
+        app.textFields["subjectField"].typeText(" matin")
+        sleep(6)
+        XCTAssertTrue(MockServerControl.composed("drafts").isEmpty, "not saved on its own")
+        app.buttons["cancelComposeButton"].tap()
+        XCTAssertTrue(app.buttons["Enregistrer le brouillon"].waitForExistence(timeout: 10), "only when asked")
+    }
+
     /// A file that could not be attached: « Envoyer » asks, and sends only when told to.
     @MainActor
     func testSendStopsForAMissedFile() throws {

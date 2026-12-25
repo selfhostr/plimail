@@ -191,6 +191,14 @@ private func query(_ transport: FixtureTransport) -> [URLQueryItem] {
         #expect(sent() == ["\(draftId)/2"], "sent")
     }
 
+    /// The iPhone writes plain text: a draft of the web with pictures in its text says it would lose them.
+    @Test func aDraftSaysThatItWouldLoseItsPictures() async throws {
+        let (client, _) = try await signedIn()
+        let detail = try await client.message(id: draftId)
+        #expect(Draft.resuming(detail, body: MessageBody(html: "<p>Salut</p>", text: nil))?.losesPictures == false)
+        #expect(Draft.resuming(detail, body: MessageBody(html: "<p>Salut <IMG src=\"data:x\"></p>", text: "Salut"))?.losesPictures == true)
+    }
+
     @Test func aMissedFileIsAskedAboutUntilItIsAttached() {
         var missed = MissedFiles()
         #expect(missed.isEmpty)

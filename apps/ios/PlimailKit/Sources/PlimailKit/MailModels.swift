@@ -413,6 +413,8 @@ public struct Draft: Sendable, Hashable {
     public var quoteResolved = false
     public var quotedBodyHtml: String?
     public var forwarded: [ForwardedPart] = []
+    /// The saved copy has pictures in its text, which this app, writing plain text, would drop.
+    public var losesPictures = false
 
     public init(
         to: [String] = [], cc: [String] = [], bcc: [String] = [], subject: String = "", body: String = "",
@@ -447,6 +449,7 @@ public struct Draft: Sendable, Hashable {
         draft.forwarded = (body?.attachments ?? []).map {
             ForwardedPart(messageId: message.id, part: $0.part, filename: $0.filename, size: $0.size)
         }
+        draft.losesPictures = body?.html?.range(of: "<img\\b", options: [.regularExpression, .caseInsensitive]) != nil
         return draft
     }
 

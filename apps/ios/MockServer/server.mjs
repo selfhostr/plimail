@@ -1127,6 +1127,11 @@ const mockServer = createServer(async (req, res) => {
         { part: '3', filename: 'carte.png', type: 'image/png', size: 90112 },
       ];
     }
+    // `draftPictures=1`: its text, written on the web, holds a picture.
+    if (url.searchParams.get('draftPictures') === '1') {
+      const draft = Object.values(messages).flatMap((l) => l.messages).find((m) => m.id.startsWith('c1a20009'));
+      bodies[draft.id].html = '<p>Salut Jonas,</p><p><img src="data:image/png;base64,iVBORw0KGgo=" alt=""></p>';
+    }
     if (url.searchParams.get('forged') === '1') forgedPart = true;
     if (url.searchParams.get('verified')) verifiedMode = url.searchParams.get('verified');
     const personal = '3f6c2a1e-8b4d-4c2a-9e71-5d0b6a7c8e11';

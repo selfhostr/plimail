@@ -82,7 +82,7 @@ struct ComposeView: View {
         _missed = State(initialValue: missed)
         _startingFiles = State(initialValue: draft.forwarded.filter { $0.contentId == nil })
         self.reopened = reopened
-        _failure = State(initialValue: failure)
+        _failure = State(initialValue: failure ?? (draft.losesPictures ? Self.losesPictures : nil))
         _to = State(initialValue: draft.to)
         _cc = State(initialValue: draft.cc)
         _bcc = State(initialValue: draft.bcc)
@@ -716,8 +716,12 @@ struct ComposeView: View {
     /// A forward whose files are not here (yet) would be saved without them.
     private var lacksFiles: Bool { draft.kind == .forward && !quoteResolved }
 
-    /// Not with files: every save would send them again.
-    private var canAutosave: Bool { hasContent && files.isEmpty && forwardedChips.isEmpty && !lacksFiles && !sending }
+    private static var losesPictures: String {
+        String(localized: "Ce brouillon a des images dans son texte, que l'iPhone ne garde pas. Pour les garder, continuez-le sur le web.")
+    }
+
+    /// Not with files: every save would send them again. Nor in place of a draft whose pictures it would drop: only when asked.
+    private var canAutosave: Bool { hasContent && !draft.losesPictures && files.isEmpty && forwardedChips.isEmpty && !lacksFiles && !sending }
 
     private func autosave() async {
         guard canAutosave, savedContent != content, store.sample == nil else { return }

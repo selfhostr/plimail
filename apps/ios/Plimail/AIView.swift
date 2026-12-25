@@ -9,7 +9,7 @@ final class AIAvailability {
     static let shared = AIAvailability()
 
     private(set) var ready = false
-    private(set) var translateTo = "fr"
+    private(set) var translateTo = AppLanguage.current
 
     func refresh(client: PlimailClient) async {
         guard let settings = try? await client.aiSettings() else { return }

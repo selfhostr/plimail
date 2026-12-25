@@ -90,7 +90,7 @@ extension PlimailClient {
         let status = Operations.CalendarReplyInvitation.Input.Body.JsonPayload.StatusPayload(rawValue: answer.rawValue)!
         let body = Operations.CalendarReplyInvitation.Input.Body.JsonPayload(
             uid: invitation.uid, recurrenceId: invitation.recurrenceId, status: status,
-            calendarId: invitation.calendarId, lang: "fr", timezone: TimeZone.current.identifier)
+            calendarId: invitation.calendarId, lang: AppLanguage.current, timezone: TimeZone.current.identifier)
         try await signedIn {
             switch try await client.calendarReplyInvitation(body: .json(body)) {
             case .ok: return

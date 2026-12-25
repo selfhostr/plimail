@@ -58,3 +58,14 @@ public enum MailWarning {
     public static let encryptedPreview = Translated(
         fr: "Message chiffré", en: "Encrypted message", de: "Verschlüsselte Nachricht", it: "Messaggio cifrato")
 }
+
+/// The language the app really shows, as the web's `currentLanguage()`: fr, en, de or it, and fr for any other.
+public enum AppLanguage {
+    public static var current: String { code(of: Bundle.main.preferredLocalizations.first ?? "fr") }
+
+    /// `de-CH` is `de`; a language the app has no words for is `fr`.
+    public static func code(of language: String) -> String {
+        let short = language.prefix(2).lowercased()
+        return ["en", "de", "it"].contains(short) ? short : "fr"
+    }
+}

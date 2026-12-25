@@ -12,4 +12,13 @@ import Testing
         #expect(line.text(in: "en-GB") == line.en)
         #expect(line.text(in: "pt") == line.fr)
     }
+
+    @Test func theLanguageSentToTheServerIsOneOfTheFourFrenchByDefault() {
+        #expect(AppLanguage.code(of: "de-CH") == "de")
+        #expect(AppLanguage.code(of: "IT") == "it")
+        #expect(AppLanguage.code(of: "en-GB") == "en")
+        #expect(AppLanguage.code(of: "fr-CA") == "fr")
+        #expect(AppLanguage.code(of: "pt-BR") == "fr")
+        #expect(AppLanguage.code(of: "") == "fr")
+    }
 }

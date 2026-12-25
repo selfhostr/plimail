@@ -553,7 +553,7 @@ extension PlimailClient {
         let status = Operations.CalendarReplyEvent.Input.Body.JsonPayload.StatusPayload(rawValue: answer.rawValue)!
         try await signedIn {
             let body = Operations.CalendarReplyEvent.Input.Body.json(
-                .init(status: status, lang: "fr", timezone: TimeZone.current.identifier))
+                .init(status: status, lang: AppLanguage.current, timezone: TimeZone.current.identifier))
             switch try await client.calendarReplyEvent(path: .init(eventId: eventId), body: body) {
             case .ok: return
             case .unauthorized: throw PlimailError.unauthorized(nil)
@@ -570,7 +570,7 @@ extension PlimailClient {
         let dates = event.apiDates()
         let body = Components.Schemas.CreateEventBody(
             calendarId: event.calendarId,
-            lang: "fr",
+            lang: AppLanguage.current,
             timezone: event.allDay ? nil : TimeZone.current.identifier,
             summary: event.summary,
             location: event.location.nilIfEmpty,
@@ -596,7 +596,7 @@ extension PlimailClient {
     public func update(eventId: String, _ event: NewEvent) async throws {
         let dates = event.apiDates()
         let body = Components.Schemas.UpdateEventBody(
-            lang: "fr",
+            lang: AppLanguage.current,
             timezone: event.allDay ? nil : TimeZone.current.identifier,
             summary: event.summary,
             location: event.location,
@@ -631,7 +631,7 @@ extension PlimailClient {
 
     public func deleteEvent(eventId: String) async throws {
         try await signedIn {
-            let body = Operations.CalendarDeleteEvent.Input.Body.json(.init(lang: "fr", timezone: TimeZone.current.identifier))
+            let body = Operations.CalendarDeleteEvent.Input.Body.json(.init(lang: AppLanguage.current, timezone: TimeZone.current.identifier))
             switch try await client.calendarDeleteEvent(path: .init(eventId: eventId), body: body) {
             case .ok: return
             case .unauthorized: throw PlimailError.unauthorized(nil)

@@ -43,12 +43,12 @@ import {
   type ComposeDraft,
   clockLabel,
   type DraftPointer,
-  draftBody,
   draftKeepsFiles,
   emptyDraft,
   hasContent,
   isBlank,
   type Recipient,
+  type SendBody,
   scheduledBody,
   sendBody,
   senderOf,
@@ -78,6 +78,7 @@ import {
   IconPopOut,
   IconRestore,
 } from './icons.tsx';
+import { type LiveDraft, liveDraft, type Written } from './liveDraft.ts';
 import { composeUser, dropLocal, holdLocal, keepLocal, readLocal } from './localDraft.ts';
 import { EncryptedMark, OptionsButton } from './Options.tsx';
 import { Picker } from './Picker.tsx';
@@ -95,6 +96,16 @@ import { pickSender } from './sender.ts';
 import { signatureOf } from './signature.ts';
 import { type ComposeSession, useCompose } from './store.ts';
 import { tc } from './strings.ts';
+import {
+  discard,
+  forgetUploads,
+  type Live,
+  pictures,
+  saveDraft,
+  withFiles,
+  withoutUploads,
+  withUploadsOf,
+} from './uploads.ts';
 
 /** How long typing pauses before the draft is saved. */
 export const AUTOSAVE_MS = 2_000;
@@ -540,7 +551,9 @@ export function ComposeForm(props: {
   );
 
   // The latest content, read by saves and sends that start from timers and key handlers.
-  const draftRef = useRef(initial);
+  const [draftRef] = useState<LiveDraft>(() => liveDraft(initial));
+  /** The pictures of the text that the server already has. */
+  const [pics] = useState(pictures);
   const dirty = useRef(!!unsaved);
   /** What the server may lack besides a change: a save on its way, a message that came back, files too large for a draft. */
   const lacking = useRef({ saving: false, cameBack: !!cameBack, files: false });
@@ -595,6 +608,21 @@ export function ComposeForm(props: {
   const outgoing = (d: ComposeDraft): ComposeDraft =>
     d.signature === 'auto' && !signatureOf(accounts, d.from) ? { ...d, signature: 'off' } : d;
 
+  /** Files uploaded once are named by id from then on. A save hears here what changed since it began. */
+  const live: Live = {
+    wants: (id) => {
+      const d = draftRef.current;
+      return !d.encrypt && (id === undefined || d.attachments.some((a) => a.id === id));
+    },
+    onUploaded: (d) => {
+      draftRef.current = withUploadsOf(draftRef.current, d);
+    },
+  };
+  /** The message is done with: the server keeps no file of it apart. One left behind goes by itself after a day. */
+  const dropUploads = () => {
+    void Promise.all([forgetUploads(draftRef.current.attachments), pics.forget()]).catch(() => {});
+  };
+
   const usedBytes = (d: ComposeDraft) =>
     d.attachments.reduce((n, a) => n + a.size, 0) +
     (d.reply?.forwardedAttachments ?? []).reduce((n, f) => n + (f.size ?? 0), 0) +
@@ -616,8 +644,19 @@ export function ComposeForm(props: {
       lacking.current.saving = true;
       setSave({ kind: 'saving' });
       try {
-        const body = sealed && key ? await sealedDraftBody(d, key.armoredPublic) : draftBody(d);
-        const res = await api.call(route('mailSend.saveDraft'), { body });
+        const res =
+          sealed && key
+            ? await api.call(route('mailSend.saveDraft'), {
+                body: await sealedDraftBody(d, key.armoredPublic),
+              })
+            : await saveDraft(d, pics, live);
+        if (!res) {
+          // « Chiffrer » was turned on meanwhile: it is saved again, encrypted.
+          dirty.current = true;
+          lacking.current.saving = false;
+          setSave({ kind: 'idle' });
+          return false;
+        }
         const withoutFiles = d.attachments.length > 0 && !(sealed ? sealedKeepsFiles(d) : draftKeepsFiles(d));
         lacking.current = { saving: false, cameBack: false, files: withoutFiles };
         const pointer =
@@ -652,15 +691,26 @@ export function ComposeForm(props: {
     return chain.current;
   };
 
-  const update = (patch: Partial<ComposeDraft>) => {
-    draftRef.current = { ...draftRef.current, ...patch };
-    setDraft(draftRef.current);
+  const changed = () => {
     dirty.current = true;
     clearTimeout(timer.current);
     timer.current = setTimeout(() => void saveNow(), AUTOSAVE_MS);
     clearTimeout(localTimer.current);
     pending.current = true;
-    localTimer.current = setTimeout(keepNow, LOCAL_MS);
+    localTimer.current = setTimeout(() => {
+      keepNow();
+      setDraft(draftRef.current);
+    }, LOCAL_MS);
+  };
+  const update = (patch: Partial<ComposeDraft>) => {
+    draftRef.current = { ...draftRef.current, ...patch };
+    setDraft(draftRef.current);
+    changed();
+  };
+  /** The editor's text: read, and the form drawn again, once typing pauses. */
+  const typed = (read: () => Written) => {
+    draftRef.typed(read);
+    changed();
   };
 
   /** Turned on, what was saved in the clear goes, and it is said: the copy here with `keepNow`, the one in Drafts. */
@@ -672,13 +722,20 @@ export function ComposeForm(props: {
     setSave({ kind: 'idle' });
     keepNow();
     chain.current = chain.current.then(async () => {
-      const { pointer, encrypt } = draftRef.current;
-      if (!encrypt || finished.current) return true;
+      if (!draftRef.current.encrypt || finished.current) return true;
+      // The files uploaded for the saves in the clear go first; those that stay are dropped once it is sent.
+      const gone = await Promise.all([forgetUploads(draftRef.current.attachments), pics.forget()]).then(
+        () => true,
+        () => false,
+      );
+      if (gone) draftRef.current = withoutUploads(draftRef.current);
+      else setError(pgp.compose.copyNotDeleted);
+      const { pointer } = draftRef.current;
       if (pointer?.encrypted) return true;
       if (!pointer) {
         // Saved on a server that did not say where: the user is told rather than left to believe it is gone.
         if (lostCopy.current) setError(pgp.compose.copyLeft);
-        else if (hadLocal) setCleared(true);
+        else if (hadLocal && gone) setCleared(true);
         return true;
       }
       try {
@@ -687,7 +744,7 @@ export function ComposeForm(props: {
         setDraft(draftRef.current);
         keepNow();
         if (lostCopy.current) setError(pgp.compose.copyLeft);
-        else setCleared(true);
+        else if (gone) setCleared(true);
       } catch {
         // The pointer stays: the server deletes that copy when the message is sent.
         setError(pgp.compose.copyNotDeleted);
@@ -707,6 +764,7 @@ export function ComposeForm(props: {
 
   // A message to be encrypted has no copy in this browser, and one in Drafts only under the user's key: the browser
   // asks before the page goes with what is saved nowhere, whether its tab is closed, reloaded or sent elsewhere.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: draftRef is one object for the life of the form.
   useEffect(() => {
     if (!encrypt) return;
     const ask = (e: BeforeUnloadEvent) => {
@@ -789,19 +847,24 @@ export function ComposeForm(props: {
     // minutes to accept the message. A refusal brings the message back, as after an undo delay.
     const undo = Math.max(1, undoSeconds);
     try {
-      const body = pgpc.sign || encrypt ? await pgpc.build(ready, undo, encrypt) : sendBody(ready, undo);
-      const res = await api.call(route('mailSend.send'), { body });
+      const send = (body: SendBody) => api.call(route('mailSend.send'), { body });
+      const res =
+        pgpc.sign || encrypt
+          ? await send(await pgpc.build(ready, undo, encrypt))
+          : await withFiles(ready, (d) => send(sendBody(d, undo)));
       finished.current = true;
       if (user) rememberRecipients(user, recipientsOf(ready));
+      dropUploads();
       closeCompose();
       soundForSent(queryClient);
       if ('pending' in res && res.pending) {
         const until = Date.now() + Math.min(undo * 1000, res.remainingMs);
+        const back = withoutUploads(ready);
         showToast({
           text: t.composer.sent,
-          ...(undoSeconds > 0 ? { undo: { pendingId: res.pendingId, until, draft: ready } } : {}),
+          ...(undoSeconds > 0 ? { undo: { pendingId: res.pendingId, until, draft: back } } : {}),
         });
-        watchHeldSend(res.pendingId, until, ready);
+        watchHeldSend(res.pendingId, until, back);
       } else {
         showToast({ text: t.composer.sent });
       }
@@ -818,11 +881,14 @@ export function ComposeForm(props: {
     await chain.current;
     const ready = outgoing(draftRef.current);
     try {
-      await api.call(route('mailSend.createScheduled'), {
-        body: scheduledBody(ready, at, Intl.DateTimeFormat().resolvedOptions().timeZone, uuid()),
-      });
+      const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
+      const key = uuid();
+      await withFiles(ready, (d) =>
+        api.call(route('mailSend.createScheduled'), { body: scheduledBody(d, at, timeZone, key) }),
+      );
       finished.current = true;
       if (user) rememberRecipients(user, recipientsOf(ready));
+      dropUploads();
       closeCompose();
       showToast({
         text: t.composer.scheduled(
@@ -866,10 +932,15 @@ export function ComposeForm(props: {
     if (draftRef.current.encrypt && hasContent(draftRef.current)) {
       if (!draftRef.current.pointer) dirty.current = true;
       if (!draftKey.current || !(await saveNow())) return setConfirmDelete(true);
+      dropUploads();
       return closeCompose();
     }
     for (const c of readers.current.values()) c.abort();
-    if (!dirty.current || (await saveNow())) return closeCompose();
+    // A save on its way, files included, may still fail: the message is done with once it has not.
+    if (dirty.current ? await saveNow() : await chain.current) {
+      dropUploads();
+      return closeCompose();
+    }
     keepNow();
     finished.current = true;
     closeSession(sessionKey);
@@ -886,8 +957,9 @@ export function ComposeForm(props: {
       chain.current = chain.current.then(async () => {
         if (done) return true;
         try {
-          await api.call(route('mailSend.saveDraft'), { body: draftBody(outgoing(draftRef.current)) });
+          await saveDraft(outgoing(draftRef.current), pics, live);
           done = true;
+          dropUploads();
           if (user) dropLocal(user, localId);
         } catch {
           if (++tries < CLOSED_RETRIES) next = setTimeout(attempt, SAVE_RETRY_MS);
@@ -919,6 +991,7 @@ export function ComposeForm(props: {
         await deleteCopy(pointer);
       }
       for (const c of readers.current.values()) c.abort();
+      dropUploads();
       closeCompose();
     } catch (err) {
       finished.current = false;
@@ -932,8 +1005,9 @@ export function ComposeForm(props: {
     const url = offerDraft(async () => {
       if (!(await saveNow())) return null;
       finished.current = true;
+      dropUploads();
       closeCompose();
-      return draftRef.current;
+      return withoutUploads(draftRef.current);
     });
     const win = window.open(url, '_blank', 'popup=yes,width=820,height=860');
     if (!win) setError(t.composer.popOutBlocked);
@@ -1102,7 +1176,7 @@ export function ComposeForm(props: {
     html: initial.html,
     images: initial.images,
     font: initial.font,
-    onChange: ({ html, text }) => update({ html, text }),
+    onChange: typed,
     onSend: () => request(null),
     onPasteImages: pasteImages,
     onPasteInline: pasteInline,
@@ -1335,9 +1409,11 @@ export function ComposeForm(props: {
               uploads={uploads}
               forwarded={forwardedFiles(draft)}
               usedBytes={usedBytes(draft)}
-              onRemove={(id) =>
-                update({ attachments: draftRef.current.attachments.filter((x) => x.id !== id) })
-              }
+              onRemove={(id) => {
+                const { attachments } = draftRef.current;
+                discard(attachments.flatMap((x) => (x.id === id && x.uploadId ? [x.uploadId] : [])));
+                update({ attachments: attachments.filter((x) => x.id !== id) });
+              }}
               onCancel={cancelUpload}
               onRetry={retryUpload}
               justAdded={justAdded}

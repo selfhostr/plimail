@@ -220,6 +220,8 @@ export const AttachmentUpload = z.object({
   contentType: z.string(),
   size: z.number().int(),
   expiresAt: z.string(),
+  /** `mailSend.saveDraft` takes it in `inlineUploads`: a picture, on a server that knows the field. */
+  inline: z.literal(true).optional(),
 });
 
 export const DraftAttachment = z.object({
@@ -254,6 +256,11 @@ export const SaveDraftBody = z.object({
   attachments: z.array(DraftAttachment).max(100).optional(),
   /** Ids from `mailSend.uploadAttachment`. */
   uploadedAttachments: z.array(uuid).max(100).optional(),
+  /**
+   * Ids of uploaded pictures (their upload answered `inline: true`) that `body` shows as `src="upload:<id>"`: the
+   * draft is saved as if it held their `data:` images. 404 `Attachment not found`, nothing saved.
+   */
+  inlineUploads: z.array(uuid).max(100).optional(),
   /** Parts of other messages, as in `SendInput`: a forward saved as a draft keeps them. */
   forwardedAttachments: z.array(ForwardedAttachment).max(100).optional(),
   includeIdentity: z.boolean().optional(),

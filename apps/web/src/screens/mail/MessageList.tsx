@@ -4,7 +4,9 @@ import {
   type DragEvent,
   type MouseEvent,
   memo,
+  type RefObject,
   useEffect,
+  useImperativeHandle,
   useInsertionEffect,
   useMemo,
   useRef,
@@ -76,6 +78,8 @@ export type ListProps = {
   /** Account colours, given where several mailboxes share the list: each row then says which one. */
   accountMarks?: ReadonlyMap<string, AccountMark>;
   now: Date;
+  /** The element that scrolls, for who needs to know where the list is. */
+  scroller?: RefObject<HTMLDivElement | null>;
 };
 
 /** Heights before measuring; rows are then measured as laid out, fractions included. A conversation has a third line. */
@@ -97,6 +101,7 @@ export function MessageList(props: ListProps) {
   // A mail that leaves (archived, moved, deleted) folds away over a moment instead of vanishing.
   const { items, folding } = useLeaving(props.items);
   const scrollRef = useRef<HTMLDivElement>(null);
+  useImperativeHandle(props.scroller, () => scrollRef.current as HTMLDivElement);
   const virtualizer = useVirtualizer({
     count: items.length,
     getScrollElement: () => scrollRef.current,

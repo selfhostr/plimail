@@ -1,9 +1,9 @@
 // What a message carries besides its text: pictures shown in the thread (a click opens one full screen), other
 // files as a card with a name, a size and a download, and the GIF links of the text shown animated through the
 // server's proxy (the browser never loads the GIF's own host).
-import type { ChatAttachment, ChatGifLink } from '@plimail/contract';
+import { CHAT_THUMBNAIL_SIZE, type ChatAttachment, type ChatGifLink } from '@plimail/contract';
 import { cx, IconButton, IconClose, IconDownload } from '@plimail/ui';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Dialog, Modal, ModalOverlay } from 'react-aria-components';
 import { formatSize } from '../compose/draft.ts';
 import { AttachmentPreview } from '../mail/AttachmentPreviewLazy.tsx';
@@ -23,6 +23,52 @@ export function thumbSize(a: Pick<ChatAttachment, 'width' | 'height'>): { width?
   if (!a.width || !a.height) return {};
   const k = Math.min(1, THUMB_MAX / Math.max(a.width, a.height));
   return { width: Math.round(a.width * k), height: Math.round(a.height * k) };
+}
+
+/** A photo large enough to have a smaller picture of its own on the server, made for the thread. */
+const THUMBNAIL_FROM = 200 * 1024;
+
+/**
+ * What the thread draws: the picture at that size when it is sharp enough for this screen, else the file. The server
+ * answers with the file itself when it has no such picture.
+ */
+export function pictureUrl(a: ChatAttachment, ratio = globalThis.devicePixelRatio ?? 1): string {
+  const sharp = THUMB_MAX * ratio <= CHAT_THUMBNAIL_SIZE;
+  return a.contentType === 'image/jpeg' && a.size >= THUMBNAIL_FROM && sharp ? `${a.url}/thumbnail` : a.url;
+}
+
+/** How long the pointer stays on a picture before the whole file is fetched, for a click that then shows it at once. */
+const AHEAD_MS = 150;
+
+function Picture({ attachment: a, onOpen }: { attachment: ChatAttachment; onOpen: () => void }) {
+  const [src, setSrc] = useState(() => pictureUrl(a));
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const ahead = () => {
+    if (src !== a.url) new Image().src = a.url;
+  };
+  return (
+    <button
+      type="button"
+      className={s.picture}
+      aria-label={tc.openImage(a.filename)}
+      onClick={onOpen}
+      onPointerEnter={() => {
+        timer.current = setTimeout(ahead, AHEAD_MS);
+      }}
+      onPointerLeave={() => clearTimeout(timer.current)}
+      onFocus={ahead}
+    >
+      <img
+        src={src}
+        alt={a.filename}
+        loading="lazy"
+        className={s.pictureImage}
+        {...thumbSize(a)}
+        onError={() => setSrc(a.url)}
+      />
+    </button>
+  );
 }
 
 function Lightbox({ attachment, onClose }: { attachment: ChatAttachment; onClose: () => void }) {
@@ -192,15 +238,7 @@ export function MessageAttachments({
       {pictures.length > 0 && (
         <div className={s.pictures}>
           {pictures.map((a) => (
-            <button
-              key={a.id}
-              type="button"
-              className={s.picture}
-              aria-label={tc.openImage(a.filename)}
-              onClick={() => setOpen(a)}
-            >
-              <img src={a.url} alt={a.filename} loading="lazy" className={s.pictureImage} {...thumbSize(a)} />
-            </button>
+            <Picture key={a.id} attachment={a} onOpen={() => setOpen(a)} />
           ))}
         </div>
       )}

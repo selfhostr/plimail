@@ -75,6 +75,22 @@ export async function keepInlineImages(
   }
 }
 
+/** The pictures each saved page names, by its key: a saved page does not change, and holds a whole mail to read. */
+const named = new WeakMap<KV, Map<string, string[]>>();
+
+async function usedImages(kv: KV): Promise<Set<string>> {
+  const known = named.get(kv) ?? new Map<string, string[]>();
+  const now = new Map<string, string[]>();
+  for (const key of await kv.keys('renders')) {
+    const hashes =
+      known.get(key) ??
+      inlineImagesOf((await kv.get<StoredRenderLike>('renders', key))?.html ?? '').map((i) => i.hash);
+    now.set(key, hashes);
+  }
+  named.set(kv, now);
+  return new Set([...now.values()].flat());
+}
+
 /** Drops the pictures no saved page uses, then the oldest beyond `MAX_INLINE_BYTES`. */
 export async function pruneInlineImages(
   kv: KV,
@@ -84,9 +100,7 @@ export async function pruneInlineImages(
   if (!store) return;
   try {
     const cache = await store.open(INLINE_CACHE);
-    const used = new Set<string>();
-    for (const r of await kv.getAll<StoredRenderLike>('renders'))
-      for (const i of inlineImagesOf(r.html ?? '')) used.add(i.hash);
+    const used = await usedImages(kv);
     let total = 0;
     const kept: { url: string; size: number }[] = [];
     for (const { url } of await cache.keys()) {

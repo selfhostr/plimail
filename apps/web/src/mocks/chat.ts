@@ -1487,6 +1487,11 @@ export const chatHandlers = [
     if (!f || f.conversationId !== params.id || !mine(params.id)) return notFound();
     return new HttpResponse(f.bytes as BodyInit, { headers: { 'Content-Type': f.type } });
   }),
+  mockRoute(route('chat.getAttachmentThumbnail'), ({ params }) => {
+    const f = db().attachments.get(String(params.attachmentId));
+    if (!f || f.conversationId !== params.id || !mine(params.id)) return notFound();
+    return new HttpResponse(f.bytes as BodyInit, { headers: { 'Content-Type': f.type } });
+  }),
   mockRoute(route('chat.addReaction'), ({ params }) => {
     const c = mine(params.id);
     const m = db().messages.find((x) => x.id === params.messageId && x.conversationId === c?.id);

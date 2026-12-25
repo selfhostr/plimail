@@ -267,6 +267,66 @@ describe('Signer and the encryption lock in Écrire', () => {
     expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(false);
   }, 60_000);
 
+  it('deletes the files uploaded for the saves in the clear, and uploads none once it is to be encrypted', async () => {
+    const { pane } = await openNew();
+    await fromGmail(pane);
+    await userEvent.type(within(pane).getByRole('combobox', { name: 'À' }), 'ann@example.org{Enter}');
+    const attach = (name: string) =>
+      userEvent.upload(
+        pane.querySelector('input[type="file"]') as HTMLInputElement,
+        new File([new Uint8Array(300 * 1024)], name, { type: 'application/pdf' }),
+      );
+    await userEvent.type(within(pane).getByRole('textbox', { name: 'Objet' }), 'Rendez-vous');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Corps du message' }), 'Le code');
+    await attach('secret.pdf');
+    await waitFor(() => expect(composeState.drafts).toHaveLength(1), { timeout: AUTOSAVE_MS + 5000 });
+    expect(composeState.uploads).toHaveLength(1);
+    await encryptOn(pane);
+    await waitFor(() => expect(composeState.uploads).toHaveLength(0));
+    await attach('autre.pdf');
+    await waitFor(() => expect(composeState.drafts.length).toBeGreaterThan(1), {
+      timeout: AUTOSAVE_MS + 5000,
+    });
+    expect(composeState.uploads).toHaveLength(0);
+    await userEvent.click(sendButton(pane));
+    await waitFor(() => expect(composeState.sends).toHaveLength(1), { timeout: 15_000 });
+    expect(Object.keys(composeState.sends[0] as object)).not.toContain('uploadedAttachments');
+  }, 60_000);
+
+  it('saves nothing in the clear and leaves no file there when it is turned on during an upload', async () => {
+    let go = () => {};
+    const asked = vi.fn();
+    server.use(
+      http.post(`*${route('mailSend.uploadAttachment').path}`, async () => {
+        asked();
+        await new Promise<void>((resolve) => {
+          go = resolve;
+        });
+        return undefined;
+      }),
+    );
+    const { pane } = await openNew();
+    await fromGmail(pane);
+    await userEvent.type(within(pane).getByRole('combobox', { name: 'À' }), 'ann@example.org{Enter}');
+    await inOptions(pane, () =>
+      waitFor(() => expect(lock().getAttribute('aria-disabled')).toBeNull(), { timeout: 15_000 }),
+    );
+    // Whatever was saved before the file came.
+    const before = composeState.drafts.length;
+    await userEvent.upload(
+      pane.querySelector('input[type="file"]') as HTMLInputElement,
+      new File([new Uint8Array(300 * 1024)], 'secret.pdf', { type: 'application/pdf' }),
+    );
+    await waitFor(() => expect(asked).toHaveBeenCalled(), { timeout: AUTOSAVE_MS + 5000 });
+    await encryptOn(pane);
+    go();
+    await waitFor(() => expect(composeState.drafts.length).toBeGreaterThan(before), {
+      timeout: AUTOSAVE_MS + 10_000,
+    });
+    for (const d of composeState.drafts.slice(before)) expect(d).toHaveProperty('pgp.encrypted');
+    await waitFor(() => expect(composeState.uploads).toHaveLength(0));
+  }, 60_000);
+
   it('says when a copy in the clear cannot be found to be deleted', async () => {
     server.use(
       http.post(`*${route('mailSend.saveDraft').path}`, async ({ request }) => {

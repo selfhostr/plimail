@@ -498,6 +498,19 @@ function registerReads(api: Api, ctx: MailContext, thumbnails: Thumbnails, scann
   const inlineSigner = (userId: string, inlineImages?: 'url') =>
     inlineImages === 'url' ? inlineImageSigner(api.deps.config.encryptionKey, userId) : undefined;
 
+  /** Bodies on their way from the mail server: the web asks for a mail's body and its page at the same time. */
+  const fetching = new Map<string, ReturnType<typeof fetchBodyInto>>();
+  const fetchOnce = (row: StoredRow, background: boolean) => {
+    const key = `${row.id}:${background}`;
+    const running = fetching.get(key);
+    if (running) return running;
+    const fetch = fetchBodyInto(db, ctx.ops, row, BODY_FETCH_TIMEOUT_MS, { background }).finally(() =>
+      fetching.delete(key),
+    );
+    fetching.set(key, fetch);
+    return fetch;
+  };
+
   /** The body to serve for a row, as mail.getBody loads it (stored, repaired or fetched). */
   const loadBody = async (row: StoredRow, prefetch: boolean, sign?: InlineImageSigner): Promise<BodyLoad> => {
     if (hasStoredBody(row)) {
@@ -522,7 +535,7 @@ function registerReads(api: Api, ctx: MailContext, thumbnails: Thumbnails, scann
     }
     if (prefetch && ctx.ops.prefetchVerdict(row.account_id) !== 'yes') return { decline: 'later' };
     try {
-      const fetched = await fetchBodyInto(db, ctx.ops, row, BODY_FETCH_TIMEOUT_MS, { background: prefetch });
+      const fetched = await fetchOnce(row, prefetch);
       return { row: (await withImages(fetched, sign)).row };
     } catch (err) {
       const refused = bodyFetchRefusal(err);

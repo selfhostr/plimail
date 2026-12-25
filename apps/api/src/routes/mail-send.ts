@@ -59,7 +59,7 @@ import {
   receiptMode,
 } from '../send/special.ts';
 import type { MessageRow } from '../send/store.ts';
-import { expandUploads, UploadsError } from '../send/uploads.ts';
+import { expandInlineUploads, expandUploads, UploadsError } from '../send/uploads.ts';
 import { sendingOff } from './helpers.ts';
 
 const byId = Object.fromEntries(mailSendRoutes.map((r) => [r.id, r])) as {
@@ -144,7 +144,10 @@ export function registerMailSendRoutes(api: Api): void {
     reserve?: (bytes: number) => void,
   ) => {
     try {
-      await expandUploads(api.deps.db, c.get('userId'), body, shape, new Date(svcOf(c).now()), reserve);
+      const now = new Date(svcOf(c).now());
+      await expandUploads(api.deps.db, c.get('userId'), body, shape, now, reserve);
+      // Drafts only: a send carries its text whole.
+      if (shape === 'contentBase64') await expandInlineUploads(api.deps.db, c.get('userId'), body, now);
       return null;
     } catch (err) {
       if (err instanceof UploadsError) return answer(c, err.status, { error: err.message });

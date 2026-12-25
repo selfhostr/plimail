@@ -68,14 +68,15 @@ export function useConversations(enabled = true) {
   });
 }
 
+const membersQuery = {
+  queryKey: membersKey,
+  queryFn: ({ signal }: { signal: AbortSignal }) => api.call(route('chat.members'), {}, { signal }),
+  // Every avatar reads this list (photo and status are in it): the socket keeps it current.
+  staleTime: 5 * 60_000,
+};
+
 export function useMembers(enabled = true) {
-  return useQuery({
-    queryKey: membersKey,
-    queryFn: ({ signal }) => api.call(route('chat.members'), {}, { signal }),
-    enabled,
-    // Every avatar reads this list (photo and status are in it): the socket keeps it current.
-    staleTime: 5 * 60_000,
-  });
+  return useQuery({ ...membersQuery, enabled });
 }
 
 export function useTeams(enabled: boolean) {
@@ -533,10 +534,17 @@ export function statusOfMember(m: { status?: ChatPresenceStatus | undefined; onl
   return m.status ?? (m.online ? 'online' : 'offline');
 }
 
-/** A member of the organisation by id, from the one list every avatar reads (photo and status are in it). */
+/**
+ * A member of the organisation by id, from the one list every avatar reads (photo and status are in it). Who calls
+ * it is drawn again when that member changes, not when any other comes or goes.
+ */
 export function useMember(userId: string | undefined): ChatMember | undefined {
-  const members = useMembers().data?.members;
-  return userId ? members?.find((m) => m.id === userId) : undefined;
+  return (
+    useQuery({
+      ...membersQuery,
+      select: (d) => (userId ? d.members.find((m) => m.id === userId) : undefined) ?? null,
+    }).data ?? undefined
+  );
 }
 
 export function usePresenceSettings() {

@@ -7,18 +7,33 @@ import type { ChatConversation, ChatMessage } from '@plimail/contract';
 import { CHAT_TEXT_MAX } from '@plimail/contract';
 import { Button, cx, EmptyState, IconButton, IconChevronLeft, IconSettings } from '@plimail/ui';
 import { Navigate, useNavigate, useSearch } from '@tanstack/react-router';
-import { type KeyboardEvent, lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
+import {
+  type KeyboardEvent,
+  lazy,
+  memo,
+  Suspense,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { Heading } from 'react-aria-components';
 import { setActiveConversation } from '../../app/activeConversation.ts';
+import { registerLongList } from '../../app/longLists.ts';
 import { BigEmoji, isFresh } from '../../emoji/BigEmoji.tsx';
 import { emojiOnly } from '../../emoji/emojiOnly.ts';
 import { formatDate } from '../../i18n/core.ts';
 import { useLanguage } from '../../i18n/react.ts';
+import { useLatestFn } from '../mail/latestFn.ts';
 import { GifLinks, MessageAttachments } from './Attachments.tsx';
 import { AuthorAvatar, AuthorName } from './AuthorCard.tsx';
 import { Avatar } from './Avatar.tsx';
 import {
+  type ChatMember,
   flatten,
+  messagesKey,
   statusOfMember,
   useChatMe,
   useConversationMembers,
@@ -45,6 +60,7 @@ import { failureText } from './failure.ts';
 import { IconBot, IconEdit, IconHash, IconHelp, IconPeople, IconReply } from './icons.tsx';
 import { LinkPreviews } from './LinkPreviews.tsx';
 import {
+  dayOf,
   groupMessages,
   legacyQuoteIn,
   plainText,
@@ -121,6 +137,18 @@ export function ChatPage() {
 
 const timeOf = (iso: string) => formatDate(iso, { hour: '2-digit', minute: '2-digit' });
 
+/** The members as the messages name them: the same list while no name changes, whoever goes online or away. */
+function useNames(members: readonly Pick<ChatMember, 'id' | 'username' | 'displayName'>[]) {
+  const key = JSON.stringify(members.map((m) => [m.id, m.username, m.displayName]));
+  return useMemo(
+    () =>
+      (JSON.parse(key) as [string, string, ChatMember['displayName']][]).map(
+        ([id, username, displayName]) => ({ id, username, displayName }),
+      ),
+    [key],
+  );
+}
+
 function Conversation({
   conversation,
   selfId,
@@ -187,23 +215,27 @@ function Conversation({
   );
   const messages = useMemo(() => flatten(history.data?.pages), [history.data]);
   const days = useMemo(() => groupMessages(messages, inBotChannel), [messages, inBotChannel]);
+  const names = useNames(members);
   // A reply starts its group, so what it answers goes by the key of the group (its first message).
   const replies = useMemo(() => {
     const out = new Map<string, ShownReply>();
     for (const m of messages) {
-      const to = repliedTo(m, messages, members);
+      const to = repliedTo(m, messages, names);
       if (to) out.set(m.id, to);
     }
     return out;
-  }, [messages, members]);
+  }, [messages, names]);
   // As it is now: the message being answered may be edited or deleted meanwhile.
   const original = answered && (messages.find((m) => m.id === answered.id) ?? answered);
-  const usernames = useMemo(() => members.map((m) => m.username), [members]);
+  const usernames = useMemo(() => names.map((m) => m.username), [names]);
   const self = members.find((m) => m.id === selfId)?.username;
   const scroller = useRef<HTMLDivElement>(null);
   const seqs = useMemo(() => messages.map((m) => m.seq), [messages]);
   const view = useScrollView({ key: `chat:${id}`, scroller, attr: 'data-seq', ids: seqs, hold: !!target });
   const stick = view.stuck;
+  // After a lost connection the conversation is read again: only its newest messages, for who is at its end.
+  const atEnd = useEffectEvent(() => stick.current && !around && editingId === null);
+  useEffect(() => registerLongList({ queryKey: messagesKey(id), pages: 1, atStart: () => atEnd() }), [id]);
   const last = messages.at(-1);
 
   // The read mark follows the last message shown, once per message.
@@ -296,8 +328,10 @@ function Conversation({
     (!!conversation.posts || messages.some((m) => m.webhook));
   const hooks = useWebhooks(id, showsHooks).data?.webhooks;
   const mineHooks = useMemo(() => new Set((hooks ?? []).filter((h) => h.mine).map((h) => h.id)), [hooks]);
-  const mayDeleteHook = (m: ChatMessage) =>
-    m.webhook && !m.deletedAt && (hookManager || (m.webhookId != null && mineHooks.has(m.webhookId)));
+  // The same functions for as long as the conversation is open: the messages are drawn again only when they change.
+  const onShow = useLatestFn(showMessage);
+  const onReact = useLatestFn(toggleReaction);
+  const onReply = useLatestFn(answer);
   const team =
     conversation.kind === 'team' && manager && members.length > 0
       ? { id, name: conversation.name, memberIds: members.map((m) => m.id), posts: conversation.posts }
@@ -455,68 +489,26 @@ function Conversation({
                     </div>
                   ))
                 )}
-                <ol ref={keepAtEnd} className={s.days} aria-label={title}>
-                  {days.map((d) => (
-                    <li key={d.day} className={s.day}>
-                      <h2 className={s.dayLabel}>
-                        <span>{dayLabel(d.day)}</span>
-                      </h2>
-                      {d.groups.map((g) => (
-                        <article
-                          key={g.key}
-                          className={cx(s.group, replies.has(g.key) && s.groupReply)}
-                          aria-label={`${g.authorName}, ${timeOf(g.messages[0]?.createdAt ?? '')}`}
-                        >
-                          {replies.has(g.key) && (
-                            <ReplyLine to={replies.get(g.key) as ShownReply} onOpen={showMessage} />
-                          )}
-                          {g.bot ? (
-                            <BotAvatar />
-                          ) : (
-                            <AuthorAvatar name={g.authorName} userId={g.messages[0]?.authorId ?? undefined} />
-                          )}
-                          <div className={s.groupBody}>
-                            <div className={s.groupHead} data-decoration-zone="">
-                              {g.bot ? (
-                                <span className={s.author}>{g.authorName}</span>
-                              ) : (
-                                <AuthorName
-                                  name={g.authorName}
-                                  userId={g.messages[0]?.authorId ?? undefined}
-                                />
-                              )}
-                              {g.webhook && <span className={s.hookBadge}>{tc.webhookBadge}</span>}
-                              {g.bot && <span className={b.badge}>{tb.badge}</span>}
-                              <time className={s.time} dateTime={g.messages[0]?.createdAt}>
-                                {timeOf(g.messages[0]?.createdAt ?? '')}
-                              </time>
-                            </div>
-                            {g.messages.map((m, i) => (
-                              <MessageView
-                                key={m.id}
-                                message={m}
-                                usernames={usernames}
-                                self={self}
-                                selfId={selfId}
-                                conversationId={id}
-                                bot={g.bot}
-                                showTime={i > 0}
-                                flash={flash === m.seq}
-                                editing={editingId === m.id}
-                                onEdit={() => setEditingId(m.id)}
-                                onEditDone={() => setEditingId(null)}
-                                canDelete={mayDeleteHook(m)}
-                                onDelete={() => setDeleting(m)}
-                                onReact={toggleReaction}
-                                onReply={answer}
-                              />
-                            ))}
-                          </div>
-                        </article>
-                      ))}
-                    </li>
-                  ))}
-                </ol>
+                <Days
+                  days={days}
+                  today={dayOf(new Date().toISOString())}
+                  label={title}
+                  listRef={keepAtEnd}
+                  replies={replies}
+                  usernames={usernames}
+                  self={self}
+                  selfId={selfId}
+                  conversationId={id}
+                  flash={flash}
+                  editingId={editingId}
+                  hookManager={hookManager}
+                  mineHooks={mineHooks}
+                  onShow={onShow}
+                  onEdit={setEditingId}
+                  onDelete={setDeleting}
+                  onReact={onReact}
+                  onReply={onReply}
+                />
               </div>
               {(view.far || around) && (
                 <ToLatest
@@ -638,6 +630,115 @@ function Conversation({
     </div>
   );
 }
+
+/** A webhook's message may be deleted by the manager of its team, or by who made that webhook. */
+const mayDeleteHook = (m: ChatMessage, manager: boolean, mine: ReadonlySet<string>) =>
+  m.webhook && !m.deletedAt && (manager || (m.webhookId != null && mine.has(m.webhookId)));
+
+/**
+ * The messages, by day and by author. Apart from the rest of the conversation, so that they are not all drawn again
+ * when something beside them changes: a member who comes online, the composer, the scrolling.
+ */
+const Days = memo(function Days({
+  days,
+  today,
+  label,
+  listRef,
+  replies,
+  usernames,
+  self,
+  selfId,
+  conversationId,
+  flash,
+  editingId,
+  hookManager,
+  mineHooks,
+  onShow,
+  onEdit,
+  onDelete,
+  onReact,
+  onReply,
+}: {
+  days: ReturnType<typeof groupMessages>;
+  /** The day it is, which the others are named after (« Hier »). */
+  today: string;
+  label: string;
+  listRef: (list: HTMLElement | null) => (() => void) | undefined;
+  replies: ReadonlyMap<string, ShownReply>;
+  usernames: readonly string[];
+  self: string | undefined;
+  selfId: string;
+  conversationId: string;
+  flash: string | null;
+  editingId: string | null;
+  hookManager: boolean;
+  mineHooks: ReadonlySet<string>;
+  onShow: (seq: string) => void;
+  onEdit: (id: string | null) => void;
+  onDelete: (message: ChatMessage) => void;
+  onReact: (messageId: string, emoji: string, add: boolean) => void;
+  onReply: (message: ChatMessage) => void;
+}) {
+  return (
+    <ol ref={listRef} className={s.days} aria-label={label}>
+      {days.map((d) => (
+        <li key={d.day} className={s.day}>
+          <h2 className={s.dayLabel}>
+            <span>{dayLabel(d.day, new Date(`${today}T12:00:00`))}</span>
+          </h2>
+          {d.groups.map((g) => (
+            <article
+              key={g.key}
+              className={cx(s.group, replies.has(g.key) && s.groupReply)}
+              aria-label={`${g.authorName}, ${timeOf(g.messages[0]?.createdAt ?? '')}`}
+            >
+              {replies.has(g.key) && <ReplyLine to={replies.get(g.key) as ShownReply} onOpen={onShow} />}
+              {g.bot ? (
+                <BotAvatar />
+              ) : (
+                <AuthorAvatar name={g.authorName} userId={g.messages[0]?.authorId ?? undefined} />
+              )}
+              <div className={s.groupBody}>
+                <div className={s.groupHead} data-decoration-zone="">
+                  {g.bot ? (
+                    <span className={s.author}>{g.authorName}</span>
+                  ) : (
+                    <AuthorName name={g.authorName} userId={g.messages[0]?.authorId ?? undefined} />
+                  )}
+                  {g.webhook && <span className={s.hookBadge}>{tc.webhookBadge}</span>}
+                  {g.bot && <span className={b.badge}>{tb.badge}</span>}
+                  <time className={s.time} dateTime={g.messages[0]?.createdAt}>
+                    {timeOf(g.messages[0]?.createdAt ?? '')}
+                  </time>
+                </div>
+                {g.messages.map((m, i) => (
+                  <MessageView
+                    key={m.id}
+                    message={m}
+                    usernames={usernames}
+                    self={self}
+                    selfId={selfId}
+                    conversationId={conversationId}
+                    bot={g.bot}
+                    showTime={i > 0}
+                    flash={flash === m.seq}
+                    editing={editingId === m.id}
+                    onEdit={() => onEdit(m.id)}
+                    onEditDone={() => onEdit(null)}
+                    canDelete={mayDeleteHook(m, hookManager, mineHooks)}
+                    onDelete={() => onDelete(m)}
+                    onReact={onReact}
+                    onReply={onReply}
+                  />
+                ))}
+              </div>
+            </article>
+          ))}
+        </li>
+      ))}
+    </ol>
+  );
+});
 
 function MessageView({
   message,

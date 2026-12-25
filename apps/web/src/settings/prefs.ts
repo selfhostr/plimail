@@ -60,7 +60,11 @@ export function usePreferencesQuery() {
   }, [language]);
   // The clock is read synchronously by every formatter, so the query feeds it like the language.
   const clock = query.data?.timeFormat;
-  useEffect(() => setTimeFormat(clock ?? 'auto'), [clock]);
+  const known = query.data !== undefined;
+  // Not before the preferences are there: the page started with the clock they gave last time (i18n/core.ts).
+  useEffect(() => {
+    if (known) setTimeFormat(clock ?? 'auto');
+  }, [known, clock]);
   const undoNotices = query.data?.undoNotices;
   useEffect(() => {
     if (undoNotices !== undefined) setUndoNotices(undoNotices);

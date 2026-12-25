@@ -719,8 +719,8 @@ draft on IMAP, replacing the previous copy.
 - `attachments`? `{ filename, contentBase64, contentType? }[]`: at most 5, 15 MB decoded in total,
   filename at most 200 chars without `/`, `\` or control characters. Errors:
   `attachments: 5 files max`, `Invalid attachment`, `Invalid attachment filename`,
-  `Invalid attachment content`, `Attachments are too large (15 MB max)`. The current frontend does not
-  send them (autosave is off while files are attached).
+  `Invalid attachment content`, `Attachments are too large (15 MB max)`. The web sends small files
+  this way with each save, and names the larger ones by id (`uploadedAttachments`).
 - `priority`? and `readReceipt`?, as on a send: written to the saved copy (`X-Priority`,
   `Disposition-Notification-To`) so reopening it restores them. The old backend dropped them.
 - `includeIdentity`? `true`: the answer carries the new Message-ID.
@@ -1128,7 +1128,8 @@ message, never served back.
 The file is kept in Postgres, owner only, for 24 hours after it was last used by a draft, a send or a scheduled
 send; the next upload sweeps what expired. A user keeps at most 100 MB at once.
 
-**201**: `{ "id": uuid, "filename", "contentType", "size": number, "expiresAt": iso }`.
+**201**: `{ "id": uuid, "filename", "contentType", "size": number, "expiresAt": iso, "inline"?: true }`. `inline` is
+there for a PNG, JPEG, GIF or WebP picture: a draft may name it in `inlineUploads`.
 **Errors**: `400 Invalid attachment filename`; `413 { error: "Attachment too large", maxBytes: 26214400 }`, or
 `code: "attachment_storage_full"` when the user already keeps 100 MB; `415` for an empty body; `429
 { code: "rate_limited" }` (60 a minute, `Retry-After`).
@@ -1145,6 +1146,12 @@ send; the next upload sweeps what expired. A user keeps at most 100 MB at once.
 the same 25 MB (`400 Total attachment size exceeds 25 MB`), and an id that is not the user's, expired or
 unknown is `404 { error: "Attachment not found" }` with nothing sent or saved. Using a file keeps it another
 24 hours. A draft that names uploads is held to 100 files and 25 MB together instead of 5 files and 15 MB.
+
+`mailSend.saveDraft` also accepts `inlineUploads: uuid[]` (at most 100): uploaded pictures that `body` shows as
+`src="upload:<id>"` instead of a `data:` image, so that an autosave does not carry them again. The draft is saved
+exactly as if `body` held their `data:` images. An id that is not a picture, not the user's, expired or unknown is
+`404 { error: "Attachment not found" }`, nothing saved; more than 25 MB of them, one shown twice counting twice, is
+`400 Total attachment size exceeds 25 MB`. The other routes do not know the field.
 
 `mailSend.saveDraft` also accepts `forwardedAttachments: { messageId, part, contentId? }[]` (at most 100), as `SendInput`
 does: the parts are fetched from the mail server and kept in the saved draft, so a forward saved as a draft

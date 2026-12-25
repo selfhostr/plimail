@@ -12,7 +12,13 @@ import {
   unsentWords,
 } from './storedKeys.ts';
 
-const DEVICE = ['plimail.theme', 'plimail.language', 'plimail.mail.listWidth', 'plimail.compose.size'];
+const DEVICE = [
+  'plimail.theme',
+  'plimail.language',
+  'plimail.clock',
+  'plimail.mail.listWidth',
+  'plimail.compose.size',
+];
 const draft = (at: number, saved?: true) =>
   JSON.stringify({ draft: { to: [] }, at, ...(saved ? { saved } : {}) });
 

@@ -425,6 +425,9 @@ const matrix = (c: Crowd): Record<string, Line> => {
     'chat.getAttachment': {
       hidden: viaOwn(c.secretFile, (id) => ({ path: conv(c.direct, `/attachments/${id}`) })),
     },
+    'chat.getAttachmentThumbnail': {
+      hidden: viaOwn(c.secretFile, (id) => ({ path: conv(c.direct, `/attachments/${id}/thumbnail`) })),
+    },
     'chat.addReaction': {
       mine: [{ path: conv(c.direct, `/messages/${c.directMessage}/reactions/%F0%9F%91%8D`), status: 200 }],
       hidden: viaOwn(c.secretMessage, (id) => ({

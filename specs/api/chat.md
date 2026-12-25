@@ -542,6 +542,18 @@ sent. 200 `{ "ok": true }`; a sent file, someone else's or an unknown one is `40
 - Always `X-Content-Type-Options: nosniff`, `Content-Security-Policy: sandbox; default-src 'none'`,
   `Cross-Origin-Resource-Policy: same-origin`, `Cache-Control: private, max-age=86400`.
 
+## chat.getAttachmentThumbnail
+
+`GET /api/chat/conversations/:id/attachments/:attachmentId/thumbnail`. A photo at the size the thread shows it, for
+whoever may read the file; anyone else gets the same `404 chat_not_found`.
+
+- 200: a JPEG whose longest side is 640 pixels, turned as its EXIF orientation says, with the colour profile of the
+  original. Kept by the server and, for a day, by the browser. Same headers as `chat.getAttachment`.
+- 302 to `chat.getAttachment` when the file itself does as well or there is no thumbnail of it: not a JPEG (a PNG may be
+  transparent, a GIF moves), under 200 KB, no larger than 640 pixels, over 20 MB or 24 megapixels, unreadable, or not
+  made within a quarter of a second (it is then ready for the next reader), and for a photo in grey or in four colours. `Cache-Control: no-store`.
+- 429 `rate_limited`: a thumbnail served or made counts as a file read (`downloads`, as for `chat.getAttachment`).
+
 ## Reactions
 
 A member of the conversation puts an emoji on a message, or takes theirs off. One emoji is one grapheme of

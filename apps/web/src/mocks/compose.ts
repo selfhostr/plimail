@@ -85,6 +85,8 @@ export const composeState = {
   drafts: [] as unknown[],
   deleted: [] as unknown[],
   scheduled: [] as unknown[],
+  /** What `mailSend.uploadAttachment` keeps now. */
+  uploads: [] as { id: string; filename: string; contentType: string; size: number }[],
 };
 
 export function resetComposeMock() {
@@ -95,6 +97,7 @@ export function resetComposeMock() {
   composeState.drafts.length = 0;
   composeState.deleted.length = 0;
   composeState.scheduled.length = 0;
+  composeState.uploads.length = 0;
 }
 
 function path(id: RouteId) {
@@ -144,6 +147,26 @@ export const composeHandlers = [
   on('mailSend.saveDraft', async ({ request }) => {
     composeState.drafts.push(await request.json());
     return HttpResponse.json({ uid: composeState.nextUid++, folder: 'Drafts' });
+  }),
+  on('mailSend.uploadAttachment', async ({ request }) => {
+    const contentType = request.headers.get('content-type') ?? '';
+    const size = (await request.arrayBuffer()).byteLength;
+    const up = {
+      id: uuid(),
+      filename: decodeURIComponent(request.headers.get('x-filename') ?? ''),
+      contentType,
+      size,
+      expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+      ...(/^image\/(?:png|jpeg|gif|webp)$/.test(contentType) ? { inline: true } : {}),
+    };
+    composeState.uploads.push(up);
+    return HttpResponse.json(up, { status: 201 });
+  }),
+  on('mailSend.deleteAttachment', ({ params }) => {
+    const at = composeState.uploads.findIndex((u) => u.id === params.id);
+    if (at < 0) return HttpResponse.json({ error: 'Attachment not found' }, { status: 404 });
+    composeState.uploads.splice(at, 1);
+    return HttpResponse.json({ ok: true });
   }),
   on('mailSend.deleteDraft', ({ params, request }) => {
     composeState.deleted.push({ uid: params.uid, query: new URL(request.url).search });

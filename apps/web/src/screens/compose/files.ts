@@ -1,6 +1,5 @@
-// Files added to a message: read into base64 with progress, cancellable while they are read. The contract
-// has no upload route (spec, "Body size limits": files travel base64 in the JSON of send, draft and
-// scheduled), so "uploading" a file is reading it here; it reaches the server with the next save or send.
+// Files added to a message: read into base64 with progress, cancellable while they are read. "Uploading" a file is
+// reading it here; it reaches the server with the next save (uploads.ts) or send.
 
 /** 25 MB over every file of a message (spec, "The send input"). */
 export const TOTAL_MAX_BYTES = 25 * 1024 * 1024;
@@ -52,11 +51,40 @@ export function decodedSize(base64: string): number {
   return Math.ceil(base64.length * 0.75);
 }
 
+/** A `data:` image in the editor's HTML: where its address starts and ends, its type, and where its base64 starts. */
+export type InlineImage = { from: number; to: number; type: string; content: number };
+
+/** The `data:` images of the editor's HTML, found without copying them: they are megabytes long. */
+export function inlineImagesOf(html: string): InlineImage[] {
+  const out: InlineImage[] = [];
+  const open = 'src="data:';
+  for (let at = html.indexOf(open); at >= 0; at = html.indexOf(open, at + 1)) {
+    const from = at + 'src="'.length;
+    const head = /^data:([^;"]+);base64,/.exec(html.slice(from, from + 200));
+    if (!head) continue;
+    const content = from + head[0].length;
+    const to = html.indexOf('"', content);
+    if (to > content) out.push({ from, to, type: head[1] ?? '', content });
+  }
+  return out;
+}
+
+/**
+ * Those of `inlineImagesOf` that an `<img>` really shows. The text of a mail may hold the same letters, typed or pasted
+ * as code: the HTML alone cannot tell them apart, its document can.
+ */
+export function shownImagesOf(html: string): InlineImage[] {
+  const found = inlineImagesOf(html);
+  if (found.length === 0) return found;
+  const box = document.implementation.createHTMLDocument().createElement('div');
+  box.innerHTML = html;
+  const shown = new Set(Array.from(box.querySelectorAll('img'), (img) => img.getAttribute('src')));
+  return found.filter((i) => shown.has(html.slice(i.from, i.to)));
+}
+
 /** Bytes of the `data:` images written in the editor's HTML: they travel with the message too. */
 export function inlineImageBytes(html: string): number {
-  let n = 0;
-  for (const m of html.matchAll(/src="data:[^;"]+;base64,([^"]+)"/g)) n += decodedSize(m[1] ?? '');
-  return n;
+  return inlineImagesOf(html).reduce((n, i) => n + Math.ceil((i.to - i.content) * 0.75), 0);
 }
 
 /** What is left under the limit, given what the message already carries. */

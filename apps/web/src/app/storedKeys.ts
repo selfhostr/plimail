@@ -8,6 +8,7 @@ export const LAST_USER = 'plimail-offline-user';
 const DEVICE = new Set([
   'plimail.theme',
   'plimail.language',
+  'plimail.clock',
   'plimail.seenVersion',
   'plimail.sidebar.width',
   'plimail.sidebar.compact',

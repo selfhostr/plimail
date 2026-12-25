@@ -3,9 +3,10 @@
 // cleaned first (paste.ts); a pasted picture goes into the text as a `data:` image, which the server turns
 // into an inline part of the message.
 
-import { Extension, type Extensions } from '@tiptap/core';
+import { Extension, type Extensions, getText, getTextSerializersFromSchema } from '@tiptap/core';
 import Image from '@tiptap/extension-image';
 import { Color, FontFamily, FontSize, TextStyle } from '@tiptap/extension-text-style';
+import { DOMSerializer } from '@tiptap/pm/model';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { EditorContent, type Editor as TiptapEditor, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
@@ -15,11 +16,30 @@ import { type AttachmentDrag, parseAttachmentDrag } from '../mail/attachments/dr
 import s from './Compose.module.css';
 import { type ComposeFontValue, composeStyleOf } from './defaults.ts';
 import { ParagraphLayout } from './layout.ts';
+import type { Written } from './liveDraft.ts';
 import { cleanPastedHtml } from './paste.ts';
 import { hasInlineImage } from './pasteInline.ts';
 import { pictureSource } from './savedDraft.ts';
 
-export type EditorChange = { html: string; text: string };
+/**
+ * What `getHTML()` and `getText()` of the editor give for its text as it is now, whenever it is asked: the document
+ * never changes, and an editor destroyed since has no schema left to read it with. The HTML is written in a document
+ * apart: in the page's own, each picture would be loaded again.
+ */
+export function writtenIn(editor: Pick<TiptapEditor, 'schema' | 'state'>): () => Written {
+  const { schema } = editor;
+  const { doc } = editor.state;
+  const html = () => {
+    const apart = document.implementation.createHTMLDocument();
+    const box = apart.createElement('div');
+    DOMSerializer.fromSchema(schema).serializeFragment(doc.content, { document: apart }, box);
+    return box.innerHTML;
+  };
+  return () => ({
+    html: html(),
+    text: getText(doc, { blockSeparator: '\n\n', textSerializers: getTextSerializersFromSchema(schema) }),
+  });
+}
 
 /** Only web and mail links; a bare host gets `https://`. Null when it is not a link to keep. */
 export function normalizeHref(value: string): string | null {
@@ -118,7 +138,8 @@ export function useComposeEditor(opts: {
   images?: Readonly<Record<string, string>> | undefined;
   /** The writing defaults: the editor shows the text as it will be sent. */
   font?: ComposeFontValue;
-  onChange: (change: EditorChange) => void;
+  /** The text changed; `read` gives it when it is needed. */
+  onChange: (read: () => Written) => void;
   onSend: () => void;
   /** Pictures pasted into the text. */
   onPasteImages: (files: File[]) => void;
@@ -181,7 +202,7 @@ export function useComposeEditor(opts: {
         style: cssText(composeStyleOf(opts.font)),
       },
     },
-    onUpdate: ({ editor }) => latest.current.onChange({ html: editor.getHTML(), text: editor.getText() }),
+    onUpdate: ({ editor }) => latest.current.onChange(writtenIn(editor)),
   });
 }
 

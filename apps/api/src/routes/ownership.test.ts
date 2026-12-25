@@ -355,8 +355,9 @@ async function owner(deps: TestDeps, app: Hono, dav: ReturnType<typeof fakeCalda
   });
   const uploadId = await insert('mail_attachment_uploads', {
     user_id: userId,
-    filename: 'a.txt',
-    content_type: 'text/plain',
+    filename: 'a.png',
+    // A picture: `inlineUploads` takes nothing else.
+    content_type: 'image/png',
     size: 1,
     data: Buffer.from('x'),
     expires_at: new Date(Date.now() + 3_600_000),
@@ -1555,6 +1556,8 @@ const EXEMPT: Record<string, string> = {
     'not a member of the conversation, another org, or not a voice note: 404 (chatVoice.test.ts, membership)',
   'chat.getAttachment':
     'not a member, another org, or an unsent file of someone else: 404 (chatV2.test.ts, chat v2: files)',
+  'chat.getAttachmentThumbnail':
+    'not a member, another org, or an unsent file of someone else: 404 (chatThumbnail.test.ts)',
   'chat.addReaction':
     'not a member, another org, or a message of another conversation: 404, nothing stored (chatV2.test.ts)',
   'chat.removeReaction': 'not a member of the conversation: 404 (chatV2.test.ts, chat v2: reactions)',
@@ -1788,6 +1791,7 @@ const NESTED: Record<string, NestedCase> = {
         existingFolder: 'Drafts',
         existingUid: mine.draftUid,
         uploadedAttachments: [id('body.uploadedAttachments[]', 'uploadId')],
+        inlineUploads: [id('body.inlineUploads[]', 'uploadId')],
         forwardedAttachments: [
           { messageId: id('body.forwardedAttachments[].messageId', 'messageId'), part: '2' },
         ],

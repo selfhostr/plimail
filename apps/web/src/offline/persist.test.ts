@@ -9,6 +9,9 @@ import {
   hydrate,
   isKept,
   MAX_LISTS,
+  MAX_THREADS,
+  PRUNE_EVERY_MS,
+  PRUNE_WRITES,
   RECENT,
   recentIds,
   renderKey,
@@ -73,6 +76,57 @@ describe('what is kept', () => {
     ]);
     // The orphan is among the loose ones kept; a render with no stored message at all goes.
     expect(drop.renders).toEqual(['zz:dark']);
+  });
+});
+
+describe('old entries', () => {
+  const thread = (i: number, userId = 'u1'): StoredQuery => ({
+    queryKey: ['mail.getThread', { id: `t${i}` }],
+    data: { messages: [] },
+    updatedAt: i,
+    userId,
+  });
+
+  it('keeps the newest conversations only', () => {
+    const all = Array.from({ length: MAX_THREADS + 2 }, (_, i) => thread(i + 1));
+    expect(toPrune(all, []).queries).toEqual([
+      storeKey(all[1]?.queryKey ?? []),
+      storeKey(all[0]?.queryKey ?? []),
+    ]);
+  });
+
+  it('goes over them once in a while, without reading again the mails it knows', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date', 'requestIdleCallback'] });
+    const kv = memoryStore();
+    // From earlier visits, and a conversation of someone else, which is not this user's to drop.
+    for (let i = 1; i <= MAX_THREADS + 5; i++)
+      await kv.put('queries', storeKey(thread(i).queryKey), thread(i));
+    const theirs = { ...thread(0, 'u2'), queryKey: ['mail.getThread', { id: 'x' }] };
+    await kv.put('queries', storeKey(theirs.queryKey), theirs);
+    const get = vi.spyOn(kv, 'get');
+    const all = vi.spyOn(kv, 'getAll');
+    const qc = new QueryClient();
+    const stop = startPersistence(qc, kv, 'u1');
+    const write = async (from: number) => {
+      for (let i = from; i < from + PRUNE_WRITES; i++)
+        qc.setQueryData(['mail.getThread', { id: `n${i}` }], {});
+      await vi.advanceTimersByTimeAsync(40_000);
+    };
+    const threads = async () => (await kv.keys('queries')).filter((k) => k !== storeKey(theirs.queryKey));
+    await write(0);
+    expect(await threads()).toHaveLength(MAX_THREADS);
+    expect(await kv.keys('queries')).toContain(storeKey(theirs.queryKey));
+    get.mockClear();
+    await write(100);
+    expect(await threads()).toHaveLength(MAX_THREADS + PRUNE_WRITES);
+    vi.setSystemTime(Date.now() + PRUNE_EVERY_MS);
+    await write(200);
+    expect(await threads()).toHaveLength(MAX_THREADS);
+    // The mails it keeps are not read, only those about to go, to see that no other tab used them since.
+    expect(get).toHaveBeenCalledTimes(2 * PRUNE_WRITES);
+    expect(all).not.toHaveBeenCalled();
+    stop();
+    vi.useRealTimers();
   });
 });
 

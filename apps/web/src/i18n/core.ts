@@ -159,15 +159,20 @@ export function subscribeLanguage(listener: () => void): () => void {
 /** Loads a language's catalogue; resolves once `setLanguage` can switch to it without waiting. */
 export async function loadLanguage(code: Language): Promise<void> {
   if (code === 'fr') return;
-  if (!english) english = (await import('./en.ts')).default;
-  if (code === 'de') {
-    if (!trees.has(code)) trees.set(code, (await import('./de.ts')).default);
-  } else if (code === 'it') {
-    if (!trees.has(code)) trees.set(code, (await import('./it.ts')).default);
-  } else if (code !== 'en' && !flats.has(code)) {
-    const mod = (await import(`./catalogues/${code}.json`)) as { default: Flat };
-    flats.set(code, mod.default);
-  }
+  // English stands in for what a language lacks: both come at once, since the first screen waits for them.
+  const base = english ?? import('./en.ts').then((m) => m.default);
+  const own = trees.has(code) || flats.has(code) ? undefined : importOwn(code);
+  const [en, mine] = await Promise.all([base, own]);
+  english = en;
+  if (mine && (code === 'de' || code === 'it')) trees.set(code, mine as EnglishTrees);
+  else if (mine) flats.set(code, mine as Flat);
+}
+
+async function importOwn(code: Language): Promise<object | undefined> {
+  if (code === 'de') return (await import('./de.ts')).default;
+  if (code === 'it') return (await import('./it.ts')).default;
+  if (code !== 'en') return ((await import(`./catalogues/${code}.json`)) as { default: Flat }).default;
+  return undefined;
 }
 
 /** Switches the language (loading it first), updates `<html lang>` and tells the subscribers. */
@@ -199,7 +204,7 @@ export function rememberLanguage(code: Language): void {
 }
 
 /**
- * The language of the first screen, before any preference is known: the one chosen earlier in this browser,
+ * The language and the clock of the first screen, before any preference is known: the one chosen earlier in this browser,
  * else the browser's own, else French. Called once at startup, never on import, so a test run stays in French.
  */
 export async function initLanguage(): Promise<Language> {
@@ -210,6 +215,7 @@ export async function initLanguage(): Promise<Language> {
         ? navigator.languages
         : [navigator.language];
   const code = storedLanguage() ?? detectLanguage(preferred);
+  timeFormat = storedClock();
   await setLanguage(code);
   return code;
 }
@@ -231,6 +237,17 @@ export function formatNumber(n: number, options?: Intl.NumberFormatOptions): str
 
 export type TimeFormat = 'auto' | '24' | '12';
 let timeFormat: TimeFormat = 'auto';
+/** The clock last in force here: a page that starts with another one draws the whole app twice (`LanguageRoot`). */
+const CLOCK_KEY = 'plimail.clock';
+
+function storedClock(): TimeFormat {
+  try {
+    const v = localStorage.getItem(CLOCK_KEY);
+    return v === '24' || v === '12' ? v : 'auto';
+  } catch {
+    return 'auto';
+  }
+}
 const timeListeners = new Set<() => void>();
 
 export function currentTimeFormat(): TimeFormat {
@@ -240,6 +257,12 @@ export function currentTimeFormat(): TimeFormat {
 export function setTimeFormat(next: TimeFormat): void {
   if (next === timeFormat) return;
   timeFormat = next;
+  try {
+    if (next === 'auto') localStorage.removeItem(CLOCK_KEY);
+    else localStorage.setItem(CLOCK_KEY, next);
+  } catch {
+    // Private mode: it comes with the preferences, as the first time.
+  }
   for (const l of timeListeners) l();
 }
 
@@ -253,9 +276,16 @@ export function timeOptions(): { hourCycle?: 'h23' | 'h12' } {
   return timeFormat === 'auto' ? {} : { hourCycle: timeFormat === '24' ? 'h23' : 'h12' };
 }
 
+/** The formatters, made once: a new one costs up to half a millisecond, and a conversation prints hundreds of times. */
+const formatters = new Map<string, Intl.DateTimeFormat>();
+
 /** A date or time in the language in force, with the 12 h / 24 h clock the user chose. */
 export function formatDate(date: Date | number | string, options: Intl.DateTimeFormatOptions): string {
-  return new Intl.DateTimeFormat(locale(), { ...options, ...timeOptions() }).format(
-    typeof date === 'string' ? new Date(date) : date,
-  );
+  const key = `${locale()} ${timeFormat} ${JSON.stringify(options)}`;
+  let formatter = formatters.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale(), { ...options, ...timeOptions() });
+    formatters.set(key, formatter);
+  }
+  return formatter.format(typeof date === 'string' ? new Date(date) : date);
 }

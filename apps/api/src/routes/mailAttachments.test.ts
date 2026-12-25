@@ -281,6 +281,56 @@ describe('uploadedAttachments', () => {
     expect(await json(refused)).toEqual({ error: 'attachments: 5 files max' });
   });
 
+  it('saves a draft whose pictures were uploaded as if they were in its text', async () => {
+    const png = Buffer.from('89504e470d0a1a0a00', 'hex');
+    const up = await json(await upload('image', png, 'image/png'));
+    expect(up.inline).toBe(true);
+    const save = (body: string, extra: object = {}) =>
+      post('/api/mail/draft', { accountId, subject: 'D', bodyIsHtml: true, body, ...extra });
+    const saved = () =>
+      Buffer.from(deps.engine.messages(accountId, 'Drafts').at(-1)?.raw ?? '')
+        .toString('latin1')
+        // What differs between two builds of the same message.
+        .replace(/[0-9a-f]{16}@|<[^>]+@[^>]+>|--_[\w-]+|boundary="[^"]+"|Date:.*/g, '');
+    expect((await save(`<p>a<img src="data:image/png;base64,${png.toString('base64')}"></p>`)).status).toBe(
+      200,
+    );
+    const whole = saved();
+    expect(whole).toContain(png.toString('base64'));
+    const res = await save(`<p>a<img src="upload:${up.id}"></p>`, { inlineUploads: [up.id] });
+    expect(res.status).toBe(200);
+    expect(saved()).toBe(whole);
+  });
+
+  it('refuses a picture that is not one, not the user’s or gone, and more than 25 MB of them', async () => {
+    const bobId = await addUser(t.db, 'bob');
+    deps.users.add(bobId);
+    const theirs = await json(
+      await upload('image', 'x', 'image/png', await loginCookie(deps, { userId: bobId })),
+    );
+    const pdf = await json(await upload('a.pdf', 'x'));
+    expect(pdf.inline).toBeUndefined();
+    const before = deps.engine.messages(accountId, 'Drafts').length;
+    for (const id of [theirs.id, pdf.id, randomUUID(), 'nope']) {
+      const res = await post('/api/mail/draft', {
+        accountId,
+        bodyIsHtml: true,
+        body: `<img src="upload:${id}">`,
+        inlineUploads: [id],
+      });
+      expect({ id, status: res.status }).toEqual({ id, status: 404 });
+    }
+    const big = await json(await upload('image', Buffer.alloc(5 * MB, 1), 'image/png'));
+    const many = await post('/api/mail/draft', {
+      accountId,
+      bodyIsHtml: true,
+      body: `<img src="upload:${big.id}">`.repeat(6),
+      inlineUploads: [big.id],
+    });
+    expect(many.status).toBe(400);
+    expect(deps.engine.messages(accountId, 'Drafts')).toHaveLength(before);
+  });
+
   it('is carried by a scheduled send', async () => {
     // Scheduled sends live in Postgres: the account and the send store are the real ones for this one.
     const d = createTestDeps({}, t.db);

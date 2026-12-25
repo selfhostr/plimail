@@ -62,6 +62,7 @@ struct MainView: View {
             .ignoresSafeArea(.keyboard, edges: .bottom)
             .animation(.easeInOut(duration: 0.22), value: showsBar)
         }
+        .tracesBarState(showsBar)
         .showsBarTrace()
         .environment(chrome)
         .tint(Color.ink)

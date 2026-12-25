@@ -70,6 +70,15 @@ extension View {
         #endif
     }
 
+    /// On the shell: when the bar is asked to go or to come back. One that comes back before it was gone leaves no other trace.
+    @ViewBuilder func tracesBarState(_ shown: Bool) -> some View {
+        #if DEBUG
+        onChange(of: shown) { _, now in UITestBarTrace.shared.add(now ? "shown" : "hidden") }
+        #else
+        self
+        #endif
+    }
+
     /// On the shell: the record, read by a test as this element's label.
     @ViewBuilder func showsBarTrace() -> some View {
         #if DEBUG

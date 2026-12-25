@@ -327,8 +327,7 @@ final class ShellBarUITests: XCTestCase {
         for _ in 0..<6 { app.swipeUp() }
         sleep(1)
         screenshot("fin-de-liste")
-        let after = trace(app).drop { $0 != "gone" }.dropFirst()
-        XCTAssertTrue(after.isEmpty, "the bar came back on its own: \(trace(app))", line: line)
+        XCTAssertFalse(trace(app).contains("shown"), "the bar came back on its own: \(trace(app))", line: line)
     }
 
     /// A few mails more than the screen holds: the room the folding gives back is most of what there is to scroll.

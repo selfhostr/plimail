@@ -160,6 +160,13 @@ final class PreferencesUITests: XCTestCase {
         // The whole row, not its title: the cell that holds it.
         let row = app.cells.containing(.staticText, identifier: "Budget du projet Lac").firstMatch
         XCTAssertTrue(row.exists, "the row is a cell")
+        // On a small phone the row can stop under « Nouveau message », which then covers its Archiver: a little further, as a user would.
+        let compose = app.buttons["composeButton"]
+        for _ in 0..<4 where compose.exists && row.frame.maxY > compose.frame.minY {
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.6))
+            from.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.45)))
+            sleep(1)
+        }
         // A swipe can be lost while the list settles: the gesture is tried again (the button is what is asserted, not the try).
         let archive = app.buttons["Archiver"]
         // The last rows of the list sit under the floating Nouveau message button, which takes a swipe that starts on it:

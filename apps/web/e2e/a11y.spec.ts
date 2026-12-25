@@ -277,7 +277,12 @@ test.describe('lecteur d’écran', () => {
   test('le résultat d’une action est lu : synchronisation lancée', async ({ page }) => {
     await page.goto('/settings/advanced');
     await settle(page);
-    const started = await announced(page, () => page.getByRole('button', { name: 'Synchroniser' }).click());
+    const started = await announced(page, () =>
+      page
+        .getByRole('region', { name: 'En cas de problème' })
+        .getByRole('button', { name: 'Vérifier', exact: true })
+        .click(),
+    );
     expect(started).toContain('Lancée');
   });
 });

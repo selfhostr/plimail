@@ -18,6 +18,8 @@ export class SendError extends Error {
 export class DeliveryError extends Error {
   readonly publicMessage: string;
   readonly publicCode: string | undefined;
+  /** The mail server's own verdict (a 550...) or a known reason, not only that the send failed. */
+  readonly saysWhy: boolean;
   constructor(cause: unknown) {
     super(errorText(cause), { cause });
     this.name = 'DeliveryError';
@@ -27,6 +29,8 @@ export class DeliveryError extends Error {
       : isSmtpAuthDisabled(cause)
         ? SMTP_AUTH_DISABLED
         : undefined;
+    const code = Number(asSmtp(cause).responseCode) || 0;
+    this.saysWhy = (code >= 400 && code < 600) || this.publicMessage !== SEND_FAILED;
   }
 }
 
@@ -89,13 +93,15 @@ const WORDING: Array<[RegExp, string]> = [
 export const SMTP_AUTH_DISABLED_TEXT =
   'Microsoft has turned off sending from mail apps (SMTP) for this account. You can still send from Outlook on the web. For a work or school account, your admin can turn it back on.';
 
+const SEND_FAILED = 'Failed to send message. Please try again.';
+
 /** The user-facing sentence for an SMTP failure. The server's own text never reaches the browser. */
 export function userSmtpMessage(err: unknown): string {
   if (isSmtpDisabledError(err)) return SMTP_DISABLED_TEXT;
   if (isSmtpAuthDisabled(err)) return SMTP_AUTH_DISABLED_TEXT;
   const msg = errorText(asSmtp(err).cause ?? err);
   for (const [re, text] of WORDING) if (re.test(msg)) return text;
-  return 'Failed to send message. Please try again.';
+  return SEND_FAILED;
 }
 
 /**

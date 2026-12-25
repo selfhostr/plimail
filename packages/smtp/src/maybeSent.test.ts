@@ -122,6 +122,8 @@ describe('an immediate send against an SMTP server', () => {
     expect(await outbox.send('u', body, 'k', prepare)).toEqual({
       status: 500,
       body: { error: 'Failed to send message. Please try again.' },
+      // the server's verdict, whatever the words
+      saysWhy: true,
     });
     expect(keys.get('u', 'k')).toBeNull();
   });

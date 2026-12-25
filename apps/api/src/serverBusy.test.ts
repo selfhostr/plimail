@@ -142,6 +142,19 @@ describe('503 server_busy', () => {
       503,
       { error: 'The server is busy, try again in a moment', code: 'server_busy' },
     ]);
+    // refused by the mail server: its verdict, not "busy, try again"
+    for (const [message, words] of [
+      ['Message failed: 550 5.1.1 no such user', 'Message was rejected by the mail server.'],
+      ['Message failed: 554 not here', 'Failed to send message. Please try again.'],
+    ] as const) {
+      cut = {
+        message,
+        responseCode: Number(message.slice(16, 19)),
+        smtpStage: { mailFromSent: true, bodyStarted: false },
+      };
+      const refused = await send();
+      expect([refused.status, await refused.json()]).toEqual([500, { error: words }]);
+    }
     release();
     await Promise.all(holding);
   });

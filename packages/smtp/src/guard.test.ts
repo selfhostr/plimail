@@ -125,7 +125,11 @@ describe('sending paths', () => {
       undefined,
       async () => delivery(t.send),
     );
-    expect(answer).toEqual({ status: 503, body: { error: SMTP_DISABLED_TEXT, code: SMTP_DISABLED_CODE } });
+    expect(answer).toEqual({
+      status: 503,
+      body: { error: SMTP_DISABLED_TEXT, code: SMTP_DISABLED_CODE },
+      saysWhy: true,
+    });
     expect(t.calls).toEqual([]);
   });
 

@@ -202,8 +202,7 @@ private func query(_ transport: FixtureTransport) -> [URLQueryItem] {
         #expect(missed.question == "2 fichiers n'ont pas pu être joints. Envoyer le message sans eux ?")
         missed.attached("devis.pdf")
         #expect(missed.question == "Un fichier n'a pas pu être joint. Envoyer le message sans lui ?")
-        missed.attached(nil)
-        #expect(missed.isEmpty)
+        #expect(!missed.isEmpty, "another photo is not the missed one")
     }
 }
 

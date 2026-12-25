@@ -368,9 +368,9 @@ public struct MissedFiles: Sendable, Hashable {
         if !names.contains(name) { names.append(name) }
     }
 
-    /// The same file was attached after all.
+    /// The same file was attached after all. A photo has no name to tell that it is the same: a missed one stays missed.
     public mutating func attached(_ name: String?) {
-        if let name { names.removeAll { $0 == name } } else { unnamed = max(0, unnamed - 1) }
+        if let name { names.removeAll { $0 == name } }
     }
 
     /// What is asked before sending.

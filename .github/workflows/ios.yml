@@ -96,10 +96,13 @@ jobs:
           # The mockups (docs/design/mobile) draw the dark theme: the screenshots use it.
           xcrun simctl boot "$udid"
           xcrun simctl ui "$udid" appearance dark
+      - name: The translations are complete
+        working-directory: apps/ios
+        run: node scripts/i18n-check.mjs
       - name: PlimailKit tests on the simulator
         working-directory: apps/ios/PlimailKit
         run: |
-          xcodebuild test -scheme PlimailKit-Package -destination "$SIMULATOR" \
+          xcodebuild test -scheme PlimailKit-Package -destination "$SIMULATOR" -testLanguage fr -testRegion FR \
             -skipPackagePluginValidation -skipMacroValidation -resultBundlePath ../build/kit.xcresult -quiet
       - name: Build the app and its UI tests
         run: |
@@ -116,7 +119,7 @@ jobs:
           exit 1
       - name: UI tests
         run: |
-          xcodebuild test-without-building -project Plimail.xcodeproj -scheme Plimail -destination "$SIMULATOR" \
+          xcodebuild test-without-building -project Plimail.xcodeproj -scheme Plimail -destination "$SIMULATOR" -testLanguage fr -testRegion FR \
             -derivedDataPath build/dd -resultBundlePath build/ui.xcresult -quiet || {
             xcrun xcresulttool get test-results tests --path build/ui.xcresult --compact | head -c 20000
             exit 1

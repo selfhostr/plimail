@@ -195,3 +195,18 @@ Le média passe par un serveur LiveKit (`specs/api/chat-rooms.md`) ; l'app le pa
   `localParticipant.setScreenShare(enabled: true)` derrière un bouton « Partager l'écran » (le SDK cherche par défaut le
   groupe `group.<id>` et l'extension `<id>.broadcast`, sinon les clés `RTCAppGroupIdentifier` et
   `RTCScreenSharingExtension` de l'`Info.plist`) ; (5) le groupe dans les entitlements et le profil de chaque cible.
+
+## Traductions
+
+Le français est la langue des textes dans le code ; l'anglais, l'allemand et l'italien sont dans des String Catalogs
+(`.xcstrings`, la clé est le texte français) : `Plimail/Localizable.xcstrings` (l'app) et `Plimail/InfoPlist.xcstrings` (les
+phrases de permission), un `Localizable.xcstrings` par extension (`Widgets/`, `ShareExtension/`) et un dossier `Resources/`
+par bibliothèque de PlimailKit (lu avec `bundle: .module`). Un texte qui n'est pas un `Text("…")` de SwiftUI s'écrit
+`String(localized: "…")` (`, bundle: .module` dans PlimailKit) ; les mots du web (`apps/web/src/strings.*.ts`) font foi.
+Le pluriel passe par une variation du catalogue, jamais par « (s) ».
+
+`node scripts/i18n-check.mjs` (sans dépendance, la CI le joue) liste les textes visibles du code, signale ceux qu'aucun
+catalogue ne traduit, les clés orphelines, les catalogues faux (langue manquante, marques `%@`/`%lld` différentes, tiret
+cadratin) et les phrases françaises restées en `String` simple ; `scripts/i18n-ignore.json` dit lesquelles ne sont pas
+pour les gens (données d'exemple, journaux). Un texte avec une interpolation a pour clé `%lld` (entier) ou `%@` : la
+première compilation dans Xcode doit ajouter ou signaler zéro clé.

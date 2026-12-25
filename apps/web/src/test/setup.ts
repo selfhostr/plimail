@@ -73,7 +73,10 @@ afterEach(() => {
   setOfflineStore(null);
   localStorage.clear();
 });
-afterAll(() => {
+afterAll(async () => {
+  // The editor of the last test is destroyed by a timer of 1 ms (@tiptap/react) that needs `window`: it runs now, not
+  // after the page of the file is gone (« window is not defined »).
+  await new Promise((done) => setTimeout(done, 20));
   server.close();
   globalThis.fetch = realFetch;
 });

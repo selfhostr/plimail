@@ -3,6 +3,7 @@ import Foundation
 /// A send the server refused, or whose answer never came.
 public struct SendFailure: Error, Sendable, Equatable {
     static let checkSent = "check_sent"
+    static let sendChanged = "send_changed"
 
     public var code: String?
     /// The message did not leave, for sure: the server said why. Without it (a lost answer, a gateway) it may have.
@@ -21,6 +22,9 @@ public struct SendFailure: Error, Sendable, Equatable {
     }
 
     public var mayHaveLeft: Bool { code == Self.checkSent }
+
+    /// The server knows the key with another content: the first message may have left, this one did not. Asked about, not a failure.
+    public var isAnotherMessage: Bool { code == Self.sendChanged }
 
     /// What the composer says.
     public var text: String {
@@ -92,14 +96,15 @@ public struct SendKey: Sendable {
     /// `message` is not the one sent before, whose answer never came: that one may have left too, so the user is asked first.
     /// (Told to look in the sent mail, `check_sent`, they have been.)
     public func previousMayHaveLeft(before message: OutgoingMessage, at date: Date? = nil) -> Bool {
+        if last?.isAnotherMessage == true { return true }
         guard let sent, sent != Content(message, date) else { return false }
         return !(last?.isCertain ?? false) && !(last?.mayHaveLeft ?? false)
     }
 
-    /// The key to send `message` with, `date` for « Envoyer plus tard ». After `check_sent` the server refuses the old key for good.
+    /// The key to send `message` with, `date` for « Envoyer plus tard ». After `check_sent` or `send_changed` the server refuses the old key for good.
     public mutating func key(for message: OutgoingMessage, at date: Date? = nil) -> String {
         let content = Content(message, date)
-        if let sent, sent != content || last?.mayHaveLeft == true { value = UUID().uuidString }
+        if let sent, sent != content || last?.mayHaveLeft == true || last?.isAnotherMessage == true { value = UUID().uuidString }
         last = nil
         sent = content
         return value

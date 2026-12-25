@@ -147,6 +147,9 @@ enum MockServerControl {
     /// The next message is taken, but the answer is lost on the way.
     static func loseTheNextAnswer() -> Bool { call("send?lost=1") }
 
+    /// The next message is refused: its key is known with another content.
+    static func refuseTheNextAsChanged() -> Bool { call("send?changed=1") }
+
     /// The bodies of the messages sent (`sent`) and of the drafts saved (`drafts`), oldest first.
     static func composed(_ kind: String) -> [[String: Any]] { get("compose")?[kind] as? [[String: Any]] ?? [] }
 

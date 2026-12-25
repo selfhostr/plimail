@@ -105,4 +105,17 @@ final class HeldSendUITests: XCTestCase {
         let keys = MockServerControl.composed("sent").compactMap { $0["key"] as? String }
         XCTAssertEqual(Set(keys).count, 2, "\(keys)")
     }
+
+    /// The server itself says that the key is known with another content: the same question, not a failure.
+    @MainActor
+    func testTheServerSayingAnotherMessageIsAskedAbout() throws {
+        XCTAssertTrue(MockServerControl.refuseTheNextAsChanged())
+        let app = sendAReply(answered: false)
+        let again = app.buttons["sendAgain"]
+        XCTAssertTrue(again.waitForExistence(timeout: 20))
+        XCTAssertFalse(app.staticTexts["errorMessage"].exists, "not told as a failure")
+        again.tap()
+        XCTAssertTrue(app.staticTexts["toastText"].waitForLabel("Message envoyé"))
+        XCTAssertEqual(Set(MockServerControl.composed("sent").compactMap { $0["key"] as? String }).count, 2)
+    }
 }

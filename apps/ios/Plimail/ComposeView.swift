@@ -888,7 +888,12 @@ struct ComposeView: View {
             }
         } catch let refusal as SendFailure {
             sendKey.failed(refusal)
-            failure = refusal.text
+            if refusal.isAnotherMessage {
+                againAt = nil
+                confirmingAgain = true
+            } else {
+                failure = refusal.text
+            }
         } catch {
             failure = model.failure(error)
         }

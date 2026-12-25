@@ -44,6 +44,17 @@ import Testing
         #expect(!key.previousMayHaveLeft(before: message("c")), "refused for certain")
     }
 
+    /// The server found that the content is not the one it has under this key.
+    @Test func theServerCanSayThatItIsAnotherMessage() {
+        var key = SendKey()
+        let first = key.key(for: message("a"))
+        let changed = SendFailure(status: 409, json: ["error": "x", "code": "send_changed"])
+        #expect(changed.isAnotherMessage && !changed.isCertain && !changed.mayHaveLeft)
+        key.failed(changed)
+        #expect(key.previousMayHaveLeft(before: message("a")), "asked, even with nothing changed since")
+        #expect(key.key(for: message("a")) != first)
+    }
+
     @Test func aMessageToSendLaterFollowsTheSameRule() {
         var key = SendKey()
         let date = Date(timeIntervalSince1970: 1_800_000_000)

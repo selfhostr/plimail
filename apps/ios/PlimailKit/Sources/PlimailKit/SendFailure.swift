@@ -5,6 +5,9 @@ public struct SendFailure: Error, Sendable, Equatable {
     static let checkSent = "check_sent"
     static let sendChanged = "send_changed"
     static let notSent = "not_sent"
+    /// The phone's own.
+    static let offline = "offline"
+    static let unreachable = "unreachable"
 
     public var code: String?
     /// This request sent nothing, for sure: the server said why. Without it (a lost answer, a gateway) it may have. It says
@@ -21,6 +24,20 @@ public struct SendFailure: Error, Sendable, Equatable {
         code = json?["code"] as? String
         let said = (json?["error"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         isCertain = Self.saysNothingLeft(status: status, code: code, said: said)
+    }
+
+    /// No answer. The server was never reached when its name or its door was not found. « Offline » says so only of a phone that
+    /// was offline before it tried (`offlineBefore`): a network lost on the way says the same.
+    public init(noAnswer error: any Error, offlineBefore: Bool) {
+        let network = PlimailClient.networkError(error)?.code
+        switch network {
+        case .cannotFindHost, .dnsLookupFailed, .cannotConnectToHost:
+            self.init(code: Self.unreachable, isCertain: true)
+        case .notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff:
+            self.init(code: offlineBefore ? Self.offline : nil, isCertain: offlineBefore)
+        default:
+            self.init(code: nil, isCertain: false)
+        }
     }
 
     private static func saysNothingLeft(status: Int, code: String?, said: String) -> Bool {
@@ -74,6 +91,14 @@ public struct SendFailure: Error, Sendable, Equatable {
     /// The known reasons in words; the server's own sentence is English and is never shown.
     static func reason(_ code: String?) -> Translated? {
         switch code {
+        case offline:
+            Translated(
+                fr: "Vous êtes hors ligne. Réessayez une fois connecté.", en: "You are offline. Try again once connected.",
+                de: "Sie sind offline. Versuchen Sie es mit Verbindung erneut.", it: "Sei offline. Riprova una volta connesso.")
+        case unreachable:
+            Translated(
+                fr: "Le serveur ne répond pas. Vérifiez la connexion.", en: "The server does not answer. Check the connection.",
+                de: "Der Server antwortet nicht. Prüfen Sie die Verbindung.", it: "Il server non risponde. Controlla la connessione.")
         case "smtp_disabled":
             Translated(
                 fr: "L'envoi est désactivé sur ce serveur.", en: "Sending is turned off on this server.",
@@ -111,15 +136,58 @@ public struct SendFailure: Error, Sendable, Equatable {
 public struct SendKey: Sendable {
     public private(set) var value = UUID().uuidString
 
+    /// What the user can change of what the reader receives, as the server compares it (packages/smtp/src/content.ts): a retry
+    /// of the same message never reads as another one. Left out: the order, the letter case and the names of the addresses,
+    /// spaces and line ends, the sender's name, the words and the pictures of the quote, `references`, the type of a file and
+    /// what it was attached as, the saved draft, the time of « Annuler ». A date counts to the minute.
     private struct Content: Sendable, Equatable {
-        var message: OutgoingMessage
-        var date: Date?
+        private struct File: Sendable, Hashable {
+            var name: String
+            var data: Data
+        }
+
+        private var from: [String?]
+        private var addresses: [[String]]
+        private var subject: String
+        private var text: String
+        private var isQuoting: Bool
+        private var inReplyTo: String?
+        private var bodyHasSignature: Bool
+        private var priority: OutgoingMessage.Priority
+        private var readReceipt: Bool
+        private var files: Set<File>
+        private var forwarded: Set<String>
+        private var minute: Int?
+        var isLater: Bool { minute != nil }
 
         init(_ message: OutgoingMessage, _ date: Date?) {
-            self.message = message
-            self.message.draft = nil
-            self.message.undoSeconds = nil
-            self.date = date
+            from = [message.from.accountId, message.from.aliasId]
+            addresses = [message.to, message.cc, message.bcc].map(Self.even(addresses:))
+            subject = Self.even(message.subject)
+            text = Self.even(message.body)
+            isQuoting = [message.quotedBody, message.quotedBodyHtml].contains { !Self.even($0 ?? "").isEmpty }
+            inReplyTo = message.inReplyTo
+            bodyHasSignature = message.bodyHasSignature
+            priority = message.priority
+            readReceipt = message.readReceipt
+            files = Set(message.files.map { File(name: Self.even($0.filename), data: $0.data) })
+            forwarded = Set(message.forwarded.filter { $0.contentId == nil }.map { $0.id.lowercased() })
+            minute = date.map { Int(($0.timeIntervalSince1970 / 60).rounded(.down)) }
+        }
+
+        /// Runs of spaces and line ends as one space.
+        private static func even(_ text: String) -> String {
+            String(text.unicodeScalars.filter { !["\u{AD}", "\u{200B}", "\u{FEFF}"].contains($0) })
+                .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        }
+
+        /// `Name <a@b>` or `a@b`: the address alone.
+        private static func even(addresses: [String]) -> [String] {
+            Set(addresses.map { entry in
+                var address = entry[...]
+                if entry.last == ">", let open = entry.lastIndex(of: "<") { address = entry[entry.index(after: open)...].dropLast() }
+                return address.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            }).sorted()
         }
     }
 
@@ -134,6 +202,7 @@ public struct SendKey: Sendable {
         var isSpent: Bool { known == .checkSent || known == .changed }
     }
     private var attempt: Attempt?
+    private var attemptDate: Date?
     /// What was known of the same message before the request on its way.
     private var before: Attempt.Known?
 
@@ -145,7 +214,7 @@ public struct SendKey: Sendable {
         guard let attempt, attempt.known != .nothingLeft else { return nil }
         let same = attempt.content == Content(message, date)
         if same, !attempt.isSpent { return nil }
-        let wasLater = attempt.content.date != nil
+        let wasLater = attempt.content.isLater
         if date != nil { return wasLater && attempt.known == .changed ? .alreadyScheduled : .scheduleToo(wasLater: wasLater) }
         return same && attempt.known == .checkSent ? .sendAgain : .sendToo(wasLater: wasLater)
     }
@@ -162,8 +231,21 @@ public struct SendKey: Sendable {
             if attempt.content == content, !attempt.isSpent { before = attempt.known } else { value = UUID().uuidString }
         }
         attempt = Attempt(content: content)
+        attemptDate = date
         return value
     }
+
+    /// « Dans 1 heure » chosen again after a lost answer is a minute later: the same choice for the same message keeps the time
+    /// of the first, so that it is a retry and not another message. Any other date is the user's.
+    public func sameChoice(_ date: Date, for message: OutgoingMessage, now: Date = .now) -> Date {
+        guard let attempt, attempt.known == .unsure, let first = attemptDate, date != first,
+            abs(date.timeIntervalSince(SendLater.inOneHour(from: now))) <= 60, (0...Self.sameChoiceFor).contains(date.timeIntervalSince(first)),
+            attempt.content == Content(message, first)
+        else { return date }
+        return first
+    }
+
+    private static let sameChoiceFor: TimeInterval = 15 * 60
 
     public mutating func failed(_ failure: SendFailure) {
         if failure.isAnotherMessage {

@@ -318,8 +318,9 @@ extension PlimailClient {
         message.forwarded.map { .init(messageId: $0.messageId, part: $0.part, contentId: $0.contentId) }
     }
 
-    /// `key`: `SendKey`'s, the same on a retry. A refusal, or no answer, is a `SendFailure`.
-    public func send(_ message: OutgoingMessage, key: String) async throws -> SendOutcome {
+    /// `key`: `SendKey`'s, the same on a retry. A refusal, or no answer, is a `SendFailure`. `offline`: the phone had no network
+    /// when the user asked.
+    public func send(_ message: OutgoingMessage, key: String, offline: Bool = false) async throws -> SendOutcome {
         let files = message.files.map {
             Components.Schemas.UploadedAttachment(
                 filename: $0.filename, content: $0.data.base64EncodedString(), contentType: $0.contentType,
@@ -358,7 +359,7 @@ extension PlimailClient {
         } catch let error as CancellationError {
             throw error
         } catch {
-            throw SendFailure(code: nil, isCertain: false)
+            throw SendFailure(noAnswer: error, offlineBefore: offline)
         }
         let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         guard status == 200 || status == 202 else { throw SendFailure(status: status, json: json) }
@@ -370,8 +371,8 @@ extension PlimailClient {
 
     /// Hands `message` to the server to leave at `date` (`mailSend.createScheduled`). `clientKey` is `SendKey`'s: a retry
     /// after a lost answer gets the first answer instead of a second scheduled copy. The server deletes the saved draft
-    /// once the message is stored. A refusal, or no answer, is a `SendFailure`.
-    public func schedule(_ message: OutgoingMessage, at date: Date, timeZone: String, clientKey: String) async throws {
+    /// once the message is stored. A refusal, or no answer, is a `SendFailure`. `offline`: as for `send`.
+    public func schedule(_ message: OutgoingMessage, at date: Date, timeZone: String, clientKey: String, offline: Bool = false) async throws {
         let files = message.files.map {
             Components.Schemas.UploadedAttachment(
                 filename: $0.filename, content: $0.data.base64EncodedString(), contentType: $0.contentType,
@@ -411,7 +412,7 @@ extension PlimailClient {
         } catch let error as CancellationError {
             throw error
         } catch {
-            throw SendFailure(code: nil, isCertain: false)
+            throw SendFailure(noAnswer: error, offlineBefore: offline)
         }
         guard status == 200 || status == 201 else {
             throw SendFailure(status: status, json: try? JSONSerialization.jsonObject(with: data) as? [String: Any])

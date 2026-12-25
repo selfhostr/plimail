@@ -876,10 +876,11 @@ struct ComposeView: View {
         // The composer can be closed while the files are still on their way.
         let opened = store.compose?.id
         let reopen = MailStore.ComposeRequest(draft: currentDraft, files: files, reopened: true)
+        let offline = store.isOffline
         let value = sendKey.key(for: message)
         let sent = sendKey
         do {
-            let outcome = try await store.client.send(message, key: value)
+            let outcome = try await store.client.send(message, key: value, offline: offline)
             dismiss()
             store.mailChanged()
             switch outcome {
@@ -934,10 +935,14 @@ struct ComposeView: View {
         while saving, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(100)) }
         message.draft = saved
         message.bodyHasSignature = suppressesSignature
+        // « Dans 1 heure », once more after a lost answer, is the same time.
+        let date = sendKey.sameChoice(date, for: message)
         if !again, asksFirst(message, at: date) { return }
+        let offline = store.isOffline
         do {
             try await store.client.schedule(
-                message, at: date, timeZone: TimeZone.current.identifier, clientKey: sendKey.key(for: message, at: date))
+                message, at: date, timeZone: TimeZone.current.identifier, clientKey: sendKey.key(for: message, at: date),
+                offline: offline)
             dismiss()
             store.mailChanged()
             store.show(String(localized: "Envoi programmé \(SendLaterLabel.text(for: date, format: store.preferences.timeFormat))"))

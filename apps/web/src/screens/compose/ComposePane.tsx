@@ -112,6 +112,7 @@ import {
   looseFingerprint,
   recall,
   remember,
+  sameMessage,
   sendFingerprint,
   verdictOf,
 } from './sendKey.ts';
@@ -903,7 +904,7 @@ export function ComposeForm(props: {
     const owner = user ?? '';
     const prior = recall(owner, localId);
     // A draft the server kept comes back with its HTML cleaned there: it is compared by its words.
-    const same = prior ? (prior.loose && prior.lf !== undefined ? prior.lf === lf : prior.fp === fp) : false;
+    const same = prior ? sameMessage(prior, { fp, lf }, pgpc.sign) : false;
     if (prior && asked) forget(owner, localId);
     else if (prior && same) {
       // The server said it may have gone: the person is told so, and decides at the next « Envoyer ».

@@ -10,6 +10,7 @@ import {
   looseFingerprint,
   recall,
   remember,
+  sameMessage,
   sendFingerprint,
   verdictOf,
 } from './sendKey.ts';
@@ -272,5 +273,21 @@ describe('the words of a message', () => {
     const onto = { ...back, to: sent.to, subject: sent.subject, from: sent.from };
     expect(looseFingerprint(onto)).toBe(looseFingerprint(sent, '', '<p>Noé</p>'));
     expect(looseFingerprint(onto)).not.toBe(looseFingerprint(sent, '', '<p>Autre</p>'));
+  });
+});
+
+describe('the same message once more', () => {
+  const prior = { fp: '|a', lf: '|w', loose: true } as const;
+
+  it('goes by the words for a draft the server gave back', () => {
+    expect(sameMessage(prior, { fp: '|b', lf: '|w' }, false)).toBe(true);
+    expect(sameMessage(prior, { fp: '|b', lf: '|x' }, false)).toBe(false);
+  });
+
+  it('never goes by the words alone for a signed message: the person is asked', () => {
+    expect(sameMessage(prior, { fp: '|b', lf: '|w' }, true)).toBe(false);
+    // Not a draft of the server: compared whole, signed or not.
+    expect(sameMessage({ fp: '|a', lf: '|w' }, { fp: '|a', lf: '|w' }, true)).toBe(true);
+    expect(sameMessage({ fp: '|a', lf: '|w' }, { fp: '|b', lf: '|w' }, true)).toBe(false);
   });
 });

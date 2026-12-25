@@ -192,6 +192,19 @@ export function looseFingerprint(d: ComposeDraft, extra = '', signatureHtml = ''
   return `${extra}|${hash(JSON.stringify(norm))}`;
 }
 
+/**
+ * Is it the message of `prior` once more? A mark that came with a draft of the server is compared by its words, except
+ * for a signed message: the server keeps nothing of what it says, so a change the words miss would be said to be sent.
+ */
+export function sameMessage(
+  prior: Pick<Pending, 'fp' | 'lf' | 'loose'>,
+  now: { fp: string; lf: string },
+  signed: boolean,
+): boolean {
+  if (prior.loose && prior.lf !== undefined) return !signed && prior.lf === now.lf;
+  return prior.fp === now.fp;
+}
+
 /** What a fingerprint says of the time or the mode, before its `|`. */
 export const extraOf = (fp: string): string => fp.slice(0, fp.lastIndexOf('|'));
 export const contentOf = (fp: string): string => fp.slice(fp.lastIndexOf('|') + 1);

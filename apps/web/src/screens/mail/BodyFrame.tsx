@@ -190,7 +190,8 @@ export function BodyFrame({
   const cleanup = useRef<(() => void) | null>(null);
   const measureRef = useRef<(() => void) | null>(null);
   const early = useRef<ResizeObserver | null>(null);
-  const waiting = useRef<ReturnType<typeof setInterval> | null>(null);
+  /** Ends the wait for the page, when there is one. */
+  const waiting = useRef<(() => void) | null>(null);
   // The frame's listeners outlive a render: they call the latest callbacks.
   const callbacks = useRef({ onLinkHover, onLinkOpen });
   callbacks.current = { onLinkHover, onLinkOpen };
@@ -266,7 +267,7 @@ export function BodyFrame({
   };
 
   const stopWaiting = useCallback(() => {
-    if (waiting.current) clearInterval(waiting.current);
+    waiting.current?.();
     waiting.current = null;
   }, []);
 
@@ -275,8 +276,9 @@ export function BodyFrame({
 
   // The body's document replaces the frame's first one when the answer starts, well before `load`: it gets
   // its listeners from that moment.
-  useEffect(() => {
-    waiting.current = setInterval(() => {
+  const waitForPage = useCallback(() => {
+    stopWaiting();
+    const look = () => {
       const doc = ref.current?.contentDocument;
       if (doc) armRef.current(doc);
       if (doc && doc.URL !== 'about:blank' && doc.readyState !== 'loading') {
@@ -292,13 +294,30 @@ export function BodyFrame({
           if (doc.body) early.current.observe(doc.body);
         }
       }
-    }, 16);
+    };
+    // By both: a busy browser goes on drawing (the placeholder moves) and lets its timers wait for seconds, and it
+    // draws nothing in a tab behind another.
+    const timer = setInterval(look, 16);
+    let frame = 0;
+    const next = () => {
+      frame = requestAnimationFrame(next);
+      look();
+    };
+    frame = requestAnimationFrame(next);
+    waiting.current = () => {
+      clearInterval(timer);
+      cancelAnimationFrame(frame);
+    };
+  }, [stopWaiting]);
+
+  useEffect(() => {
+    waitForPage();
     return () => {
       stopWaiting();
       early.current?.disconnect();
       cleanup.current?.();
     };
-  }, [stopWaiting]);
+  }, [waitForPage, stopWaiting]);
 
   // A page that failed while it was held is asked for once more: it is now that it is needed.
   const wasHeld = useRef(held);
@@ -308,7 +327,9 @@ export function BodyFrame({
     if (!unreadable || !ref.current) return;
     setUnreadable(false);
     ref.current.src = renderUrl(id, theme, remoteImages);
-  }, [held, unreadable, id, theme, remoteImages]);
+    // Its text shows when it comes, as the first time, not with its last image.
+    waitForPage();
+  }, [held, unreadable, id, theme, remoteImages, waitForPage]);
 
   const onLoad = () => {
     const doc = ref.current?.contentDocument;

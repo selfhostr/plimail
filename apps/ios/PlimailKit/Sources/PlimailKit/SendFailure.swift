@@ -4,9 +4,11 @@ import Foundation
 public struct SendFailure: Error, Sendable, Equatable {
     static let checkSent = "check_sent"
     static let sendChanged = "send_changed"
+    static let notSent = "not_sent"
 
     public var code: String?
-    /// The message did not leave, for sure: the server said why. Without it (a lost answer, a gateway) it may have.
+    /// This request sent nothing, for sure: the server said why. Without it (a lost answer, a gateway) it may have. It says
+    /// nothing of an earlier try whose answer was lost: only `not_sent` does.
     public var isCertain: Bool
 
     public init(code: String?, isCertain: Bool) {
@@ -17,9 +19,26 @@ public struct SendFailure: Error, Sendable, Equatable {
     /// From an answer that is not a success. A `409` is a send still under way, or one that may have left (`check_sent`).
     init(status: Int, json: [String: Any]?) {
         code = json?["code"] as? String
-        let ours = json?["error"] is String
-        isCertain = ours && status != 409 && status != 504 && code != Self.checkSent
+        let said = (json?["error"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        isCertain = Self.saysNothingLeft(status: status, code: code, said: said)
     }
+
+    private static func saysNothingLeft(status: Int, code: String?, said: String) -> Bool {
+        if code == checkSent || code == sendChanged { return false }
+        if code == notSent { return true }
+        // Not the words of our server, or those of an error it did not foresee (apps/api/src/middleware.ts).
+        if said.isEmpty || said == "Internal server error" { return false }
+        switch status {
+        // Too slow to come in whole, or being delivered at this moment.
+        case 408, 409, 504: return false
+        // Ours comes before the delivery (a file not fetched, an account to sign in again); a gateway's says nothing.
+        case 502: return code != nil || said.hasPrefix("Could not ") || said.hasPrefix("OAuth access token")
+        default: return true
+        }
+    }
+
+    /// Nothing went under this key, whatever an earlier try did (specs/api/mail-send.md, « What a failure says »).
+    public var isNotSent: Bool { code == Self.notSent }
 
     public var mayHaveLeft: Bool { code == Self.checkSent }
 
@@ -32,6 +51,16 @@ public struct SendFailure: Error, Sendable, Equatable {
         guard isCertain else { return Self.noAnswer.text }
         return [HeldSend.failed.text, Self.reason(code)?.text].compactMap { $0 }.joined(separator: " ")
     }
+
+    /// The same of « Envoyer plus tard ».
+    public var scheduleText: String {
+        guard isCertain else { return Self.noAnswer.text }
+        return [Self.notScheduled.text, Self.reason(code)?.text].compactMap { $0 }.joined(separator: " ")
+    }
+
+    private static let notScheduled = Translated(
+        fr: "L'envoi n'a pas pu être programmé.", en: "The message could not be scheduled.",
+        de: "Das Senden konnte nicht geplant werden.", it: "Non è stato possibile programmare l'invio.")
 
     private static let noAnswer = Translated(
         fr: "Le serveur n'a pas confirmé l'envoi. Réessayez : le message ne partira pas deux fois.",
@@ -74,9 +103,11 @@ public struct SendFailure: Error, Sendable, Equatable {
 
 /// The key of a send (`X-Idempotency-Key`), or of a message to send later: the same on every retry of the same message, so that a
 /// lost answer never sends it twice. The server answers a key it knows with what it did the first time, whatever the message
-/// holds now: another content takes another key.
+/// holds now: another content takes another key, and so does a message sent later that was first sent now. The same rules as
+/// Android's (`SendAttempt.kt`).
 public struct SendKey: Sendable {
     public private(set) var value = UUID().uuidString
+
     private struct Content: Sendable, Equatable {
         var message: OutgoingMessage
         var date: Date?
@@ -88,27 +119,131 @@ public struct SendKey: Sendable {
             self.date = date
         }
     }
-    private var sent: Content?
-    private var last: SendFailure?
+
+    /// The last message handed to the server under the key, and what is known of it.
+    private struct Attempt: Sendable {
+        enum Known: Sendable { case nothingLeft, unsure, checkSent, changed }
+
+        var content: Content
+        /// Until an answer comes, it may have left.
+        var known = Known.unsure
+        /// The server refuses its key for good.
+        var isSpent: Bool { known == .checkSent || known == .changed }
+    }
+    private var attempt: Attempt?
+    /// What was known of the same message before the request on its way.
+    private var before: Attempt.Known?
 
     public init() {}
 
-    /// `message` is not the one sent before, whose answer never came: that one may have left too, so the user is asked first.
-    /// (Told to look in the sent mail, `check_sent`, they have been.)
+    /// What to ask before `message` goes, `date` for « Envoyer plus tard »: nil when nothing else can have left, or when it is
+    /// the same message once more, that its key keeps from leaving twice.
+    public func question(before message: OutgoingMessage, at date: Date? = nil) -> SendQuestion? {
+        guard let attempt, attempt.known != .nothingLeft else { return nil }
+        let same = attempt.content == Content(message, date)
+        if same, !attempt.isSpent { return nil }
+        let wasLater = attempt.content.date != nil
+        if date != nil { return wasLater && attempt.known == .changed ? .alreadyScheduled : .scheduleToo(wasLater: wasLater) }
+        return same && attempt.known == .checkSent ? .sendAgain : .sendToo(wasLater: wasLater)
+    }
+
     public func previousMayHaveLeft(before message: OutgoingMessage, at date: Date? = nil) -> Bool {
-        if last?.isAnotherMessage == true { return true }
-        guard let sent, sent != Content(message, date) else { return false }
-        return !(last?.isCertain ?? false) && !(last?.mayHaveLeft ?? false)
+        question(before: message, at: date) != nil
     }
 
     /// The key to send `message` with, `date` for « Envoyer plus tard ». After `check_sent` or `send_changed` the server refuses the old key for good.
     public mutating func key(for message: OutgoingMessage, at date: Date? = nil) -> String {
         let content = Content(message, date)
-        if let sent, sent != content || last?.mayHaveLeft == true || last?.isAnotherMessage == true { value = UUID().uuidString }
-        last = nil
-        sent = content
+        before = nil
+        if let attempt {
+            if attempt.content == content, !attempt.isSpent { before = attempt.known } else { value = UUID().uuidString }
+        }
+        attempt = Attempt(content: content)
         return value
     }
 
-    public mutating func failed(_ failure: SendFailure) { last = failure }
+    public mutating func failed(_ failure: SendFailure) {
+        if failure.isAnotherMessage {
+            attempt?.known = .changed
+        } else if failure.mayHaveLeft {
+            attempt?.known = .checkSent
+        } else if failure.isNotSent {
+            attempt?.known = .nothingLeft
+        } else if failure.isCertain {
+            // Turned away, or refused while it was prepared: an earlier try may have left still.
+            attempt?.known = before ?? .nothingLeft
+        }
+    }
+}
+
+/// Asked before a message goes when another may have left already.
+public struct SendQuestion: Sendable, Equatable {
+    public let title: Translated
+    public var detail: Translated?
+    /// The button that sends it all the same.
+    public let action: Translated
+    /// An earlier version is in the scheduled mails: the way there is offered first.
+    public var showsScheduled = false
+
+    /// Where the scheduled mails are, on the web: the app has no screen for them.
+    public static func scheduledMails(of server: URL) -> URL { server.appending(path: "mail/scheduled") }
+
+    public static let seeScheduled = Translated(
+        fr: "Voir les envois programmés", en: "See scheduled messages", de: "Geplante Nachrichten ansehen", it: "Vedi i messaggi programmati")
+
+    private static let send = Translated(fr: "Envoyer aussi", en: "Send this one too", de: "Diese auch senden", it: "Invia anche questo")
+    private static let schedule = Translated(
+        fr: "Programmer aussi celle-ci", en: "Schedule this one too", de: "Diese auch planen", it: "Programma anche questa")
+
+    static func sendToo(wasLater: Bool) -> SendQuestion {
+        SendQuestion(
+            title: wasLater
+                ? Translated(
+                    fr: "Le message précédent est peut-être déjà programmé. Envoyer aussi cette version ?",
+                    en: "The previous message may already be scheduled. Send this version too?",
+                    de: "Die vorherige Nachricht ist möglicherweise bereits geplant. Diese Version auch senden?",
+                    it: "Il messaggio precedente potrebbe essere già programmato. Inviare anche questa versione?")
+                : Translated(
+                    fr: "Le message précédent est peut-être déjà parti. Envoyer aussi cette version ?",
+                    en: "The previous message may already have been sent. Send this version too?",
+                    de: "Die vorherige Nachricht wurde möglicherweise bereits gesendet. Diese Version auch senden?",
+                    it: "Il messaggio precedente potrebbe essere già partito. Inviare anche questa versione?"),
+            action: send)
+    }
+
+    static func scheduleToo(wasLater: Bool) -> SendQuestion {
+        SendQuestion(
+            title: wasLater
+                ? Translated(
+                    fr: "Le message précédent est peut-être déjà programmé. Programmer aussi cette version ?",
+                    en: "The previous message may already be scheduled. Schedule this version too?",
+                    de: "Die vorherige Nachricht ist möglicherweise bereits geplant. Diese Version auch planen?",
+                    it: "Il messaggio precedente potrebbe essere già programmato. Programmare anche questa versione?")
+                : Translated(
+                    fr: "Le message précédent est peut-être déjà parti. Programmer aussi cette version ?",
+                    en: "The previous message may already have been sent. Schedule this version too?",
+                    de: "Die vorherige Nachricht wurde möglicherweise bereits gesendet. Diese Version auch planen?",
+                    it: "Il messaggio precedente potrebbe essere già partito. Programmare anche questa versione?"),
+            action: schedule)
+    }
+
+    /// The same message, that the server says may have left.
+    static let sendAgain = SendQuestion(
+        title: Translated(
+            fr: "Ce message est peut-être déjà parti : vérifiez Envoyés. L'envoyer encore une fois ?",
+            en: "This message may already have been sent: check Sent. Send it once more?",
+            de: "Diese Nachricht wurde möglicherweise bereits gesendet: Ordner Gesendet prüfen. Noch einmal senden?",
+            it: "Questo messaggio potrebbe essere già partito: controlla Posta inviata. Inviarlo ancora una volta?"),
+        action: Translated(fr: "Envoyer encore", en: "Send again", de: "Erneut senden", it: "Invia ancora"))
+
+    static let alreadyScheduled = SendQuestion(
+        title: Translated(
+            fr: "Une version précédente est déjà programmée ou partie", en: "An earlier version is already scheduled or sent",
+            de: "Eine frühere Version ist bereits geplant oder gesendet", it: "Una versione precedente è già programmata o inviata"),
+        detail: Translated(
+            fr: "Elle n'a pas vos derniers changements. Si elle est encore programmée, vous pouvez la modifier, la déplacer ou la supprimer dans les envois programmés, sur le web.",
+            en: "It does not have your latest changes. If it is still scheduled, you can change, move or delete it in the scheduled messages, on the web.",
+            de: "Ihre letzten Änderungen fehlen darin. Ist sie noch geplant, können Sie sie im Web unter den geplanten Nachrichten ändern, verschieben oder löschen.",
+            it: "Non contiene le ultime modifiche. Se è ancora programmata, puoi modificarla, spostarla o eliminarla nei messaggi programmati, sul web."),
+        action: schedule, showsScheduled: true)
 }

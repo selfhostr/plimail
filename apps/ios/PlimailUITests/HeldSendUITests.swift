@@ -9,7 +9,7 @@ final class HeldSendUITests: XCTestCase {
     }
 
     @MainActor
-    private func sendAReply(answered: Bool = true) -> XCUIApplication {
+    private func sendAReply(answered: Bool = true, send: Bool = true) -> XCUIApplication {
         let app = XCUIApplication()
         let pairing = "\(MockServerControl.url)/qr#pair=" + "pair" + String(repeating: "A", count: 39)
         app.launchArguments += [
@@ -30,6 +30,7 @@ final class HeldSendUITests: XCTestCase {
         XCTAssertTrue(body.waitForExistence(timeout: 15))
         body.tap()
         body.typeText("Avec plaisir")
+        guard send else { return app }
         app.buttons["sendButton"].tap()
         if answered { XCTAssertTrue(app.staticTexts["toastText"].waitForLabel("Message envoyé")) }
         return app
@@ -117,5 +118,23 @@ final class HeldSendUITests: XCTestCase {
         again.tap()
         XCTAssertTrue(app.staticTexts["toastText"].waitForLabel("Message envoyé"))
         XCTAssertEqual(Set(MockServerControl.composed("sent").compactMap { $0["key"] as? String }).count, 2)
+    }
+
+    /// « Envoyer plus tard » when an earlier version is scheduled already: the way to the scheduled mails, not a failure.
+    @MainActor
+    func testAnEarlierVersionAlreadyScheduledShowsTheWayThere() throws {
+        let app = sendAReply(send: false)
+        XCTAssertTrue(MockServerControl.refuseTheNextAsChanged())
+        app.buttons["Options"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["sendLaterOption"].waitForExistence(timeout: 10))
+        app.buttons["sendLaterOption"].tap()
+        let tomorrow = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Demain matin")).firstMatch
+        XCTAssertTrue(tomorrow.waitForExistence(timeout: 10))
+        tomorrow.tap()
+        XCTAssertTrue(app.buttons["seeScheduled"].waitForExistence(timeout: 20))
+        XCTAssertFalse(app.staticTexts["errorMessage"].exists, "not told as a failure")
+        app.buttons["sendAgain"].tap()
+        XCTAssertTrue(app.staticTexts["toastText"].waitForExistence(timeout: 20))
+        XCTAssertEqual(Set(MockServerControl.composed("scheduled").compactMap { $0["clientKey"] as? String }).count, 2)
     }
 }

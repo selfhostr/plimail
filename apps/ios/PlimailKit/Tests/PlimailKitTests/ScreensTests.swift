@@ -429,7 +429,7 @@ private var utc: Calendar {
         let (client, _) = try await signedIn()
         let from = SenderIdentity(accountId: "acc", name: "Alex", email: "alex@example.org")
         await #expect(
-            throws: PlimailError.rejected("too_soon", message: "The scheduled time must be at least a minute from now.")
+            throws: SendFailure(code: "too_soon", isCertain: true)
         ) {
             try await client.schedule(
                 OutgoingMessage(from: from, to: ["camille@example.net"], subject: "A", body: "B"), at: .now,

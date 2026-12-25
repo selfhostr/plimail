@@ -873,7 +873,7 @@ const freshRecovery = () => ({ server: 'new', email: null, pending: null, calls:
 var recovery = freshRecovery();
 var heldSend = { status: 'sent' };
 // The bodies the composer posted, oldest first: `GET /__mock/compose`.
-const composed = { sent: [], drafts: [] };
+const composed = { sent: [], drafts: [], scheduled: [] };
 var aiMode = false;
 var aiContexts = [];
 const portalLog = { hits: 0, withCredentials: 0, hosts: [] };
@@ -1043,6 +1043,7 @@ const mockServer = createServer(async (req, res) => {
     heldSend = { status: 'sent' };
     composed.sent = [];
     composed.drafts = [];
+    composed.scheduled = [];
     aiMode = false;
     aiContexts = [];
     portalLog.hits = 0;
@@ -1533,6 +1534,12 @@ const mockServer = createServer(async (req, res) => {
       sentFolder: 'Sent',
       messageId: '<sent@example.org>',
     });
+  }
+  if (route === 'POST /api/mail/scheduled') {
+    const body = await readJson(req);
+    composed.scheduled.push(body);
+    if (heldSend.changed) { heldSend.changed = false; return send(res, 409, { error: 'An earlier version is already scheduled', code: 'send_changed' }); }
+    return send(res, 201, { id: '5f0f4b2a-1b7e-4c3d-8a55-0c9d6a1e7b10', sendAt: body.sendAt, status: 'scheduled' });
   }
   // Where the held send is: `GET /__mock/send?status=sending|failed|sent`, `awaiting=1`: the mail server has not answered yet.
   if (route === 'GET /api/mail/send/held-1')

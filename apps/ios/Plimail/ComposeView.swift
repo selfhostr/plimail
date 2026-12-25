@@ -20,6 +20,7 @@ struct ComposeView: View {
     @Environment(AppModel.self) private var model
     @Environment(MailStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
     let draft: Draft
     /// Back from a send: closing it asks, though nothing was typed since.
     let reopened: Bool
@@ -50,11 +51,11 @@ struct ComposeView: View {
     @State private var readReceipt = false
     @State private var sending = false
     @State private var choosingTime = false
-    @State private var scheduleKey = SendKey()
-    /// The same for the send itself.
+    /// The same for the send and for « Envoyer plus tard »: what is known of the last message handed to the server.
     @State private var sendKey = SendKey()
     /// Asked when another version may have left already; `againAt` for « Envoyer plus tard ».
     @State private var confirmingAgain = false
+    @State private var question: SendQuestion?
     @State private var againAt: Date?
     @State private var failure: String?
     @State private var importing = false
@@ -162,17 +163,20 @@ struct ComposeView: View {
             ]
         }
         .themedConfirmation(
-            againAt == nil
-                ? String(localized: "Le message précédent est peut-être déjà parti. Envoyer aussi cette version ?")
-                : String(localized: "Le message précédent est peut-être déjà programmé. Programmer aussi cette version ?"),
-            isPresented: $confirmingAgain, cancel: String(localized: "Continuer l'écriture")
-        ) {
-            [
-                MenuAction(title: String(localized: "Envoyer aussi"), identifier: "sendAgain") {
-                    Task { if let againAt { await schedule(at: againAt, again: true) } else { await send(again: true) } }
-                }
-            ]
+            question?.title.text, isPresented: $confirmingAgain, message: question?.detail?.text,
+            cancel: String(localized: "Continuer l'écriture")
+        ) { againActions }
+    }
+
+    /// The way to the scheduled mails when an earlier version is there, then sending this one all the same.
+    private var againActions: [MenuAction] {
+        guard let question else { return [] }
+        let send = MenuAction(title: question.action.text, identifier: "sendAgain") {
+            Task { if let againAt { await schedule(at: againAt, again: true) } else { await send(again: true) } }
         }
+        guard question.showsScheduled else { return [send] }
+        let page = SendQuestion.scheduledMails(of: store.client.serverURL)
+        return [MenuAction(title: SendQuestion.seeScheduled.text, symbol: "clock", identifier: "seeScheduled") { openURL(page) }, send]
     }
 
     private var form: some View {
@@ -861,11 +865,7 @@ struct ComposeView: View {
         message.bodyHasSignature = suppressesSignature
         // The server holds it a little longer than the toast shows "Annuler", so that a late tap still stops it.
         message.undoSeconds = Int(MailStore.undoSeconds) + 2
-        if !again, sendKey.previousMayHaveLeft(before: message) {
-            againAt = nil
-            confirmingAgain = true
-            return
-        }
+        if !again, asksFirst(message, at: nil) { return }
         do {
             let outcome = try await store.client.send(message, key: sendKey.key(for: message))
             dismiss()
@@ -888,15 +888,19 @@ struct ComposeView: View {
             }
         } catch let refusal as SendFailure {
             sendKey.failed(refusal)
-            if refusal.isAnotherMessage {
-                againAt = nil
-                confirmingAgain = true
-            } else {
-                failure = refusal.text
-            }
+            if !refusal.isAnotherMessage || !asksFirst(message, at: nil) { failure = refusal.text }
         } catch {
             failure = model.failure(error)
         }
+    }
+
+    /// Asks when another message than this one may have left already, `date` for « Envoyer plus tard ».
+    private func asksFirst(_ message: OutgoingMessage, at date: Date?) -> Bool {
+        guard let next = sendKey.question(before: message, at: date) else { return false }
+        question = next
+        againAt = date
+        confirmingAgain = true
+        return true
     }
 
     /// "Envoyer plus tard": the server keeps the message and sends it at `date`.
@@ -913,27 +917,24 @@ struct ComposeView: View {
         while saving, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(100)) }
         message.draft = saved
         message.bodyHasSignature = suppressesSignature
-        if !again, scheduleKey.previousMayHaveLeft(before: message, at: date) {
-            againAt = date
-            confirmingAgain = true
-            return
-        }
-        let refused = SendFailure(code: nil, isCertain: true)
+        if !again, asksFirst(message, at: date) { return }
         do {
             try await store.client.schedule(
-                message, at: date, timeZone: TimeZone.current.identifier, clientKey: scheduleKey.key(for: message, at: date))
+                message, at: date, timeZone: TimeZone.current.identifier, clientKey: sendKey.key(for: message, at: date))
             dismiss()
             store.mailChanged()
             store.show(String(localized: "Envoi programmé \(SendLaterLabel.text(for: date, format: store.preferences.timeFormat))"))
-        } catch PlimailError.rejected("too_soon", _) {
-            scheduleKey.failed(refused)
-            failure = String(localized: "Choisissez une heure au moins une minute plus tard.")
-        } catch PlimailError.rejected("too_far", _) {
-            scheduleKey.failed(refused)
-            failure = String(localized: "Choisissez une date dans l'année qui vient.")
-        } catch PlimailError.rejected("too_many", _) {
-            scheduleKey.failed(refused)
-            failure = String(localized: "Vous avez déjà 100 envois programmés. Annulez-en avant d'en programmer un autre.")
+        } catch let refusal as SendFailure {
+            sendKey.failed(refusal)
+            // An earlier version is there already: said as such, not as a failure to try again.
+            if refusal.isAnotherMessage, asksFirst(message, at: date) { return }
+            switch refusal.code {
+            case "too_soon": failure = String(localized: "Choisissez une heure au moins une minute plus tard.")
+            case "too_far": failure = String(localized: "Choisissez une date dans l'année qui vient.")
+            case "too_many":
+                failure = String(localized: "Vous avez déjà 100 envois programmés. Annulez-en avant d'en programmer un autre.")
+            default: failure = refusal.scheduleText
+            }
         } catch {
             failure = model.failure(error)
         }

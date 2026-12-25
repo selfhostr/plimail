@@ -368,9 +368,9 @@ extension PlimailClient {
         return .sent(rejected: json?["rejected"] as? [String] ?? [])
     }
 
-    /// Hands `message` to the server to leave at `date` (`mailSend.createScheduled`). `clientKey` is drawn once per
-    /// message: a retry after a lost answer gets the first answer instead of a second scheduled copy. The server
-    /// deletes the saved draft once the message is stored.
+    /// Hands `message` to the server to leave at `date` (`mailSend.createScheduled`). `clientKey` is `SendKey`'s: a retry
+    /// after a lost answer gets the first answer instead of a second scheduled copy. The server deletes the saved draft
+    /// once the message is stored. A refusal, or no answer, is a `SendFailure`.
     public func schedule(_ message: OutgoingMessage, at date: Date, timeZone: String, clientKey: String) async throws {
         let files = message.files.map {
             Components.Schemas.UploadedAttachment(
@@ -401,18 +401,20 @@ extension PlimailClient {
             clientKey: clientKey,
             draft: message.draft.map { .init(uid: Double($0.uid), folder: $0.folder, accountId: $0.accountId) }
         )
-        try await signedIn {
-            switch try await client.mailSendCreateScheduled(body: .json(body)) {
-            case .ok, .created: return
-            case .badRequest(let r):
-                throw PlimailError.rejected(
-                    (try? r.body.json.code) ?? "badRequest", message: try? r.body.json.error)
-            case .unprocessableContent(let r):
-                throw PlimailError.rejected(
-                    (try? r.body.json.code) ?? "unprocessableContent", message: try? r.body.json.error)
-            case .tooManyRequests(let r): throw PlimailError.rejected("tooManyRequests", message: try? r.body.json.error)
-            case let other: throw Self.rejection(other)
-            }
+        let status: Int
+        let data: Data
+        do {
+            (status, data) = try await rawJSON(
+                .post, "/api/mail/scheduled", body: JSONEncoder().encode(body), operation: "mailSend_createScheduled")
+        } catch PlimailError.unauthorized(let reason) {
+            throw PlimailError.unauthorized(reason)
+        } catch let error as CancellationError {
+            throw error
+        } catch {
+            throw SendFailure(code: nil, isCertain: false)
+        }
+        guard status == 200 || status == 201 else {
+            throw SendFailure(status: status, json: try? JSONSerialization.jsonObject(with: data) as? [String: Any])
         }
     }
 

@@ -79,8 +79,71 @@ import Testing
         let certain = { (status: Int, json: [String: Any]?) in SendFailure(status: status, json: json).isCertain }
         #expect(certain(400, ["error": "x"]) && certain(500, ["error": "x"]) && certain(503, ["error": "x", "code": "smtp_disabled"]))
         #expect(!certain(500, ["error": "x", "code": "check_sent"]) && !certain(409, ["error": "already being sent"]))
-        #expect(!certain(502, nil) && !certain(504, nil), "a gateway does not know")
+        #expect(!certain(502, nil) && !certain(504, nil) && !certain(502, ["error": "Bad gateway"]), "a gateway does not know")
+        #expect(!certain(500, ["error": "Internal server error"]) && !certain(408, ["error": "x"]))
+        #expect(certain(502, ["error": "Sign in again", "code": "oauth_reauth"]))
         #expect(SendFailure(status: 500, json: ["error": "Message was rejected"]).text == HeldSend.failed.text)
+    }
+
+    /// A 4xx, a rate limit or a file the server could not read says nothing of the earlier try whose answer was lost.
+    @Test func onlyNotSentClearsTheDoubt() {
+        for other in [
+            SendFailure(status: 429, json: ["error": "Too many", "code": "rate_limited"]),
+            SendFailure(status: 503, json: ["error": "busy", "code": "server_busy"]),
+            SendFailure(status: 500, json: ["error": "Message was rejected by the mail server."]),
+            SendFailure(status: 502, json: ["error": "Could not fetch attachment: a.pdf"]),
+        ] {
+            #expect(other.isCertain)
+            var key = SendKey()
+            let first = key.key(for: message("a"))
+            key.failed(lost)
+            #expect(key.key(for: message("a")) == first)
+            key.failed(other)
+            #expect(key.previousMayHaveLeft(before: message("b")), "\(other)")
+            #expect(key.key(for: message("a")) == first, "the same message keeps its key")
+            key.failed(SendFailure(status: 500, json: ["error": "Failed to send message. Please try again.", "code": "not_sent"]))
+            #expect(!key.previousMayHaveLeft(before: message("b")))
+        }
+    }
+
+    @Test func notSentIsAFailureInPlainWords() {
+        let failure = SendFailure(status: 500, json: ["error": "Failed to send message. Please try again.", "code": "not_sent"])
+        #expect(failure.isCertain && failure.isNotSent && !failure.mayHaveLeft && !failure.isAnotherMessage)
+        #expect(failure.text == HeldSend.failed.text)
+    }
+
+    /// « Envoyer », no answer, then « Envoyer plus tard »: the first may have left, and the other way round.
+    @Test func sendingLaterWhatMayHaveLeftIsAskedAbout() {
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        var key = SendKey()
+        let first = key.key(for: message("a"))
+        key.failed(lost)
+        #expect(key.question(before: message("a"), at: date) == .scheduleToo(wasLater: false))
+        #expect(key.key(for: message("a"), at: date) != first)
+        key.failed(lost)
+        #expect(key.question(before: message("a")) == .sendToo(wasLater: true))
+    }
+
+    /// The server has an earlier version under this key: the way to the scheduled mails, not a failure to try again.
+    @Test func anEarlierVersionAlreadyScheduledShowsTheWayThere() throws {
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        var key = SendKey()
+        let first = key.key(for: message("a"), at: date)
+        key.failed(SendFailure(status: 409, json: ["error": "x", "code": "send_changed"]))
+        let question = try #require(key.question(before: message("a"), at: date))
+        #expect(question == .alreadyScheduled && question.showsScheduled && question.detail != nil)
+        #expect(key.key(for: message("a"), at: date) != first)
+        #expect(SendQuestion.scheduledMails(of: URL(string: "https://mail.example.org")!).absoluteString == "https://mail.example.org/mail/scheduled")
+    }
+
+    /// Told that it may have left, the same message goes again only once that was read.
+    @Test func whatMayHaveLeftIsAskedAboutBeforeItGoesAgain() {
+        var key = SendKey()
+        let first = key.key(for: message("a"))
+        key.failed(SendFailure(status: 500, json: ["error": "x", "code": "check_sent"]))
+        #expect(key.question(before: message("a")) == .sendAgain)
+        #expect(key.question(before: message("b")) == .sendToo(wasLater: false))
+        #expect(key.key(for: message("a")) != first)
     }
 
     @Test func theKeyGoesWithTheSend() async throws {

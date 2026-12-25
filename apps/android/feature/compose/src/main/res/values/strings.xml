@@ -76,6 +76,11 @@
     <string name="compose_confirm_title">Envoyer quand même ?</string>
     <string name="compose_confirm_no_subject">Le message n\'a pas d\'objet.</string>
     <string name="compose_back_to_message">Revenir au message</string>
+    <!-- An earlier try had no answer. -->
+    <string name="compose_changed_title">Envoyer aussi cette version ?</string>
+    <string name="compose_changed_text">La version précédente de ce message est peut-être déjà partie : regardez dans Envoyés. Vos destinataires pourraient recevoir les deux.</string>
+    <string name="compose_again_title">Envoyer encore une fois ?</string>
+    <string name="compose_again_text">Ce message est peut-être déjà parti : regardez dans Envoyés. Vos destinataires pourraient le recevoir deux fois.</string>
     <string name="compose_discard_title">Garder ce brouillon ?</string>
     <string name="compose_discard_hint">Vous pourrez le reprendre dans Brouillons.</string>
     <string name="compose_keep_draft">Enregistrer le brouillon</string>

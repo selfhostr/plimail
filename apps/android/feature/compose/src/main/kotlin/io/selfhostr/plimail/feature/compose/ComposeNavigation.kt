@@ -30,6 +30,7 @@ data class ComposeDestination(
     /** With [draftUid]: what the saved draft cannot tell ([ReopenOptions]). */
     val draftHighPriority: Boolean = false,
     val draftReadReceipt: Boolean = false,
+    val draftSendKey: String? = null,
     /** A message this phone kept ([LocalDraftStore]), to take back: it has everything of its own. */
     val localId: String? = null,
 )
@@ -51,6 +52,7 @@ fun NavController.navigateToCompose(reopen: HeldReopen) = navigate(
     reopen.draft.keptId?.let { ComposeDestination(localId = it) } ?: ComposeDestination(
         ComposeMode.New.arg, draftUid = reopen.draft.uid, draftFolder = reopen.draft.folder, draftAccountId = reopen.draft.accountId,
         draftHighPriority = reopen.options.highPriority, draftReadReceipt = reopen.options.readReceipt,
+        draftSendKey = reopen.options.sendKey,
     ),
 )
 
@@ -72,7 +74,7 @@ fun NavGraphBuilder.composeGraph(navController: NavController) {
                 subject = destination.subject.orEmpty(),
             ),
             sharedId = destination.sharedId,
-            options = ReopenOptions(destination.draftHighPriority, destination.draftReadReceipt),
+            options = ReopenOptions(destination.draftHighPriority, destination.draftReadReceipt, destination.draftSendKey),
             draft = if (destination.draftUid != null && destination.draftFolder != null && destination.draftAccountId != null) {
                 DraftRef(destination.draftUid, destination.draftFolder, destination.draftAccountId)
             } else {

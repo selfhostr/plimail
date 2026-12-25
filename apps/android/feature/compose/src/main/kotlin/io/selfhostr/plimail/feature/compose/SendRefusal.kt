@@ -19,7 +19,7 @@ internal fun sendFailure(said: String?, code: String?): ComposeError {
     fun starts(vararg s: String) = s.any { text.startsWith(it, ignoreCase = true) }
     return when {
         code == "smtp_disabled" -> ComposeError.SmtpDisabled
-        code == "check_sent" -> ComposeError.SendUnknown
+        code == "check_sent" || starts("This message is already being sent") -> ComposeError.SendUnknown
         code == "smtp_auth_disabled" -> ComposeError.SendFailed(SendReason.MicrosoftOff)
         code == "oauth_reauth" || code == "oauth_app_config" || starts("Authentication failed") -> ComposeError.SendFailed(SendReason.SignIn)
         starts("Could not connect to the mail server") -> ComposeError.SendFailed(SendReason.Connect)

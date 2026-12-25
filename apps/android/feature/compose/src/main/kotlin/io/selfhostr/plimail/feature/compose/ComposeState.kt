@@ -20,6 +20,8 @@ sealed interface ComposeAttachment {
         /** See [KeptFile]. */
         val source: String? = null,
         val uploadedAt: Long = 0,
+        /** The SHA-256 of its bytes: the same file uploaded again is still the same. */
+        val print: String? = null,
         /** It could not be attached: the message neither goes nor replaces its draft without it until the person decides. */
         val failed: Boolean = false,
     ) : ComposeAttachment {
@@ -103,6 +105,14 @@ enum class ComposeDialog {
     SendWithoutFiles,
     ScheduleWithoutFiles,
     SaveWithoutFiles,
+
+    /** An earlier version of this message may have gone: send this one too? */
+    SendChanged,
+    ScheduleChanged,
+
+    /** This very message may have gone, and the server will not say more: send it once more? */
+    SendAgain,
+    ScheduleAgain,
 }
 
 /** The autosave line next to the toolbar. */

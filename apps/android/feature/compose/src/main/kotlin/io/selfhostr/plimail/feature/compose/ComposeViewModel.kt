@@ -125,6 +125,12 @@ class ComposeViewModel @Inject constructor(
     /** Handed to the server without an answer, and nothing changed since. */
     private var maybeSent = false
 
+    /** What was last handed over under [sendKey] or [scheduleKey]; it stays through the changes that follow. */
+    private var attempt: SendAttempt? = null
+
+    /** The time asked for, while [ComposeDialog.ScheduleChanged] or [ComposeDialog.ScheduleAgain] is open. */
+    private var askedTime: Pair<Instant, ZoneId>? = null
+
     /** What a notice about the held send opens: the server's draft, else the phone's copy. */
     private var heldDraft: DraftRef? = null
     private var watchedAt = 0L
@@ -134,12 +140,13 @@ class ComposeViewModel @Inject constructor(
     private var aiJob: Job? = null
 
     /**
-     * The `X-Idempotency-Key` of this message: drawn once, sent with every attempt. The server frees it when a send
-     * fails or is undone, so a retry sends again; after a lost answer, the retry gets the first answer back.
+     * The `X-Idempotency-Key` of this message: the same with every attempt of the same content, another once it changed
+     * ([handOut]). The server frees it when a send fails or is undone, so a retry sends again; after a lost answer, the
+     * retry gets the first answer back.
      */
     private var sendKey: String = UUID.randomUUID().toString()
 
-    /** The `clientKey` of a scheduled send: one per message, the same on every retry. */
+    /** The `clientKey` of a scheduled send: the same for the same content at the same time. */
     private var scheduleKey: String = UUID.randomUUID().toString()
 
     /** Opens the composer once for its destination; later calls (recomposition, rotation) do nothing. */
@@ -147,6 +154,10 @@ class ComposeViewModel @Inject constructor(
         if (started) return
         this.reopened = draft
         this.reopenedOptions = options
+        options.sendKey?.let {
+            sendKey = it
+            attempt = SendAttempt(SendKind.Send, SendAttempt.OPENED, unsure = true)
+        }
         started = true
         this.link = link.takeIf { mode == ComposeMode.New }
         this.initialText = initialText?.takeIf { it.isNotBlank() }
@@ -229,11 +240,11 @@ class ComposeViewModel @Inject constructor(
             replyElsewhere = s.replyElsewhere,
             files = s.attachments.map {
                 when (it) {
-                    is ComposeAttachment.Upload -> KeptFile(it.name, it.type, it.size, it.serverId, it.uploadedAt, it.source)
+                    is ComposeAttachment.Upload -> KeptFile(it.name, it.type, it.size, it.serverId, it.uploadedAt, it.source, it.print)
                     is ComposeAttachment.Forwarded -> KeptFile(it.name, "", it.size, forwarded = it.file)
                 }
             },
-            draft = s.draft, sendKey = sendKey, scheduleKey = scheduleKey,
+            draft = s.draft, sendKey = sendKey, scheduleKey = scheduleKey, attempt = attempt,
         )
     }
 
@@ -241,6 +252,13 @@ class ComposeViewModel @Inject constructor(
     private fun over() {
         handle[OVER] = true
         locals.drop(localId)
+    }
+
+    /** The send was undone or refused for good. */
+    private fun cameBack() {
+        // Nothing went, and the server freed the key.
+        attempt = attempt?.copy(unsure = false)
+        comeBack()
     }
 
     /** The message comes back to be changed after its copy went with the send. */
@@ -295,6 +313,7 @@ class ComposeViewModel @Inject constructor(
         }
         if (copy.sendKey.isNotEmpty()) sendKey = copy.sendKey
         if (copy.scheduleKey.isNotEmpty()) scheduleKey = copy.scheduleKey
+        attempt = copy.attempt
         var identities = listOfNotNull(copy.from)
         var standing: Standing = Standing.Phone(copy.draft)
         var quote = copy.quote
@@ -346,7 +365,7 @@ class ComposeViewModel @Inject constructor(
                 attachments = here.map { f ->
                     val key = "k${keys.incrementAndGet()}"
                     f.forwarded?.let { file -> ComposeAttachment.Forwarded(key, file) }
-                        ?: ComposeAttachment.Upload(key, f.name, f.size, progress = 1f, serverId = f.serverId, type = f.type, source = f.source, uploadedAt = f.uploadedAt)
+                        ?: ComposeAttachment.Upload(key, f.name, f.size, progress = 1f, serverId = f.serverId, type = f.type, source = f.source, uploadedAt = f.uploadedAt, print = f.print)
                 } + lost.map { f -> ComposeAttachment.Upload("k${keys.incrementAndGet()}", f.name, f.size, type = f.type, failed = true) },
                 draft = now.draft, edited = true,
                 error = when {
@@ -579,9 +598,15 @@ class ComposeViewModel @Inject constructor(
     /** A change by the user: marks the message edited and starts the autosave countdown. */
     private fun edit(change: (ComposeUiState) -> ComposeUiState) {
         if (!_state.value.editable) return
+        touched()
         changed()
         _state.update { change(it).copy(edited = true) }
         scheduleAutosave()
+    }
+
+    /** The draft opened again is not the message that was sent any more. */
+    private fun touched() {
+        if (attempt?.print == SendAttempt.OPENED) attempt = attempt?.copy(print = "")
     }
 
     private fun changed() {
@@ -669,7 +694,10 @@ class ComposeViewModel @Inject constructor(
 
     // ---- Attachments --------------------------------------------------------------------------------------
 
-    fun addFiles(files: List<PickedFile>) = addFiles(files, keep = false)
+    fun addFiles(files: List<PickedFile>) {
+        if (files.isNotEmpty()) touched()
+        addFiles(files, keep = false)
+    }
 
     /** [keep]: without network the upload is tried until it works or the file is removed (a shared file cannot be picked again). */
     private fun addFiles(files: List<PickedFile>, keep: Boolean) {
@@ -734,8 +762,10 @@ class ComposeViewModel @Inject constructor(
 
     private suspend fun upload(key: String, file: PickedFile, keep: Boolean) {
         try {
-            val done = uploadTrying(key, file, keep)
-            updateUpload(key) { it.copy(serverId = done.id, progress = 1f, size = done.propertySize.toLong(), uploadedAt = System.currentTimeMillis()) }
+            val printed = PrintedFile(file)
+            val done = uploadTrying(key, printed.file, keep)
+            val print = printed.print()
+            updateUpload(key) { it.copy(serverId = done.id, progress = 1f, size = done.propertySize.toLong(), uploadedAt = System.currentTimeMillis(), print = print) }
             scheduleAutosave()
         } catch (e: CancellationException) {
             throw e
@@ -788,8 +818,9 @@ class ComposeViewModel @Inject constructor(
         val back = mutableMapOf<String, ComposeAttachment.Upload>()
         for (item in named) {
             val file = sources[item.key] ?: continue
+            val printed = PrintedFile(file)
             val done = try {
-                uploader.upload(file) { _, _ -> }
+                uploader.upload(printed.file) { _, _ -> }
             } catch (_: FileNotFoundException) {
                 continue
             } catch (e: CancellationException) {
@@ -800,7 +831,7 @@ class ComposeViewModel @Inject constructor(
                 // No network, or the page of a Wi-Fi in place of an answer.
                 throw FilesNotBack(ComposeError.Network)
             }
-            val upload = item.copy(serverId = done.id, size = done.propertySize.toLong(), uploadedAt = System.currentTimeMillis())
+            val upload = item.copy(serverId = done.id, size = done.propertySize.toLong(), uploadedAt = System.currentTimeMillis(), print = printed.print())
             if (_state.value.attachments.none { it.key == item.key }) {
                 // Taken out by the person meanwhile.
                 quietly { repo.deleteUpload(done.id) }
@@ -1021,6 +1052,7 @@ class ComposeViewModel @Inject constructor(
             _state.update { it.copy(dialog = ComposeDialog.NoSubject) }
             return
         }
+        if (asksAboutEarlier(SendKind.Send, _state.value.print())) return
         deliver()
     }
 
@@ -1051,13 +1083,19 @@ class ComposeViewModel @Inject constructor(
             return
         }
         if (asksWithoutFiles(ComposeDialog.ScheduleWithoutFiles)) return
+        askedTime = at to zone
+        if (asksAboutEarlier(SendKind.Schedule, _state.value.print(at))) return
         autosaveJob?.cancel()
         _state.update { it.copy(phase = SendPhase.Sending, error = null, suggestions = emptyList()) }
         viewModelScope.launch {
+            var before: SendAttempt? = null
+            var handed = false
             try {
                 val s = saveLock.withLock { _state.value }
                 if (s.missing.isNotEmpty()) throw FilesNotBack(ComposeError.UploadFailed(s.missing.joinToString { it.name }))
                 withFiles(s) {
+                    before = handOut(SendKind.Schedule, it.print(at))
+                    handed = true
                     withContext(Dispatchers.IO) { keep(copyOf(it).copy(sending = true)) }
                     repo.schedule(it.scheduledBody(at, zone, scheduleKey))
                 }
@@ -1069,25 +1107,103 @@ class ComposeViewModel @Inject constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: FilesNotBack) {
-                filesNotBack(e, ComposeDialog.ScheduleWithoutFiles)
+                filesNotBack(e, ComposeDialog.ScheduleWithoutFiles, handed)
             } catch (e: Exception) {
-                maybeSent = e.meansNoServer()
-                _state.update { it.copy(phase = SendPhase.Editing, error = e.toScheduleError()) }
+                notSent(e, before, e.toScheduleError(), ComposeDialog.ScheduleChanged)
             }
         }
     }
 
     /** Nothing went: the message is as it was, and the question comes when files are missing. */
-    private fun filesNotBack(e: FilesNotBack, question: ComposeDialog) {
+    private fun filesNotBack(e: FilesNotBack, question: ComposeDialog, handed: Boolean) {
         maybeSent = false
+        // The refusal came after a look at the key: no earlier try went either.
+        if (handed) attempt = attempt?.copy(unsure = false)
         _state.update { it.copy(phase = SendPhase.Editing, error = e.error) }
         asksWithoutFiles(question)
+    }
+
+    /**
+     * What the person can change of what the reader receives; [at]: when it goes, which is part of a scheduled send. Not the
+     * quote nor the pictures in it: nobody writes in them here, and they may be read again in another form. A plain retry
+     * must give the same.
+     */
+    private fun ComposeUiState.print(at: Instant? = null): String = messagePrint(
+        listOf(from?.accountId, from?.aliasId) + to.evenAddresses() + null + cc.evenAddresses() + null + bcc.evenAddresses() + null +
+            listOf(
+                subject.evenSpaces(), bodyContent().evenSpaces(), rich.toString(), (signatureRemoved || signatureInText).toString(),
+                highPriority.toString(), readReceipt.toString(), at?.toString(),
+            ) +
+            chips.flatMap {
+                when (it) {
+                    is ComposeAttachment.Upload -> listOf("file", it.name, it.print ?: it.size?.toString())
+                    is ComposeAttachment.Forwarded -> listOf("part", it.file.messageId, it.file.part)
+                }
+            },
+    )
+
+    /** True when an earlier try may have gone and this is not simply the same one again: the question is asked instead. */
+    private fun asksAboutEarlier(kind: SendKind, print: String): Boolean {
+        val a = attempt?.takeIf { it.unsure } ?: return false
+        val same = a.isAgain(kind, print)
+        if (same && !a.spent) return false
+        val question = when (kind) {
+            SendKind.Send -> if (same) ComposeDialog.SendAgain else ComposeDialog.SendChanged
+            SendKind.Schedule -> if (same) ComposeDialog.ScheduleAgain else ComposeDialog.ScheduleChanged
+        }
+        _state.update { it.copy(dialog = question) }
+        return true
+    }
+
+    /** "Envoyer" in that question: the person knows of the earlier one, this one goes under a key of its own. */
+    fun sendAnyway() {
+        val asked = _state.value.dialog
+        _state.update { it.copy(dialog = null) }
+        attempt = attempt?.copy(unsure = false, spent = true)
+        when (asked) {
+            ComposeDialog.SendChanged, ComposeDialog.SendAgain -> send()
+            ComposeDialog.ScheduleChanged, ComposeDialog.ScheduleAgain -> askedTime?.let { (at, zone) -> schedule(at, zone) }
+            else -> Unit
+        }
+    }
+
+    /**
+     * The message leaves now: under its key when it is the one the key was drawn for, else under a new one. Returns what
+     * was known of the same message before. Until an answer comes it may have gone, for the phone's copy too.
+     */
+    private fun handOut(kind: SendKind, print: String): SendAttempt? {
+        val before = attempt?.takeIf { it.isAgain(kind, print) && !it.spent }
+        if (before == null && attempt != null) {
+            when (kind) {
+                SendKind.Send -> sendKey = UUID.randomUUID().toString()
+                SendKind.Schedule -> scheduleKey = UUID.randomUUID().toString()
+            }
+        }
+        attempt = SendAttempt(kind, print, unsure = true)
+        return before
+    }
+
+    /** What [e] says of the message just handed over; [before]: what was known of it before. */
+    private fun notSent(e: Exception, before: SendAttempt?, error: ComposeError, changed: ComposeDialog) {
+        val verdict = e.sendVerdict()
+        attempt = when (verdict) {
+            SendVerdict.Refused -> attempt?.copy(unsure = false)
+            SendVerdict.NotTaken -> before ?: attempt?.copy(unsure = false)
+            SendVerdict.Unsure -> attempt
+            SendVerdict.CheckSent, SendVerdict.Changed -> attempt?.copy(spent = true)
+        }
+        maybeSent = attempt?.unsure == true
+        _state.update {
+            if (verdict == SendVerdict.Changed) it.copy(phase = SendPhase.Editing, dialog = changed) else it.copy(phase = SendPhase.Editing, error = error)
+        }
     }
 
     private fun deliver() {
         autosaveJob?.cancel()
         _state.update { it.copy(phase = SendPhase.Sending, error = null, suggestions = emptyList()) }
         viewModelScope.launch {
+            var before: SendAttempt? = null
+            var handed = false
             try {
                 // The draft is the copy the person can reopen if the delivery fails: the text that goes is the text it holds.
                 // A failed save does not stop the send (the screen still holds the message while it is open).
@@ -1097,6 +1213,8 @@ class ComposeViewModel @Inject constructor(
                 // The save just found that the server lost files the phone cannot give again.
                 if (s.missing.isNotEmpty()) throw FilesNotBack(ComposeError.UploadFailed(s.missing.joinToString { it.name }))
                 val result = withFiles(s) {
+                    before = handOut(SendKind.Send, it.print())
+                    handed = true
                     withContext(Dispatchers.IO) { keep(copyOf(it).copy(sending = true)) }
                     repo.send(it.sendBody(undoSeconds), sendKey)
                 }
@@ -1112,12 +1230,9 @@ class ComposeViewModel @Inject constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: FilesNotBack) {
-                filesNotBack(e, ComposeDialog.SendWithoutFiles)
+                filesNotBack(e, ComposeDialog.SendWithoutFiles, handed)
             } catch (e: Exception) {
-                val error = e.toSendError()
-                // A 5xx may be anything, unless it says why the mail server did not take it.
-                maybeSent = error == ComposeError.SendUnknown || e.meansNoServer() && (error as? ComposeError.SendFailed)?.let { it.reason ?: it.said } == null && error != ComposeError.SmtpDisabled
-                _state.update { it.copy(phase = SendPhase.Editing, error = error) }
+                notSent(e, before, e.toSendError(), ComposeDialog.SendChanged)
             }
         }
     }
@@ -1159,7 +1274,14 @@ class ComposeViewModel @Inject constructor(
         }
         when (end) {
             HeldEnd.Sent -> over()
-            HeldEnd.Cancelled, is HeldEnd.Failed -> comeBack()
+            HeldEnd.Cancelled -> cameBack()
+            is HeldEnd.Failed -> if (end.code == "check_sent") {
+                attempt = attempt?.copy(spent = true)
+                maybeSent = true
+                comeBack()
+            } else {
+                cameBack()
+            }
             HeldEnd.Unknown -> heldDraft?.keptId?.let { locals.settle(it, failed = false) }
         }
         // The screen is here to show the end, with the message: nothing to find again.
@@ -1186,7 +1308,7 @@ class ComposeViewModel @Inject constructor(
 
     /** What the server's draft cannot tell when it is the way back; the phone's copy has them itself. */
     private fun heldOptions(): ReopenOptions =
-        if (heldDraft?.keptId != null) ReopenOptions() else _state.value.let { ReopenOptions(it.highPriority, it.readReceipt) }
+        if (heldDraft?.keptId != null) ReopenOptions() else _state.value.let { ReopenOptions(it.highPriority, it.readReceipt, sendKey) }
 
     internal fun handOver() {
         val id = heldId ?: return
@@ -1217,7 +1339,7 @@ class ComposeViewModel @Inject constructor(
                 is CancelSendResult.SendNotCancelledValue -> false
             }
             if (cancelled) {
-                comeBack()
+                cameBack()
                 watcher?.release(held.pendingId)
                 _state.update { it.copy(phase = SendPhase.Editing) }
             } else {

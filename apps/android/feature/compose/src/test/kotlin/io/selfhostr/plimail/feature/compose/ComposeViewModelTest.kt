@@ -1478,7 +1478,7 @@ class ComposeViewModelTest {
             val way = sends.entries.single().draft
             if (saved) assertEquals(DraftRef(41, "Drafts", "a1"), way) else assertEquals("Tenu", phone().read(way.keptId!!)?.body)
             // The options (a receipt is asked for) go with the ids only where the way back cannot tell them.
-            assertEquals(ReopenOptions(readReceipt = saved), sends.entries.single().options)
+            assertEquals(ReopenOptions(readReceipt = saved, sendKey = if (saved) sent("POST /api/mail/send").last().getHeader("X-Idempotency-Key") else null), sends.entries.single().options)
             if (!saved) assertTrue(phone().read(way.keptId!!)!!.readReceipt)
             // Killed there: the start offers nothing by itself, the notice of the send does.
             assertTrue(watcher(phone()).unfinished().isEmpty())

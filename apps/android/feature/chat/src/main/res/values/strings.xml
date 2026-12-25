@@ -211,6 +211,7 @@
     <string name="chat_error_load">Impossible de charger la messagerie.</string>
     <string name="chat_error_gone">Cette discussion n’est plus disponible.</string>
     <string name="chat_error_direct_closed">Cette personne a quitté l’organisation : vous ne pouvez plus lui écrire.</string>
+    <string name="chat_error_earlier_sent">Votre message précédent était bien parti : le voici. Envoyez aussi celui-ci s’il le faut.</string>
     <string name="chat_error_send">Le message n’a pas pu être envoyé.</string>
     <string name="profile_title">Profil</string>
     <string name="profile_button">Mon profil</string>

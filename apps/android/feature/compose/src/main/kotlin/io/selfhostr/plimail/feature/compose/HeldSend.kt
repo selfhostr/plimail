@@ -166,7 +166,9 @@ class SendWatcher(
                         store.remove(pendingId)
                         copy?.keptId?.let { locals.settle(it, failed = true) }
                     }
-                    is HeldEnd.Failed -> ended(HeldEntry.Kind.Failed, pendingId, copy, opts, quoted)
+                    // « check_sent »: the mail server may have taken it.
+                    is HeldEnd.Failed ->
+                        ended(if (end.code == "check_sent") HeldEntry.Kind.Unknown else HeldEntry.Kind.Failed, pendingId, copy, opts, quoted)
                     HeldEnd.Unknown -> ended(HeldEntry.Kind.Unknown, pendingId, copy, opts, quoted)
                 }
             } finally {
@@ -207,7 +209,7 @@ class SendWatcher(
         if (!told.add(pendingId)) return
         undo.tellLater(
             ToastText(textOf(kind), subject = subject),
-            action = ToastAction(R.string.compose_reopen) { _reopens.tryEmit(HeldReopen(draft, options)) },
+            action = ToastAction(R.string.compose_reopen) { _reopens.tryEmit(HeldReopen(draft, if (kind == HeldEntry.Kind.Unknown) options else options.copy(sendKey = null))) },
             onShown = {
                 store.remove(pendingId)
                 // Not taken from here, the next start offers it.

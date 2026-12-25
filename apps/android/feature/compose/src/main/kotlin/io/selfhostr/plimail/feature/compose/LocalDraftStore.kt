@@ -27,6 +27,8 @@ data class KeptFile(
     val uploadedAt: Long = 0,
     /** Where the phone reads it again ([LocalDraftStore.open]). */
     val source: String? = null,
+    /** The SHA-256 of its bytes. */
+    val print: String? = null,
     /** A file of the message being forwarded, or an inline image of the quote. */
     val forwarded: ForwardedFile? = null,
 )
@@ -70,6 +72,7 @@ data class LocalDraft(
     /** The idempotency keys: sent again after a restart, it is still the same message. */
     val sendKey: String = "",
     val scheduleKey: String = "",
+    val attempt: SendAttempt? = null,
 )
 
 /**
@@ -220,7 +223,7 @@ class FileLocalDraftStore(
     @Synchronized
     override fun settle(id: String, failed: Boolean) {
         val draft = read(id) ?: return
-        if (draft.pendingId != null) write(draft.copy(pendingId = null, sending = draft.sending && !failed))
+        if (draft.pendingId != null) write(draft.copy(pendingId = null, sending = draft.sending && !failed, attempt = draft.attempt?.let { it.copy(unsure = it.unsure && !failed) }))
     }
 
     @Synchronized

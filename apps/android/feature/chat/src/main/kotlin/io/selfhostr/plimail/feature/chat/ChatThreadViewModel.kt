@@ -966,6 +966,7 @@ internal class ChatThreadViewModel @Inject constructor(
      * again before the next tap sends the same (which sends nothing while the server cannot say).
      */
     private suspend fun deliver(wanted: Wanted): ChatMessage {
+        settleEarlier(wanted)
         val asked = doubt?.takeIf { it.wanted == wanted }
         if (asked != null) arrived(asked)?.let { return it.also { doubt = null } }
         val s = _state.value
@@ -993,6 +994,26 @@ internal class ChatThreadViewModel @Inject constructor(
             }
             return there?.also { doubt = null } ?: throw e
         }
+    }
+
+    /**
+     * Another message than the one whose answer was lost: that one is looked for first, and nothing is sent while the
+     * server cannot say. There, it joins the thread, and a text corrected since waits for one more tap ([EarlierSent]).
+     */
+    private suspend fun settleEarlier(wanted: Wanted) {
+        val earlier = doubt?.takeIf { it.wanted != wanted && !it.absent } ?: return
+        val there = arrived(earlier)
+        doubt = null
+        if (there == null) return
+        _state.update { s ->
+            s.copy(
+                messages = if (s.postsList) s.messages else mergeMessages(s.messages, listOf(there)),
+                draft = if (s.draft.trim() == earlier.wanted.text) "" else s.draft,
+                attachments = s.attachments.filterNot { it.uploaded?.id in earlier.wanted.ids },
+            )
+        }
+        // A GIF or a voice note is no correction of a text: it goes on.
+        if (earlier.wanted.text.isNotEmpty() && _state.value.draft.trim() == wanted.text && wanted.text.isNotEmpty()) throw EarlierSent()
     }
 
     /** The message of [doubt], when the server has it. Throws when it cannot say. */

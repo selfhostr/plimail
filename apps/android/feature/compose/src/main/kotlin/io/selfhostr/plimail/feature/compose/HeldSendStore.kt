@@ -29,7 +29,12 @@ data class HeldEntry(
 }
 
 /** The priority and the read receipt of a message, kept with the ids so that a reopened message has them again. */
-data class ReopenOptions(val highPriority: Boolean = false, val readReceipt: Boolean = false)
+data class ReopenOptions(
+    val highPriority: Boolean = false,
+    val readReceipt: Boolean = false,
+    /** The key it was sent under, for a send that may have gone: the same message once more must not be a second one. */
+    val sendKey: String? = null,
+)
 
 /** What a tap on « Rouvrir » asks to open: the draft and its [options]. */
 data class HeldReopen(val draft: DraftRef, val options: ReopenOptions = ReopenOptions())
@@ -56,7 +61,7 @@ object NoHeldSends : HeldSendStore {
     override fun clear() = Unit
 }
 
-/** One line per send: `kind` TAB `pendingId` TAB `uid` TAB `accountId` TAB `folder` TAB `priority` TAB `receipt` (1 or 0). In the app's private storage, erased at sign-out. */
+/** One line per send: `kind` TAB `pendingId` TAB `uid` TAB `accountId` TAB `folder` TAB `priority` TAB `receipt` (1 or 0) TAB `key`. In the app's private storage, erased at sign-out. */
 class PrefsHeldSendStore(context: Context) : HeldSendStore {
     private val prefs = context.getSharedPreferences("compose_held_sends", Context.MODE_PRIVATE)
 
@@ -68,7 +73,7 @@ class PrefsHeldSendStore(context: Context) : HeldSendStore {
         val pending = f[1].ifEmpty { return@mapNotNull null }
         val account = f.getOrNull(3)?.ifEmpty { null } ?: return@mapNotNull null
         val folder = f.getOrNull(4)?.ifEmpty { null } ?: return@mapNotNull null
-        HeldEntry(kind, pending, DraftRef(uid, folder, account), ReopenOptions(f.getOrNull(5) == "1", f.getOrNull(6) == "1"))
+        HeldEntry(kind, pending, DraftRef(uid, folder, account), ReopenOptions(f.getOrNull(5) == "1", f.getOrNull(6) == "1", f.getOrNull(7)?.ifEmpty { null }))
     }
 
     @Synchronized
@@ -84,7 +89,7 @@ class PrefsHeldSendStore(context: Context) : HeldSendStore {
 
     private fun save(entries: List<HeldEntry>) {
         val kept = entries.takeLast(MAX_HELD)
-        prefs.edit().putString(KEY, kept.joinToString("\n") { "${it.kind.arg}\t${it.pendingId.clean()}\t${it.draft.uid}\t${it.draft.accountId.clean()}\t${it.draft.folder.clean()}\t${if (it.options.highPriority) 1 else 0}\t${if (it.options.readReceipt) 1 else 0}" }).apply()
+        prefs.edit().putString(KEY, kept.joinToString("\n") { "${it.kind.arg}\t${it.pendingId.clean()}\t${it.draft.uid}\t${it.draft.accountId.clean()}\t${it.draft.folder.clean()}\t${if (it.options.highPriority) 1 else 0}\t${if (it.options.readReceipt) 1 else 0}\t${it.options.sendKey.orEmpty().clean()}" }).apply()
     }
 
     private fun String.clean() = replace('\t', ' ').replace('\n', ' ').replace('\r', ' ')

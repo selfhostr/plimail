@@ -19,6 +19,9 @@ enum class ChatError(@StringRes val message: Int) {
     DirectClosed(R.string.chat_error_direct_closed),
     Send(R.string.chat_error_send),
 
+    /** The message before a correction had arrived: the corrected one waits for another tap. */
+    EarlierSent(R.string.chat_error_earlier_sent),
+
     /** `chat_team_exists`: a group of that name is there already. */
     TeamExists(R.string.chat_error_team_exists),
 
@@ -76,7 +79,11 @@ enum class ChatError(@StringRes val message: Int) {
     OriginalGone(R.string.chat_reply_original_gone),
 }
 
+/** See [ChatError.EarlierSent]. */
+internal class EarlierSent : Exception()
+
 internal fun Throwable.toChatError(fallback: ChatError): ChatError {
+    if (this is EarlierSent) return ChatError.EarlierSent
     if (this is IOException) return ChatError.Network
     if (this !is ApiException) return fallback
     return when {

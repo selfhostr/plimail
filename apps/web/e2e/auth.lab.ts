@@ -89,9 +89,9 @@ test('password, TOTP, an expired session and a locked one, against apps/api', as
   page.on('request', (r) => urls.push(r.url()));
 
   // Signed out, a page of the app leads to sign-in, which remembers it.
-  await page.goto('/tasks');
+  await page.goto('/contacts');
   await expect(page.getByRole('heading', { level: 1, name: 'Connexion' })).toBeVisible();
-  await expect(page).toHaveURL(/\/login\?redirect=%2Ftasks$/);
+  await expect(page).toHaveURL(/\/login\?redirect=%2Fcontacts$/);
   await axe(page);
 
   // A wrong password.
@@ -101,7 +101,7 @@ test('password, TOTP, an expired session and a locked one, against apps/api', as
   await expect(page.getByRole('alert')).toHaveText("Nom d'utilisateur ou mot de passe incorrect.");
   await axe(page);
 
-  // The right one, a wrong code, then the right code: back on /tasks.
+  // The right one, a wrong code, then the right code: back on /contacts.
   await page.getByLabel('Mot de passe', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Se connecter', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Vérification en deux étapes' })).toBeVisible();
@@ -112,7 +112,7 @@ test('password, TOTP, an expired session and a locked one, against apps/api', as
   await expect(page.getByRole('alert')).toContainText('Code incorrect');
   await page.getByLabel('Code').fill(await freshCode(secret, used));
   await page.getByRole('button', { name: 'Vérifier' }).click();
-  await expect(page).toHaveURL(/\/tasks$/);
+  await expect(page).toHaveURL(/\/contacts$/);
   await expect(page.getByRole('link', { name: 'Agenda' })).toBeVisible();
 
   // The session ends on the server while the app is open: the next call is a 401, sign-in says why,
@@ -128,7 +128,7 @@ test('password, TOTP, an expired session and a locked one, against apps/api', as
   // gives the app back where it was.
   await call(page.request, 'POST', '/api/auth/lock-pin', { pin: PIN });
   await call(page.request, 'POST', '/api/auth/lock');
-  await page.getByRole('link', { name: 'Tâches' }).click();
+  await page.getByRole('link', { name: 'Contacts' }).click();
   await expect(page.getByText('Session verrouillée', { exact: true })).toBeVisible();
   await axe(page);
   await page.getByLabel('Code PIN').fill('0000');
@@ -139,7 +139,7 @@ test('password, TOTP, an expired session and a locked one, against apps/api', as
   await page.getByLabel('Code PIN').fill(PIN);
   await page.getByLabel('Code PIN').press('Enter');
   await expect(page.getByText('Session verrouillée', { exact: true })).toBeHidden();
-  await expect(page).toHaveURL(/\/tasks$/);
+  await expect(page).toHaveURL(/\/contacts$/);
 
   // Nothing typed ever reached an address or the console.
   for (const secretText of [password, 'not-the-password', PIN]) {

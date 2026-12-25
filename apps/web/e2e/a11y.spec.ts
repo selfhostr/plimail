@@ -54,7 +54,6 @@ const press = (name: string) => async (p: Page) => {
 for (const o of [
   { name: 'Nouvel événement (formulaire)', url: '/calendar', prepare: press('Nouvel événement') },
   { name: 'Menu du profil', url: '/mail', prepare: press('Profil et réglages') },
-  { name: 'Nouvelle liste de tâches', url: '/tasks', prepare: press('Nouvelle liste') },
   {
     name: 'Réparer la recherche (confirmation)',
     url: '/settings/advanced',
@@ -151,18 +150,6 @@ test.describe('au clavier seul', () => {
     await expect(form).toBeHidden();
   });
 
-  test('créer une tâche', async ({ page }) => {
-    await page.goto('/tasks');
-    await settle(page);
-    await tabTo(page, page.getByRole('button', { name: 'Nouvelle tâche' }));
-    await page.keyboard.press('Enter');
-    await expect(page.getByRole('textbox', { name: 'Ajouter une tâche' })).toBeFocused();
-    // « aujourd'hui »: the task lands in the view on screen.
-    await page.keyboard.type("Relire le rapport a11y aujourd'hui");
-    await page.keyboard.press('Enter');
-    await expect(page.getByText('Relire le rapport a11y')).toBeVisible();
-  });
-
   test('ouvrir les réglages et changer le thème', async ({ page }) => {
     await page.goto('/mail');
     await settle(page);
@@ -235,7 +222,6 @@ test.describe('lecteur d’écran', () => {
         url: '/settings/advanced',
         trigger: (p) => p.getByRole('button', { name: 'Réparer la recherche' }).first(),
       },
-      { url: '/tasks', trigger: (p) => p.getByRole('button', { name: 'Nouvelle liste' }) },
       { url: '/mail', trigger: (p) => p.getByRole('button', { name: /Profil et réglages/ }) },
     ];
     const bad: string[] = [];
@@ -288,18 +274,7 @@ test.describe('lecteur d’écran', () => {
     expect(bad).toEqual([]);
   });
 
-  test('le résultat d’une action est lu : tâche terminée, synchronisation lancée', async ({ page }) => {
-    await page.goto('/tasks');
-    await settle(page);
-    await expect(page.getByText('Payer la facture Swisscom')).toBeVisible();
-    await page.waitForLoadState('networkidle');
-    const done = await announced(page, () =>
-      page
-        .getByRole('button', { name: /^Terminer : / })
-        .first()
-        .click(),
-    );
-    expect(done).not.toBe('');
+  test('le résultat d’une action est lu : synchronisation lancée', async ({ page }) => {
     await page.goto('/settings/advanced');
     await settle(page);
     const started = await announced(page, () => page.getByRole('button', { name: 'Synchroniser' }).click());

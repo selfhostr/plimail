@@ -22,9 +22,10 @@ async function prepare(page: Page, theme: Theme, session?: 'signedOut' | 'locked
   );
 }
 
-async function settle(page: Page) {
+/** `polls`: the screen keeps a long poll open on purpose (the phone sign-in), so the network is never idle. */
+async function settle(page: Page, polls = false) {
   await page.evaluate(() => document.fonts.ready);
-  await page.waitForLoadState('networkidle');
+  if (!polls) await page.waitForLoadState('networkidle');
 }
 
 async function violations(page: Page) {
@@ -39,7 +40,12 @@ async function violations(page: Page) {
 const h1 = (page: Page, name: string) => page.getByRole('heading', { level: 1, name });
 
 /** Each screen: how to reach it, and the heading that says it is there. */
-const screens: { name: string; session?: 'signedOut' | 'locked'; open: (page: Page) => Promise<void> }[] = [
+const screens: {
+  name: string;
+  session?: 'signedOut' | 'locked';
+  polls?: boolean;
+  open: (page: Page) => Promise<void>;
+}[] = [
   {
     name: 'login',
     open: async (page) => {
@@ -120,6 +126,7 @@ const screens: { name: string; session?: 'signedOut' | 'locked'; open: (page: Pa
   },
   {
     name: 'phone',
+    polls: true,
     open: async (page) => {
       // The demo's phone would scan and approve by itself.
       await page.addInitScript(() => localStorage.setItem('plimail.mock.qr', 'manual'));
@@ -188,7 +195,7 @@ for (const theme of ['dark', 'light'] as const) {
       mkdirSync(outDir, { recursive: true });
       await prepare(page, theme, screen.session);
       await screen.open(page);
-      await settle(page);
+      await settle(page, screen.polls);
       await page.screenshot({ path: join(outDir, `${theme}-${screen.name}.png`) });
       expect(await violations(page)).toEqual([]);
     });
@@ -197,14 +204,14 @@ for (const theme of ['dark', 'light'] as const) {
 
 test('sign-in with the authenticator code opens the page the user came from', async ({ page }) => {
   await prepare(page, 'dark', 'signedOut');
-  await page.goto('/tasks');
+  await page.goto('/calendar');
   await expect(h1(page, 'Connexion')).toBeVisible();
   await page.getByLabel("Nom d'utilisateur").fill('totp');
   await page.getByLabel('Mot de passe', { exact: true }).fill('whatever');
   await page.getByRole('button', { name: 'Se connecter', exact: true }).click();
   await page.getByLabel('Code').fill('123456');
   await page.getByRole('button', { name: 'Vérifier' }).click();
-  await expect(page).toHaveURL(/\/tasks$/);
+  await expect(page).toHaveURL(/\/calendar$/);
 });
 
 test('the lock screen gives the app back with the PIN', async ({ page }) => {
@@ -246,7 +253,7 @@ for (const width of [320, 390, 760]) {
         const page = await browser.newPage({ viewport: { width, height: 900 } });
         await prepare(page, theme);
         await screen.open(page);
-        await settle(page);
+        await settle(page, screen.polls);
         const over = await page.evaluate(() => {
           const wide = [...document.querySelectorAll('header, main, main *, footer')].filter((el) => {
             const box = el.getBoundingClientRect();

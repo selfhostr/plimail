@@ -8,11 +8,10 @@ import { expect, type Page, test } from '@playwright/test';
 const require = createRequire(import.meta.url);
 const outDir = join(import.meta.dirname, '..', 'test-results', 'light');
 const NOW = new Date('2026-12-01T09:00:00+01:00');
-const screens = ['/mail', '/calendar', '/contacts', '/tasks', '/settings'];
+const screens = ['/mail', '/calendar', '/contacts', '/settings'];
 const appLink: Record<string, string> = {
   '/mail': 'Courrier',
   '/calendar': 'Agenda',
-  '/tasks': 'Tâches',
 };
 
 async function open(page: Page, path: string) {
@@ -93,7 +92,11 @@ test('system follows prefers-color-scheme', async ({ page }) => {
 });
 
 test('the theme is set before the app renders', async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem('plimail.theme', 'light'));
+  // Signed in: a browser where nobody is known follows the computer (theme-init.js), whatever was saved.
+  await page.addInitScript(() => {
+    localStorage.setItem('plimail-offline-user', 'u1');
+    localStorage.setItem('plimail.theme', 'light');
+  });
   await page.route('**/src/main.tsx*', (r) => r.abort()); // no app: only the blocking head script ran
   await page.route('**/assets/*.js', (r) => r.abort());
   await page.goto('/mail');

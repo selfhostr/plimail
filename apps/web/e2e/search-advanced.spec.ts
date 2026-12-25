@@ -98,13 +98,12 @@ for (const theme of ['dark', 'light']) {
       expect(await violations(page)).toEqual([]);
     });
 
-    test('palette finds events, tasks and contacts', async ({ page }) => {
+    test('palette finds events and contacts', async ({ page }) => {
       await open(page, '/mail', theme);
       await page.keyboard.press('Control+k');
       const palette = page.getByRole('dialog', { name: 'Palette de commandes' });
       await palette.getByRole('searchbox').fill('shadow');
       await expect(palette.getByRole('menuitem', { name: /Point shadow run/ })).toBeVisible();
-      await expect(palette.getByRole('menuitem', { name: /Valider le shadow run/ })).toBeVisible();
       await capture(page, 'palette-global', theme);
       expect(await violations(page)).toEqual([]);
     });

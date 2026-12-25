@@ -123,11 +123,6 @@ test('the demo, read only', async ({ page }) => {
     await expect(page.getByPlaceholder('Rechercher un contact')).toBeVisible();
   });
 
-  await run('tasks', async () => {
-    await goto('/tasks');
-    await expect(page.locator('#task-quick-add')).toBeVisible();
-  });
-
   await run('settings', async () => {
     await goto('/settings/general');
     await expect(page.getByRole('navigation', { name: 'Sections des réglages' })).toBeVisible();

@@ -31,7 +31,6 @@ const CHUNKS = [
   'Calendar',
   'CalendarNav',
   'ContactsPage',
-  'TasksPage',
   'ChatPage',
   'SettingsPage',
   'AdminPage',
@@ -73,7 +72,7 @@ test('after the idle preload the shell cache holds every screen, and the app sta
     if (/\/assets\/.+\.(js|css)$/.test(new URL(r.url()).pathname)) problems.push(`failed: ${r.url()}`);
   });
   page.on('pageerror', (e) => problems.push(`error: ${e.message}`));
-  for (const path of ['/mail', '/calendar', '/settings', '/contacts', '/tasks', '/chat']) {
+  for (const path of ['/mail', '/calendar', '/settings', '/contacts', '/chat']) {
     await page.goto(path);
     await expect(page.locator('#root > *')).not.toHaveCount(0);
     await page.waitForTimeout(500);

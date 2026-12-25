@@ -62,7 +62,7 @@ async function walk(page: Page, count: number): Promise<Stop[]> {
   return stops;
 }
 
-for (const path of ['/mail', '/calendar', '/contacts', '/tasks']) {
+for (const path of ['/mail', '/calendar', '/contacts']) {
   test(`Tab on ${path}: in reading order, always on screen, always with a ring`, async ({ page }) => {
     await open(page, path);
     expect(await page.locator('[tabindex]:not([tabindex="0"]):not([tabindex="-1"])').count()).toBe(0);
@@ -73,9 +73,9 @@ for (const path of ['/mail', '/calendar', '/contacts', '/tasks']) {
       stops.filter((s) => !s.inView && !s.label.includes('Aller au contenu')).map((s) => s.label),
     ).toEqual([]);
     expect(stops.length).toBeGreaterThan(5);
-    // The rail and the left column (48 + 260 px) come first, then the page: the focus never goes back to the left
+    // The rail and the left column (56 + 260 px) come first, then the page: the focus never goes back to the left
     // once in the page.
-    const side = 48 + 260;
+    const side = 56 + 260;
     const firstPage = stops.findIndex((s) => s.left > side);
     if (firstPage >= 0)
       expect(stops.slice(firstPage).filter((s) => s.left < side && s.top > 60).length).toBeLessThanOrEqual(0);
@@ -99,16 +99,9 @@ test('g, c, / and ? from the keyboard alone', async ({ page }) => {
   await expect(page.getByRole('searchbox', { name: "Rechercher dans l'agenda" })).toBeFocused();
   await page.keyboard.press('Escape');
   await page.keyboard.press('g');
-  await page.keyboard.press('t');
-  await expect(page).toHaveURL(/\/tasks/);
-  await expect(page.locator('#task-quick-add')).toBeEnabled();
-  await page.keyboard.press('c');
-  await expect(page.locator('#task-quick-add')).toBeFocused();
-  await page.keyboard.press('Escape');
-  await page.keyboard.press('g');
   await page.keyboard.press('c');
   await expect(page).toHaveURL(/\/contacts/);
-  // The task rows are `data-kb-item` too: wait for the contact rows, not for the list that leaves.
+  // Wait for the contact rows, not for the list that leaves.
   const firstContact = page.locator('main a[data-kb-item][href^="/contacts"]').first();
   await expect(firstContact).toBeVisible();
   await page.keyboard.press('j');

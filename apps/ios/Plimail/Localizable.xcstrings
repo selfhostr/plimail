@@ -9025,29 +9025,6 @@
         }
       }
     },
-    "Envoyer aussi" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Send as well"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Auch senden"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Invia anche"
-          }
-        }
-      }
-    },
     "Envoyer ici quand même" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -12406,52 +12383,6 @@
         }
       }
     },
-    "Le message précédent est peut-être déjà parti. Envoyer aussi cette version ?" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The previous message may already have gone out. Send this version too?"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Die vorherige Nachricht wurde möglicherweise schon gesendet. Auch diese Version senden?"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Il messaggio precedente potrebbe essere già partito. Inviare anche questa versione?"
-          }
-        }
-      }
-    },
-    "Le message précédent est peut-être déjà programmé. Programmer aussi cette version ?" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The previous message may already be scheduled. Schedule this version too?"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Die vorherige Nachricht ist möglicherweise schon geplant. Auch diese Version planen?"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Il messaggio precedente potrebbe essere già programmato. Programmare anche questa versione?"
-          }
-        }
-      }
-    },
     "Le micro est bloqué. Autorisez-le pour Plimail dans les Réglages, puis réessayez." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -13184,6 +13115,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Le regole si applicano ai nuovi messaggi. Scorri una regola verso sinistra per eliminarla."
+          }
+        }
+      }
+    },
+    "Les visages ou les empreintes de cet iPhone ont changé. Saisissez votre code PIN." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The faces or fingerprints on this iPhone have changed. Enter your PIN code."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Gesichter oder Fingerabdrücke auf diesem iPhone haben sich geändert. Geben Sie Ihren PIN-Code ein."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I volti o le impronte di questo iPhone sono cambiati. Inserisci il tuo codice PIN."
           }
         }
       }

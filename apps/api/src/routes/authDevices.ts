@@ -531,8 +531,8 @@ export function registerAuthDeviceRoutes(api: Api): void {
   api.route(R['auth.deviceRefresh'], async (c) => {
     const session = c.get('session');
     const deviceId = session.deviceId;
-    // The token is the request's own (auth/bearer.ts checked it): the current one, or the one it replaced
-    // while that one's grace lasts.
+    // The token is the request's own (auth/bearer.ts checked it): the current one, or one it replaced that is
+    // still accepted.
     const token = deviceId ? bearerToken(c.req.header('authorization')) : null;
     if (!deviceId || !token) {
       return c.json(

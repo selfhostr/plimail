@@ -12,6 +12,7 @@ import { z } from 'zod';
 import {
   checkDevice,
   DEFAULT_DEVICE_LIFETIMES,
+  deviceVerifier,
   moveDeviceEpoch,
   pruneDeviceTokens,
 } from '../auth/deviceTokens.ts';
@@ -27,6 +28,13 @@ const JSON_TYPE = { 'Content-Type': 'application/json' };
 const PASSWORD = 'password-123';
 const DEVICE = { deviceName: 'Pixel 9', platform: 'android' };
 const DAY = 24 * 60 * 60 * 1000;
+const MIN = 60 * 1000;
+
+/** Moves the server's clock on (the tokens' dates are the server's, not the database's). */
+let ahead = 0;
+const later = (ms: number) => {
+  ahead += ms;
+};
 
 let t: TestDb;
 let deps: TestDeps;
@@ -46,6 +54,8 @@ beforeEach(async () => {
     t.db,
   );
   deps = createTestDeps({}, t.db);
+  ahead = 0;
+  (deps.auth as { now: () => number }).now = () => Date.now() + ahead;
   (deps as { sessions: unknown }).sessions = new PgSessionStore(t.db);
   (deps as { users: unknown }).users = new PgUserDirectory(t.db, createLogger({ logLevel: 'silent' }));
   ({ app } = createTestApp(deps));
@@ -318,6 +328,7 @@ describe('auth.deviceRefresh', () => {
     const t0 = await signIn();
     const t1 = (await refresh(t0.token)).body.token as string;
     const t2 = (await refresh(t1)).body.token as string;
+    expect(await me(t2)).toBe(200); // received: the graces run
     const { createHash } = await import('node:crypto');
     const h0 = createHash('sha256').update(t0.token).digest('hex');
     await t.pool.query(
@@ -333,6 +344,182 @@ describe('auth.deviceRefresh', () => {
     expect(await me(t0.token)).toBe(401);
     expect(await revokedAt()).toBeNull();
     expect(await me(t2)).toBe(200);
+  });
+});
+
+describe('a refresh whose answer never arrived', () => {
+  it('the old token goes on, long after the grace, as long as the new one was never used', async () => {
+    await user('ann');
+    const old = await signIn();
+    expect((await refresh(old.token)).status).toBe(200); // lost
+    for (const wait of [6 * MIN, DAY, 20 * DAY]) {
+      later(wait);
+      expect(await me(old.token)).toBe(200);
+    }
+    expect(await revokedAt()).toBeNull();
+    // It then refreshes like any other, and the token it gets works.
+    const again = await refresh(old.token);
+    expect(again.status).toBe(200);
+    expect(await me(again.body.token)).toBe(200);
+    await backgroundIdle();
+    expect(await events()).not.toContain('device_token_reuse:false');
+  });
+
+  it('several answers lost in a row change nothing', async () => {
+    await user('ann');
+    const old = await signIn();
+    for (let i = 0; i < 4; i++) {
+      expect((await refresh(old.token)).status).toBe(200);
+      later(DAY);
+    }
+    expect(await me(old.token)).toBe(200);
+  });
+
+  it('the first use of the new token starts the grace, once: then the old one is a theft', async () => {
+    await user('ann');
+    const old = await signIn();
+    const fresh = (await refresh(old.token)).body.token as string;
+    later(DAY);
+    expect(await me(fresh)).toBe(200);
+    later(4 * MIN);
+    expect(await me(old.token)).toBe(200);
+    expect(await me(fresh)).toBe(200); // not a new start of the grace
+    later(2 * MIN);
+    expect(await me(old.token)).toBe(401);
+    expect(await revokedAt()).not.toBeNull();
+    expect(await me(fresh)).toBe(401);
+    await backgroundIdle();
+    expect(await events()).toContain('device_token_reuse:false');
+  });
+
+  it('refreshing with the new token is a use of it', async () => {
+    await user('ann');
+    const t0 = await signIn();
+    const t1 = (await refresh(t0.token)).body.token as string;
+    expect((await refresh(t1)).status).toBe(200); // lost
+    later(6 * MIN);
+    // The app still holds t1, whose successor was never used; t0 is over.
+    expect(await me(t1)).toBe(200);
+    expect(await me(t0.token)).toBe(401);
+    expect(await revokedAt()).not.toBeNull();
+  });
+
+  it('the token of the lost answer is retired by the first use of the one asked again', async () => {
+    await user('ann');
+    const old = await signIn();
+    const lost = (await refresh(old.token)).body.token as string;
+    const kept = (await refresh(old.token)).body.token as string;
+    expect(await me(kept)).toBe(200);
+    later(6 * MIN);
+    expect(await me(kept)).toBe(200);
+    expect(await me(lost)).toBe(401);
+    expect(await revokedAt()).not.toBeNull();
+  });
+
+  it('two refreshes at once: whichever answer the app keeps goes on working', async () => {
+    await user('ann');
+    for (const keep of [0, 1]) {
+      await t.pool.query('TRUNCATE device_tokens CASCADE');
+      const old = await signIn();
+      const both = await Promise.all([refresh(old.token), refresh(old.token)]);
+      const kept = both[keep]?.body.token as string;
+      expect(await me(kept)).toBe(200);
+      later(DAY);
+      expect(await me(kept)).toBe(200);
+      // The one both replaced is over either way.
+      expect(await me(old.token)).toBe(401);
+    }
+  });
+
+  it('first uses and a refresh in parallel leave a device that works', async () => {
+    await user('ann');
+    const old = await signIn();
+    const fresh = (await refresh(old.token)).body.token as string;
+    const answers = await Promise.all([me(fresh), refresh(old.token), me(fresh), me(old.token), me(fresh)]);
+    expect(answers.map((a) => (typeof a === 'number' ? a : a.status))).toEqual([200, 200, 200, 200, 200]);
+    later(DAY);
+    expect(await me(fresh)).toBe(200);
+    expect(await revokedAt()).toBeNull();
+  });
+
+  it('the old token never lives past its own end, nor gets there revoked', async () => {
+    await user('ann');
+    const old = await signIn();
+    later(80 * DAY);
+    expect(await me(old.token)).toBe(200);
+    const fresh = (await refresh(old.token)).body.token as string; // lost
+    later(9 * DAY);
+    expect(await me(old.token)).toBe(200);
+    later(2 * DAY);
+    expect(await me(old.token)).toBe(401);
+    expect((await refresh(old.token)).status).toBe(401);
+    expect(await revokedAt()).toBeNull();
+    // A first use of the new one, that late, does not wake it up.
+    expect(await me(fresh)).toBe(200);
+    expect(await me(old.token)).toBe(401);
+  });
+
+  it('an administrator keeps the shorter end', async () => {
+    const id = await user('ann');
+    const old = await signIn();
+    await refresh(old.token);
+    later(40 * DAY);
+    expect(await me(old.token)).toBe(200);
+    await t.pool.query('UPDATE users SET is_admin = true WHERE id = $1', [id]);
+    expect(await me(old.token)).toBe(401);
+  });
+
+  it('pruning keeps a token that may still be the only one of the app', async () => {
+    await user('ann');
+    const lifetimes = { ...DEFAULT_DEVICE_LIFETIMES, tokenTtlMs: 300 * DAY, maxAgeMs: 365 * DAY };
+    (deps.config as { deviceLifetimes?: unknown }).deviceLifetimes = lifetimes;
+    const t0 = await signIn();
+    const t1 = (await refresh(t0.token)).body.token as string;
+    expect(await me(t1)).toBe(200);
+    later(DAY);
+    for (let i = 0; i < 2; i++) await refresh(t1); // both lost
+    for (let i = 0; i < 2; i++) {
+      later(60 * DAY);
+      expect(await me(t1)).toBe(200);
+      await backgroundIdle();
+      await pruneDeviceTokens(t.db, deps.auth.now());
+    }
+    expect(await me(t1)).toBe(200);
+  });
+
+  it('signing out with the old token ends the device, lost token included', async () => {
+    await user('ann');
+    const old = await signIn();
+    const lost = (await refresh(old.token)).body.token as string;
+    later(DAY);
+    expect((await call('POST', '/api/auth/logout', { token: old.token })).status).toBe(200);
+    expect(await me(lost)).toBe(401);
+    expect(await me(old.token)).toBe(401);
+  });
+
+  it('five wrong PINs with the old token end the device too', async () => {
+    const id = await user('ann');
+    await t.pool.query('UPDATE users SET lock_pin_hash = $1 WHERE id = $2', [await hashPassword('1234'), id]);
+    const old = await signIn();
+    const lost = (await refresh(old.token)).body.token as string;
+    later(DAY);
+    expect((await call('POST', '/api/auth/unlock', { token: old.token, body: { pin: '1234' } })).status).toBe(
+      200,
+    );
+    for (let i = 0; i < 5; i++)
+      await call('POST', '/api/auth/unlock', { token: old.token, body: { pin: '9999' } });
+    expect(await me(old.token)).toBe(401);
+    expect(await me(lost)).toBe(401);
+  });
+
+  it('a use on /ws counts as the first one', async () => {
+    await user('ann');
+    const old = await signIn();
+    const fresh = (await refresh(old.token)).body.token as string;
+    const devices = deviceVerifier(() => t.db, deps.auth.now);
+    expect(await devices.verify(fresh)).toMatchObject({ id: old.id, viaGrace: false });
+    later(6 * MIN);
+    expect(await me(old.token)).toBe(401);
   });
 });
 
@@ -441,7 +628,7 @@ describe('replaced tokens and the epoch', () => {
     const a1 = await signIn('ann');
     const a2 = await signIn('ann');
     const b1 = await signIn('bob');
-    for (const d of [a1, a2, b1]) expect((await refresh(d.token)).status).toBe(200);
+    for (const d of [a1, a2, b1]) expect(await me((await refresh(d.token)).body.token)).toBe(200);
     await t.db.transaction().execute((trx) => bumpSessionEpoch(trx, ann));
     const rows = (
       await t.pool.query(
@@ -453,6 +640,24 @@ describe('replaced tokens and the epoch', () => {
       [a2.id]: true,
       [b1.id]: false,
     });
+  });
+
+  it('the device that lost an answer changes its password with the old token, and stays signed in', async () => {
+    await user('ann');
+    const phone = await signIn();
+    const other = await signIn();
+    for (const d of [phone, other]) expect((await refresh(d.token)).status).toBe(200); // both answers lost
+    const pw = await call('POST', '/api/auth/password', {
+      token: phone.token,
+      body: { currentPassword: PASSWORD, newPassword: 'another-password-456' },
+    });
+    expect(pw.status).toBe(200);
+    later(10 * MIN);
+    expect(await me(phone.token)).toBe(200);
+    // Every other device is out, by its epoch: that is not a theft.
+    expect(await me(other.token)).toBe(401);
+    await backgroundIdle();
+    expect(await events()).not.toContain('device_token_reuse:false');
   });
 });
 

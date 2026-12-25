@@ -33,7 +33,7 @@ export async function bumpSessionEpoch(db: Database, userId: string): Promise<nu
     )
     .returning('epoch')
     .executeTakeFirst();
-  // The tokens a device replaced lose their grace: they must not outlive the revocation.
+  // The tokens a device replaced lose their running grace: they must not outlive the revocation.
   await endReplacedTokenGraces(db, userId);
   return row?.epoch ?? 0;
 }

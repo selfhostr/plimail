@@ -375,22 +375,24 @@ New (native apps, Android and iOS): a long-lived, revocable credential per devic
     `401 invalid_token` like any dead token.
 - **Rotation.** [auth.deviceRefresh](#authdevicerefresh) swaps the token for a new one. Any epoch bump
   (password change, also the one made with a token, reset, admin revocation) ends the grace of every token
-  the user's devices replaced: a later use of one is a reuse. The replaced token
-  stays accepted for 5 minutes (requests in flight, an answer lost on the way); its hash is kept in
-  `device_token_history`. A replaced token used after its 5 minutes means two holders: the device is revoked
+  the user's devices replaced, once it runs: a later use of one is a reuse. The answer may never reach the app, so
+  the replaced token stays accepted, never past its own end, until a newer one is used for the first time (any
+  request, `/ws` included); that use starts its 5 minutes of grace (requests in flight). Its hash is kept in
+  `device_token_history`, with `grace_until` = `9999-12-31` until then. A replaced token used after its 5 minutes means
+  two holders: the device is revoked
   at once (`revoked_at`, sockets closed, `device_token_reuse` logged with `success: false`), and that request,
   like every later one with any of its tokens, answers `401 invalid_token`. The same holds on `/ws`: the
   device's open sockets close at once. History rows retired more than 90
-  days ago are pruned with the devices, except the newest of each device (it dates the current token); a
-  pruned token answers `401` without revoking.
+  days ago are pruned with the devices, except the newest of each device (it dates the current token) and those of a
+  device with a replaced token whose grace has not started; a pruned token answers `401` without revoking.
 - **What the apps do.** Call [auth.deviceRefresh](#authdevicerefresh) at start and on coming to the
   foreground when the last refresh is more than a day old (or less than half of the lifetime is left), one
   refresh at a time (single flight: never two in parallel) and always keep the token of the newest answer
-  (every earlier answer's token is a replaced one: used after its 5 minutes, it revokes the device). Store the
+  (every earlier answer's token is a replaced one: used 5 minutes after the newest was first used, it revokes the
+  device). Store the
   new token durably (Keychain, Keystore) before dropping the old one. When the
-  answer is lost (network cut), send the refresh again with the old token within 5 minutes: the server answers
-  with a new token, and the token of the lost answer becomes the replaced one (5 minutes of grace too). Past
-  that, the old token revokes the device and the user signs in again. A `401 invalid_token` on any request:
+  answer is lost (network cut, server restarted, app killed), go on with the old token and send the refresh again
+  whenever: the server answers with a new token, whose first use retires the old one and the lost one. A `401 invalid_token` on any request:
   drop the token, sign in again.
 - **Precedence.** A request whose `Authorization` header is `Bearer plmd_...` (well formed or not) is
   authenticated by the token alone. Another bearer value is not a device token: the request goes on as
@@ -1040,18 +1042,18 @@ issue #436): swaps the request's device token for a new one.
 2. More than 20 refreshes in an hour for the device: `429 "Too many refreshes. Please wait."` with
    `Retry-After`.
 3. The row is locked (`SELECT ... FOR UPDATE`) and checked again: not revoked, current epoch, within the
-   device's lifetime; the token sent is the current one, or one it replaced whose 5 minutes are not over.
+   device's lifetime; the token sent is the current one, or one it replaced that is still accepted.
    Else `401 { "error": "Not authenticated", "code": "invalid_token" }` with `WWW-Authenticate`.
 4. In the same transaction: the current token's hash goes to `device_token_history` (`retired_at` = now,
-   which dates the new token) with 5 minutes of grace, and the new token's hash replaces it (`last_used_at` =
+   which dates the new token) with a grace that has not started, and the new token's hash replaces it (`last_used_at` =
    now).
 5. `200 { "token": string, "expiresAt": string, "device": Device }` (`current: true`). The token is shown
    only here.
 
-Races: two refreshes of one device run one after the other (row lock); both answer 200, and the later
-answer holds the token that works, the earlier one's token being replaced (5 minutes of grace). A refresh and
+Races: two refreshes of one device run one after the other (row lock); both answer 200 with a token that works,
+since nothing tells which one the app keeps. The first use of the later one starts the grace of the other. A refresh and
 a password change made with the same token serialize on the row the same way. A refresh sent with a token
-past its grace never gets here: the bearer check revokes the device first. Nothing is logged for a
+past its grace or its end never gets here: the bearer check revokes the device first. Nothing is logged for a
 refresh (one a day per device would flood the security log).
 
 Source: new.

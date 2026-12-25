@@ -4,8 +4,9 @@
 // its row is not revoked, its `epoch` is the user's session epoch (auth/sessionEpoch.ts: a password change,
 // a reset or an admin revocation ends every device at once), it was used in the last DEVICE_IDLE_MS, and it is
 // within its lifetimes (DeviceLifetimes: the token value since it was issued, the device since it signed in).
-// auth.deviceRefresh swaps the token for a new one (migration 0060): the old one stays accepted for
-// DEVICE_ROTATION_GRACE_MS, and a retired token used after that revokes the device (it was copied).
+// auth.deviceRefresh swaps the token for a new one (migration 0060). The answer may never reach the app, so the old
+// one stays accepted until the new one is used for the first time; from then on for DEVICE_ROTATION_GRACE_MS, and
+// used after that it revokes the device (it was copied).
 import { createHash, randomBytes } from 'node:crypto';
 import type { Database, Logger } from '@plimail/core';
 import { type Generated, sql } from 'kysely';
@@ -27,7 +28,9 @@ export type DeviceTokensTable = {
 
 /**
  * The tokens a device held before its current one (migration 0060), kept to accept them for a short grace and
- * to spot a reuse. The newest `retired_at` of a device is when its current token was issued (none: `created_at`).
+ * to spot a reuse. The newest `retired_at` of a device is when its current token was issued (none: `created_at`);
+ * the one before a row's own is when that row's token was. `grace_until` is GRACE_NOT_STARTED while no token issued
+ * after this one was ever used.
  */
 export type DeviceTokenHistoryTable = {
   token_hash: string;
@@ -78,8 +81,10 @@ export const DEFAULT_DEVICE_LIFETIMES: DeviceLifetimes = {
   adminMaxAgeMs: 90 * DAY_MS,
 };
 
-/** How long a token replaced by auth.deviceRefresh is still accepted (requests in flight, a lost answer). */
+/** How long a replaced token is still accepted once a newer one was used (requests in flight). */
 export const DEVICE_ROTATION_GRACE_MS = 5 * 60 * 1000;
+/** `grace_until` of a replaced token while nothing proves that the app received a newer one. */
+export const GRACE_NOT_STARTED = new Date('9999-12-31T00:00:00.000Z');
 /** auth.deviceRefresh calls allowed per device per hour. */
 export const DEVICE_REFRESH_LIMIT = { max: 20, windowMs: 60 * 60 * 1000 };
 
@@ -166,6 +171,9 @@ const activeSince = (now: number) => new Date(now - DEVICE_IDLE_MS);
 /** When the device's current token was issued: its last refresh, else NULL (the sign-in, `created_at`). */
 const issuedAt = sql<Date | null>`(SELECT MAX(h.retired_at) FROM device_token_history h WHERE h.device_id = device_tokens.id)`;
 
+/** Whether a token the device replaced still waits for a newer one to be used. */
+const waitingTokens = sql<boolean>`EXISTS (SELECT 1 FROM device_token_history h WHERE h.device_id = device_tokens.id AND h.grace_until >= ${GRACE_NOT_STARTED})`;
+
 /** The devices not revoked and used recently, with what the lifetimes and the epoch check need. */
 function liveDevices(db: Database, now: number) {
   return tables(db)
@@ -207,7 +215,7 @@ export async function liveDeviceSessionIds(
 
 /**
  * A device the token proves: who it acts for, the epoch it was signed in under (always the current one), when
- * its current token expires, and whether this token is one it replaced less than the grace ago.
+ * this token expires, and whether it is one the device replaced.
  */
 export type DeviceAuth = { id: string; userId: string; epoch: number; expiresAt: number; viaGrace: boolean };
 
@@ -222,9 +230,10 @@ export type VerifyOptions = {
 
 /**
  * The device of a token, or null: malformed, unknown, revoked, idle too long, past a lifetime, or signed in
- * under an older epoch. A token the device replaced is accepted for the grace after its refresh; used later,
- * it revokes the device (one of the two holders is not the app). Records the use (time and address) at most
- * once a minute, after the answer.
+ * under an older epoch. A token the device replaced is accepted, within its own lifetime, until a newer one is
+ * used, then for the grace; used later, it revokes the device (one of the two holders is not the app). The first use
+ * of a token starts the grace of those before it, before the answer. Records the use (time and address) at most once
+ * a minute, after the answer.
  */
 export async function verifyDeviceToken(
   db: Database,
@@ -234,28 +243,30 @@ export async function verifyDeviceToken(
   if (!TOKEN_RE.test(token)) return null;
   const hash = sha256(token);
   const lifetimes = opts.lifetimes ?? DEFAULT_DEVICE_LIFETIMES;
-  let row = await liveDevices(db, opts.now).where('device_tokens.token_hash', '=', hash).executeTakeFirst();
-  let viaGrace = false;
+  let row = await liveDevices(db, opts.now)
+    .select(waitingTokens.as('waiting'))
+    .where('device_tokens.token_hash', '=', hash)
+    .executeTakeFirst();
+  let old: ReplacedToken | undefined;
   if (!row) {
     // Not a current token: maybe one the device held before (the refresh writes both in one transaction).
-    const old = await tables(db)
-      .selectFrom('device_token_history')
-      .select(['device_id', 'grace_until'])
-      .where('token_hash', '=', hash)
-      .executeTakeFirst();
+    old = await replacedToken(db, hash);
     if (!old) return null;
     if (ms(old.grace_until) <= opts.now) {
       const revoked = await revokeReusedDevice(db, old.device_id);
       if (revoked) opts.onReuse?.(revoked);
       return null;
     }
-    row = await liveDevices(db, opts.now).where('device_tokens.id', '=', old.device_id).executeTakeFirst();
-    viaGrace = true;
+    row = await liveDevices(db, opts.now)
+      .select(waitingTokens.as('waiting'))
+      .where('device_tokens.id', '=', old.device_id)
+      .executeTakeFirst();
   }
   if (!row || row.epoch !== Number(row.current_epoch)) return null;
-  const expiresAt = tokenExpiry(row, lifetimes);
-  // A grace token answers for the device until the grace ends, but never past the device's own end.
-  if ((viaGrace ? deviceEnd(row, lifetimes) : expiresAt) <= opts.now) return null;
+  const expiresAt = old ? replacedExpiry(old, row, lifetimes) : tokenExpiry(row, lifetimes);
+  if (expiresAt <= opts.now) return null;
+  const issued = old ? old.issued_at : row.token_issued_at;
+  if (row.waiting && issued) await startGraces(db, row.id, issued, opts.now);
   const ip = opts.ip ? opts.ip.slice(0, 45) : null;
   const stale = !row.last_used_at || opts.now - new Date(row.last_used_at).getTime() >= DEVICE_TOUCH_MS;
   if (opts.touch !== false && (stale || (ip && ip !== row.last_ip))) {
@@ -268,7 +279,50 @@ export async function verifyDeviceToken(
         .catch(() => {}),
     );
   }
-  return { id: row.id, userId: row.user_id, epoch: row.epoch, expiresAt, viaGrace };
+  return { id: row.id, userId: row.user_id, epoch: row.epoch, expiresAt, viaGrace: !!old };
+}
+
+type ReplacedToken = { device_id: string; grace_until: Date; issued_at: Date | null };
+
+/** A token some device held before its current one, and when it was issued (null: at the sign-in). */
+function replacedToken(db: Database, hash: string): Promise<ReplacedToken | undefined> {
+  return tables(db)
+    .selectFrom('device_token_history')
+    .select([
+      'device_id',
+      'grace_until',
+      sql<Date | null>`(SELECT MAX(p.retired_at) FROM device_token_history p WHERE p.device_id = device_token_history.device_id AND p.retired_at < device_token_history.retired_at)`.as(
+        'issued_at',
+      ),
+    ])
+    .where('token_hash', '=', hash)
+    .executeTakeFirst();
+}
+
+const waits = (old: ReplacedToken) => ms(old.grace_until) >= GRACE_NOT_STARTED.getTime();
+
+/**
+ * When a replaced token stops being accepted by age: its own end, as if it had never been replaced. Once its grace
+ * runs, the requests in flight of a token refreshed at its last minute may pass it by that grace, no more.
+ */
+function replacedExpiry(old: ReplacedToken, row: LifeRow, l: DeviceLifetimes): number {
+  const own = tokenExpiry({ ...row, token_issued_at: old.issued_at }, l);
+  return waits(old) ? own : Math.min(own + DEVICE_ROTATION_GRACE_MS, deviceEnd(row, l));
+}
+
+/**
+ * A token issued at `issued` was used: the app has it. The grace of those it replaced starts now, once. Not of one
+ * issued since by a refresh whose answer may be lost.
+ */
+async function startGraces(db: Database, deviceId: string, issued: Date, now: number): Promise<void> {
+  await tables(db)
+    .updateTable('device_token_history')
+    .set({ grace_until: new Date(now + DEVICE_ROTATION_GRACE_MS) })
+    .where('device_id', '=', deviceId)
+    .where('grace_until', '>=', GRACE_NOT_STARTED)
+    // Read in milliseconds; two retirements are at least one apart (rotateDeviceToken).
+    .where('retired_at', '<', new Date(ms(issued) + 1))
+    .execute();
 }
 
 /** Revokes a device whose retired token was used after its grace; who it was, when it was still active. */
@@ -407,10 +461,10 @@ function insertDevice(
 
 /**
  * auth.deviceRefresh: swaps the device's token for a new one, shown once. `token` is the one the request was
- * authenticated with: the current one, or the one it replaced while that one's grace lasts (the app lost the
- * answer of its last refresh and tries again). The token it replaces stays accepted for `graceMs`. The row is
- * locked, so two refreshes in parallel run one after the other and the later answer holds the token that
- * works. Null when the device can no longer refresh (revoked, epoch moved, past its lifetime meanwhile).
+ * authenticated with: the current one, or one it replaced that is still accepted (the app lost the answer of its last
+ * refresh and tries again). The token it replaces, and the one sent, stay accepted until the new one is used, then for
+ * the grace. The row is locked, so two refreshes in parallel run one after the other; every answer holds a token that
+ * works, since nothing says which one the app keeps, and the first use of the last one retires the others. Null when the device can no longer refresh (revoked, epoch moved, past its lifetime meanwhile).
  */
 export async function rotateDeviceToken(
   db: Database,
@@ -419,12 +473,10 @@ export async function rotateDeviceToken(
     token: string;
     now: number;
     lifetimes?: DeviceLifetimes;
-    graceMs?: number;
   },
 ): Promise<{ token: string; expiresAt: number; device: DeviceRow } | null> {
   const lifetimes = input.lifetimes ?? DEFAULT_DEVICE_LIFETIMES;
   const hash = sha256(input.token);
-  const at = new Date(input.now);
   return db.transaction().execute(async (trx) => {
     const row = await tables(trx)
       .selectFrom('device_tokens')
@@ -437,6 +489,7 @@ export async function rotateDeviceToken(
         'epoch',
         'created_at',
         'last_ip',
+        issuedAt.as('token_issued_at'),
         currentEpoch.as('current_epoch'),
       ])
       .where('id', '=', input.deviceId)
@@ -444,22 +497,20 @@ export async function rotateDeviceToken(
       .forUpdate()
       .executeTakeFirst();
     if (!row || row.epoch !== Number(row.current_epoch)) return null;
-    if (row.token_hash !== hash) {
-      const old = await tables(trx)
-        .selectFrom('device_token_history')
-        .select('token_hash')
-        .where('token_hash', '=', hash)
-        .where('device_id', '=', row.id)
-        .where('grace_until', '>', at)
-        .executeTakeFirst();
-      if (!old) return null;
-    }
     const user = await trx
       .selectFrom('users')
       .select('is_admin')
       .where('id', '=', row.user_id)
       .executeTakeFirst();
     if (!user) return null;
+    if (row.token_hash !== hash) {
+      const old = await replacedToken(trx, hash);
+      if (!old || old.device_id !== row.id || ms(old.grace_until) <= input.now) return null;
+      const life = { ...row, is_admin: user.is_admin };
+      if (replacedExpiry(old, life, lifetimes) <= input.now) return null;
+    }
+    // Never the instant of the refresh before: the order of `retired_at` says which token came first.
+    const at = new Date(Math.max(input.now, row.token_issued_at ? ms(row.token_issued_at) + 1 : 0));
     const life = { created_at: row.created_at, token_issued_at: at, is_admin: user.is_admin };
     if (deviceEnd(life, lifetimes) <= input.now) return null;
     const token = newDeviceToken();
@@ -469,7 +520,7 @@ export async function rotateDeviceToken(
         token_hash: row.token_hash,
         device_id: row.id,
         retired_at: at,
-        grace_until: new Date(input.now + (input.graceMs ?? DEVICE_ROTATION_GRACE_MS)),
+        grace_until: GRACE_NOT_STARTED,
       })
       .onConflict((oc) => oc.column('token_hash').doNothing())
       .execute();
@@ -554,7 +605,9 @@ export function deviceReuseHandler(
 /**
  * Ends the grace of every token the user's devices replaced, in the caller's transaction: any epoch bump (a
  * password change, a reset, a revocation of every session). The device that changed its own password keeps
- * only its current token; a later use of a replaced one is a reuse and revokes it.
+ * only its current token; a later use of a replaced one is a reuse and revokes it. A token whose successors were never
+ * used is left as it is: it may be the one that made the change, and the app has no other. The epoch refuses it on
+ * every other device.
  */
 export async function endReplacedTokenGraces(
   db: Database,
@@ -566,6 +619,7 @@ export async function endReplacedTokenGraces(
     .updateTable('device_token_history')
     .set({ grace_until: at })
     .where('grace_until', '>', at)
+    .where('grace_until', '<', GRACE_NOT_STARTED)
     .where(
       'device_id',
       'in',
@@ -595,12 +649,16 @@ export function deviceVerifier(
  */
 export async function pruneDeviceTokens(db: Database, now: number = Date.now()): Promise<number> {
   const cutoff = new Date(now - DEVICE_IDLE_MS);
-  // The newest row of a device stays: it dates the current token.
+  // The newest row of a device stays: it dates the current token. All of them do while one still waits for a newer
+  // token to be used: it is a valid token (its lifetime may be set longer than this), dated by the row before it.
   await tables(db)
     .deleteFrom('device_token_history')
     .where('retired_at', '<', cutoff)
     .where(
       sql<boolean>`EXISTS (SELECT 1 FROM device_token_history n WHERE n.device_id = device_token_history.device_id AND n.retired_at > device_token_history.retired_at)`,
+    )
+    .where(
+      sql<boolean>`NOT EXISTS (SELECT 1 FROM device_token_history w WHERE w.device_id = device_token_history.device_id AND w.grace_until >= ${GRACE_NOT_STARTED})`,
     )
     .execute();
   const rows = await tables(db)

@@ -168,6 +168,19 @@ final class PushCenter {
         await enable(client: client)
     }
 
+    /// A new sign-in: the server drops a registration with the sign-in it belonged to, and one kept from before (a session that ended
+    /// while the app was closed) would pass for standing, then for one the user took off from another device.
+    func signedIn(client: PlimailClient) async {
+        signOuts += 1
+        forgetRegistration()
+        await enable(client: client)
+    }
+
+    private func forgetRegistration() {
+        for key in [Self.memoryKey, Self.installKey, Self.relayKey, Self.registeredKey, Self.triedKey] { defaults.removeObject(forKey: key) }
+        problem = nil
+    }
+
     /// At each launch, once signed in: registers this phone, or looks whether its registration still stands.
     func enable(client: PlimailClient) async {
         self.client = client
@@ -289,12 +302,7 @@ final class PushCenter {
             try? await client?.unregisterPushDevice(id: install.id)
             try? await PushRelay(origin: install.relay).unregister(install.registration, apnsToken: install.apnsToken)
         }
-        defaults.removeObject(forKey: Self.memoryKey)
-        problem = nil
-        defaults.removeObject(forKey: Self.installKey)
-        defaults.removeObject(forKey: Self.relayKey)
-        defaults.removeObject(forKey: Self.registeredKey)
-        defaults.removeObject(forKey: Self.triedKey)
+        forgetRegistration()
         PushKeyStore.main.delete()
         self.client = nil
         opening = nil

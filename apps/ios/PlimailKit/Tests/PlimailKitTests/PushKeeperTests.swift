@@ -105,6 +105,26 @@ import Testing
         #expect(world.saved.nextCheckAt == world.now + PushKeeper.day, "looked at again a day later")
     }
 
+    /// The session ended while the app was closed: the server dropped the install with it, the relay still knows the phone. What was
+    /// kept would read as a phone taken off by the user, so a new sign-in starts from nothing.
+    @Test func aNewSignInDoesNotInheritTheRegistrationOfTheOldOne() async throws {
+        let world = World()
+        await world.registered(daysAgo: 1)
+        world.devices = []
+        world.saved = PushMemory()
+        await world.keeper().look()
+        #expect(world.saved.install?.id == "d-r1" && world.saved.problem == nil && world.devices.count == 1)
+
+        let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("Plimail")
+        let app = try String(contentsOf: folder.appendingPathComponent("AppModel.swift"), encoding: .utf8)
+        let signedIn = try #require(app.components(separatedBy: "private func signedIn(_ user: User) async {").last)
+        #expect(signedIn.components(separatedBy: "\n    }\n")[0].contains("PushCenter.shared.signedIn(client: client)"))
+        let push = try String(contentsOf: folder.appendingPathComponent("Push.swift"), encoding: .utf8)
+        let start = try #require(push.components(separatedBy: "func signedIn(client: PlimailClient) async {").last)
+        #expect(start.components(separatedBy: "\n    }\n")[0].contains("forgetRegistration()"))
+    }
+
     @Test func aPhoneTakenOffFromAnotherDeviceStaysOff() async throws {
         let world = World()
         await world.registered(daysAgo: 8)

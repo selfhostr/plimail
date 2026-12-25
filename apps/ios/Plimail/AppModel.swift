@@ -543,7 +543,7 @@ final class AppModel {
         await loadLock()
         refreshWidgets(force: true)
         // In the background: the APNs answer must not hold up the mail.
-        if let client { Task { await PushCenter.shared.enable(client: client) } }
+        if let client { Task { await PushCenter.shared.signedIn(client: client) } }
     }
 
     /// Whether the app is not in the background (a launch iOS makes for a background task is).

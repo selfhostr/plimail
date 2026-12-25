@@ -357,15 +357,21 @@ class ComposeViewModel @Inject constructor(
                 },
             )
         }
+        for (item in _state.value.attachments) {
+            if (item is ComposeAttachment.Upload && item.serverId != null) item.source?.let { sources[item.key] = fromSource(item.name, item.type, item.size, it) }
+        }
         for (f in known) {
             val source = f.source ?: continue
-            // A size said by the server is not the file's; the phone's own files are read again until the network is back.
-            val onServer = source.startsWith(ComposeRepository.DRAFT_SOURCE)
-            addFiles(listOf(PickedFile(f.name, f.type, f.size.takeUnless { onServer }, source) { reopen(source) }), keep = !onServer)
+            // The phone's own files are read again until the network is back.
+            addFiles(listOf(fromSource(f.name, f.type, f.size, source)), keep = !source.startsWith(ComposeRepository.DRAFT_SOURCE))
         }
         maybeSent = copy.sending
         if (!copy.sending && dirty) scheduleAutosave()
     }
+
+    /** A file of a kept message; a size said by the server is not the file's. */
+    private fun fromSource(name: String, type: String, size: Long?, source: String) =
+        PickedFile(name, type, size.takeUnless { source.startsWith(ComposeRepository.DRAFT_SOURCE) }, source) { reopen(source) }
 
     private fun reopen(source: String): java.io.InputStream {
         val draft = source.removePrefix(ComposeRepository.DRAFT_SOURCE)
@@ -680,33 +686,36 @@ class ComposeViewModel @Inject constructor(
 
     /** Uploads the file of the chip [key], unless the message would be too heavy: then it stays, marked. */
     private fun attach(key: String, file: PickedFile, keep: Boolean) {
+        sources[key] = file
         val size = file.size
         if (size != null && _state.value.attachedBytes + size > MAX_ATTACHMENT_BYTES) return notAttached(key, file, ComposeError.TooLarge(file.name))
         updateUpload(key) { it.copy(failed = false, progress = if (size != null && size > 0) 0f else null) }
         uploads[key] = viewModelScope.launch { upload(key, file, keep) }
     }
 
-    /** How to read again the files of [ComposeUiState.missing], by key; one that is not here is lost. */
-    private val readers = mutableMapOf<String, PickedFile>()
+    /**
+     * How to read each file again, by key: to try once more, or when the server no longer has what was uploaded. One that
+     * is not here can only come from what the server still has.
+     */
+    private val sources = mutableMapOf<String, PickedFile>()
 
     private fun notAttached(key: String, file: PickedFile, error: ComposeError) {
-        readers[key] = file
-        updateUpload(key) { it.copy(failed = true) }
+        updateUpload(key) { it.copy(failed = true, serverId = null) }
         _state.update { it.copy(error = error) }
     }
 
     /** « Réessayer »: the files that could not be attached, once more. */
     fun retryFiles() {
-        val lost = _state.value.missing.filter { it.key !in readers }
+        val lost = _state.value.missing.filter { it.key !in sources }
         _state.update { it.copy(dialog = null, error = if (lost.isEmpty()) null else ComposeError.FilesLost(lost.joinToString { f -> f.name })) }
-        _state.value.missing.forEach { item -> readers.remove(item.key)?.let { attach(item.key, it, keep = false) } }
+        _state.value.missing.forEach { item -> sources[item.key]?.let { attach(item.key, it, keep = false) } }
     }
 
     /** « Continuer sans »: the person decided, the message goes on without them. */
     fun withoutFiles() {
         val asked = _state.value.dialog
         _state.update { it.copy(dialog = null) }
-        readers.clear()
+        _state.value.missing.forEach { sources.remove(it.key) }
         edit { s -> s.copy(attachments = s.attachments - s.missing.toSet()) }
         when (asked) {
             ComposeDialog.SendWithoutFiles -> send()
@@ -731,16 +740,84 @@ class ComposeViewModel @Inject constructor(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            val error = when {
-                e is ApiException && e.payload?.code == "attachment_storage_full" -> ComposeError.StorageFull
-                e is ApiException && e.status == 413 -> ComposeError.TooLarge(file.name)
-                e is ApiException && e.status == 429 -> ComposeError.RateLimited
-                else -> ComposeError.UploadFailed(file.name)
-            }
-            notAttached(key, file, error)
+            notAttached(key, file, e.toUploadError(file.name))
         } finally {
             uploads.remove(key)
         }
+    }
+
+    private fun Throwable.toUploadError(name: String): ComposeError = when {
+        this is ApiException && payload?.code == "attachment_storage_full" -> ComposeError.StorageFull
+        this is ApiException && status == 413 -> ComposeError.TooLarge(name)
+        this is ApiException && status == 429 -> ComposeError.RateLimited
+        else -> ComposeError.UploadFailed(name)
+    }
+
+    /** The files did not get back to the server: the request they belong to was refused, nothing was saved nor sent. */
+    private class FilesNotBack(val error: ComposeError) : Exception()
+
+    /**
+     * [call], and once more with the files uploaded again when the server no longer has them: another device replaced,
+     * deleted or sent the draft they were saved in, or a day has passed. That 404 comes before anything is saved or sent,
+     * and a message that did go answers its key first, so the second call is the same message, with the same key.
+     * A file the phone cannot read again keeps its first upload, which may be there still; refused again, it is marked.
+     */
+    private suspend fun <T> withFiles(s: ComposeUiState, call: suspend (ComposeUiState) -> T): T {
+        try {
+            return call(s)
+        } catch (e: ApiException) {
+            if (!e.isUploadGone() || s.uploadIds().isEmpty()) throw e
+        }
+        val named = s.attachments.filterIsInstance<ComposeAttachment.Upload>().filter { it.serverId != null }
+        val back = uploadAgain(named)
+        if (back.isEmpty()) throw notThere(named)
+        val again = s.copy(attachments = s.attachments.map { back[it.key] ?: it })
+        try {
+            return call(again)
+        } catch (e: ApiException) {
+            if (!e.isUploadGone()) throw e
+            throw notThere(named.filterNot { it.key in back }.ifEmpty { named })
+        }
+    }
+
+    /** [ApiException] of a file named by id; a file of the forwarded message says « … in message ». */
+    private fun ApiException.isUploadGone() = status == 404 && payload?.error?.trim() == "Attachment not found"
+
+    /** The files of [named] the phone could read, uploaded again, by key. */
+    private suspend fun uploadAgain(named: List<ComposeAttachment.Upload>): Map<String, ComposeAttachment.Upload> {
+        val back = mutableMapOf<String, ComposeAttachment.Upload>()
+        for (item in named) {
+            val file = sources[item.key] ?: continue
+            val done = try {
+                uploader.upload(file) { _, _ -> }
+            } catch (_: FileNotFoundException) {
+                continue
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ApiException) {
+                throw FilesNotBack(e.toUploadError(file.name))
+            } catch (_: Exception) {
+                // No network, or the page of a Wi-Fi in place of an answer.
+                throw FilesNotBack(ComposeError.Network)
+            }
+            val upload = item.copy(serverId = done.id, size = done.propertySize.toLong(), uploadedAt = System.currentTimeMillis())
+            if (_state.value.attachments.none { it.key == item.key }) {
+                // Taken out by the person meanwhile.
+                quietly { repo.deleteUpload(done.id) }
+                continue
+            }
+            back[item.key] = upload
+            updateUpload(item.key) { upload }
+            // In case only another file was gone.
+            item.serverId?.let { quietly { repo.deleteUpload(it) } }
+        }
+        return back
+    }
+
+    /** [files] are marked « non joint »: the message waits for the person's word. */
+    private fun notThere(files: List<ComposeAttachment.Upload>): FilesNotBack {
+        files.forEach { f -> updateUpload(f.key) { it.copy(failed = true, serverId = null) } }
+        return FilesNotBack(ComposeError.UploadFailed(files.joinToString { it.name }))
     }
 
     private suspend fun uploadTrying(key: String, file: PickedFile, keep: Boolean): AttachmentUpload {
@@ -775,7 +852,7 @@ class ComposeViewModel @Inject constructor(
     fun removeAttachment(key: String) {
         val item = _state.value.attachments.firstOrNull { it.key == key } ?: return
         uploads.remove(key)?.cancel()
-        readers.remove(key)
+        sources.remove(key)
         val serverId = (item as? ComposeAttachment.Upload)?.serverId
         if (serverId != null) viewModelScope.launch { quietly { repo.deleteUpload(serverId) } }
         edit { s -> s.copy(attachments = s.attachments.filterNot { it.key == key }) }
@@ -812,30 +889,7 @@ class ComposeViewModel @Inject constructor(
         dirty = false
         try {
             val ref = s.draft
-            val result = repo.saveDraft(
-                SaveDraftBody(
-                    accountId = from.accountId,
-                    aliasId = from.aliasId,
-                    to = SaveDraftBodyTo.ListStringValue(s.allRecipients(RecipientField.To).map { it.email }),
-                    cc = s.allRecipients(RecipientField.Cc).map { it.email },
-                    bcc = s.allRecipients(RecipientField.Bcc).map { it.email },
-                    subject = s.subject,
-                    body = s.bodyContent(),
-                    bodyIsHtml = s.rich,
-                    quotedBody = s.quote?.text?.ifEmpty { null },
-                    quotedBodyHtml = s.quote?.html?.ifEmpty { null },
-                    editedSignature = if (s.signatureRemoved || s.signatureInText) "" else null,
-                    inReplyTo = s.quote?.inReplyTo,
-                    references = s.quote?.references,
-                    priority = if (s.highPriority) SaveDraftBody.Priority.HIGH else null,
-                    readReceipt = if (s.readReceipt) true else null,
-                    existingUid = ref?.let { MailSendRescheduleScheduledRequestSendAt.BigDecimalValue(BigDecimal(it.uid)) },
-                    existingFolder = ref?.folder,
-                    existingAccountId = ref?.accountId,
-                    uploadedAttachments = s.uploadIds().ifEmpty { null },
-                    forwardedAttachments = s.forwardedParts().ifEmpty { null },
-                ),
-            )
+            val result = withFiles(s) { repo.saveDraft(it.draftBody(from, ref)) }
             val uid = result.uid?.toLong()
             val saved = if (uid != null) DraftRef(uid, result.folder, from.accountId) else null
             val at = timings.now().format(HHMM)
@@ -849,6 +903,8 @@ class ComposeViewModel @Inject constructor(
             if (e.isDraftEncrypted()) {
                 // Never tried again, and not a lost draft: the encrypted copy stays as it is; the next save is a new copy.
                 _state.update { it.copy(draftStatus = DraftStatus.Failed, draft = null, error = ComposeError.DraftEncrypted) }
+            } else if (e is FilesNotBack) {
+                _state.update { it.copy(draftStatus = DraftStatus.Failed, error = e.error) }
             } else {
                 _state.update { it.copy(draftStatus = DraftStatus.Failed) }
             }
@@ -886,11 +942,14 @@ class ComposeViewModel @Inject constructor(
             }
             if (done && asksWithoutFiles(ComposeDialog.SaveWithoutFiles)) return@launch
             if (!done || !saveDraft()) {
+                if (done && asksWithoutFiles(ComposeDialog.SaveWithoutFiles)) return@launch
                 return@launch _state.update { it.copy(error = if (it.error == ComposeError.DraftEncrypted) it.error else ComposeError.SaveFailed) }
             }
-            // The draft has its files now: the uploads would only fill the 100 MB.
-            _state.value.uploadIds().forEach { id -> quietly { repo.deleteUpload(id) } }
-            close()
+            // The phone's copy first: it names the uploads, and must not come back without them.
+            over()
+            // The draft has its files now: the uploads would only fill the 100 MB. Not when something changed since the save.
+            if (serverHas) withTimeoutOrNull(FREE_MS) { _state.value.uploadIds().forEach { id -> quietly { repo.deleteUpload(id) } } }
+            leave()
         }
     }
 
@@ -997,8 +1056,11 @@ class ComposeViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 val s = saveLock.withLock { _state.value }
-                withContext(Dispatchers.IO) { keep(copyOf(s).copy(sending = true)) }
-                repo.schedule(s.scheduledBody(at, zone, scheduleKey))
+                if (s.missing.isNotEmpty()) throw FilesNotBack(ComposeError.UploadFailed(s.missing.joinToString { it.name }))
+                withFiles(s) {
+                    withContext(Dispatchers.IO) { keep(copyOf(it).copy(sending = true)) }
+                    repo.schedule(it.scheduledBody(at, zone, scheduleKey))
+                }
                 over()
                 recipients.remember(s.to + s.cc + s.bcc)
                 _state.update { it.copy(phase = SendPhase.Scheduled(at)) }
@@ -1006,11 +1068,20 @@ class ComposeViewModel @Inject constructor(
                 _state.update { it.copy(closed = true) }
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: FilesNotBack) {
+                filesNotBack(e, ComposeDialog.ScheduleWithoutFiles)
             } catch (e: Exception) {
                 maybeSent = e.meansNoServer()
                 _state.update { it.copy(phase = SendPhase.Editing, error = e.toScheduleError()) }
             }
         }
+    }
+
+    /** Nothing went: the message is as it was, and the question comes when files are missing. */
+    private fun filesNotBack(e: FilesNotBack, question: ComposeDialog) {
+        maybeSent = false
+        _state.update { it.copy(phase = SendPhase.Editing, error = e.error) }
+        asksWithoutFiles(question)
     }
 
     private fun deliver() {
@@ -1023,8 +1094,12 @@ class ComposeViewModel @Inject constructor(
                 if (dirty || _state.value.draft == null) saveDraft()
                 // A save in flight would replace the draft under the send: wait for it.
                 val s = saveLock.withLock { _state.value }
-                withContext(Dispatchers.IO) { keep(copyOf(s).copy(sending = true)) }
-                val result = repo.send(s.sendBody(undoSeconds), sendKey)
+                // The save just found that the server lost files the phone cannot give again.
+                if (s.missing.isNotEmpty()) throw FilesNotBack(ComposeError.UploadFailed(s.missing.joinToString { it.name }))
+                val result = withFiles(s) {
+                    withContext(Dispatchers.IO) { keep(copyOf(it).copy(sending = true)) }
+                    repo.send(it.sendBody(undoSeconds), sendKey)
+                }
                 recipients.remember(s.to + s.cc + s.bcc)
                 when (result) {
                     is SendOutcome.HeldSendResultValue ->
@@ -1036,6 +1111,8 @@ class ComposeViewModel @Inject constructor(
                 }
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: FilesNotBack) {
+                filesNotBack(e, ComposeDialog.SendWithoutFiles)
             } catch (e: Exception) {
                 val error = e.toSendError()
                 // A 5xx may be anything, unless it says why the mail server did not take it.
@@ -1216,6 +1293,29 @@ class ComposeViewModel @Inject constructor(
     private fun ComposeUiState.forwardedParts() =
         attachments.mapNotNull { (it as? ComposeAttachment.Forwarded)?.file?.let { f -> ForwardedAttachment(f.messageId, f.part, f.contentId) } }
 
+    private fun ComposeUiState.draftBody(from: Identity, ref: DraftRef?) = SaveDraftBody(
+        accountId = from.accountId,
+        aliasId = from.aliasId,
+        to = SaveDraftBodyTo.ListStringValue(allRecipients(RecipientField.To).map { it.email }),
+        cc = allRecipients(RecipientField.Cc).map { it.email },
+        bcc = allRecipients(RecipientField.Bcc).map { it.email },
+        subject = subject,
+        body = bodyContent(),
+        bodyIsHtml = rich,
+        quotedBody = quote?.text?.ifEmpty { null },
+        quotedBodyHtml = quote?.html?.ifEmpty { null },
+        editedSignature = if (signatureRemoved || signatureInText) "" else null,
+        inReplyTo = quote?.inReplyTo,
+        references = quote?.references,
+        priority = if (highPriority) SaveDraftBody.Priority.HIGH else null,
+        readReceipt = if (readReceipt) true else null,
+        existingUid = ref?.let { MailSendRescheduleScheduledRequestSendAt.BigDecimalValue(BigDecimal(it.uid)) },
+        existingFolder = ref?.folder,
+        existingAccountId = ref?.accountId,
+        uploadedAttachments = uploadIds().ifEmpty { null },
+        forwardedAttachments = forwardedParts().ifEmpty { null },
+    )
+
     private fun ComposeUiState.sendBody(undo: Int): SendBody {
         val identity = requireNotNull(from)
         return SendBody(
@@ -1304,6 +1404,9 @@ class ComposeViewModel @Inject constructor(
         const val SCHEDULED_SHOWN_MS = 1_500L
 
         const val UPLOAD_RETRY_MS = 5_000L
+
+        /** How long leaving waits for the uploads to be deleted; those left go by themselves within a day. */
+        const val FREE_MS = 3_000L
 
         /** From the last change to the phone's copy. */
         const val KEEP_MS = 500L

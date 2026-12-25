@@ -831,6 +831,188 @@ class ComposeViewModelTest {
         assertEquals(1, sent("DELETE /api/mail/attachments/33333333-3333-4333-8333-333333333333").size)
     }
 
+    // ---- Files the server no longer has ----
+
+    private val oldId = "33333333-3333-4333-8333-333333333333"
+    private val newId = "55555555-5555-4555-8555-555555555555"
+    private val goneAnswer = """{"error":"Attachment not found"}"""
+
+    private fun uploadAnswer(id: String) =
+        """{"id":"$id","filename":"plan.pdf","contentType":"application/pdf","size":5,"expiresAt":"2026-12-04T10:00:00Z"}"""
+
+    private fun RecordedRequest.named(body: JsonObject = json(this)) = body["uploadedAttachments"]?.jsonArray?.map { it.jsonPrimitive.content }.orEmpty()
+
+    /** A message to Luc with plan.pdf uploaded; [readable] false: the phone cannot read the file a second time. */
+    private fun withFile(readable: Boolean = true, undo: String = """{"undoSend":false}""") {
+        baseRoutes(undo)
+        on("POST /api/mail/attachments", 201, uploadAnswer(oldId))
+        on("POST /api/mail/attachments", 201, uploadAnswer(newId))
+        on("DELETE /api/mail/attachments/$oldId", 404, goneAnswer)
+        vm.start(ComposeMode.New, null)
+        until("accounts") { !it.loading }
+        var reads = 0
+        vm.addFiles(listOf(PickedFile("plan.pdf", "application/pdf", 5) { if (reads++ == 0 || readable) "%PDF-".byteInputStream() else throw java.io.FileNotFoundException() }))
+        until("uploaded") { s -> s.attachments.any { (it as ComposeAttachment.Upload).serverId == oldId } }
+        vm.onRecipientInput(RecipientField.To, "luc@exemple.ch ")
+        vm.onSubject("Plan")
+    }
+
+    @Test
+    fun `a save whose files are gone from the server uploads them again and saves once more`() {
+        withFile()
+        on("POST /api/mail/draft", 404, goneAnswer)
+        on("POST /api/mail/draft", 200, """{"uid":41,"folder":"Drafts"}""")
+        advance(3_000)
+        until("saved") { it.draft?.uid == 41L }
+        assertEquals(listOf(listOf(oldId), listOf(newId)), sent("POST /api/mail/draft").map { it.named() })
+        assertEquals("%PDF-", sent("POST /api/mail/attachments").last().body.readUtf8())
+        assertNull(vm.state.value.error)
+        assertTrue(vm.state.value.missing.isEmpty())
+    }
+
+    @Test
+    fun `a send whose files are gone uploads them again and goes once, under the same key`() {
+        withFile()
+        on("POST /api/mail/draft", 200, """{"uid":41,"folder":"Drafts"}""")
+        on("POST /api/mail/send", 404, goneAnswer)
+        on("POST /api/mail/send", 200, """{"ok":true,"sentFolder":"Sent"}""")
+        vm.send()
+        until("sent") { it.closed }
+        val sends = sent("POST /api/mail/send")
+        assertEquals(listOf(listOf(oldId), listOf(newId)), sends.map { it.named() })
+        assertEquals(1, sends.map { it.getHeader("X-Idempotency-Key") }.distinct().size)
+    }
+
+    @Test
+    fun `a scheduled send whose files are gone uploads them again, with the same client key`() {
+        withFile()
+        on("POST /api/mail/scheduled", 404, goneAnswer)
+        on("POST /api/mail/scheduled", 201, """{"id":"66666666-6666-4666-8666-666666666666","sendAt":"2026-12-04T08:00:00Z","status":"scheduled"}""")
+        vm.schedule(Instant.parse("2026-12-04T08:00:00Z"), ZoneId.of("Europe/Zurich"))
+        val end = System.currentTimeMillis() + 5_000
+        while (sent("POST /api/mail/scheduled").size < 2 && System.currentTimeMillis() < end) Thread.sleep(10)
+        val bodies = sent("POST /api/mail/scheduled").map { json(it) }
+        assertEquals(listOf(oldId, newId), bodies.map { b -> b["uploadedAttachments"]!!.jsonArray.single().jsonPrimitive.content })
+        assertEquals(1, bodies.map { it["clientKey"]!!.jsonPrimitive.content }.distinct().size)
+        assertTrue(vm.state.value.missing.isEmpty())
+    }
+
+    @Test
+    fun `a file that cannot be read again is asked about, for a send as for a save, and nothing goes without it`() {
+        withFile(readable = false)
+        on("POST /api/mail/draft", 404, goneAnswer)
+        on("POST /api/mail/send", 200, """{"ok":true,"sentFolder":"Sent"}""")
+        // The save before the send finds it out: the send must not go on without the file.
+        vm.send()
+        until("asked") { it.dialog == ComposeDialog.SendWithoutFiles }
+        assertEquals(SendPhase.Editing, vm.state.value.phase)
+        assertEquals(listOf("plan.pdf"), vm.state.value.missing.map { it.name })
+        assertEquals(ComposeError.UploadFailed("plan.pdf"), vm.state.value.error)
+        assertTrue(sent("POST /api/mail/send").isEmpty())
+        assertEquals(1, sent("POST /api/mail/draft").size)
+        vm.dismissDialog()
+        vm.saveAndClose()
+        until("asked again") { it.dialog == ComposeDialog.SaveWithoutFiles }
+        assertFalse(vm.state.value.closed)
+    }
+
+    @Test
+    fun `leaving when the save itself finds the file gone asks before it closes`() {
+        withFile(readable = false)
+        on("POST /api/mail/draft", 404, goneAnswer)
+        vm.saveAndClose()
+        until("asked") { it.dialog == ComposeDialog.SaveWithoutFiles }
+        assertFalse(vm.state.value.closed)
+    }
+
+    @Test
+    fun `refused twice, the request is not made a third time and the file is asked about`() {
+        withFile()
+        on("POST /api/mail/draft", 200, """{"uid":41,"folder":"Drafts"}""")
+        on("POST /api/mail/send", 404, goneAnswer)
+        vm.send()
+        until("asked") { it.dialog == ComposeDialog.SendWithoutFiles }
+        assertEquals(2, sent("POST /api/mail/send").size)
+        assertEquals(2, sent("POST /api/mail/attachments").size)
+        assertEquals(listOf("plan.pdf"), vm.state.value.missing.map { it.name })
+    }
+
+    @Test
+    fun `one file gone, the other unreadable but still on the server, the message goes whole`() {
+        withFile(readable = false)
+        val other = "77777777-7777-4777-8777-777777777777"
+        reset("POST /api/mail/attachments")
+        on("POST /api/mail/attachments", 201, uploadAnswer(other))
+        on("POST /api/mail/attachments", 201, uploadAnswer(newId))
+        vm.addFiles(listOf(PickedFile("b.pdf", "application/pdf", 5) { "%PDF-".byteInputStream() }))
+        until("both up") { s -> s.attachments.size == 2 && !s.uploading }
+        on("POST /api/mail/draft", 200, """{"uid":41,"folder":"Drafts"}""")
+        on("POST /api/mail/send", 404, goneAnswer)
+        on("POST /api/mail/send", 200, """{"ok":true,"sentFolder":"Sent"}""")
+        vm.send()
+        until("sent") { it.closed }
+        assertEquals(listOf(listOf(oldId, other), listOf(oldId, newId)), sent("POST /api/mail/send").map { it.named() })
+    }
+
+    @Test
+    fun `no network while the files go up again keeps them, and the next try sends them`() {
+        withFile()
+        on("POST /api/mail/draft", 200, """{"uid":41,"folder":"Drafts"}""")
+        on("POST /api/mail/send", 404, goneAnswer)
+        on("POST /api/mail/send", 404, goneAnswer)
+        on("POST /api/mail/send", 200, """{"ok":true,"sentFolder":"Sent"}""")
+        routes["POST /api/mail/attachments"] = ConcurrentLinkedQueue(listOf(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)))
+        vm.send()
+        until("cut") { it.phase == SendPhase.Editing && it.error == ComposeError.Network }
+        assertTrue(vm.state.value.missing.isEmpty())
+        reset("POST /api/mail/attachments")
+        on("POST /api/mail/attachments", 201, uploadAnswer(newId))
+        vm.send()
+        until("sent") { it.closed }
+        assertEquals(listOf(newId), sent("POST /api/mail/send").last().named())
+    }
+
+    @Test
+    fun `a kept message uploads its file again from the phone when the server lost it`() {
+        baseRoutes("""{"undoSend":false}""")
+        on("POST /api/mail/attachments", 201, uploadAnswer(oldId))
+        on("POST /api/mail/attachments", 201, uploadAnswer(newId))
+        on("POST /api/mail/draft", 200, """{"uid":41,"folder":"Drafts"}""")
+        val locals = phone()
+        val first = composer(locals)
+        first.start(ComposeMode.New, null)
+        first.wait("ready") { !it.loading }
+        first.onRecipientInput(RecipientField.To, "luc@exemple.ch ")
+        first.onSubject("Plan")
+        first.addFiles(listOf(PickedFile("plan.pdf", "application/pdf", 5, source = "content:plan") { "%PDF-".byteInputStream() }))
+        first.wait("up") { s -> s.attachments.any { (it as ComposeAttachment.Upload).serverId == oldId } }
+        first.end()
+        val again = reopened()
+        on("POST /api/mail/send", 404, goneAnswer)
+        on("POST /api/mail/send", 200, """{"ok":true,"sentFolder":"Sent"}""")
+        again.send()
+        again.wait("sent") { it.closed }
+        assertEquals(listOf(listOf(oldId), listOf(newId)), sent("POST /api/mail/send").map { it.named() })
+    }
+
+    @Test
+    fun `leaving drops the phone's copy before the uploads it names, and does not wait for a mute server`() {
+        baseRoutes()
+        on("POST /api/mail/attachments", 201, uploadAnswer(oldId))
+        on("POST /api/mail/draft", 200, """{"uid":41,"folder":"Drafts"}""")
+        routes["DELETE /api/mail/attachments/$oldId"] = ConcurrentLinkedQueue(listOf(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE)))
+        val locals = phone()
+        val leaving = composer(locals)
+        leaving.written("Avec un fichier", locals)
+        leaving.addFiles(listOf(PickedFile("plan.pdf", "application/pdf", 5, source = "content:plan") { "%PDF-".byteInputStream() }))
+        leaving.wait("up") { s -> s.attachments.any { (it as ComposeAttachment.Upload).serverId == oldId } }
+        leaving.saveAndClose()
+        leaving.wait("deleting") { sent("DELETE /api/mail/attachments/$oldId").isNotEmpty() }
+        // Killed here, nothing would come back that names a file the server has no more.
+        assertTrue(phone().waiting(emptySet()).isEmpty())
+        leaving.wait("closed", step = 1_000) { it.closed }
+    }
+
     @Test
     fun `sending switched off, a dead server, and leaving with a draft`() {
         baseRoutes()

@@ -79,9 +79,9 @@ struct ComposeView: View {
         failure: String? = nil
     ) {
         self.draft = draft
+        self.reopened = reopened
         _missed = State(initialValue: missed)
         _startingFiles = State(initialValue: draft.forwarded.filter { $0.contentId == nil })
-        self.reopened = reopened
         _failure = State(initialValue: failure ?? (draft.losesPictures ? Self.losesPictures : nil))
         _to = State(initialValue: draft.to)
         _cc = State(initialValue: draft.cc)
@@ -861,15 +861,15 @@ struct ComposeView: View {
         message.bodyHasSignature = suppressesSignature
         // The server holds it a little longer than the toast shows "Annuler", so that a late tap still stops it.
         message.undoSeconds = Int(MailStore.undoSeconds) + 2
-        do {
-            let outcome = try await store.client.send(message, key: sendKey.key(for: message))
-            dismiss()
-            store.mailChanged()
         if !again, sendKey.previousMayHaveLeft(before: message) {
             againAt = nil
             confirmingAgain = true
             return
         }
+        do {
+            let outcome = try await store.client.send(message, key: sendKey.key(for: message))
+            dismiss()
+            store.mailChanged()
             switch outcome {
             case .sent(let rejected) where rejected.isEmpty:
                 store.show(String(localized: "Message envoyé"))
@@ -908,30 +908,30 @@ struct ComposeView: View {
         while saving, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(100)) }
         message.draft = saved
         message.bodyHasSignature = suppressesSignature
-        do {
-            try await store.client.schedule(
-                message, at: date, timeZone: TimeZone.current.identifier, clientKey: scheduleKey.key(for: message, at: date))
-            dismiss()
         if !again, scheduleKey.previousMayHaveLeft(before: message, at: date) {
             againAt = date
             confirmingAgain = true
             return
         }
         let refused = SendFailure(code: nil, isCertain: true)
+        do {
+            try await store.client.schedule(
+                message, at: date, timeZone: TimeZone.current.identifier, clientKey: scheduleKey.key(for: message, at: date))
+            dismiss()
             store.mailChanged()
             store.show(String(localized: "Envoi programmé \(SendLaterLabel.text(for: date, format: store.preferences.timeFormat))"))
         } catch PlimailError.rejected("too_soon", _) {
+            scheduleKey.failed(refused)
             failure = String(localized: "Choisissez une heure au moins une minute plus tard.")
         } catch PlimailError.rejected("too_far", _) {
+            scheduleKey.failed(refused)
             failure = String(localized: "Choisissez une date dans l'année qui vient.")
         } catch PlimailError.rejected("too_many", _) {
             scheduleKey.failed(refused)
             failure = String(localized: "Vous avez déjà 100 envois programmés. Annulez-en avant d'en programmer un autre.")
         } catch {
-            scheduleKey.failed(refused)
             failure = model.failure(error)
         }
-            scheduleKey.failed(refused)
     }
 
     private static func cancel(_ pendingId: String, store: MailStore, reopen: MailStore.ComposeRequest) async {

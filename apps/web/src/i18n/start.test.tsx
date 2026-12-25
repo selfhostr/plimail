@@ -9,24 +9,28 @@ import { afterEach, expect, it, vi } from 'vitest';
 import * as fx from '../mocks/fixtures.ts';
 import { server } from '../mocks/server.ts';
 import { usePreferencesQuery } from '../settings/prefs.ts';
-import { currentTimeFormat, initLanguage, loadLanguage, setTimeFormat } from './core.ts';
+import {
+  currentTimeFormat,
+  defineStrings,
+  initLanguage,
+  setLanguage,
+  setTimeFormat,
+  withTexts,
+} from './core.ts';
 import { LanguageRoot } from './react.tsx';
 
-const german = vi.hoisted(() => {
-  let asked = () => {};
-  const seen = new Promise<void>((resolve) => {
-    asked = resolve;
-  });
-  return { asked: () => asked(), seen };
-});
-vi.mock('./de.ts', () => {
-  german.asked();
+const asked = vi.hoisted(() => [] as string[]);
+vi.mock('virtual:texts/en-first', () => {
+  asked.push('en-first');
   return { default: {} };
 });
-// English comes only once German has been asked for: one after the other would wait for ever.
-vi.mock('./en.ts', async () => {
-  await german.seen;
-  return { default: {} };
+vi.mock('virtual:texts/de-first', () => {
+  asked.push('de-first');
+  return { default: { 'start.first': { hello: 'Guten Tag' } } };
+});
+vi.mock('virtual:texts/de-rest', () => {
+  asked.push('de-rest');
+  return { default: { 'start.rest': { bye: 'Auf Wiedersehen' } } };
 });
 
 afterEach(() => {
@@ -34,9 +38,20 @@ afterEach(() => {
   localStorage.clear();
 });
 
-it('asks for English and for the language at the same time', async () => {
-  await loadLanguage('de');
-}, 5_000);
+it('starts with the first texts of the language alone, and a screen comes with the rest', async () => {
+  const first = defineStrings('start.first', { hello: 'Bonjour' });
+  const rest = defineStrings('start.rest', { bye: 'Au revoir' });
+  vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['de-CH']);
+  await initLanguage();
+  expect(asked).toEqual(['de-first']);
+  expect(first.hello).toBe('Guten Tag');
+  expect(rest.bye).toBe('Au revoir');
+  // A text read too early does not stay in French.
+  await expect(withTexts(Promise.resolve('the screen'))).resolves.toBe('the screen');
+  expect(asked).toEqual(['de-first', 'de-rest']);
+  expect(rest.bye).toBe('Auf Wiedersehen');
+  await setLanguage('fr');
+});
 
 function App({ mounted }: { mounted: () => void }) {
   usePreferencesQuery();

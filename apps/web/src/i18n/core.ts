@@ -18,20 +18,22 @@ export type Shape<T> = T extends string
 type Tree = { [key: string]: unknown };
 /** A flat catalogue: `namespace.path.to.key` → text. Only the plain strings; functions live in English and French. */
 export type Flat = Record<string, string>;
-type EnglishTrees = Record<string, Tree>;
+type Trees = Record<string, Tree>;
+type TreeLanguage = 'en' | 'de' | 'it';
+type Part = 'first' | 'rest';
 
 const sources = new Map<string, Tree>();
 const namespaces = new WeakMap<object, string>();
 const materialized = new Map<string, Map<string, Tree>>();
 const flats = new Map<Language, Flat>();
-const trees = new Map<Language, EnglishTrees>();
-let english: EnglishTrees | undefined;
+/** The trees of the complete languages, as far as they have come (`first`, then `rest`: build/texts.ts). */
+const trees = new Map<TreeLanguage, Trees>();
 let current: Language = DEFAULT_LANGUAGE;
 const listeners = new Set<() => void>();
 
 const isTree = (v: unknown): v is Tree => typeof v === 'object' && v !== null;
 
-/** `layers` are the translations to try after the language's own flat catalogue, best first (its tree, then English). */
+/** `layers` are the translations to try after the language's own flat catalogue, best first. */
 function merge(fr: unknown, layers: readonly unknown[], flat: Flat | undefined, path: string): unknown {
   if (typeof fr === 'string' || typeof fr === 'function') {
     const own = flat?.[path];
@@ -73,8 +75,8 @@ function treeFor(ns: string): Tree {
   }
   let tree = byNs.get(ns);
   if (!tree) {
-    const own = trees.get(current)?.[ns];
-    tree = merge(fr, [own, english?.[ns]], current === 'en' ? undefined : flats.get(current), ns) as Tree;
+    const own = trees.get(treesOf(current))?.[ns];
+    tree = merge(fr, [own], flats.get(current), ns) as Tree;
     byNs.set(ns, tree);
   }
   return tree;
@@ -156,28 +158,67 @@ export function subscribeLanguage(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-/** Loads a language's catalogue; resolves once `setLanguage` can switch to it without waiting. */
-export async function loadLanguage(code: Language): Promise<void> {
-  if (code === 'fr') return;
-  // English stands in for what a language lacks: both come at once, since the first screen waits for them.
-  const base = english ?? import('./en.ts').then((m) => m.default);
-  const own = trees.has(code) || flats.has(code) ? undefined : importOwn(code);
-  const [en, mine] = await Promise.all([base, own]);
-  english = en;
-  if (mine && (code === 'de' || code === 'it')) trees.set(code, mine as EnglishTrees);
-  else if (mine) flats.set(code, mine as Flat);
+/** The files of texts, each fetched when it is first asked for. */
+const files: Record<TreeLanguage, Record<Part, () => Promise<{ default: object }>>> = {
+  en: { first: () => import('virtual:texts/en-first'), rest: () => import('virtual:texts/en-rest') },
+  de: { first: () => import('virtual:texts/de-first'), rest: () => import('virtual:texts/de-rest') },
+  it: { first: () => import('virtual:texts/it-first'), rest: () => import('virtual:texts/it-rest') },
+};
+const asked = new Map<string, Promise<void>>();
+
+/** Whose trees a language is read from: its own when it is complete, else the English ones, for what it lacks. */
+const treesOf = (code: Language): TreeLanguage => (code === 'de' || code === 'it' ? code : 'en');
+
+/** Runs `load` once for `key`; again only if it failed. */
+function once(key: string, load: () => Promise<void>): Promise<void> {
+  let job = asked.get(key);
+  if (!job) {
+    job = load().catch((err: unknown) => {
+      asked.delete(key);
+      throw err;
+    });
+    asked.set(key, job);
+  }
+  return job;
 }
 
-async function importOwn(code: Language): Promise<object | undefined> {
-  if (code === 'de') return (await import('./de.ts')).default;
-  if (code === 'it') return (await import('./it.ts')).default;
-  if (code !== 'en') return ((await import(`./catalogues/${code}.json`)) as { default: Flat }).default;
-  return undefined;
+function loadPart(code: Language, part: Part): Promise<void> {
+  if (code === 'fr') return Promise.resolve();
+  const from = treesOf(code);
+  return once(`${from}-${part}`, async () => {
+    const more = (await files[from][part]()).default as Trees;
+    trees.set(from, { ...trees.get(from), ...more });
+    // What was read before its translation came was answered in French, and kept.
+    for (const byNs of materialized.values()) for (const ns of Object.keys(more)) byNs.delete(ns);
+  });
+}
+
+function loadFlat(code: Language): Promise<void> {
+  if (code === 'fr' || treesOf(code) === code) return Promise.resolve();
+  return once(code, async () => {
+    flats.set(code, ((await import(`./catalogues/${code}.json`)) as { default: Flat }).default);
+  });
+}
+
+/** Loads all of a language; resolves once `setLanguage` can switch to it without waiting. */
+export async function loadLanguage(code: Language): Promise<void> {
+  await Promise.all([loadPart(code, 'first'), loadPart(code, 'rest'), loadFlat(code)]);
+}
+
+/** `module`, once the texts of the screens fetched later are there too: the build puts it around their imports. */
+export async function withTexts<T>(module: Promise<T>): Promise<T> {
+  const [loaded] = await Promise.all([module, loadPart(current, 'rest')]);
+  return loaded;
 }
 
 /** Switches the language (loading it first), updates `<html lang>` and tells the subscribers. */
 export async function setLanguage(code: Language): Promise<void> {
+  if (code === current) return;
   await loadLanguage(code);
+  switchTo(code);
+}
+
+function switchTo(code: Language): void {
   if (code === current) return;
   current = code;
   if (typeof document !== 'undefined') document.documentElement.lang = locale();
@@ -216,7 +257,9 @@ export async function initLanguage(): Promise<Language> {
         : [navigator.language];
   const code = storedLanguage() ?? detectLanguage(preferred);
   timeFormat = storedClock();
-  await setLanguage(code);
+  // The rest of its texts comes with the first screen that needs it (`withTexts`).
+  await Promise.all([loadPart(code, 'first'), loadFlat(code)]);
+  switchTo(code);
   return code;
 }
 

@@ -61,3 +61,26 @@ describe('the theme of the running app', () => {
     expect(root.dataset.theme).toBe('dark');
   });
 });
+
+describe('the texts of the first screen', () => {
+  it('come beside the code, in the language chosen here or else the browser’s', () => {
+    const texts = { de: ['/assets/de-1.js'], es: ['/assets/en-1.js', '/assets/es-1.js'] };
+    const links = (language: string) => {
+      const head = document.createElement('head');
+      const page = {
+        documentElement: { dataset: {} },
+        querySelector: () => ({ content: JSON.stringify(texts) }),
+        createElement: () => document.createElement('link'),
+        head,
+      };
+      new Function('location', 'document', 'navigator', init)({ pathname: '/mail' }, page, { language });
+      return [...head.querySelectorAll('link[rel=modulepreload]')].map((l) => l.getAttribute('href'));
+    };
+    expect(links('de-CH')).toEqual(['/assets/de-1.js']);
+    expect(links('fr-CH')).toEqual([]);
+    localStorage.setItem('plimail.language', 'es');
+    expect(links('de-CH')).toEqual(['/assets/en-1.js', '/assets/es-1.js']);
+    localStorage.setItem('plimail.language', 'fr');
+    expect(links('de-CH')).toEqual([]);
+  });
+});

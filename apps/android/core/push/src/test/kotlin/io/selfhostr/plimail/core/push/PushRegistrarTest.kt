@@ -103,6 +103,7 @@ class PushRegistrarTest {
         routes.on("POST /api/push/devices", 200, device("i-1"))
         routes.on("DELETE /api/push/devices/i-1", 200, """{"ok":true}""")
         routes.on("DELETE /register/rt-1", 204, "")
+        holds("i-1")
     }
 
     @Test
@@ -166,7 +167,7 @@ class PushRegistrarTest {
         registrar.onNewToken("fcm-2")
 
         assertEquals(
-            listOf("GET /api/push/config", "POST /register", "POST /api/push/devices", "DELETE /api/push/devices/i-1", "DELETE /register/rt-1"),
+            listOf(check, "GET /api/push/config", "POST /register", "POST /api/push/devices", "DELETE /api/push/devices/i-1", "DELETE /register/rt-1"),
             routes.asked.drop(3),
         )
         assertEquals("fcm-2", routes.body("POST /register")["deviceToken"]!!.jsonPrimitive.content)
@@ -441,7 +442,7 @@ class PushRegistrarTest {
         val before = routes.asked.size
         registrar.onNewToken("fcm-2")
         assertEquals(before, routes.asked.size)
-        assertEquals(2, later(HOUR).size)
+        assertEquals(1, later(HOUR).count { it == "GET /api/push/config" })
         // The person's own tap does not wait.
         relayForgot(3)
         registrar.repair()
@@ -487,5 +488,34 @@ class PushRegistrarTest {
         repeat(4) { assertEquals(listOf(check), later(7 * DAY + 1)) }
         assertTrue("POST /register" in later(7 * DAY + 1))
         assertEquals(clock.now, store.state!!.registration!!.registeredAt)
+    }
+
+    @Test
+    fun `a phone taken off stays off when its FCM token changes too`() = runTest {
+        serverReady()
+        registrar.enable(previews = false)
+        holds()
+        clock.now += 2 * HOUR
+        fcm.current = "fcm-2"
+        // The relay still knows the phone by the token it had: nobody found it dead.
+        registrar.onNewToken("fcm-2")
+        assertEquals(1, routes.asked.count { it == "POST /api/push/devices" })
+        assertEquals("fcm-1", routes.body("POST /register")["deviceToken"]!!.jsonPrimitive.content)
+        assertEquals(PushProblem.Removed, registrar.choice().problem)
+        assertFalse(registrar.choice().enabled)
+    }
+
+    @Test
+    fun `a phone lost with its old FCM token registers with the new one`() = runTest {
+        serverReady()
+        registrar.enable(previews = false)
+        holds()
+        relayForgot(2)
+        clock.now += 2 * HOUR
+        fcm.current = "fcm-2"
+        registrar.refresh()
+        assertEquals("i-2", store.state!!.registration!!.installId)
+        assertEquals("fcm-2", store.state!!.registration!!.fcmToken)
+        assertNull(registrar.choice().problem)
     }
 }

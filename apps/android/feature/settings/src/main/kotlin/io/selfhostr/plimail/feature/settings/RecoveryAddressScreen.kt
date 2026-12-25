@@ -70,7 +70,7 @@ fun RecoveryAddressScreen(state: RecoveryUiState, actions: RecoveryAddressAction
             return@SettingsSubScreen
         }
         IosCard {
-            PageRow(stringResource(R.string.settings_recovery_current), line = state.pending != null) {
+            PageRow(stringResource(R.string.settings_recovery_current), line = state.pending != null, stacked = true) {
                 Text(
                     state.email ?: stringResource(R.string.settings_recovery_none),
                     modifier = Modifier.testTag("recoveryCurrent"),
@@ -106,11 +106,11 @@ fun RecoveryAddressScreen(state: RecoveryUiState, actions: RecoveryAddressAction
                 )
             }
             if (state.email == null) {
-                PageButton(stringResource(R.string.settings_recovery_add), primary = state.pending == null, enabled = !state.busy, modifier = Modifier.testTag("recoveryAdd")) {
+                PageButton(stringResource(R.string.settings_recovery_add), primary = state.pending == null, danger = false, enabled = !state.busy, modifier = Modifier.testTag("recoveryAdd")) {
                     actions.open(RecoveryForm.Add)
                 }
             } else {
-                PageButton(stringResource(R.string.settings_recovery_change), primary = state.pending == null, enabled = !state.busy, modifier = Modifier.testTag("recoveryChange")) {
+                PageButton(stringResource(R.string.settings_recovery_change), primary = state.pending == null, danger = false, enabled = !state.busy, modifier = Modifier.testTag("recoveryChange")) {
                     actions.open(RecoveryForm.Change)
                 }
                 PageButton(stringResource(R.string.settings_recovery_remove), primary = false, enabled = !state.busy, modifier = Modifier.testTag("recoveryRemove")) {

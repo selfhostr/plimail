@@ -2,6 +2,7 @@ package io.selfhostr.plimail.feature.settings
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -67,15 +68,24 @@ internal fun PageRow(
     title: String,
     modifier: Modifier = Modifier,
     line: Boolean = true,
+    stacked: Boolean = false,
     trailing: @Composable RowScope.() -> Unit = {},
 ) {
     Column(modifier.fillMaxWidth()) {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 49.dp).padding(horizontal = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(title, modifier = Modifier.weight(1f), style = TextStyle(fontSize = 16.sp), color = PlimailTheme.colors.ink)
-            trailing()
+        if (stacked) {
+            // The value under the label, on the whole width: neither is crushed by the other.
+            Column(Modifier.fillMaxWidth().heightIn(min = 49.dp).padding(horizontal = 14.dp, vertical = 8.dp), verticalArrangement = Arrangement.Center) {
+                Text(title, style = TextStyle(fontSize = 16.sp), color = PlimailTheme.colors.ink)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { trailing() }
+            }
+        } else {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 49.dp).padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(title, modifier = Modifier.weight(1f), style = TextStyle(fontSize = 16.sp), color = PlimailTheme.colors.ink)
+                trailing()
+            }
         }
         if (line) RowLine()
     }
@@ -123,7 +133,7 @@ internal fun PickerRow(
     ) {
         Box {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(value, style = TextStyle(fontSize = 16.sp), color = PlimailTheme.colors.ink2)
+                Text(value, modifier = Modifier.weight(1f, fill = false), style = TextStyle(fontSize = 16.sp), color = PlimailTheme.colors.ink2)
                 Icon(Symbols.ExpandMore, contentDescription = null, modifier = Modifier.padding(start = 2.dp).size(18.dp), tint = PlimailTheme.colors.ink2)
             }
             DropdownMenu(expanded = open, onDismissRequest = { open = false }) {

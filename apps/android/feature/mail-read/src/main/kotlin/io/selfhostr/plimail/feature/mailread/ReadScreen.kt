@@ -273,7 +273,7 @@ private fun ReadError.text() = when (this) {
 private fun Header(message: ReaderMessage?, actions: ReadActions, onAssistant: (() -> Unit)?) {
     val colors = PlimailTheme.colors
     Row(
-        modifier = Modifier.fillMaxWidth().background(colors.canvas).statusBarsPadding().height(52.dp),
+        modifier = Modifier.fillMaxWidth().background(colors.canvas).statusBarsPadding().heightIn(min = 52.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val back = stringResource(R.string.read_back)

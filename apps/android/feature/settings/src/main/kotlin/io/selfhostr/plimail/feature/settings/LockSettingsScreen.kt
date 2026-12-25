@@ -166,6 +166,8 @@ internal fun PageButton(
     enabled: Boolean,
     modifier: Modifier = Modifier,
     busy: Boolean = false,
+    /** The warning colour: what takes something away or stops it. A secondary action that does neither says false. */
+    danger: Boolean = !primary,
     onClick: () -> Unit,
 ) {
     val colors = PlimailTheme.colors
@@ -177,12 +179,12 @@ internal fun PageButton(
         contentAlignment = Alignment.Center,
     ) {
         if (busy) {
-            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = if (primary) colors.onPrimary else colors.warningInk)
+            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = if (primary) colors.onPrimary else if (danger) colors.warningInk else colors.ink)
         } else {
             Text(
                 label,
                 style = TextStyle(fontSize = 16.sp, fontWeight = if (primary) FontWeight.SemiBold else FontWeight.Medium),
-                color = if (primary) colors.onPrimary else colors.warningInk,
+                color = if (primary) colors.onPrimary else if (danger) colors.warningInk else colors.ink,
             )
         }
     }

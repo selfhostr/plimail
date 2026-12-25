@@ -17,6 +17,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -34,6 +39,7 @@ import io.selfhostr.plimail.api.models.CalendarGetMessageInvitation200ResponseIn
 import io.selfhostr.plimail.api.models.CalendarReplyInvitationRequest
 import io.selfhostr.plimail.core.designsystem.FontSize
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
+import io.selfhostr.plimail.core.network.ApiException
 import io.selfhostr.plimail.core.network.bodyOrThrow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -54,6 +60,8 @@ data class InvitationCardState(
     val busy: Boolean = false,
     /** The answer could not be sent. */
     val failed: Boolean = false,
+    /** The server says the invitation is no longer open (cancelled or replaced by a later mail): nothing to answer. */
+    val gone: Boolean = false,
 )
 
 /**
@@ -107,8 +115,9 @@ class InvitationCardViewModel @Inject constructor(private val calendar: Calendar
                 read(id)
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
-                _state.update { it.copy(busy = false, failed = true) }
+            } catch (e: Exception) {
+                val gone = e is ApiException && e.payload?.code == "gone"
+                _state.update { it.copy(busy = false, failed = !gone, gone = gone) }
             }
         }
     }
@@ -118,7 +127,7 @@ class InvitationCardViewModel @Inject constructor(private val calendar: Calendar
 fun InvitationCard(messageId: String, viewModel: InvitationCardViewModel = hiltViewModel(key = "invitation-$messageId")) {
     LaunchedEffect(messageId) { viewModel.load(messageId) }
     val state by viewModel.state.collectAsState()
-    state.invitation?.let { InvitationCardContent(it, state.busy, state.failed, viewModel::answer) }
+    state.invitation?.let { InvitationCardContent(it, state.busy, state.failed, viewModel::answer, gone = state.gone) }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -128,6 +137,7 @@ internal fun InvitationCardContent(
     busy: Boolean,
     failed: Boolean,
     onAnswer: (CalendarReplyInvitationRequest.Status) -> Unit,
+    gone: Boolean = false,
 ) {
     val colors = PlimailTheme.colors
     val cancelled = i.method == Invitation.Method.CANCEL
@@ -144,9 +154,14 @@ internal fun InvitationCardContent(
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         Text(stringResource(heading), style = TextStyle(fontSize = FontSize.sm, fontWeight = FontWeight.Medium), color = colors.ink2)
+        // A very long title shows three lines; a tap shows it whole (TalkBack reads it whole either way).
+        var expanded by remember { mutableStateOf(false) }
         Text(
             i.summary.ifBlank { stringResource(R.string.invite_untitled) },
             style = TextStyle(fontSize = FontSize.lg, fontWeight = FontWeight.Medium), color = colors.ink,
+            maxLines = if (expanded) Int.MAX_VALUE else 3,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.clickable { expanded = !expanded }.testTag("invitationTitle"),
         )
         Text(invitationWhen(i.start, i.allDay), style = medium, color = colors.ink2)
         if (i.updated && !cancelled) {
@@ -175,7 +190,7 @@ internal fun InvitationCardContent(
         if (!cancelled && i.conflicts.isNotEmpty()) {
             Text(stringResource(R.string.invite_conflicts, i.conflicts.joinToString(", ") { it.summary }), style = small, color = colors.ink2)
         }
-        if (i.method == Invitation.Method.REQUEST) {
+        if (i.method == Invitation.Method.REQUEST && !gone) {
             val can = !busy && !i.readOnly
             FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Answer(R.string.invite_accept, i.status == Invitation.Status.ACCEPTED, primary = true, enabled = can) { onAnswer(CalendarReplyInvitationRequest.Status.ACCEPTED) }
@@ -190,6 +205,7 @@ internal fun InvitationCardContent(
             }
             if (answered != null) Text(stringResource(answered), style = small, color = colors.ink2)
         }
+        if (gone) Text(stringResource(R.string.invite_gone), style = small, color = colors.warningInk, modifier = Modifier.testTag("invitationGone"))
         if (failed) Text(stringResource(R.string.invite_failed), style = small, color = colors.warningInk)
     }
 }

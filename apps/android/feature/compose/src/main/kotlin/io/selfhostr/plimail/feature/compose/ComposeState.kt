@@ -16,6 +16,10 @@ sealed interface ComposeAttachment {
         val progress: Float? = 0f,
         /** The server id once uploaded (`uploadedAttachments`). */
         val serverId: String? = null,
+        val type: String = "",
+        /** See [KeptFile]. */
+        val source: String? = null,
+        val uploadedAt: Long = 0,
     ) : ComposeAttachment {
         val uploading: Boolean get() = serverId == null
     }
@@ -51,6 +55,12 @@ sealed interface ComposeError {
     data object UndoTooLate : ComposeError
     data object UndoFailed : ComposeError
     data object SaveFailed : ComposeError
+
+    /** A message taken back whose draft is not on the server any more: this is the phone's copy, saved as another. */
+    data object DraftElsewhere : ComposeError
+
+    /** A message taken back without these files: the phone cannot read them any more. */
+    data class FilesLost(val names: String) : ComposeError
     data object DeleteFailed : ComposeError
 }
 

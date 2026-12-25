@@ -2,6 +2,7 @@ package io.selfhostr.plimail.feature.compose
 
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -19,8 +20,10 @@ import io.selfhostr.plimail.api.models.SaveDraftBodyTo
 import io.selfhostr.plimail.api.models.SendBody
 import io.selfhostr.plimail.api.models.SendOutcome
 import io.selfhostr.plimail.core.network.ApiException
+import io.selfhostr.plimail.core.network.meansNoServer
 import io.selfhostr.plimail.core.ui.share.ShareStore
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -28,17 +31,23 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalTime
+import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.UUID
@@ -66,6 +75,8 @@ class ComposeViewModel @Inject constructor(
     private val shares: ShareStore? = null,
     /** Takes over a held send when this screen goes while the server still has not answered. */
     private val watcher: SendWatcher? = null,
+    private val locals: LocalDraftStore = NoLocalDrafts,
+    private val handle: SavedStateHandle = SavedStateHandle(),
 ) : ViewModel() {
     private val _state = MutableStateFlow(ComposeUiState())
     val state: StateFlow<ComposeUiState> = _state.asStateFlow()
@@ -101,6 +112,20 @@ class ComposeViewModel @Inject constructor(
 
     /** Something changed since the last save of the draft. */
     private var dirty = false
+
+    /** The name of this message in [locals]. */
+    private var localId = ""
+    private var localGeneration = 0
+    private var sharedId: String? = null
+
+    /** The server's draft holds all of it: said by the server, not only asked. */
+    private var serverHas = false
+
+    /** Handed to the server without an answer, and nothing changed since. */
+    private var maybeSent = false
+
+    /** What a notice about the held send opens: the server's draft, else the phone's copy. */
+    private var heldDraft: DraftRef? = null
     private var watchedAt = 0L
     private val uploads = mutableMapOf<String, Job>()
     private val saveLock = Mutex()
@@ -111,13 +136,13 @@ class ComposeViewModel @Inject constructor(
      * The `X-Idempotency-Key` of this message: drawn once, sent with every attempt. The server frees it when a send
      * fails or is undone, so a retry sends again; after a lost answer, the retry gets the first answer back.
      */
-    private val sendKey: String = UUID.randomUUID().toString()
+    private var sendKey: String = UUID.randomUUID().toString()
 
     /** The `clientKey` of a scheduled send: one per message, the same on every retry. */
-    private val scheduleKey: String = UUID.randomUUID().toString()
+    private var scheduleKey: String = UUID.randomUUID().toString()
 
     /** Opens the composer once for its destination; later calls (recomposition, rotation) do nothing. */
-    fun start(mode: ComposeMode, sourceId: String?, initialText: String? = null, link: MailtoLink? = null, sharedId: String? = null, draft: DraftRef? = null) {
+    fun start(mode: ComposeMode, sourceId: String?, initialText: String? = null, link: MailtoLink? = null, sharedId: String? = null, draft: DraftRef? = null, localId: String? = null) {
         if (started) return
         this.reopened = draft
         started = true
@@ -127,7 +152,15 @@ class ComposeViewModel @Inject constructor(
         this.sourceId = sourceId?.takeIf { mode != ComposeMode.New }
         if (mode == ComposeMode.New && sharedId != null) takeShared(sharedId)
         _state.update { it.copy(mode = mode) }
-        load()
+        val before = handle.get<String>(LOCAL_ID)
+        this.localId = before ?: localId ?: UUID.randomUUID().toString()
+        handle[LOCAL_ID] = this.localId
+        // The system brought back the screen of a message that went, or was deleted, just before.
+        if (handle.get<Boolean>(OVER) == true) return leave()
+        localGeneration = locals.generation
+        locals.hold(this.localId, localGeneration)
+        load(asked = localId != null)
+        followLocal()
         checkAi()
         loadTemplates()
     }
@@ -136,24 +169,213 @@ class ComposeViewModel @Inject constructor(
     private fun takeShared(id: String) {
         val store = shares ?: return
         val item = store.item(id) ?: return
+        sharedId = id
         link = MailtoLink(subject = item.subject)
         initialText = item.text.takeIf { it.isNotBlank() }
-        sharedFiles = item.files.map { f -> PickedFile(f.name, f.type, f.size) { store.file(id, f.key).inputStream() } }
+        sharedFiles = item.files.map { f -> PickedFile(f.name, f.type, f.size, source = "$SHARED$id/${f.key}") { store.file(id, f.key).inputStream() } }
         // Sent, scheduled, saved or discarded: the copies go. The system taking the screen away is none of these, and the
         // composer then opens again with its files.
+        deleteSharedAtEnd(id)
+    }
+
+    private fun deleteSharedAtEnd(id: String) {
         viewModelScope.launch {
             _state.first { it.closed }
-            store.delete(id)
+            shares?.delete(id)
         }
+    }
+
+    // ---- The phone's copy ---------------------------------------------------------------------------------
+
+    /** Writes the phone's copy a moment after each change, whoever made it. */
+    private fun followLocal() {
+        viewModelScope.launch {
+            _state.map { it.toLocal() }.distinctUntilChanged().collectLatest { copy ->
+                if (copy == null) return@collectLatest
+                delay(KEEP_MS)
+                withContext(Dispatchers.IO) { keepNow() }
+            }
+        }
+    }
+
+    /** Writes the phone's copy now. */
+    @Synchronized
+    fun keepNow() {
+        val s = _state.value
+        val copy = s.toLocal() ?: return
+        if (s.hasContent() || s.draft != null) keep(copy) else locals.erase(localId)
+    }
+
+    /** After a write that read the state before: the last one on the disk is the last one asked for. */
+    @Synchronized
+    private fun keep(copy: LocalDraft): Boolean = locals.put(copy.copy(at = System.currentTimeMillis(), saved = serverHas, sending = copy.sending || maybeSent))
+
+    /** What the phone keeps of a message changed by the person; null while there is nothing to keep. */
+    private fun ComposeUiState.toLocal(): LocalDraft? = if (editable && edited && !closed) copyOf(this) else null
+
+    private fun copyOf(s: ComposeUiState): LocalDraft {
+        val large = (s.quote?.text?.length ?: 0) + (s.quote?.html?.length ?: 0) > MAX_QUOTE_CHARS
+        return LocalDraft(
+            id = localId, at = 0, mode = mode, sourceId = sourceId, sharedId = sharedId,
+            // The server adds the signature itself: one with pictures in it would take the room of the text.
+            from = s.from?.let { if ((it.signatureHtml?.length ?: 0) > MAX_SIGNATURE_CHARS) it.copy(signatureHtml = null) else it },
+            to = s.to, cc = s.cc, bcc = s.bcc, inputs = s.inputs.filterValues { it.isNotBlank() },
+            subject = s.subject, body = s.body.text, rich = s.rich,
+            quote = if (large) s.quote?.copy(text = "", html = "", header = emptyList()) else s.quote,
+            quoteLeft = large,
+            signatureRemoved = s.signatureRemoved, signatureInText = s.signatureInText, highPriority = s.highPriority, readReceipt = s.readReceipt,
+            replyElsewhere = s.replyElsewhere,
+            files = s.attachments.map {
+                when (it) {
+                    is ComposeAttachment.Upload -> KeptFile(it.name, it.type, it.size, it.serverId, it.uploadedAt, it.source)
+                    is ComposeAttachment.Forwarded -> KeptFile(it.name, "", it.size, forwarded = it.file)
+                }
+            },
+            draft = s.draft, sendKey = sendKey, scheduleKey = scheduleKey,
+        )
+    }
+
+    /** Sent, scheduled, deleted or in the Drafts folder: the phone's copy goes, and this screen never comes back with it. */
+    private fun over() {
+        handle[OVER] = true
+        locals.drop(localId)
+    }
+
+    /** The message comes back to be changed after its copy went with the send. */
+    private fun comeBack() {
+        locals.hold(localId, localGeneration)
+        heldDraft?.keptId?.let { locals.settle(it, failed = true) }
+    }
+
+    private sealed interface Standing {
+        /** The phone's copy goes on, replacing [draft] at the next save (null: as a new draft). */
+        data class Phone(val draft: DraftRef?, val elsewhere: Boolean = false) : Standing
+
+        /** A newer one was written elsewhere. */
+        data class Newer(val draft: ResumedDraft) : Standing
+
+        /** Sent or deleted, with nothing here that the server did not have. */
+        data object Over : Standing
+    }
+
+    /** [copy] against what the server has now. A draft is never changed in place there: each save is another uid. */
+    private suspend fun standing(copy: LocalDraft, identities: List<Identity>): Standing {
+        val ref = copy.draft
+        val id = copy.sourceId
+        if (id != null && (copy.mode == ComposeMode.Reply || copy.mode == ComposeMode.ReplyAll)) {
+            val answer = repo.replyDraft(id)
+            val there = resumedDraft(answer, identities)
+            if (there != null) {
+                if (there.ref == ref) return Standing.Phone(ref)
+                // This phone's own save, whose answer it did not live to read.
+                if (copy.body.isNotBlank() && there.subject == copy.subject && there.body.startsWith(copy.body.trimEnd())) return Standing.Phone(there.ref)
+                val date = answer.draft?.id?.let { repo.message(it).date }?.let { runCatching { OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() }
+                if (copy.saved || date != null && date > copy.at + CLOCKS_APART_MS) return Standing.Newer(there)
+                return Standing.Phone(null, elsewhere = true)
+            }
+        }
+        return when {
+            ref == null -> Standing.Phone(null)
+            repo.draftId(ref) != null -> Standing.Phone(ref)
+            copy.saved || copy.sending -> Standing.Over
+            else -> Standing.Phone(null, elsewhere = true)
+        }
+    }
+
+    /** Opens the message the phone kept: at once without a network, else once the server was asked what became of it. */
+    private suspend fun takeBack(copy: LocalDraft) {
+        mode = copy.mode
+        sourceId = copy.sourceId
+        sharedFiles = emptyList()
+        if (copy.sharedId != null && sharedId == null) {
+            sharedId = copy.sharedId
+            deleteSharedAtEnd(copy.sharedId)
+        }
+        if (copy.sendKey.isNotEmpty()) sendKey = copy.sendKey
+        if (copy.scheduleKey.isNotEmpty()) scheduleKey = copy.scheduleKey
+        var identities = listOfNotNull(copy.from)
+        var standing: Standing = Standing.Phone(copy.draft)
+        var quote = copy.quote
+        try {
+            withTimeoutOrNull(ASK_MS) {
+                identities = identitiesOf(repo.accounts())
+                standing = standing(copy, identities)
+                if (standing is Standing.Phone && copy.quoteLeft && copy.sourceId != null) quote = quoteAgain(copy.sourceId, identities) ?: quote
+                undoSeconds = repo.undoSeconds()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // No answer: what the phone has is what there is.
+        }
+        when (val now = standing) {
+            Standing.Over -> {
+                over()
+                leave()
+            }
+            is Standing.Newer -> {
+                locals.erase(localId)
+                _state.update { it.copy(mode = copy.mode) }
+                resume(now.draft, identities, copy.replyElsewhere)
+            }
+            is Standing.Phone -> show(copy, now, identities, quote)
+        }
+    }
+
+    private suspend fun quoteAgain(id: String, identities: List<Identity>): Quote? {
+        val message = repo.message(id)
+        return withServerQuote(startingDraft(mode, message, repo.body(id), identities.map { it.email.lowercase() }.toSet(), identities), id).quote
+    }
+
+    private fun show(copy: LocalDraft, now: Standing.Phone, identities: List<Identity>, quote: Quote?) {
+        serverHas = copy.saved && now.draft != null
+        dirty = !serverHas
+        val fresh = System.currentTimeMillis() - UPLOAD_LIFE_MS
+        val (here, again) = copy.files.partition { it.forwarded != null || it.serverId != null && it.uploadedAt > fresh }
+        val lost = again.filter { it.source == null }
+        _state.update {
+            it.copy(
+                mode = copy.mode, loading = false, identities = identities,
+                from = identities.firstOrNull { i -> i.key == copy.from?.key } ?: identities.firstOrNull(),
+                to = copy.to, cc = copy.cc, bcc = copy.bcc, showCcBcc = copy.cc.isNotEmpty() || copy.bcc.isNotEmpty(), inputs = copy.inputs,
+                subject = copy.subject, body = TextFieldValue(copy.body, TextRange(copy.body.length)), rich = copy.rich, quote = quote,
+                signatureRemoved = copy.signatureRemoved, signatureInText = copy.signatureInText,
+                highPriority = copy.highPriority, readReceipt = copy.readReceipt, replyElsewhere = copy.replyElsewhere,
+                attachments = here.map { f ->
+                    val key = "k${keys.incrementAndGet()}"
+                    f.forwarded?.let { file -> ComposeAttachment.Forwarded(key, file) }
+                        ?: ComposeAttachment.Upload(key, f.name, f.size, progress = 1f, serverId = f.serverId, type = f.type, source = f.source, uploadedAt = f.uploadedAt)
+                },
+                draft = now.draft, edited = true,
+                error = when {
+                    copy.sending -> ComposeError.SendUnknown
+                    now.elsewhere -> ComposeError.DraftElsewhere
+                    lost.isNotEmpty() -> ComposeError.FilesLost(lost.joinToString { f -> f.name })
+                    else -> null
+                },
+            )
+        }
+        addFiles(again.mapNotNull { f -> f.source?.let { source -> PickedFile(f.name, f.type, f.size, source) { reopen(source) } } }, keep = true)
+        maybeSent = copy.sending
+        if (!copy.sending && dirty) scheduleAutosave()
+    }
+
+    private fun reopen(source: String): java.io.InputStream {
+        val shared = source.removePrefix(SHARED).takeIf { it != source } ?: return locals.open(source)
+        return shares?.file(shared.substringBefore('/'), shared.substringAfter('/'))?.inputStream() ?: throw FileNotFoundException(source)
     }
 
     fun retry() = load()
 
-    private fun load() {
+    /** [asked]: a message the phone kept was asked for; not there any more, there is nothing to open. */
+    private fun load(asked: Boolean = false) {
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
             _state.update { it.copy(loading = true, loadError = null) }
             try {
+                val copy = withContext(Dispatchers.IO) { locals.read(localId) }
+                if (copy != null) return@launch takeBack(copy)
+                if (asked) return@launch leave()
                 val identities = identitiesOf(repo.accounts())
                 undoSeconds = try {
                     repo.undoSeconds()
@@ -287,6 +509,8 @@ class ComposeViewModel @Inject constructor(
                 error = if (identities.isEmpty()) ComposeError.NoAccount else null,
             )
         }
+        // As the server has it, until a change; its files are the composer's own only once uploaded again.
+        serverHas = true
         if (d.files.isNotEmpty()) addFiles(d.files.map(repo::draftFile))
     }
 
@@ -338,9 +562,15 @@ class ComposeViewModel @Inject constructor(
     /** A change by the user: marks the message edited and starts the autosave countdown. */
     private fun edit(change: (ComposeUiState) -> ComposeUiState) {
         if (!_state.value.editable) return
-        dirty = true
+        changed()
         _state.update { change(it).copy(edited = true) }
         scheduleAutosave()
+    }
+
+    private fun changed() {
+        dirty = true
+        serverHas = false
+        maybeSent = false
     }
 
     // ---- Recipients ---------------------------------------------------------------------------------------
@@ -434,8 +664,8 @@ class ComposeViewModel @Inject constructor(
                 continue
             }
             val key = "u${keys.incrementAndGet()}"
-            val item = ComposeAttachment.Upload(key, file.name, size, progress = if (size != null && size > 0) 0f else null)
-            dirty = true
+            val item = ComposeAttachment.Upload(key, file.name, size, progress = if (size != null && size > 0) 0f else null, type = file.type, source = file.source)
+            changed()
             _state.update { it.copy(attachments = it.attachments + item, edited = true) }
             uploads[key] = viewModelScope.launch { upload(key, file, keep) }
         }
@@ -444,7 +674,7 @@ class ComposeViewModel @Inject constructor(
     private suspend fun upload(key: String, file: PickedFile, keep: Boolean) {
         try {
             val done = uploadTrying(key, file, keep)
-            updateUpload(key) { it.copy(serverId = done.id, progress = 1f, size = done.propertySize.toLong()) }
+            updateUpload(key) { it.copy(serverId = done.id, progress = 1f, size = done.propertySize.toLong(), uploadedAt = System.currentTimeMillis()) }
             scheduleAutosave()
         } catch (e: CancellationException) {
             throw e
@@ -550,6 +780,7 @@ class ComposeViewModel @Inject constructor(
             val uid = result.uid?.toLong()
             val saved = if (uid != null) DraftRef(uid, result.folder, from.accountId) else null
             val at = timings.now().format(HHMM)
+            serverHas = saved != null && !dirty
             _state.update { it.copy(draft = saved ?: it.draft, draftStatus = DraftStatus.Saved(at)) }
             true
         } catch (e: CancellationException) {
@@ -569,11 +800,14 @@ class ComposeViewModel @Inject constructor(
     /** "Annuler": closes at once when nothing was written, else asks whether to keep the draft. */
     fun cancel() {
         val s = _state.value
-        if (s.loading || s.loadError != null || s.pristine || s.phase == SendPhase.Unknown) {
+        if (s.phase == SendPhase.Unknown && heldDraft?.keptId != null) {
+            // The phone has the only copy of what may not have gone.
+            leave()
+        } else if (s.loading || s.loadError != null || s.pristine || s.phase == SendPhase.Unknown) {
             close()
-        } else if (s.phase == SendPhase.Delivering && s.waiting >= 2 && s.draft != null) {
+        } else if (s.phase == SendPhase.Delivering && s.waiting >= 2 && (s.draft != null || heldDraft != null)) {
             // Said to the person: the send goes on without this screen.
-            close()
+            leave()
         } else if (s.phase == SendPhase.Editing) {
             _state.update { it.copy(dialog = ComposeDialog.Discard) }
         }
@@ -600,6 +834,8 @@ class ComposeViewModel @Inject constructor(
         _state.update { it.copy(dialog = null) }
         autosaveJob?.cancel()
         uploads.values.toList().forEach { it.cancel() }
+        // First: killed on the way, a message thrown away does not come back.
+        locals.drop(localId)
         viewModelScope.launch {
             saveLock.withLock {
                 val s = _state.value
@@ -611,6 +847,8 @@ class ComposeViewModel @Inject constructor(
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
+                        comeBack()
+                        withContext(Dispatchers.IO) { keepNow() }
                         // An encrypted draft is never deleted from here, and not asked again.
                         if (e.isDraftEncrypted()) _state.update { it.copy(error = ComposeError.DraftEncrypted, draft = null) }
                         else _state.update { it.copy(error = ComposeError.DeleteFailed, draft = ref) }
@@ -622,7 +860,16 @@ class ComposeViewModel @Inject constructor(
         }
     }
 
-    private fun close() = _state.update { it.copy(closed = true, dialog = null) }
+    private fun close() {
+        over()
+        leave()
+    }
+
+    /** The screen goes; the phone's copy, if there is one, is somebody else's now ([SendWatcher], the next start). */
+    private fun leave() {
+        handle[OVER] = true
+        _state.update { it.copy(closed = true, dialog = null) }
+    }
 
     // ---- Sending ------------------------------------------------------------------------------------------
 
@@ -683,7 +930,9 @@ class ComposeViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 val s = saveLock.withLock { _state.value }
+                withContext(Dispatchers.IO) { keep(copyOf(s).copy(sending = true)) }
                 repo.schedule(s.scheduledBody(at, zone, scheduleKey))
+                over()
                 recipients.remember(s.to + s.cc + s.bcc)
                 _state.update { it.copy(phase = SendPhase.Scheduled(at)) }
                 delay(SCHEDULED_SHOWN_MS)
@@ -691,6 +940,7 @@ class ComposeViewModel @Inject constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                maybeSent = e.meansNoServer()
                 _state.update { it.copy(phase = SendPhase.Editing, error = e.toScheduleError()) }
             }
         }
@@ -706,16 +956,21 @@ class ComposeViewModel @Inject constructor(
                 if (dirty || _state.value.draft == null) saveDraft()
                 // A save in flight would replace the draft under the send: wait for it.
                 val s = saveLock.withLock { _state.value }
+                withContext(Dispatchers.IO) { keep(copyOf(s).copy(sending = true)) }
                 val result = repo.send(s.sendBody(undoSeconds), sendKey)
                 recipients.remember(s.to + s.cc + s.bcc)
                 when (result) {
                     is SendOutcome.HeldSendResultValue ->
                         hold(result.value.pendingId, minOf(result.value.remainingMs.toLong(), undoSeconds * 1000L))
-                    is SendOutcome.SendResultValue -> _state.update { it.copy(phase = SendPhase.Sent, closed = true) }
+                    is SendOutcome.SendResultValue -> {
+                        over()
+                        _state.update { it.copy(phase = SendPhase.Sent, closed = true) }
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                maybeSent = e.meansNoServer()
                 _state.update { it.copy(phase = SendPhase.Editing, error = e.toSendError()) }
             }
         }
@@ -724,7 +979,7 @@ class ComposeViewModel @Inject constructor(
     /** The undo window, then the outcome (spec mail-send, "Undo send"). */
     private fun hold(pendingId: String, windowMs: Long) {
         heldId = pendingId
-        _state.value.draft?.let { watcher?.track(pendingId, it) }
+        trackHeld(pendingId, _state.value)
         heldJob?.cancel()
         heldJob = viewModelScope.launch {
             var left = ((windowMs + 999) / 1000).toInt()
@@ -739,10 +994,27 @@ class ComposeViewModel @Inject constructor(
         }
     }
 
+    /** One way back per held send: the server's draft when it holds this text, else the phone's copy. */
+    private fun trackHeld(pendingId: String, s: ComposeUiState) {
+        val onServer = s.draft?.takeIf { serverHas }
+        heldDraft = when {
+            onServer != null -> onServer
+            keep(copyOf(s).copy(sending = true, pendingId = pendingId)) -> DraftRef.kept(localId)
+            else -> s.draft
+        }
+        heldDraft?.let { watcher?.track(pendingId, it) }
+        if (onServer != null) locals.drop(localId)
+    }
+
     private suspend fun watch(pendingId: String) {
         watchedAt = System.nanoTime()
         val end = followHeldSend(repo::status, pendingId, fromMs = 0, baseMs = timings.pollMs, forMs = timings.pollForMs) { level ->
             _state.update { it.copy(waiting = level) }
+        }
+        when (end) {
+            HeldEnd.Sent -> over()
+            HeldEnd.Cancelled, is HeldEnd.Failed -> comeBack()
+            HeldEnd.Unknown -> heldDraft?.keptId?.let { locals.settle(it, failed = false) }
         }
         // The screen is here to show the end, with the message: nothing to find again.
         watcher?.release(pendingId)
@@ -760,14 +1032,18 @@ class ComposeViewModel @Inject constructor(
      * The screen goes while the send is held or being delivered (it was left after the minute notice, or the system took the
      * screen away): the app goes on asking, and tells the outcome later.
      */
-    override fun onCleared() = handOver()
+    override fun onCleared() {
+        keepNow()
+        locals.leave(localId)
+        handOver()
+    }
 
     internal fun handOver() {
         val id = heldId ?: return
         when (val phase = _state.value.phase) {
-            is SendPhase.Held -> watcher?.watch(id, _state.value.subject, startsInMs = phase.secondsLeft * 1_000L, draft = _state.value.draft)
+            is SendPhase.Held -> watcher?.watch(id, _state.value.subject, startsInMs = phase.secondsLeft * 1_000L, draft = heldDraft)
             SendPhase.Delivering ->
-                watcher?.watch(id, _state.value.subject, elapsedMs = (System.nanoTime() - watchedAt) / 1_000_000, draft = _state.value.draft)
+                watcher?.watch(id, _state.value.subject, elapsedMs = (System.nanoTime() - watchedAt) / 1_000_000, draft = heldDraft)
             else -> Unit
         }
     }
@@ -791,6 +1067,7 @@ class ComposeViewModel @Inject constructor(
                 is CancelSendResult.SendNotCancelledValue -> false
             }
             if (cancelled) {
+                comeBack()
                 watcher?.release(held.pendingId)
                 _state.update { it.copy(phase = SendPhase.Editing) }
             } else {
@@ -955,6 +1232,23 @@ class ComposeViewModel @Inject constructor(
         const val SCHEDULED_SHOWN_MS = 1_500L
 
         const val UPLOAD_RETRY_MS = 5_000L
+
+        /** From the last change to the phone's copy. */
+        const val KEEP_MS = 500L
+
+        /** How long the server has to say what became of a message taken back. */
+        const val ASK_MS = 3_000L
+
+        /** An upload lasts 24 hours on the server. */
+        const val UPLOAD_LIFE_MS = 23L * 60 * 60 * 1000
+
+        /** A draft of the server is newer by more than what separates its clock from this phone's. */
+        const val CLOCKS_APART_MS = 60_000L
+        const val MAX_QUOTE_CHARS = 500_000
+        const val MAX_SIGNATURE_CHARS = 50_000
+        const val SHARED = "share:"
+        const val LOCAL_ID = "compose.localId"
+        const val OVER = "compose.over"
 
         val HHMM: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 

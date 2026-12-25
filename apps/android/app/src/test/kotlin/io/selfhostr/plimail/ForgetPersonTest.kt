@@ -39,6 +39,8 @@ import io.selfhostr.plimail.feature.chat.RecentChat
 import io.selfhostr.plimail.feature.chat.RecentChats
 import io.selfhostr.plimail.feature.compose.DraftRef
 import io.selfhostr.plimail.feature.compose.HeldEntry
+import io.selfhostr.plimail.feature.compose.LocalDraft
+import io.selfhostr.plimail.feature.compose.LocalDraftStoreModule
 import io.selfhostr.plimail.feature.compose.PrefsHeldSendStore
 import io.selfhostr.plimail.feature.compose.PrefsRecipientCache
 import io.selfhostr.plimail.feature.compose.Recipient
@@ -84,6 +86,7 @@ class ForgetPersonTest {
     private val recipients = PrefsRecipientCache(context)
     private val searches = PrefsRecentSearches(context)
     private val heldSends = PrefsHeldSendStore(context)
+    private val written = LocalDraftStoreModule.localDraftStore(context)
     private val undo = UndoCenter()
     private var picturesReset = 0
     private val decorations = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(DecorationSource::class.java)) { _, method, _ ->
@@ -101,7 +104,7 @@ class ForgetPersonTest {
         MailRepository(mock.api(), mock.api(), mock.api(), storage, TestNetwork(), ConversationGrouping(InMemoryConversationGroupingPrefs(), mock.api(), mock.api())),
         PushRegistrar(mock.api(), mock.api(), PushRelayClient(), pushStore, fcm, mock.current, PushAppInfo("0", "fr-CH")),
         reminders, agenda, requests, recipients, searches, RecentChats(), decorations, FaviconCache(mock.api()), undo, SecretClipboard(context),
-        SendWatcher({ error("no question is asked") }, undo, CoroutineScope(Job()), 1, 1, heldSends),
+        SendWatcher({ error("no question is asked") }, undo, CoroutineScope(Job()), 1, 1, heldSends, written),
     )
     private val notifications = context.getSystemService(NotificationManager::class.java)
 
@@ -124,6 +127,8 @@ class ForgetPersonTest {
         recipients.remember(listOf(Recipient("$MARK@exemple.ch", MARK)))
         searches.save(listOf(MARK))
         heldSends.put(HeldEntry(HeldEntry.Kind.Failed, "p-$MARK", DraftRef(7, "Drafts", "a-$MARK")))
+        val id = java.util.UUID.randomUUID().toString()
+        assertTrue(written.hold(id, written.generation) && written.put(LocalDraft(id, 1, body = MARK)))
         AgendaWidgetStore(context).save(AgendaSnapshot(1, listOf(WidgetEvent("e", MARK, start = 1, end = 2, allDay = false)), null))
         storage.putValue("k", null, MARK)
         listOf("attachments/m1/2/$MARK.pdf", "attachments/chat/k/$MARK.pdf", "voice/$MARK.m4a", "later/$MARK").forEach {
@@ -143,7 +148,7 @@ class ForgetPersonTest {
     @Test
     fun `nothing of the person is left`() = runBlocking {
         use()
-        assertTrue(traces().size >= 8)
+        assertTrue(traces().size >= 9)
         forget.forget()
         assertEquals(emptyList<String>(), traces())
         assertEquals(0, shadowOf(context.getSystemService(AlarmManager::class.java)).scheduledAlarms.size)

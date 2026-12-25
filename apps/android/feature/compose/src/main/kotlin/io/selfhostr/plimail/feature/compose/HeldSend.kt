@@ -119,10 +119,12 @@ class SendWatcher(
     private val baseMs: Long,
     private val forMs: Long,
     private val store: HeldSendStore = NoHeldSends,
+    /** Has the message itself when the server has no draft of it ([DraftRef.keptId]). */
+    private val locals: LocalDraftStore = NoLocalDrafts,
 ) {
     @Inject
-    constructor(repo: ComposeRepository, undo: UndoCenter, store: HeldSendStore) :
-        this(repo::status, undo, CoroutineScope(SupervisorJob() + Dispatchers.IO), POLL_BASE_MS, POLL_FOR_MS, store)
+    constructor(repo: ComposeRepository, undo: UndoCenter, store: HeldSendStore, locals: LocalDraftStore) :
+        this(repo::status, undo, CoroutineScope(SupervisorJob() + Dispatchers.IO), POLL_BASE_MS, POLL_FOR_MS, store, locals)
 
     private val watched = ConcurrentHashMap<String, Job>()
 
@@ -155,9 +157,13 @@ class SendWatcher(
                     // A send that was said to take its time is told when it is over; the others went as the person saw.
                     HeldEnd.Sent -> {
                         store.remove(pendingId)
+                        copy?.keptId?.let(locals::drop)
                         if (said > 0) undo.tellLater(ToastText(R.string.compose_sent, subject = quoted))
                     }
-                    HeldEnd.Cancelled -> store.remove(pendingId)
+                    HeldEnd.Cancelled -> {
+                        store.remove(pendingId)
+                        copy?.keptId?.let { locals.settle(it, failed = true) }
+                    }
                     is HeldEnd.Failed -> ended(HeldEntry.Kind.Failed, pendingId, copy, quoted)
                     HeldEnd.Unknown -> ended(HeldEntry.Kind.Unknown, pendingId, copy, quoted)
                 }
@@ -166,6 +172,9 @@ class SendWatcher(
             }
         }
     }
+
+    /** The messages being written when the app ended that no held send tells about ([LocalDraftStore.waiting]). */
+    fun unfinished(): List<String> = locals.waiting(told = store.all().map { it.pendingId }.toSet())
 
     /** What the phone kept from a process that ended: the sends still held are asked about again, the ended ones told. */
     fun resume() {
@@ -197,18 +206,23 @@ class SendWatcher(
         undo.tellLater(
             ToastText(textOf(kind), subject = subject),
             action = ToastAction(R.string.compose_reopen) { _reopens.tryEmit(draft) },
-            onShown = { store.remove(pendingId) },
+            onShown = {
+                store.remove(pendingId)
+                // Not taken from here, the next start offers it.
+                draft.keptId?.let { locals.settle(it, failed = kind == HeldEntry.Kind.Failed) }
+            },
         )
     }
 
     private fun textOf(kind: HeldEntry.Kind) = if (kind == HeldEntry.Kind.Unknown) R.string.compose_error_unknown else R.string.compose_error_send
 
-    /** The person left: nothing is told about them any more, nothing kept. */
+    /** The person left: nothing is told about them any more, nothing kept, the messages being written neither. */
     fun forget() {
         watched.values.forEach { it.cancel() }
         watched.clear()
         told.clear()
         store.clear()
+        locals.clear()
     }
 
     private companion object {

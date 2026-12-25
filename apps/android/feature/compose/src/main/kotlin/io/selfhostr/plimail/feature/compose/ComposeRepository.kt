@@ -24,13 +24,25 @@ import io.selfhostr.plimail.api.models.SendOutcome
 import io.selfhostr.plimail.core.network.ServerUrlInterceptor
 import io.selfhostr.plimail.core.network.bodyOrThrow
 import io.selfhostr.plimail.core.network.isReady
+import kotlinx.serialization.Serializable
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.IOException
 import javax.inject.Inject
 
 /** Where a saved draft is, to replace it on the next save and to delete it once sent (`DraftPointer`). */
-data class DraftRef(val uid: Long, val folder: String, val accountId: String)
+@Serializable
+data class DraftRef(val uid: Long, val folder: String, val accountId: String) {
+    /** Not on the server: the message the phone keeps under this id ([LocalDraftStore]). */
+    val keptId: String? get() = accountId.takeIf { uid == 0L && folder == ON_PHONE }
+
+    companion object {
+        private const val ON_PHONE = "on-this-phone"
+
+        /** What a held send whose draft could not be saved points at. */
+        fun kept(id: String) = DraftRef(0, ON_PHONE, id)
+    }
+}
 
 /** The calls of the composer, on the generated client. */
 class ComposeRepository @Inject constructor(
@@ -100,15 +112,20 @@ class ComposeRepository @Inject constructor(
      * the newest); null when it is not there any more.
      */
     suspend fun openDraft(ref: DraftRef, identities: List<Identity>): ResumedDraft? {
+        val id = draftId(ref) ?: return null
+        val message = message(id)
+        val body = body(id)
+        return resumedDraftOf(message, body, ref, identities)
+    }
+
+    /** The message id of the saved draft [ref], null when it is not there: sent, deleted, or replaced by a newer copy. */
+    suspend fun draftId(ref: DraftRef): String? {
         val page = mail.mailListMessages(accountId = ref.accountId, folder = ref.folder, limit = DRAFTS_PAGE).bodyOrThrow()
         val rows = when (page) {
             is MessageListResponse.FlatMessageListValue -> page.value.messages
             is MessageListResponse.ThreadedMessageListValue -> return null
         }
-        val row = rows.firstOrNull { it.uid == ref.uid.toString() } ?: return null
-        val message = message(row.id)
-        val body = body(row.id)
-        return resumedDraftOf(message, body, ref, identities)
+        return rows.firstOrNull { it.uid == ref.uid.toString() }?.id
     }
 
     /**

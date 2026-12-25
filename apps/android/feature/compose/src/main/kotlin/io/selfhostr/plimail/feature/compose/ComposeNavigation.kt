@@ -27,6 +27,8 @@ data class ComposeDestination(
     val draftUid: Long? = null,
     val draftFolder: String? = null,
     val draftAccountId: String? = null,
+    /** A message this phone kept ([LocalDraftStore]), to take back. */
+    val localId: String? = null,
 )
 
 /** A new message from a `mailto:` link: its addresses and subject fill the fields, its body the text. Nothing is sent. */
@@ -43,7 +45,7 @@ fun NavController.navigateToCompose(link: MailtoLink) = navigate(
 
 /** The composer with the saved draft [draft], the whole message as it was written. */
 fun NavController.navigateToCompose(draft: DraftRef) = navigate(
-    ComposeDestination(ComposeMode.New.arg, draftUid = draft.uid, draftFolder = draft.folder, draftAccountId = draft.accountId),
+    draft.keptId?.let { ComposeDestination(localId = it) } ?: ComposeDestination(ComposeMode.New.arg, draftUid = draft.uid, draftFolder = draft.folder, draftAccountId = draft.accountId),
 )
 
 /** Opens the composer, e.g. `navController.navigateToCompose(ComposeMode.Reply, message.id)`. */
@@ -69,6 +71,7 @@ fun NavGraphBuilder.composeGraph(navController: NavController) {
             } else {
                 null
             },
+            localId = destination.localId,
             onClose = { navController.popBackStack() },
         )
     }

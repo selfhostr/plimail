@@ -2,6 +2,7 @@ package io.selfhostr.plimail.feature.compose
 
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelStore
 import io.selfhostr.plimail.core.network.PlimailHttp
 import io.selfhostr.plimail.core.testing.MainDispatcherExtension
@@ -99,6 +100,7 @@ class ComposeViewModelTest {
     fun close() {
         mock.close()
         sharesDir.deleteRecursively()
+        keptDir.deleteRecursively()
     }
 
     @Test
@@ -866,6 +868,372 @@ class ComposeViewModelTest {
         assertNull(vm.state.value.ai!!.answer)
         vm.applyAi()
         assertEquals("Texte", vm.state.value.body.text)
+    }
+
+    // ---- The copy the phone keeps -------------------------------------------------------------------------
+
+    private val keptDir = Files.createTempDirectory("kept").toFile()
+    private val picked = object : PickedSources {
+        override fun open(source: String) = if (source == "content:plan") "%PDF-".byteInputStream() else throw java.io.FileNotFoundException(source)
+        override fun release(sources: Collection<String>) = Unit
+        override fun releaseAll() = Unit
+    }
+
+    /** What a new process finds: nothing in memory, the files of the phone. */
+    private fun phone() = FileLocalDraftStore(keptDir, picked)
+
+    private fun composer(locals: LocalDraftStore, handle: SavedStateHandle = SavedStateHandle(), watcher: SendWatcher? = null) = ComposeViewModel(
+        ComposeRepository(mock.api(), mock.api(), mock.api(), mock.api(), mock.api(), mock.api(), client),
+        HttpAttachmentUploader(client),
+        ComposeTimings(autosaveMs = 3_000, suggestMs = 200, pollMs = 2_000, pollForMs = 10_000, now = { LocalTime.of(10, 42) }),
+        this.kept, shares, watcher, locals, handle,
+    )
+
+    private fun ComposeViewModel.wait(what: String, step: Long = 0, condition: (ComposeUiState) -> Boolean) {
+        val end = System.currentTimeMillis() + 8_000
+        while (!condition(state.value)) {
+            check(System.currentTimeMillis() < end) { "timed out waiting for $what: ${state.value}" }
+            if (step > 0) advance(step)
+            Thread.sleep(10)
+        }
+    }
+
+    /** Started, with a new message written and kept on the phone. */
+    private fun ComposeViewModel.written(text: String, locals: LocalDraftStore) {
+        start(ComposeMode.New, null)
+        wait("ready") { !it.loading }
+        onRecipientInput(RecipientField.To, "luc@exemple.ch ")
+        onRecipientInput(RecipientField.Cc, "lea@exem")
+        onSubject("Devis")
+        toggleReadReceipt()
+        onBody(TextFieldValue(text, TextRange(text.length)))
+        wait("kept", step = 600) { keptText() == text }
+        assertTrue(locals.waiting(emptySet()).isEmpty())
+    }
+
+    /** Its process is over: it neither saves nor writes any more. */
+    private fun ComposeViewModel.end() = ViewModelStore().also { it.put("vm", this) }.clear()
+
+    private fun keptText() = phone().let { p -> p.waiting(emptySet()).firstOrNull()?.let(p::read)?.body }
+
+    /** The next start of the app, with the message it finds. */
+    private fun reopened(locals: LocalDraftStore = phone(), watcher: SendWatcher? = null) = composer(locals, watcher = watcher).also {
+        it.start(ComposeMode.New, null, localId = locals.waiting(emptySet()).first())
+        it.wait("taken back") { s -> !s.loading || s.closed }
+    }
+
+    private fun offline() {
+        routes.clear()
+        for (r in listOf("GET /api/accounts", "GET /api/auth/preferences", "POST /api/mail/draft", "POST /api/mail/send", "GET /api/mail/messages")) {
+            routes[r] = ConcurrentLinkedQueue(listOf(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START)))
+        }
+    }
+
+    private fun drafts(vararg uids: Int) {
+        reset("GET /api/mail/messages")
+        val rows = uids.joinToString(",") {
+            MESSAGE.replace("\"uid\":\"7\"", "\"uid\":\"$it\"").replace("INBOX", "Drafts").trimEnd().dropLast(1) + ""","is_bulk":false,"reaction_emoji":null,"has_contact_photo":false}"""
+        }
+        on("GET /api/mail/messages", 200, """{"messages":[$rows],"total":${uids.size},"nextCursor":null}""")
+    }
+
+    @Test
+    fun `killed in the middle of typing, without a network, the whole message comes back`() {
+        baseRoutes()
+        val before = phone()
+        composer(before).written("Bonjour Luc, voici", before)
+        offline()
+        val s = reopened().state.value
+        assertEquals("Bonjour Luc, voici", s.body.text)
+        assertEquals("Devis", s.subject)
+        assertEquals(listOf("luc@exemple.ch"), s.to.map { it.email })
+        assertEquals("lea@exem", s.input(RecipientField.Cc))
+        assertTrue(s.readReceipt)
+        assertEquals("noe@exemple.ch", s.from?.email)
+        assertTrue(s.editable)
+        assertNull(s.error)
+    }
+
+    @Test
+    fun `the system bringing the screen back brings the message back, and going to the background writes it at once`() {
+        baseRoutes()
+        val handle = SavedStateHandle()
+        val vm = composer(phone(), handle)
+        vm.start(ComposeMode.New, null)
+        vm.wait("ready") { !it.loading }
+        vm.onBody(TextFieldValue("Sans attendre", TextRange(13)))
+        vm.keepNow()
+        val again = composer(phone(), handle)
+        again.start(ComposeMode.New, null)
+        again.wait("back") { !it.loading }
+        assertEquals("Sans attendre", again.state.value.body.text)
+    }
+
+    @Test
+    fun `a message sent, scheduled or thrown away leaves no copy, even to a screen brought back`() {
+        baseRoutes("""{"undoSend":false}""")
+        on("POST /api/mail/draft", 200, """{"uid":41,"folder":"Drafts"}""")
+        on("DELETE /api/mail/draft/41", 200, """{"ok":true}""")
+        on("POST /api/mail/send", 200, """{"ok":true,"sentFolder":"Sent"}""")
+        for (end in listOf<(ComposeViewModel) -> Unit>({ it.send() }, { it.discard() })) {
+            val handle = SavedStateHandle()
+            val locals = phone()
+            val vm = composer(locals, handle)
+            vm.written("Fini", locals)
+            vm.onRecipientInput(RecipientField.Cc, "")
+            end(vm)
+            vm.wait("closed") { it.closed }
+            // A write that was on its way changes nothing.
+            advance(2_000)
+            vm.keepNow()
+            assertTrue(phone().waiting(emptySet()).isEmpty())
+            val again = composer(phone(), handle)
+            again.start(ComposeMode.New, null)
+            again.wait("closed at once") { it.closed }
+        }
+    }
+
+    @Test
+    fun `sent just before the kill, the message does not come back`() {
+        baseRoutes("""{"undoSend":false}""")
+        on("POST /api/mail/draft", 200, """{"uid":41,"folder":"Drafts"}""")
+        routes["POST /api/mail/send"] = ConcurrentLinkedQueue(listOf(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE)))
+        val locals = phone()
+        val vm = composer(locals)
+        vm.written("Parti", locals)
+        vm.onRecipientInput(RecipientField.Cc, "")
+        vm.send()
+        vm.wait("on its way") { sent("POST /api/mail/send").isNotEmpty() }
+        // Killed there. The server delivered it, and deleted its draft with it.
+        drafts()
+        assertTrue(reopened().state.value.closed)
+        assertTrue(phone().waiting(emptySet()).isEmpty())
+    }
+
+    @Test
+    fun `killed while the send had no answer and its draft is still there, it says so and keeps the same key`() {
+        baseRoutes("""{"undoSend":false}""")
+        on("POST /api/mail/draft", 200, """{"uid":41,"folder":"Drafts"}""")
+        routes["POST /api/mail/send"] = ConcurrentLinkedQueue(listOf(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE)))
+        val locals = phone()
+        val vm = composer(locals)
+        vm.written("Peut-être", locals)
+        vm.onRecipientInput(RecipientField.Cc, "")
+        vm.send()
+        vm.wait("on its way") { sent("POST /api/mail/send").isNotEmpty() }
+        drafts(41)
+        val again = reopened()
+        assertEquals(ComposeError.SendUnknown, again.state.value.error)
+        reset("POST /api/mail/send")
+        on("POST /api/mail/send", 200, """{"ok":true,"sentFolder":"Sent"}""")
+        again.send()
+        again.wait("sent") { it.closed }
+        assertEquals(1, sent("POST /api/mail/send").map { it.getHeader("X-Idempotency-Key") }.distinct().size)
+        assertTrue(phone().waiting(emptySet()).isEmpty())
+    }
+
+    @Test
+    fun `a held send has one way back, the server's draft, or the phone's copy when there is none`() {
+        baseRoutes()
+        on("POST /api/mail/send", 202, HELD)
+        val sends = object : HeldSendStore by NoHeldSends {
+            val entries = CopyOnWriteArrayList<HeldEntry>()
+            override fun all() = entries.toList()
+            override fun put(entry: HeldEntry) { entries.removeIf { it.pendingId == entry.pendingId }; entries += entry }
+            override fun remove(pendingId: String) { entries.removeIf { it.pendingId == pendingId } }
+        }
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Job())
+        fun watcher(locals: LocalDraftStore) =
+            SendWatcher({ error("not asked") }, io.selfhostr.plimail.core.ui.UndoCenter(), scope, 2_000, POLL_FOR_MS, sends, locals)
+        on("POST /api/mail/draft", 200, """{"uid":41,"folder":"Drafts"}""")
+        for (saved in listOf(true, false)) {
+            if (!saved) {
+                reset("POST /api/mail/draft")
+                on("POST /api/mail/draft", 422, """{"error":"No Drafts folder found for this account"}""")
+            }
+            val locals = phone()
+            val vm = composer(locals, watcher = watcher(locals))
+            vm.written("Tenu", locals)
+            vm.onRecipientInput(RecipientField.Cc, "")
+            vm.send()
+            vm.wait("held") { it.phase is SendPhase.Held && sends.entries.isNotEmpty() }
+            val way = sends.entries.single().draft
+            if (saved) assertEquals(DraftRef(41, "Drafts", "a1"), way) else assertEquals("Tenu", phone().read(way.keptId!!)?.body)
+            // Killed there: the start offers nothing by itself, the notice of the send does.
+            assertTrue(watcher(phone()).unfinished().isEmpty())
+            assertEquals(if (saved) 0 else 1, keptDir.list().orEmpty().size)
+            sends.entries.clear()
+        }
+        // Its send forgotten between two writes, it is offered all the same.
+        assertEquals(1, watcher(phone()).unfinished().size)
+        // The person was told and did not tap: the next start offers it.
+        val id = keptDir.list()!!.single().removeSuffix(".json")
+        phone().settle(id, failed = true)
+        assertEquals(listOf(id), phone().waiting(emptySet()))
+        assertFalse(phone().read(id)!!.sending)
+        scope.cancel()
+    }
+
+    @Test
+    fun `undone, the message is kept again`() {
+        baseRoutes()
+        on("POST /api/mail/draft", 200, """{"uid":41,"folder":"Drafts"}""")
+        on("POST /api/mail/send", 202, HELD)
+        on("POST /api/mail/send/$PENDING_ID/cancel", 200, """{"cancelled":true}""")
+        val locals = phone()
+        val vm = composer(locals)
+        vm.written("Encore", locals)
+        vm.onRecipientInput(RecipientField.Cc, "")
+        vm.send()
+        vm.wait("held") { it.phase is SendPhase.Held }
+        assertNull(keptText())
+        vm.undo()
+        vm.wait("undone") { it.phase == SendPhase.Editing }
+        vm.wait("kept again", step = 600) { keptText() == "Encore" }
+    }
+
+    @Test
+    fun `a draft changed elsewhere is never replaced, one the server had whole and has no more does not come back`() {
+        baseRoutes()
+        on("POST /api/mail/draft", 200, """{"uid":41,"folder":"Drafts"}""")
+        val locals = phone()
+        val vm = composer(locals)
+        vm.written("Un", locals)
+        vm.wait("saved", step = 1_000) { it.draft?.uid == 41L }
+        vm.wait("kept as saved", step = 600) { phone().let { p -> p.read(p.waiting(emptySet()).single())!!.saved } }
+        // The server's copy is there, whole: the message opens on it.
+        drafts(41)
+        val same = reopened()
+        assertEquals(41L, same.state.value.draft?.uid)
+        // Two processes never write the same message: that one ends here.
+        same.end()
+        // Written on here after, while the web saved another copy of it (43).
+        vm.onBody(TextFieldValue("Un deux", TextRange(7)))
+        vm.wait("kept", step = 100) { keptText() == "Un deux" }
+        vm.end()
+        drafts(43)
+        val mine = reopened()
+        assertEquals("Un deux", mine.state.value.body.text)
+        assertEquals(ComposeError.DraftElsewhere, mine.state.value.error)
+        val saves = sent("POST /api/mail/draft").size
+        mine.wait("saved as another", step = 1_000) { sent("POST /api/mail/draft").size > saves }
+        assertNull(json(sent("POST /api/mail/draft").last())["existingUid"])
+    }
+
+    @Test
+    fun `saved whole then sent or deleted from the web, it does not come back`() {
+        baseRoutes()
+        on("POST /api/mail/draft", 200, """{"uid":41,"folder":"Drafts"}""")
+        val locals = phone()
+        val vm = composer(locals)
+        vm.written("Un", locals)
+        vm.wait("saved", step = 1_000) { it.draft?.uid == 41L }
+        vm.wait("kept as saved", step = 600) { phone().let { p -> p.read(p.waiting(emptySet()).single())!!.saved } }
+        drafts()
+        assertTrue(reopened().state.value.closed)
+        assertTrue(phone().waiting(emptySet()).isEmpty())
+    }
+
+    @Test
+    fun `a reply taken back leaves its place to a newer one written elsewhere, not to an older one`() {
+        val id = "11111111-1111-4111-8111-111111111111"
+        val other = "44444444-4444-4444-8444-444444444444"
+        fun routesOfReply(there: String?, date: String = "2026-12-01T13:05:00Z") {
+            routes.clear()
+            baseRoutes()
+            on("GET /api/mail/messages/$id", 200, MESSAGE)
+            on("GET /api/mail/messages/$id/body", 200, BODY)
+            on("GET /api/mail/messages/$other", 200, MESSAGE.replace("2026-12-01T13:05:00Z", date))
+            on("GET /api/mail/messages/$id/reply-draft", 200, if (there == null) """{"draft":null}""" else
+                """{"draft":{"id":"$other","account_id":"a1","folder":"Drafts","uid":17,"message_id":"<d@exemple.ch>","subject":"Re: Réunion de jeudi",
+                "from_email":"noe@exemple.ch","to_addresses":[{"name":"","email":"camille@exemple.ch"}],"cc_addresses":[],"bcc_addresses":[]},
+                "body":{"html":null,"text":"$there","attachments":[]}}""")
+        }
+        routesOfReply(null)
+        val locals = phone()
+        val vm = composer(locals)
+        vm.start(ComposeMode.Reply, id)
+        vm.wait("ready") { !it.loading }
+        vm.onBody(TextFieldValue("Oui, à jeudi.", TextRange(13)))
+        vm.wait("kept", step = 100) { keptText() == "Oui, à jeudi." }
+        routesOfReply("Une autre réponse")
+        val mine = reopened().state.value
+        assertEquals("Oui, à jeudi.", mine.body.text)
+        assertEquals("<m2@exemple.ch>", mine.quote?.inReplyTo)
+        assertTrue(mine.quote!!.text.contains("On se voit jeudi ?"))
+        assertNull(mine.draft)
+        // The phone's own save, whose answer never came: the next one replaces it.
+        routesOfReply("Oui, à jeudi.\\n\\nLe 1 décembre")
+        assertEquals(17L, reopened().state.value.draft?.uid)
+        routesOfReply("Écrite au bureau", date = "2099-01-01T00:00:00Z")
+        val newer = reopened()
+        assertEquals("Écrite au bureau", newer.state.value.body.text)
+        assertEquals(17L, newer.state.value.draft?.uid)
+        assertNull(keptText())
+    }
+
+    @Test
+    fun `the files come back from the server, from the phone, or are named`() {
+        baseRoutes()
+        val upload = { id: String, name: String -> """{"id":"$id","filename":"$name","contentType":"application/pdf","size":5,"expiresAt":"2026-12-24T10:00:00Z"}""" }
+        on("POST /api/mail/attachments", 201, upload("33333333-3333-4333-8333-333333333333", "a.pdf"))
+        val locals = phone()
+        val vm = composer(locals)
+        vm.written("Avec", locals)
+        vm.addFiles(listOf(PickedFile("a.pdf", "application/pdf", 5) { "%PDF-".byteInputStream() }))
+        vm.wait("up") { s -> s.attachments.any { (it as ComposeAttachment.Upload).serverId != null } }
+        routes["POST /api/mail/attachments"] = ConcurrentLinkedQueue(listOf(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE)))
+        vm.addFiles(
+            listOf(
+                PickedFile("plan.pdf", "application/pdf", 5, source = "content:plan") { "%PDF-".byteInputStream() },
+                PickedFile("perdu.pdf", "application/pdf", 5) { "%PDF-".byteInputStream() },
+            ),
+        )
+        vm.wait("all kept", step = 100) { phone().let { p -> p.read(p.waiting(emptySet()).single())!!.files }.let { f -> f.size == 3 && f[0].serverId != null } }
+        reset("POST /api/mail/attachments")
+        on("POST /api/mail/attachments", 201, upload("55555555-5555-4555-8555-555555555555", "plan.pdf"))
+        val again = reopened()
+        assertEquals(ComposeError.FilesLost("perdu.pdf"), again.state.value.error)
+        again.wait("read again from the phone") { s -> s.attachments.map { (it as ComposeAttachment.Upload).serverId } == listOf("33333333-3333-4333-8333-333333333333", "55555555-5555-4555-8555-555555555555") }
+        assertEquals("%PDF-", sent("POST /api/mail/attachments").last().body.readUtf8())
+    }
+
+    @Test
+    fun `the person who leaves takes the message with them, and what was on its way is not written`() {
+        baseRoutes()
+        val locals = phone()
+        val vm = composer(locals)
+        vm.written("Secret", locals)
+        locals.clear()
+        vm.onBody(TextFieldValue("Secret encore", TextRange(13)))
+        advance(1_000)
+        vm.keepNow()
+        ViewModelStore().also { it.put("vm", vm) }.clear()
+        assertFalse(keptDir.exists())
+    }
+
+    @Test
+    fun `the store has its limits, and a damaged file is no message`() {
+        var now = 1_000L
+        val store = FileLocalDraftStore(keptDir, picked) { now }
+        val ids = List(12) { "%08d-0000-4000-8000-000000000000".format(it) }
+        ids.forEachIndexed { i, id ->
+            assertFalse(store.put(LocalDraft(id, now)))
+            assertTrue(store.hold(id, 0))
+            assertTrue(store.put(LocalDraft(id, now + i)))
+            java.io.File(keptDir, "$id.json").setLastModified(1_000L * (i + 1))
+            store.leave(id)
+        }
+        assertEquals(10, store.waiting(emptySet()).size)
+        assertEquals(ids.last(), store.waiting(emptySet()).first())
+        store.hold(ids.last(), 0)
+        assertFalse(store.put(LocalDraft(ids.last(), now, body = "x".repeat(2_000_001))))
+        assertEquals("", store.read(ids.last())?.body)
+        java.io.File(keptDir, "${ids[5]}.json").writeText("{\"id\":")
+        assertEquals(8, store.waiting(emptySet()).size)
+        now += 31L * 24 * 60 * 60 * 1000
+        assertTrue(store.waiting(emptySet()).isEmpty())
+        assertNull(store.read("../../etc/passwd"))
     }
 
     @Test

@@ -86,6 +86,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.selfhostr.plimail.core.designsystem.EditorHeader
 import io.selfhostr.plimail.core.designsystem.EditorTitle
@@ -137,8 +139,10 @@ interface ComposeActions {
 }
 
 @Composable
-fun ComposeRoute(mode: ComposeMode, sourceId: String?, onClose: () -> Unit, initialText: String? = null, link: MailtoLink? = null, sharedId: String? = null, draft: DraftRef? = null, viewModel: ComposeViewModel = hiltViewModel()) {
-    LaunchedEffect(mode, sourceId) { viewModel.start(mode, sourceId, initialText, link, sharedId, draft) }
+fun ComposeRoute(mode: ComposeMode, sourceId: String?, onClose: () -> Unit, initialText: String? = null, link: MailtoLink? = null, sharedId: String? = null, draft: DraftRef? = null, localId: String? = null, viewModel: ComposeViewModel = hiltViewModel()) {
+    LaunchedEffect(mode, sourceId) { viewModel.start(mode, sourceId, initialText, link, sharedId, draft, localId) }
+    // The process may end any time from here.
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.keepNow() }
     val state by viewModel.state.collectAsStateWithLifecycle()
     LaunchedEffect(state.closed) { if (state.closed) onClose() }
     val context = LocalContext.current
@@ -330,6 +334,8 @@ internal fun errorText(error: ComposeError): String = when (error) {
     ComposeError.UndoTooLate -> stringResource(R.string.compose_error_undo_late)
     ComposeError.UndoFailed -> stringResource(R.string.compose_error_undo_failed)
     ComposeError.SaveFailed -> stringResource(R.string.compose_save_failed)
+    ComposeError.DraftElsewhere -> stringResource(R.string.compose_error_draft_elsewhere)
+    is ComposeError.FilesLost -> stringResource(R.string.compose_error_files_lost, error.names)
     ComposeError.DeleteFailed -> stringResource(R.string.compose_error_delete)
 }
 

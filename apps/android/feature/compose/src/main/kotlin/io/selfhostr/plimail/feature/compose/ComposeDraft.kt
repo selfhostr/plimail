@@ -6,6 +6,7 @@ import io.selfhostr.plimail.api.models.MailSendGetReplyDraft200Response
 import io.selfhostr.plimail.api.models.MailAddress
 import io.selfhostr.plimail.api.models.MessageBody
 import io.selfhostr.plimail.api.models.MessageDetail
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -29,6 +30,7 @@ enum class ComposeMode(val arg: String) {
 }
 
 /** One address of To, Cc or Bcc. [name] only when known (a suggestion, the original message). */
+@Serializable
 data class Recipient(val email: String, val name: String? = null) {
     val valid: Boolean get() = isValidEmail(email)
 
@@ -44,6 +46,7 @@ data class Recipient(val email: String, val name: String? = null) {
 enum class RecipientField { To, Cc, Bcc }
 
 /** Who a message goes out from: an account, or one of its aliases. */
+@Serializable
 data class Identity(
     val accountId: String,
     val aliasId: String?,
@@ -56,6 +59,7 @@ data class Identity(
 }
 
 /** The original of a reply or forward: sent as `quotedBody` and `quotedBodyHtml`, never edited. */
+@Serializable
 data class Quote(
     val text: String,
     val html: String,
@@ -69,6 +73,7 @@ data class Quote(
  * A file of the original message the new one carries (`forwardedAttachments`). With a [contentId] it is an inline image
  * of the quote (`cid:` in its HTML): it has no chip, and travels with the message so the image still shows.
  */
+@Serializable
 data class ForwardedFile(val messageId: String, val part: String, val name: String, val size: Long, val contentId: String? = null)
 
 /** A reply template of the user's preferences (`replyTemplates`): [text] is what "Modèles" puts in the message. */

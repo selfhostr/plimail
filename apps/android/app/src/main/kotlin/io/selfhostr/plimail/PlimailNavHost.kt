@@ -70,6 +70,7 @@ import io.selfhostr.plimail.feature.contacts.contactsGraph
 import io.selfhostr.plimail.feature.login.LoginGraph
 import io.selfhostr.plimail.feature.login.QrScanDestination
 import io.selfhostr.plimail.feature.login.loginGraph
+import io.selfhostr.plimail.feature.maillist.InboxDestination
 import io.selfhostr.plimail.feature.maillist.MailGraph
 import io.selfhostr.plimail.feature.maillist.mailListGraph
 import io.selfhostr.plimail.feature.settings.DevicesDestination
@@ -184,6 +185,14 @@ fun PlimailNavHost(
         if (!canDeliverMailto(signedIn, locked, composerOpen)) return@LaunchedEffect
         app.mailtoOpened()
         navController.navigateToCompose(link)
+    }
+
+    // A message that was being written when the app ended opens again, over the inbox, once nothing else is asked for.
+    val atInbox = navController.currentBackStackEntryAsState().value?.destination?.hasRoute(InboxDestination::class) == true
+    val asked = pendingMailto != null || opening != null
+    LaunchedEffect(signedIn, locked, atInbox, asked) {
+        if (!signedIn || locked || !atInbox || asked) return@LaunchedEffect
+        reopen.nextKept()?.let { navController.navigate(ComposeDestination(localId = it)) }
     }
 
     // What another app shared: its screen, over whatever is open (a draft under it stays as it is), one at a time.

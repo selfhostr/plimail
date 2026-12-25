@@ -26,8 +26,11 @@ import javax.inject.Inject
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-/** A file the user picked: its name, type and size as the system gives them, and how to read it. */
-class PickedFile(val name: String, val type: String, val size: Long?, val open: () -> InputStream)
+/**
+ * A file the user picked: its name, type and size as the system gives them, and how to read it. [source]: where to find it
+ * after a restart ([LocalDraftStore.open]), when there is such a place.
+ */
+class PickedFile(val name: String, val type: String, val size: Long?, val source: String? = null, val open: () -> InputStream)
 
 /** Sends one file to `POST /api/mail/attachments` and reports the bytes sent. */
 fun interface AttachmentUploader {

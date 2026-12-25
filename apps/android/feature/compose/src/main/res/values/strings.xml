@@ -103,5 +103,8 @@
     <string name="compose_reopen">Rouvrir</string>
     <string name="compose_error_undo_late">Trop tard : le message est parti.</string>
     <string name="compose_error_undo_failed">L\'annulation a échoué : vérifiez Envoyés.</string>
+    <!-- A message taken back after the app was closed. -->
+    <string name="compose_error_draft_elsewhere">Ce brouillon a été modifié ou supprimé ailleurs. Voici la copie gardée sur ce téléphone.</string>
+    <string name="compose_error_files_lost">À joindre de nouveau : %1$s</string>
     <string name="compose_error_delete">Le brouillon n\'a pas pu être supprimé.</string>
 </resources>

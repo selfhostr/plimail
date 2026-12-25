@@ -134,6 +134,41 @@ describe('a message sent again with the same key', () => {
   });
 });
 
+describe('a send that failed', () => {
+  it('says when nothing went, in the same words, apart from one that may have gone', async () => {
+    deps.smtp.failWith = REFUSED;
+    const key = randomUUID();
+    const refused = await send([], {}, key);
+    expect([refused.status, await refused.json()]).toEqual([
+      500,
+      { error: 'Failed to send message. Please try again.', code: 'not_sent' },
+    ]);
+    deps.smtp.failWith = NO_ANSWER;
+    expect(await said(await send([], {}, key))).toEqual([500, 'check_sent']);
+    deps.smtp.failWith = new Error('Invalid login: 535 5.7.139 SmtpClientAuthentication is disabled');
+    expect(await said(await send([], {}, randomUUID()))).toEqual([500, 'smtp_auth_disabled']);
+  });
+
+  it('says so too when a forwarded file cannot be read, sent now or later', async () => {
+    const { rows } = await t.pool.query(
+      `INSERT INTO messages (account_id, uid, folder, message_id, subject, attachments)
+       VALUES ($1, 77, 'INBOX', '<fw@x>', 'Old', $2) RETURNING id`,
+      [accountId, JSON.stringify([{ partId: '2', part: '2', filename: 'a.txt', size: 4 }])],
+    );
+    const forwardedAttachments = [{ messageId: rows[0].id, part: '2' }];
+    Object.assign(deps.engine, { fetchParts: async () => Promise.reject(new Error('gone')) });
+    expect(await said(await send([], { forwardedAttachments }, randomUUID()))).toEqual([502, 'not_sent']);
+    const later = await call('POST', '/api/mail/scheduled', {
+      accountId,
+      to: ['x@example.test'],
+      clientKey: randomUUID(),
+      sendAt: new Date(Date.now() + 3_600_000).toISOString(),
+      forwardedAttachments,
+    });
+    expect(await said(later)).toEqual([502, 'not_sent']);
+  });
+});
+
 describe('a message scheduled again with the same key', () => {
   const at = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString();
   const create = (clientKey: string, extra: J = {}) =>

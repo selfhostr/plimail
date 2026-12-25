@@ -306,6 +306,13 @@ error before delivery is a `500`, and one after delivery is logged without chang
 is then not replayed). After a crash a held send that was still pending reads `unknown`, not `lost`; a retry
 sends it once it is 60 s past its time (above), and a marker left in flight by a crash lapses after 32 min.
 
+**What a failure says**: a send, or `mailSend.createScheduled`, that fails (5xx) before or because the message was refused
+has `code: "not_sent"` when it has no other code (`smtp_disabled`, `smtp_auth_disabled`, `oauth_reauth`...): neither this
+request nor an earlier one with its key sent or scheduled anything, and the key is free. `check_sent` says that it may
+have gone. A 5xx with no code, or not in this form (`Internal server error`, a proxy's page), says nothing: it may have
+gone. The sentence in `error` is the same with or without the code. A held send says it by its status: `failed` is not
+sent, unless its code is `check_sent`.
+
 **Same key, other content**: with the key the server keeps what the message said, as hashes under a key of the instance
 (`content`, migration 0106; never the text). A request with a known key and another content gets
 `409 { "error": "An earlier version of this message may already have been sent, without your latest changes. Check the Sent folder before sending it again.", "code": "send_changed" }`

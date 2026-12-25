@@ -17,6 +17,7 @@ import {
   LIMITS,
   lockUser,
   missingSendFields,
+  NOT_SENT,
   open,
   readAttachments,
   replaceContent,
@@ -507,6 +508,9 @@ export async function createScheduled(
     spec = await buildSpec(ctx, userId, body, uploads);
     content = contentOfBody(ctx, userId, body, uploads);
   } catch (err) {
+    // Nothing is scheduled, by this request or an earlier one with its key.
+    if (err instanceof SendError && err.status >= 500 && !err.code)
+      return fail(err.status, err.message, { code: NOT_SENT });
     return sendErrorAnswer(err);
   }
   const timeZone = checkTimeZone(body.timeZone);

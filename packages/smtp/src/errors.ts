@@ -34,6 +34,9 @@ export class DeliveryError extends Error {
   }
 }
 
+/** The `code` of a failed send (5xx) that has no other: nothing went, of this request or an earlier one with its key. */
+export const NOT_SENT = 'not_sent';
+
 export const SMTP_AUTH_DISABLED = 'smtp_auth_disabled';
 
 /** The fields nodemailer puts on an SMTP error. */

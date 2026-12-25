@@ -1,5 +1,6 @@
 // Authentication guards (specs/api/auth.md#authentication-guards).
 import { asUser, ServerBusyError } from '@plimail/core';
+import { NOT_SENT } from '@plimail/smtp';
 import type { Context, MiddlewareHandler, Next } from 'hono';
 import { sessionEpochOf } from './auth/sessionEpoch.ts';
 import type { AppEnv, UserDirectory, UserRecord } from './env.ts';
@@ -23,7 +24,7 @@ export function keepsItsWords(c: Context): void {
 }
 
 /**
- * A failure that says nothing: a 500 with `error` alone, or no JSON at all. Any other answer means something the reader
+ * A failure that says nothing: a 500 with `error` alone (or `not_sent` beside it), or no JSON at all. Any other answer means something the reader
  * acts on, and stays as it is: `check_sent` (a 500: the message may already have gone, "try again" would send it
  * twice), a 502, 503 or 504 (the mail server's part), any key beside `error`.
  */
@@ -34,7 +35,7 @@ async function saysNothing(res: Response): Promise<boolean> {
     .json()
     .catch(() => null);
   if (typeof body !== 'object' || body === null) return true;
-  return Object.keys(body).every((k) => k === 'error');
+  return Object.entries(body).every(([k, v]) => k === 'error' || (k === 'code' && v === NOT_SENT));
 }
 
 /**

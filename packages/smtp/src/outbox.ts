@@ -7,7 +7,7 @@ import {
   type SendContent,
 } from './content.ts';
 import { type DeliverDeps, type Delivery, deliverAndRecord, type SendResult } from './deliver.ts';
-import { DeliveryError, mayHaveBeenDelivered, SendError } from './errors.ts';
+import { DeliveryError, mayHaveBeenDelivered, NOT_SENT, SendError } from './errors.ts';
 import { SMTP_DISABLED_CODE } from './guard.ts';
 import {
   HELD_LOST_AFTER_MS,
@@ -42,10 +42,11 @@ const MAYBE_SENT = 'This message may already have been sent. Check the Sent fold
 const CHECK_SENT = 'check_sent';
 const CHANGED: SendAnswer = { status: 409, body: { error: SEND_CHANGED, code: SEND_CHANGED_CODE } };
 
-const refusal = (err: SendError): SendAnswer => ({
-  status: err.status,
-  body: { error: err.message, ...(err.code ? { code: err.code } : {}) },
-});
+/** Before anything went, once the key was read. */
+const refusal = (err: SendError): SendAnswer => {
+  const code = err.code ?? (err.status >= 500 ? NOT_SENT : undefined);
+  return { status: err.status, body: { error: err.message, ...(code ? { code } : {}) } };
+};
 
 /**
  * A held send whose SMTP attempt may have delivered it (see mayHaveBeenDelivered): its status reads
@@ -387,7 +388,7 @@ export class Outbox {
         return {
           // Sending switched off (SMTP_DISABLED) is the server's state, not a failed delivery.
           status: err.publicCode === SMTP_DISABLED_CODE ? 503 : 500,
-          body: { error: err.publicMessage, ...(err.publicCode ? { code: err.publicCode } : {}) },
+          body: { error: err.publicMessage, code: err.publicCode ?? NOT_SENT },
           ...(err.saysWhy ? { saysWhy: true as const } : {}),
         };
       }

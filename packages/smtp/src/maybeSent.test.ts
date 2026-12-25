@@ -121,7 +121,7 @@ describe('an immediate send against an SMTP server', () => {
     const { outbox, prepare, keys } = setup([{ reply: 554 }]);
     expect(await outbox.send('u', body, 'k', prepare)).toEqual({
       status: 500,
-      body: { error: 'Failed to send message. Please try again.' },
+      body: { error: 'Failed to send message. Please try again.', code: 'not_sent' },
       // the server's verdict, whatever the words
       saysWhy: true,
     });

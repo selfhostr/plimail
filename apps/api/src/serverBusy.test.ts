@@ -153,7 +153,7 @@ describe('503 server_busy', () => {
         smtpStage: { mailFromSent: true, bodyStarted: false },
       };
       const refused = await send();
-      expect([refused.status, await refused.json()]).toEqual([500, { error: words }]);
+      expect([refused.status, await refused.json()]).toEqual([500, { error: words, code: 'not_sent' }]);
     }
     release();
     await Promise.all(holding);

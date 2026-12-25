@@ -313,6 +313,7 @@ describe('mailSend.send', () => {
     const again = await call('POST', '/api/mail/send', { accountId, to: ['a@b.c'] });
     expect(await again.json()).toEqual({
       error: 'Could not connect to the mail server. Check your SMTP settings.',
+      code: 'not_sent',
     });
   });
 
@@ -395,7 +396,10 @@ describe('mailSend.send', () => {
     withFailingReads(deps);
     const without = await call('POST', '/api/mail/send', body);
     expect(without.status).toBe(502);
-    expect(await without.json()).toEqual({ error: 'Could not fetch the forwarded message' });
+    expect(await without.json()).toEqual({
+      error: 'Could not fetch the forwarded message',
+      code: 'not_sent',
+    });
 
     withPlannedCalls(deps);
     expect((await call('POST', '/api/mail/send', body)).status).toBe(200);

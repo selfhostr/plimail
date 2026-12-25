@@ -11,7 +11,8 @@ generic `500 { "error": string }`.
 
 ## system.health
 
-`GET /api/health`. No session. `200 { "status": "ok" }`.
+`GET /api/health`. No session. `200 { "status": "ok" }`. While a [restore](admin.md#adminbackuprestore) writes, that is the
+whole answer, to anyone, given without the database.
 
 Front: `BackupSettings.jsx` polls `/api/health?_=<timestamp>` after a restore and reads only `response.ok`
 (a refused connection or a non-2xx answer means "down"); the body is ignored. Any query string is ignored.

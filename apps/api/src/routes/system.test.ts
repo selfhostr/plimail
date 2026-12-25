@@ -27,6 +27,19 @@ describe('system routes', () => {
     expect(await jsonOf(res)).toEqual({ status: 'ok' });
   });
 
+  it('answers without the database while a restore writes, and as before once it is over', async () => {
+    const { app, deps } = build();
+    deps.accounts.listEnabledIds = () => Promise.reject(new Error('no free connection'));
+    let end = () => {};
+    const restore = deps.sessionsReplacing?.during(() => new Promise<void>((r) => (end = r)));
+    const res = await app.request('/api/health', { headers: { authorization: 'Bearer x' } });
+    expect(res.status).toBe(200);
+    expect(await jsonOf(res)).toEqual({ status: 'ok' });
+    end();
+    await restore;
+    expect((await app.request('/api/health')).status).toBe(500);
+  });
+
   it('shows no per-account field without a session, yet reports degraded (INV-12)', async () => {
     const { app, deps } = build();
     await twoAccounts(deps);

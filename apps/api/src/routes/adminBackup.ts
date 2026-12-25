@@ -566,7 +566,10 @@ export function registerAdminBackupRoutes(api: Api): void {
         if (err instanceof UploadStalledError) {
           c.header('Connection', 'close');
           return c.json(
-            { error: 'The file stopped arriving; nothing was changed.', code: 'upload_stalled' },
+            {
+              error: 'The file stopped arriving, or took too long; nothing was changed.',
+              code: 'upload_stalled',
+            },
             408,
           );
         }
@@ -588,15 +591,19 @@ export function registerAdminBackupRoutes(api: Api): void {
   );
 }
 
+/** The most an upload may take in all: 2 GB at 100 kB/s. It holds the one job there is, however little it sends. */
+const UPLOAD_MAX_MS = 6 * 3_600_000;
+
 /**
  * Writes the request body to `stage`; false past `max` bytes (refused on a declared length before reading). Throws
- * UploadStalledError when nothing comes for `stallMs`: the server's own limit is lifted for this request.
+ * UploadStalledError when nothing comes for `stallMs`, or when all of it takes more than `totalMs`: the server's own limit is lifted for this request.
  */
 export async function receiveUpload(
   req: Request,
   max: number,
   stage: Pick<StageWriter, 'size' | 'write'>,
   stallMs = STALL_MS.download,
+  totalMs = UPLOAD_MAX_MS,
 ): Promise<boolean> {
   const declared = Number(req.headers.get('content-length'));
   if (Number.isFinite(declared) && declared > max) {
@@ -605,8 +612,11 @@ export async function receiveUpload(
   }
   if (!req.body) return true;
   const reader = req.body.getReader();
+  const until = performance.now() + totalMs;
   for (;;) {
-    const { done, value } = await unlessStalled(reader.read(), stallMs);
+    const left = until - performance.now();
+    if (left <= 0) throw new UploadStalledError('too long');
+    const { done, value } = await unlessStalled(reader.read(), Math.min(stallMs, left));
     if (done) return true;
     if (stage.size + value.byteLength > max) {
       await reader.cancel().catch(() => {});

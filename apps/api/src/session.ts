@@ -376,6 +376,11 @@ export class SessionsReplacing {
     }
   }
 
+  /** A restore is writing: it holds the tables, and what waits for them may hold every connection. */
+  get running(): boolean {
+    return this.turns % 2 === 1;
+  }
+
   /** Called as a request starts: whether a restore ran at any moment since. */
   watch(): () => boolean {
     const then = this.turns;

@@ -191,7 +191,8 @@ function checkRow(spec: RecordSpec, row: Row): void {
       throw invalid(`A ${spec.kind} record has no valid number.`);
   }
   // The address a reader opens with a click: never a script.
-  if (spec.kind === 'chatLinkPreview' && !/^https?:\/\//i.test(String(row.url)))
+  const web = (v: unknown) => /^https?:\/\//i.test(String(v));
+  if (spec.kind === 'chatLinkPreview' && !(web(row.url) && (row.image_url == null || web(row.image_url))))
     throw invalid('A link preview of the team chat is not of a web page.');
 }
 

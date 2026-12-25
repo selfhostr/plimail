@@ -519,7 +519,7 @@ Refusals, all before any write (`{ "error", "code" }`):
   without it who has a recovery address also needs the system email of the backup. When the restoring admin stays
   signed in the plan says it instead: `no_secrets`, `only_you` (no administrator could sign in again),
   `admins_no_way` (some could not). `internal_auth_disabled` is restored as `false`: there is no single sign-on.
-- `408 upload_stalled`: nothing came for 180 s. The 300 s a request has to arrive whole, on every other route, do not
+- `408 upload_stalled`: nothing came for 180 s, or the whole upload took more than 6 hours. The 300 s a request has to arrive whole, on every other route, do not
   hold for this one once the administrator is known (`apps/api/src/requestTime.ts`).
 - `403 reauth_required` (body not read), `409 job_running`, `409 plan_changed` (the file or the instance is
   not what the dry run saw), `409 wipe_required` (users other than the restoring admin exist and `confirm=wipe`
@@ -680,9 +680,11 @@ container has no disk of its own). A restored file is put together by the databa
 `BACKUP_MAX_BYTES` bounds the upload as for the rest. The database needs free room of up to three times the file: the file,
 what is restored from it, and what it replaces until the transaction ends. The table is emptied with TRUNCATE when no
 other file is in it, which gives its room back at once. Its process says every 20 s that a file is wanted; one nobody
-spoke for in 2 minutes was left by a process that died, and is deleted (looked for at the start and every 2 minutes).
+spoke for in 2 minutes was left by a process that died, and is deleted (looked for at the start and every 2 minutes). A process never deletes the ones it holds itself.
 
-**Time.** The chat's tables are locked for the whole write: some 20 s for 400 MB, minutes for 2 GB, and the page says so.
+**Time.** The chat's tables are locked for the whole write: from half a minute to several minutes for
+400 MB, more for 2 GB, and the page says so. Meanwhile `/api/health` answers `ok` without the database, so that nothing
+starts the server again and cuts the restore.
 The answer comes at the end, its status and the new session's cookie with it: a proxy has to wait that long.
 
 **Parts.** Each `chat/<n>.enc` is nonce (12 bytes), tag (16), ciphertext under the key of the backup, additional data
@@ -691,7 +693,7 @@ once open says what it is: `1` records, raw deflate of lines as in `data/<entity
 last record before it (`"data": { "$stream": <bytes> }`); `3` the end, `{ "counts": { <kind>: n } }`: a file cut
 short, or whose counts differ, is refused. A part opens to at most 8 MiB, and all the records together to at most 200 times
 their size in the file once over 1 GiB. Refused too: a file whose record gives another size than its bytes, a message
-numbered outside 1 to 10^15, a link preview that is not of an `http` or `https` address.
+numbered outside 1 to 10^15, a link preview whose page or picture is not at an `http` or `https` address.
 
 **One moment.** Everything is read in the snapshot of the rest of the backup: a message written meanwhile is not in it, and
 none is in it without its conversation or its author.

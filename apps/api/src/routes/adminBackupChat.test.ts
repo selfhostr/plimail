@@ -719,6 +719,8 @@ describe('a damaged team chat', () => {
       resealed((l) => (l.kind === kind ? { ...l, data: { ...l.data, ...data } } : l));
     for (const url of ['javascript:alert(1)', ' javascript:alert(1)', 'data:text/html,x', null])
       expect(await codeOf(await with_('chatLinkPreview', { url })), String(url)).toBe('invalid_backup');
+    for (const image_url of ['javascript:alert(1)', 'data:image/png;base64,x', ''])
+      expect(await codeOf(await with_('chatLinkPreview', { image_url })), image_url).toBe('invalid_backup');
     for (const seq of ['9223372036854775807', '0', '-1', '1.5', null, 'x'])
       expect(await codeOf(await with_('chatMessage', { seq })), String(seq)).toBe('invalid_backup');
     // A size that is not the one of the bytes, smaller or larger.
@@ -774,6 +776,18 @@ describe('the file while it waits in the database', () => {
     expect(dead.id).not.toBe(alive.id);
   });
 
+  it('is never deleted by the process that holds it, even when that could not say so', async () => {
+    const mine = await staged();
+    const stop = keepStaged(a.db, mine.id);
+    // As after minutes without a free connection.
+    await a.pool.query(`UPDATE backup_chunks SET seen_at = now() - interval '10 minutes'`);
+    await pruneStaged(a.db);
+    expect(await chunks()).toEqual([{ file_id: mine.id, n: 1 }]);
+    stop();
+    await pruneStaged(a.db);
+    expect(await chunks()).toEqual([]);
+  });
+
   it('says that the disk is full in words, and leaves everything as it was', async () => {
     const ids = await seed(a);
     const br = await admin(instance(a, KEY_A), ids.rox);
@@ -815,6 +829,22 @@ describe('the file while it waits in the database', () => {
     const req = new Request('http://x/', { method: 'POST', body: silent, duplex: 'half' } as RequestInit);
     await expect(receiveUpload(req, 100, stage, 50)).rejects.toBeInstanceOf(UploadStalledError);
     expect(got).toEqual([3]);
+  });
+
+  it('stops an upload that keeps sending next to nothing, once it has taken too long', async () => {
+    const stage = { size: 0, write: async () => {} };
+    let timer: NodeJS.Timeout | undefined;
+    const drops = new ReadableStream<Uint8Array>({
+      start: (c) => {
+        timer = setInterval(() => c.enqueue(new Uint8Array(1)), 10);
+        setTimeout(() => {
+          clearInterval(timer);
+          c.close();
+        }, 1_500);
+      },
+    });
+    const req = new Request('http://x/', { method: 'POST', body: drops, duplex: 'half' } as RequestInit);
+    await expect(receiveUpload(req, 1_000, stage, 1_000, 200)).rejects.toBeInstanceOf(UploadStalledError);
   });
 
   it('is offered for ten minutes', async () => {

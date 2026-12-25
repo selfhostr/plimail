@@ -79,8 +79,15 @@ export async function* readStaged(db: Database, file: StagedFile): AsyncGenerato
   }
 }
 
+/**
+ * The files this process holds. Its own cleaning never takes them: saying that a file is wanted needs a free connection,
+ * and a busy server may have none for minutes.
+ */
+const held = new Set<string>();
+
 /** Says that the file is still wanted, until the returned function is called. */
 export function keepStaged(db: Database, id: string): () => void {
+  held.add(id);
   const timer = setInterval(() => {
     sql`UPDATE backup_chunks SET seen_at = clock_timestamp() WHERE file_id = ${id}::uuid AND seq = 0`
       .execute(db)
@@ -88,7 +95,10 @@ export function keepStaged(db: Database, id: string): () => void {
       .catch(() => {});
   }, KEEP_MS);
   timer.unref();
-  return () => clearInterval(timer);
+  return () => {
+    held.delete(id);
+    clearInterval(timer);
+  };
 }
 
 /**
@@ -121,7 +131,8 @@ export async function pruneStaged(db: Database, staleMs = STAGE_STALE_MS): Promi
   const { rows } = await sql<{ id: string }>`
     SELECT file_id AS id FROM backup_chunks GROUP BY file_id
     HAVING max(seen_at) < clock_timestamp() - make_interval(secs => ${staleMs / 1000})`.execute(db);
-  if (rows.length > 0) await release(db, sql`file_id = ANY(${rows.map((r) => r.id)}::uuid[])`);
+  const left = rows.map((r) => r.id).filter((id) => !held.has(id));
+  if (left.length > 0) await release(db, sql`file_id = ANY(${left}::uuid[])`);
 }
 
 /** The disk of the database is full. */

@@ -9,7 +9,7 @@ import * as fx from '../../mocks/fixtures.ts';
 import { server } from '../../mocks/server.ts';
 import { findFromPicker } from '../../test/fromPicker.ts';
 import { renderApp } from '../../test/renderApp.tsx';
-import { AUTOSAVE_MS } from './ComposePane.tsx';
+import { AUTOSAVE_MS, SAVE_RETRY_MS } from './ComposePane.tsx';
 import { listLocal } from './localDraft.ts';
 import { useCompose } from './store.ts';
 import { RETRY_MS } from './uploads.ts';
@@ -199,18 +199,38 @@ it('leaves in the text a picture that cannot be read, and uploads the others', a
   expect(draft.inlineUploads).toHaveLength(1);
 }, 30_000);
 
-it('saves the draft whole when the save by ids fails, whatever the answer', async () => {
+/** The save by ids answers `status`; the times of all the saves asked for. */
+function savesByIdAnswer(status: number) {
+  const asked: { at: number; byId: boolean }[] = [];
   server.use(
-    http.post(`*${route('mailSend.saveDraft').path}`, async ({ request }) =>
-      ((await request.clone().json()) as Draft).uploadedAttachments
-        ? HttpResponse.json({}, { status: 500 })
-        : undefined,
-    ),
+    http.post(`*${route('mailSend.saveDraft').path}`, async ({ request }) => {
+      const byId = !!((await request.clone().json()) as Draft).uploadedAttachments;
+      asked.push({ at: performance.now(), byId });
+      return byId ? HttpResponse.json({}, { status }) : undefined;
+    }),
   );
+  return asked;
+}
+
+it('after a failure that may have saved the draft, waits for its time to save it whole', async () => {
+  const asked = savesByIdAnswer(502);
+  const { pane } = await openNew();
+  await attach(pane);
+  await waitFor(() => expect(drafts()).toHaveLength(1), { timeout: SAVE_RETRY_MS + AUTOSAVE_MS + 5000 });
+  expect(asked.map((x) => x.byId)).toEqual([true, false]);
+  expect((asked[1]?.at ?? 0) - (asked[0]?.at ?? 0)).toBeGreaterThan(SAVE_RETRY_MS - 500);
+  expect(drafts()[0]?.attachments).toHaveLength(1);
+  expect(composeState.uploads).toHaveLength(0);
+}, 40_000);
+
+it('saves the draft whole at once after a refusal, and leaves nothing of it on the server', async () => {
+  const asked = savesByIdAnswer(413);
   const { pane } = await openNew();
   await attach(pane);
   await waitFor(() => expect(drafts()).toHaveLength(1), SAVED);
+  expect((asked[1]?.at ?? 0) - (asked[0]?.at ?? 0)).toBeLessThan(5000);
   expect(drafts()[0]?.attachments).toHaveLength(1);
+  await waitFor(() => expect(composeState.uploads).toHaveLength(0));
 }, 30_000);
 
 it('deletes from the server a file taken off while it was on its way there', async () => {

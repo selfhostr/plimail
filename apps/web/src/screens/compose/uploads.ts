@@ -164,8 +164,8 @@ async function uploaded(draft: ComposeDraft, live: Live): Promise<ComposeDraft> 
 export type Pictures = {
   /** `html` with its pictures as `upload:<id>`, and those ids; as it is, with none, when they go in the text. */
   named: (html: string) => Promise<{ html: string; ids: string[] }>;
-  /** The server lost one: they go in the text until they are sent again, at the next save. */
-  lost: () => void;
+  /** The server lost one, or failed with them: they are sent again, not before `until` (ms). In the text meanwhile. */
+  lost: (until: number) => void;
   /** Deletes them from the server. Rejects when one may still be there. */
   forget: () => Promise<void>;
 };
@@ -214,7 +214,8 @@ export function pictures(): Pictures {
           );
       return { html: out + html.slice(at), ids: [...named] };
     },
-    lost() {
+    lost(until) {
+      for (const src of known.keys()) kept.set(src, until);
       known = new Map();
     },
     async forget() {
@@ -229,14 +230,16 @@ export function pictures(): Pictures {
   };
 }
 
+/** The answers after which the server has kept, and sent, nothing. */
+const SAVED_NOTHING = [400, 404, 413];
+
 /** `call` with the files named by id; once more with the files themselves when the server refuses the message so. */
 export async function withFiles<T>(d: ComposeDraft, call: (d: ComposeDraft) => Promise<T>): Promise<T> {
   try {
     return await call(d);
   } catch (err) {
     const plain = withoutUploads(d);
-    // Only the answers after which nothing has left.
-    if (plain === d || !(err instanceof ApiError && [400, 404, 413].includes(err.status))) throw err;
+    if (plain === d || !(err instanceof ApiError && SAVED_NOTHING.includes(err.status))) throw err;
     return call(plain);
   }
 }
@@ -260,11 +263,24 @@ export async function saveDraft(d: ComposeDraft, pics: Pictures, live: Live) {
     const byId = !!body.uploadedAttachments || text.ids.length > 0;
     const other = err instanceof SessionExpiredError || err instanceof LockedError;
     if (!byId || other || !(err instanceof ApiError) || err.status === 429) throw err;
-    // One of them may be gone from the server: all goes with this save, and is uploaded again by the next.
+    // The ids are given up, and what they name does not stay on the server.
     const plain = withoutUploads(sent);
+    const giveUp = (until: number) => {
+      live.onUploaded(plain);
+      discard(sent.attachments.flatMap((a) => (a.uploadId ? [a.uploadId] : [])));
+      pics.lost(until);
+    };
+    if (!SAVED_NOTHING.includes(err.status)) {
+      // The draft may be saved all the same: a second one now could be a second copy in Drafts. The next try, in its
+      // time, carries everything.
+      const until = Date.now() + RETRY_MS;
+      for (const a of sent.attachments) if (a.uploadId) refused.set(a.id, until);
+      giveUp(until);
+      throw err;
+    }
+    // One of them may be gone from the server: all goes with this save, and is uploaded again by the next.
     const saved = await save(draftBody(plain));
-    live.onUploaded(plain);
-    pics.lost();
+    giveUp(0);
     return saved;
   }
 }

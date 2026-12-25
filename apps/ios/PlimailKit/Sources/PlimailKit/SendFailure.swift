@@ -78,6 +78,12 @@ public struct SendFailure: Error, Sendable, Equatable {
         return [Self.notScheduled.text, Self.reason(code)?.text].compactMap { $0 }.joined(separator: " ")
     }
 
+    /// What is said of a message whose composer was closed before the answer, and that can be opened again.
+    public func textAfterClosing(later: Bool) -> String {
+        if isCertain { return later ? scheduleText : text }
+        return HeldSend.unknown.text
+    }
+
     private static let notScheduled = Translated(
         fr: "L'envoi n'a pas pu être programmé.", en: "The message could not be scheduled.",
         de: "Das Senden konnte nicht geplant werden.", it: "Non è stato possibile programmare l'invio.")

@@ -54,7 +54,7 @@ final class MailStore {
     /// show them would show the defaults.
     private(set) var preferencesLoaded = false
     var compose: ComposeRequest?
-    /// The messages that may have left, or not, whose composer is closed: kept here whole until they are opened again or
+    /// The messages that may have left, or did not, whose composer is closed: kept here whole until they are opened again or
     /// dismissed (DoubtBar).
     private(set) var doubtful: [ComposeRequest] = []
 
@@ -447,12 +447,14 @@ final class MailStore {
 
     /// Nobody knows whether it left: said, and kept to be opened again. Never opened by itself: sent once more, it could
     /// arrive twice.
-    func doubt(_ message: ComposeRequest, key: SendKey) {
+    ///
+    /// `failure`: what is known of it, a refusal too. The key keeps the doubt of an earlier try.
+    func doubt(_ message: ComposeRequest, key: SendKey, failure: String = HeldSend.unknown.text) {
         var again = message
         again.sendKey = key
-        again.failure = HeldSend.unknown.text
+        again.failure = failure
         doubtful.append(again)
-        show(HeldSend.unknown.text, isError: true)
+        show(failure, isError: true)
     }
 
     func reopenDoubtful(_ message: ComposeRequest) {

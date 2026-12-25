@@ -355,7 +355,7 @@ struct ToastView: View {
     }
 }
 
-/// Under the status bar while a mail may have left or not (`MailStore.doubtful`): the way back to the whole message.
+/// Under the status bar while a mail may have left, or was refused, after its composer was closed (`MailStore.doubtful`): the way back to the whole message.
 struct DoubtBar: View {
     @Environment(MailStore.self) private var store
     /// Asked first: the message is kept nowhere else.
@@ -367,7 +367,7 @@ struct DoubtBar: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(message.draft.subject.isEmpty ? String(localized: "(sans objet)") : message.draft.subject)
                         .plimailFont(14, weight: .semibold).foregroundStyle(Color.ink).lineLimit(1)
-                    Text(HeldSend.unknown.text)
+                    Text(message.failure ?? HeldSend.unknown.text)
                         .plimailFont(13).foregroundStyle(Color.ink2).lineLimit(3)
                 }
                 Spacer(minLength: 0)

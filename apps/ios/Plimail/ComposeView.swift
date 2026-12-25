@@ -900,10 +900,9 @@ struct ComposeView: View {
             }
         } catch let refusal as SendFailure {
             guard store.compose?.id == opened else {
-                if refusal.isCertain { return store.show(refusal.text, isError: true) }
                 var key = sent
                 key.failed(refusal)
-                return store.doubt(reopen, key: key)
+                return store.doubt(reopen, key: key, failure: refusal.textAfterClosing(later: false))
             }
             sendKey.failed(refusal)
             if !refusal.isAnotherMessage || !asksFirst(message, at: nil) { failure = refusal.text }
@@ -952,10 +951,9 @@ struct ComposeView: View {
             store.show(String(localized: "Envoi programmé \(SendLaterLabel.text(for: date, format: store.preferences.timeFormat))"))
         } catch let refusal as SendFailure {
             guard store.compose?.id == opened else {
-                if refusal.isCertain { return store.show(refusal.scheduleText, isError: true) }
                 var key = sent
                 key.failed(refusal)
-                return store.doubt(reopen, key: key)
+                return store.doubt(reopen, key: key, failure: refusal.textAfterClosing(later: true))
             }
             sendKey.failed(refusal)
             // An earlier version is there already: said as such, not as a failure to try again.

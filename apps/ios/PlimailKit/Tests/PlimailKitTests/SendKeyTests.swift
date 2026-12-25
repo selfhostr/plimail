@@ -159,6 +159,22 @@ import Testing
         #expect(key.question(before: message("a")) == .sendAgain)
     }
 
+    /// The composer was closed before the answer: opened again after a refusal, the message says why and goes under its key,
+    /// without a question; the doubt of a try before it stays.
+    @Test func aRefusalAfterTheComposerWasClosed() {
+        let refusal = SendFailure(status: 503, json: ["error": "x", "code": "smtp_disabled"])
+        #expect(refusal.textAfterClosing(later: false) == refusal.text && refusal.textAfterClosing(later: true) == refusal.scheduleText)
+        #expect(refusal.text != refusal.scheduleText)
+        var key = SendKey()
+        let first = key.key(for: message("a"))
+        key.failed(refusal)
+        #expect(key.question(before: message("b")) == nil && key.key(for: message("a")) == first)
+        key.failed(lost)
+        _ = key.key(for: message("a"))
+        key.failed(refusal)
+        #expect(key.question(before: message("b")) == .sendToo(wasLater: false))
+    }
+
     @Test func theKeyGoesWithTheSend() async throws {
         let transport = FixtureTransport()
         let client = PlimailClient(

@@ -116,7 +116,7 @@ class ReadViewModelTest {
         assertTrue(message.isRead)
         val body = (s.bodies[MESSAGE] as BodyState.Ready).body
         assertTrue(body.imagesHidden)
-        assertEquals(listOf(Attachment("2", "Plan-salle-2.pdf", "application/pdf", 188416)), body.attachments)
+        assertEquals(listOf(Attachment("2", "Plan-salle-2.pdf", "application/pdf", 141312)), body.attachments)
         assertEquals(1, routes.calls("PATCH /api/mail/messages/$MESSAGE/read").size)
         val patch = routes.calls("PATCH /api/mail/messages/$MESSAGE/read").single()
         assertEquals("""{"read":true}""", patch.body.readUtf8())

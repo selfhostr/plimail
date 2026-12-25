@@ -462,6 +462,7 @@ class ComposeViewModelTest {
         val row = MESSAGE.replace("11111111-1111-4111-8111-111111111111", draftId).replace("\"uid\":\"7\"", "\"uid\":\"41\"")
             .replace("\"folder\":\"INBOX\"", "\"folder\":\"Drafts\"").replace("\"in_reply_to\":null", "\"in_reply_to\":\"<orig@exemple.ch>\"")
             .replace("\"thread_references\":null", "\"thread_references\":\"<orig@exemple.ch>\"").replace("Réunion de jeudi", "Devis 2027")
+            .replace("\"has_attachments\":true", "\"has_attachments\":false")
             .replace("\"from_email\":\"camille@exemple.ch\"", "\"from_email\":\"noe@exemple.ch\"")
         val listed = row.trimEnd().dropLast(1) + ""","is_bulk":false,"reaction_emoji":null,"has_contact_photo":false}"""
         on("GET /api/mail/messages", 200, """{"messages":[$listed],"total":1,"nextCursor":null}""")

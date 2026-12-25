@@ -136,6 +136,10 @@ final class ConversationUITests: XCTestCase {
         let more = app.buttons["conversationMore"]
         XCTAssertTrue(more.waitForExistence(timeout: 30))
         XCTAssertTrue(element(app, containing: "Les billets sont pris").exists)
+        // On a small screen the row starts behind the bar, which would take the tap.
+        let compose = app.buttons["composeButton"]
+        for _ in 0..<4 where more.frame.maxY > compose.frame.minY { app.swipeUp(velocity: .slow) }
+        XCTAssertLessThanOrEqual(more.frame.maxY, compose.frame.minY)
         more.tap()
         XCTAssertTrue(more.waitForDisappearance(timeout: 5))
         scrollTo(element(app, containing: "Et si on partait à Lisbonne"), in: app)

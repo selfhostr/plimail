@@ -144,7 +144,7 @@ export function useOfflineMode(qc: QueryClient, userId: string | undefined, kv: 
         .load(userId)
         .catch(() => undefined);
       if (cancelled) return;
-      stop = startPersistence(qc, kv, userId);
+      stop = startPersistence(qc, kv, userId, changed);
       running = { user: userId, stop };
       if (!isOffline()) void replay(qc, kv);
     })();

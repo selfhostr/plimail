@@ -3,6 +3,7 @@ import { Button } from '@plimail/ui';
 import { type FormEvent, type ReactNode, useState } from 'react';
 import { Dialog, Heading, Input, Label, Modal, ModalOverlay, TextField } from 'react-aria-components';
 import { t } from '../../strings.ts';
+import { folderNameError } from './folderName.ts';
 import s from './MailScreen.module.css';
 
 export function Frame({
@@ -66,16 +67,6 @@ export function ConfirmDialog({
       </div>
     </Frame>
   );
-}
-
-/** A folder name: 1 to 255 characters, no control character, as the server takes it. */
-export function folderNameError(name: string): string | null {
-  const trimmed = name.trim();
-  if (!trimmed) return t.folderActions.nameRequired;
-  if (trimmed.length > 255) return t.folderActions.nameTooLong;
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it refuses
-  if (/[\x00-\x1f\x7f]/.test(trimmed)) return t.folderActions.nameInvalid;
-  return null;
 }
 
 /** Asks for a folder name (new folder, rename). Keyed by its caller so that each opening starts afresh. */

@@ -21,6 +21,8 @@ export type SendContent = {
 };
 
 const CONTENT_VERSION = 2;
+/** The pictures of a text that are compared by their bytes: the place of the others counts, not what they show. */
+const MAX_PICTURES = 1000;
 
 export const SEND_CHANGED_CODE = 'send_changed';
 export const SEND_CHANGED =
@@ -40,7 +42,7 @@ const addresses = (list: readonly string[]) => [...new Set(list.map(address))].s
 const words = (s: string) =>
   s
     .replace(/[\u00ad\u200b\ufeff]/g, '')
-    .replace(/\s+/g, ' ')
+    .replace(/\s{2,}|[^\S ]/g, ' ')
     .trim()
     .normalize('NFC');
 
@@ -48,11 +50,16 @@ const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"'
 
 /** The entities an app or a browser writes: the others stay as they are. */
 const decoded = (html: string) =>
-  html.replace(/&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|(amp|lt|gt|quot|apos|nbsp));/gi, (all, dec, hex, name) => {
-    if (name) return ENTITIES[name.toLowerCase()] ?? all;
-    const code = dec ? Number(dec) : Number.parseInt(hex, 16);
-    return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : all;
-  });
+  !html.includes('&')
+    ? html
+    : html.replace(
+        /&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|(amp|lt|gt|quot|apos|nbsp));/gi,
+        (all, dec, hex, name) => {
+          if (name) return ENTITIES[name.toLowerCase()] ?? all;
+          const code = dec ? Number(dec) : Number.parseInt(hex, 16);
+          return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : all;
+        },
+      );
 
 /** The `>` that ends a tag, from inside it: not one in a quoted attribute. */
 function tagEnd(html: string, from: number): number {
@@ -175,7 +182,29 @@ export function contentOf(
     const from = Object.hasOwn(files, name) ? files : known;
     return Object.hasOwn(from, name) ? ((from[name] as string).split('.')[0] ?? null) : null;
   };
+  const partOf = new Map<string, unknown>();
+  for (const p of parts) {
+    const cid = p.cid === undefined ? '' : cidKey(p.cid);
+    if (cid && !partOf.has(cid)) partOf.set(cid, p.content);
+  }
+  /** Once for each Content-ID, however often the text shows it. */
+  const shown = new Map<string, string | null>();
+  const cidHash = (cid: string) => {
+    const before = shown.get(cid);
+    if (before !== undefined) return before;
+    const id = cidFile(key, cid);
+    const bytes = partOf.get(cid);
+    if (Buffer.isBuffer(bytes)) files[id] = bytesHash(bytes);
+    const hash = bytesAt(id);
+    if (hash) files[id] = hash;
+    shown.set(cid, hash);
+    return hash;
+  };
   const picture = (src: string) => {
+    if (pictures.length >= MAX_PICTURES) return;
+    pictures.push(pictureHash(src));
+  };
+  const pictureHash = (src: string) => {
     const url = src.trim();
     if (/^data:/i.test(url)) {
       const comma = url.indexOf(',');
@@ -185,12 +214,7 @@ export function contentOf(
     const [, form, name = ''] = /^(cid|upload):(.*)$/is.exec(url) ?? [];
     if (!form) return null;
     if (form.toLowerCase() === 'upload') return bytesAt(name.toLowerCase());
-    const id = cidFile(key, cidKey(name));
-    const part = parts.find((p) => p.cid !== undefined && cidKey(p.cid) === cidKey(name));
-    if (part && Buffer.isBuffer(part.content)) files[id] = bytesHash(part.content);
-    const hash = bytesAt(id);
-    if (hash) files[id] = hash;
-    return hash;
+    return cidHash(cidKey(name));
   };
 
   const said = {
@@ -199,7 +223,7 @@ export function contentOf(
     cc: addresses(input.cc),
     bcc: addresses(input.bcc),
     subject: words(input.subject),
-    body: input.bodyIsHtml ? htmlWords(input.body, (src) => pictures.push(picture(src))) : words(input.body),
+    body: input.bodyIsHtml ? htmlWords(input.body, picture) : words(input.body),
     // Read from the server at each start of an app, as text, HTML or both: whether there is one.
     quote: Boolean(input.quotedBody?.trim() || input.quotedBodyHtml?.trim()),
     replyTo: input.inReplyTo?.replace(/[<>\s]/g, '') || null,

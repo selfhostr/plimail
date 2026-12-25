@@ -289,6 +289,9 @@ export const part1: Pick<
       'Il server di posta sta ancora verificando il messaggio, può richiedere qualche minuto. Puoi chiudere questa finestra: l’invio continua.',
     sendUnknown: 'Il messaggio potrebbe essere stato inviato: controlla Posta inviata.',
     scheduleUnknown: 'Il messaggio potrebbe essere già programmato: controlla Programmati.',
+    scheduleGone:
+      'La programmazione è stata annullata o non è riuscita. Il messaggio è conservato: programmalo di nuovo.',
+    scheduledOnItsWay: 'Il messaggio è già in invio o inviato.',
     undoTooLate: 'Troppo tardi: il messaggio è stato inviato.',
     undoFailed: 'Annullamento non riuscito: controlla Posta inviata.',
     loadFailed: 'Impossibile caricare il messaggio.',

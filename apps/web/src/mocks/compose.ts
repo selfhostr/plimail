@@ -231,6 +231,16 @@ export const composeHandlers = [
   }),
   on('mailSend.createScheduled', async ({ request }) => {
     const body = (await request.json()) as { sendAt: string };
+    // A browser test sets `window.__mockScheduledOutcomes` before the page loads: one word for each request.
+    const word = (globalThis as { __mockScheduledOutcomes?: string[] }).__mockScheduledOutcomes?.shift();
+    if (word === 'lost') return HttpResponse.error();
+    // The row of the first try, deleted meanwhile: the server answers a key it knows with it, whatever became of it.
+    if (word === 'cancelled')
+      return HttpResponse.json({
+        id: uuid(),
+        sendAt: new Date(body.sendAt).toISOString(),
+        status: 'cancelled',
+      });
     composeState.scheduled.push(body);
     return HttpResponse.json(
       { id: uuid(), sendAt: new Date(body.sendAt).toISOString(), status: 'scheduled' },

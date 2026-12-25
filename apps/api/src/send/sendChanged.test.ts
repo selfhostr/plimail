@@ -338,20 +338,115 @@ describe('a message scheduled again with the same key', () => {
     expect(texts()).toEqual(['at noon']);
   });
 
-  it('is scheduled when the first was deleted or refused, and is told when that one may have left', async () => {
+  const cancel = (id: string) => call('POST', `/api/mail/scheduled/${id}/cancel`, {});
+  /** Schedules, and says which row it made; a 200 would be the first one again. */
+  const anew = async (key: string, extra: J = {}) => {
+    const res = await create(key, extra);
+    const body = await json(res);
+    expect([res.status, body.status]).toEqual([201, 'scheduled']);
+    return body.id as string;
+  };
+  const statusOf = async (id: string) =>
+    (await t.pool.query('SELECT status FROM scheduled_messages WHERE id = $1', [id])).rows[0]?.status;
+
+  it('is scheduled when the first was deleted or refused, the same or not, and is told when that one may have left', async () => {
     const key = randomUUID();
-    const first = await json(await create(key));
-    expect((await call('POST', `/api/mail/scheduled/${first.id}/cancel`, {})).status).toBe(200);
-    expect((await create(key)).status).toBe(200);
-    const second = await create(key, { body: 'at one' });
-    expect(second.status).toBe(201);
+    const file = await upload();
+    const first = await anew(key, { uploadedAttachments: [file] });
+    await cancel(first);
+    // the very same message: never the first one's answer, which says that it is deleted
+    const second = await anew(key, { uploadedAttachments: [file] });
+    expect([second === first, await statusOf(first), await statusOf(second)]).toEqual([
+      false,
+      'cancelled',
+      'scheduled',
+    ]);
+    expect(await json(await create(key, { uploadedAttachments: [file] }))).toMatchObject({ id: second });
+    await cancel(second);
+    const third = await anew(key, { body: 'at one' });
     deps.smtp.failWith = REFUSED;
-    expect(await run((await json(second)).id)).toBe('failed');
-    const third = await create(key, { body: 'at two' });
-    expect(third.status).toBe(201);
+    expect(await run(third)).toBe('failed');
+    const fourth = await anew(key, { body: 'at one' });
     deps.smtp.failWith = NO_ANSWER;
-    expect(await run((await json(third)).id)).toBe('uncertain');
+    expect(await run(fourth)).toBe('uncertain');
+    expect(await json(await create(key, { body: 'at one' }))).toMatchObject({
+      id: fourth,
+      status: 'uncertain',
+    });
     expect(await said(await create(key, { body: 'at three' }))).toEqual(CHANGED);
+    // one an older version kept without what it said
+    const other = randomUUID();
+    const old = await anew(other);
+    await t.pool.query('UPDATE scheduled_messages SET content = NULL WHERE id = $1', [old]);
+    await cancel(old);
+    expect(await anew(other)).not.toBe(old);
+  });
+
+  it('again while the first is deleted, purged or sent, is there once', async () => {
+    const alive = async (key: string, first: string) =>
+      (
+        await t.pool.query(
+          "SELECT id FROM scheduled_messages WHERE (client_key = $1 OR id = $2) AND status NOT IN ('cancelled', 'failed')",
+          [key, first],
+        )
+      ).rows.map((r) => r.id as string);
+    for (let i = 0; i < 3; i++) {
+      const at = async (cancelled: boolean, what: (id: string) => unknown) => {
+        const key = randomUUID();
+        const first = await anew(key);
+        if (cancelled) await cancel(first);
+        const both = i % 2 ? [create(key), what(first)] : [what(first), create(key)];
+        const res = (await Promise.all(both))[i % 2 ? 0 : 1] as Response;
+        return { key, first, status: res.status, body: await json(res) };
+      };
+      // deleted, softly then for good, at the same moment: the answer names a message that is there, or was then
+      for (const del of [cancel, (id: string) => call('DELETE', `/api/mail/scheduled/${id}`)]) {
+        const r = await at(false, del);
+        expect(r.body.status).toBe('scheduled');
+        expect(await alive(r.key, r.first)).toEqual(r.status === 201 ? [r.body.id] : []);
+      }
+      // the purge after ten minutes
+      const purged = await at(true, (id) =>
+        t.pool.query("DELETE FROM scheduled_messages WHERE id = $1 AND status = 'cancelled'", [id]),
+      );
+      expect([purged.status, await alive(purged.key, purged.first)]).toEqual([201, [purged.body.id]]);
+    }
+    // being sent, then sent: the first one's answer
+    const key = randomUUID();
+    const first = await anew(key);
+    let go: () => void = () => {};
+    const connect = deps.smtp.connect;
+    deps.send.smtp = async (account) => {
+      const send = await connect(account);
+      return async (mail, options) => {
+        await new Promise<void>((r) => {
+          go = r;
+        });
+        return send(mail, options);
+      };
+    };
+    const sent = run(first);
+    await expect.poll(() => statusOf(first)).toBe('sending');
+    expect(await json(await create(key))).toMatchObject({ id: first, status: 'sending' });
+    await expect.poll(() => (go(), statusOf(first))).toBe('sent');
+    expect(await sent).toBe('sent');
+    expect(await json(await create(key))).toMatchObject({ id: first, status: 'sent' });
+    expect(deps.smtp.sent).toHaveLength(1);
+  });
+
+  it('several times at once after a deletion, is scheduled once', async () => {
+    for (let i = 0; i < 4; i++) {
+      const key = randomUUID();
+      await cancel(await anew(key));
+      const seen = await Promise.all(
+        Array.from({ length: 4 }, async () => {
+          const res = await create(key);
+          return { status: res.status, body: await json(res) };
+        }),
+      );
+      expect(seen.map((s) => s.status).sort()).toEqual([200, 200, 200, 201]);
+      expect(new Set(seen.map((s) => `${s.body.id} ${s.body.status}`)).size).toBe(1);
+    }
   });
 
   it('is answered as before under a key kept without what it said', async () => {

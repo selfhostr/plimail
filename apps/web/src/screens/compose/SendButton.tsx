@@ -31,7 +31,8 @@ export function SendButton({
   busy: boolean;
   /** The id of what the send will be beyond itself (encrypted). */
   describedBy?: string | undefined;
-  onSchedule: (at: Date) => void;
+  /** `rel`: a choice of the menu, which means « in one hour » whatever the hour is when it is made again. */
+  onSchedule: (at: Date, rel?: 'hour' | 'tomorrow' | 'monday') => void;
 }) {
   const [custom, setCustom] = useState<string | null>(null);
   const customDate = custom ? new Date(custom) : null;
@@ -44,9 +45,9 @@ export function SendButton({
 
   const act = (key: React.Key) => {
     const now = new Date();
-    if (key === 'hour') onSchedule(inOneHour(now));
-    else if (key === 'tomorrow') onSchedule(tomorrowMorning(now));
-    else if (key === 'monday') onSchedule(nextMondayMorning(now));
+    if (key === 'hour') onSchedule(inOneHour(now), 'hour');
+    else if (key === 'tomorrow') onSchedule(tomorrowMorning(now), 'tomorrow');
+    else if (key === 'monday') onSchedule(nextMondayMorning(now), 'monday');
     else if (key === 'pick') setCustom(localInput(tomorrowMorning(now)));
   };
 

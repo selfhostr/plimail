@@ -1,5 +1,11 @@
 import { Fragment, type ReactNode, useSyncExternalStore } from 'react';
-import { currentLanguage, currentTimeFormat, subscribeLanguage, subscribeTimeFormat } from './core.ts';
+import {
+  currentLanguage,
+  currentTimeFormat,
+  subscribeLanguage,
+  subscribeTimeFormat,
+  textsEdition,
+} from './core.ts';
 import type { Language } from './languages.ts';
 
 /** The language in force, re-rendering the caller when it changes. */
@@ -13,5 +19,6 @@ export function useLanguage(): Language {
  */
 export function LanguageRoot({ children }: { children: ReactNode }) {
   const clock = useSyncExternalStore(subscribeTimeFormat, currentTimeFormat, currentTimeFormat);
-  return <Fragment key={`${useLanguage()}:${clock}`}>{children}</Fragment>;
+  const edition = useSyncExternalStore(subscribeLanguage, textsEdition, textsEdition);
+  return <Fragment key={`${useLanguage()}:${clock}:${edition}`}>{children}</Fragment>;
 }

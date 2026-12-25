@@ -5,9 +5,9 @@ import { describe, expect, it } from 'vitest';
 import {
   broughtBy,
   firstEntries,
-  firstFiles,
   namespacesOf,
   TREE_LANGUAGES,
+  textFiles,
   textsModule,
   withTexts,
 } from './texts.ts';
@@ -52,20 +52,25 @@ describe('what the first load imports later', () => {
 });
 
 describe('the page', () => {
-  it('names the files the first screen of each language waits for', () => {
-    const chunk = (fileName: string, facadeModuleId: string) => ({ type: 'chunk', fileName, facadeModuleId });
-    expect(
-      firstFiles({
-        a: chunk('assets/en-first-1.js', '\0virtual:texts/en-first'),
-        b: chunk('assets/en-rest-1.js', '\0virtual:texts/en-rest'),
-        c: chunk('assets/de-first-1.js', '\0virtual:texts/de-first'),
-        d: chunk('assets/pt-BR-1.js', '/x/src/i18n/catalogues/pt-BR.json'),
-        e: { type: 'asset', fileName: 'a.css' },
-      }),
-    ).toEqual({
-      en: ['/assets/en-first-1.js'],
-      de: ['/assets/de-first-1.js'],
-      'pt-BR': ['/assets/en-first-1.js', '/assets/pt-BR-1.js'],
+  it('names each file of texts, with what it brings that the app has not', () => {
+    const chunk = (fileName: string, facadeModuleId: string, imports: string[] = []) => ({
+      type: 'chunk',
+      fileName,
+      facadeModuleId,
+      imports,
+    });
+    const chunks = [
+      chunk('assets/index-1.js', '/x/index.html', ['assets/runtime-1.js']),
+      chunk('assets/runtime-1.js', ''),
+      chunk('assets/de-first-1.js', '\0virtual:texts/de-first', ['assets/index-1.js']),
+      chunk('assets/de-rest-1.js', '\0virtual:texts/de-rest', ['assets/index-1.js', 'assets/size-1.js']),
+      chunk('assets/size-1.js', '/x/src/size.ts', ['assets/runtime-1.js']),
+      chunk('assets/pt-BR-1.js', '/x/src/i18n/catalogues/pt-BR.json'),
+    ];
+    expect(textFiles(Object.fromEntries(chunks.map((c) => [c.fileName, c])))).toEqual({
+      'de-first': ['/assets/de-first-1.js'],
+      'de-rest': ['/assets/de-rest-1.js', '/assets/size-1.js'],
+      'pt-BR': ['/assets/pt-BR-1.js'],
     });
   });
 });

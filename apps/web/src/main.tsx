@@ -12,6 +12,7 @@ import { restoring } from './app/restoring.ts';
 import { makeRouter, preloadScreens } from './app/router.tsx';
 import { forgetSignedOut } from './app/storedKeys.ts';
 import { initLanguage } from './i18n/core.ts';
+import { keepLanguage } from './i18n/keep.ts';
 import { LanguageRoot } from './i18n/react.tsx';
 import { knownUser, prepareOffline } from './offline/offline.ts';
 import { ErrorBoundary } from './pages/ErrorBoundary.tsx';
@@ -45,6 +46,7 @@ async function main() {
     });
     useCompose.subscribe(recheckReload);
     registerAppWorker().catch((err) => console.warn('service worker: not registered', err));
+    void whenFirstScreenReady().then(() => keepLanguage());
   }
   const root = document.getElementById('root');
   if (!root) throw new Error('#root is missing');

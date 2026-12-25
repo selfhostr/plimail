@@ -119,23 +119,30 @@ export function textsModule(src: string, language: string, part: Part, first: Re
   return `${imports.join('\n')}\nexport default { ${entries.join(', ')} };\n`;
 }
 
-type Chunks = Record<string, { type: string; fileName: string; facadeModuleId?: string | null }>;
+type Chunks = Record<
+  string,
+  { type: string; fileName: string; facadeModuleId?: string | null; imports?: string[] }
+>;
 
-/** Language → the files its first screen waits for. */
-export function firstFiles(bundle: Chunks): Record<string, string[]> {
-  const trees: Record<string, string> = {};
-  const flat: Record<string, string> = {};
-  for (const { type, fileName, facadeModuleId } of Object.values(bundle)) {
-    if (type !== 'chunk' || !facadeModuleId) continue;
-    const tree = /virtual:texts\/(\w+)-first$/.exec(facadeModuleId)?.[1];
-    const catalogue = /\/i18n\/catalogues\/([\w-]+)\.json$/.exec(facadeModuleId)?.[1];
-    if (tree) trees[tree] = `/${fileName}`;
-    else if (catalogue) flat[catalogue] = `/${fileName}`;
-  }
+/** Each file of texts by name (`de-first`, `de-rest`, `es`): its address, then those of what only it imports. */
+export function textFiles(bundle: Chunks): Record<string, string[]> {
+  const closure = (file: string, seen = new Set<string>()): Set<string> => {
+    if (seen.has(file)) return seen;
+    seen.add(file);
+    for (const next of bundle[file]?.imports ?? []) closure(next, seen);
+    return seen;
+  };
+  const chunks = Object.values(bundle).filter((c) => c.type === 'chunk');
+  const app = chunks.find((c) => c.facadeModuleId?.endsWith('/index.html'));
+  const started = app ? closure(app.fileName) : new Set<string>();
   const out: Record<string, string[]> = {};
-  for (const [code, file] of Object.entries(trees)) out[code] = [file];
-  // English stands in for what these lack.
-  for (const [code, file] of Object.entries(flat)) out[code] = trees.en ? [trees.en, file] : [file];
+  for (const { fileName, facadeModuleId } of chunks) {
+    const id = facadeModuleId ?? '';
+    const name =
+      /virtual:texts\/(\w+-(?:first|rest))$/.exec(id)?.[1] ??
+      /\/i18n\/catalogues\/([\w-]+)\.json$/.exec(id)?.[1];
+    if (name) out[name] = [...closure(fileName)].filter((f) => !started.has(f)).map((f) => `/${f}`);
+  }
   return out;
 }
 
@@ -160,7 +167,7 @@ export function texts(src: string): Plugin {
         bundle && [
           {
             tag: 'meta',
-            attrs: { name: 'plimail-texts', content: JSON.stringify(firstFiles(bundle)) },
+            attrs: { name: 'plimail-texts', content: JSON.stringify(textFiles(bundle)) },
             // Before the script that reads it.
             injectTo: 'head-prepend',
           },

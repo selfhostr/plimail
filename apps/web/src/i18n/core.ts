@@ -2,6 +2,7 @@
 // (`t.agenda.more(3)`) — wrapped once with `defineStrings`, so the call sites do not change and a missing key
 // is a compile error rather than an empty label. The wrapper answers from the language in force:
 // that language's catalogue, then English, then the French tree itself.
+import { whenSafe } from '../pwa/register.ts';
 import { DEFAULT_LANGUAGE, detectLanguage, isLanguage, LANGUAGES, type Language } from './languages.ts';
 
 /** The shape of a tree with the literal types widened: what a translation of it has to provide. */
@@ -169,6 +170,64 @@ const asked = new Map<string, Promise<void>>();
 /** Whose trees a language is read from: its own when it is complete, else the English ones, for what it lacks. */
 const treesOf = (code: Language): TreeLanguage => (code === 'de' || code === 'it' ? code : 'en');
 
+/** The waits before a file of texts is asked for again: the first screen stands behind them. */
+const AGAIN_MS = [400, 1_200];
+/** The longest the first screen waits for a file that neither comes nor fails. */
+const PATIENCE_MS = 10_000;
+/** What is still missing is asked for again after these waits, the last one repeated, and when the network is back. */
+const LATER_MS = [15_000, 60_000, 300_000];
+
+const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+const offline = () => typeof navigator !== 'undefined' && navigator.onLine === false;
+
+/** The addresses of each file of texts and of what it imports, as the build names them in the page (build/texts.ts). */
+function addresses(name: string): string[] {
+  try {
+    const meta = document.querySelector<HTMLMetaElement>('meta[name="plimail-texts"]');
+    return meta ? ((JSON.parse(meta.content) as Record<string, string[]>)[name] ?? []) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** The files a language is made of, by name: `de-first`, `de-rest`, or the English ones and `es`. */
+function namesOf(code: Language): { first: string[]; rest: string[] } {
+  if (code === 'fr') return { first: [], rest: [] };
+  const from = treesOf(code);
+  return { first: [`${from}-first`, ...(from === code ? [] : [code])], rest: [`${from}-rest`] };
+}
+
+/** The addresses of all the files of a language. */
+export function textFiles(code: Language): string[] {
+  const { first, rest } = namesOf(code);
+  return [...new Set([...first, ...rest].flatMap(addresses))];
+}
+
+type TextFile = { default: object };
+
+/** Asks for a file, and again when it fails. Without a network the copy has it or not: once is enough. */
+async function ask(name: string, load: () => Promise<TextFile>): Promise<TextFile> {
+  for (const wait of AGAIN_MS) {
+    try {
+      return await load();
+    } catch (err) {
+      if (offline()) throw err;
+      await pause(wait);
+    }
+  }
+  try {
+    return await load();
+  } catch (err) {
+    // Some browsers remember that a module failed, for as long as the page lives: under another name it is asked for.
+    const [file] = addresses(name);
+    if (!file || offline()) throw err;
+    const found = (await import(/* @vite-ignore */ `${file}?again`)) as TextFile;
+    // Under its own name for the copy of a start without a network.
+    void fetch(file).catch(() => undefined);
+    return found;
+  }
+}
+
 /** Runs `load` once for `key`; again only if it failed. */
 function once(key: string, load: () => Promise<void>): Promise<void> {
   let job = asked.get(key);
@@ -182,45 +241,116 @@ function once(key: string, load: () => Promise<void>): Promise<void> {
   return job;
 }
 
-function loadPart(code: Language, part: Part): Promise<void> {
-  if (code === 'fr') return Promise.resolve();
-  const from = treesOf(code);
-  return once(`${from}-${part}`, async () => {
-    const more = (await files[from][part]()).default as Trees;
-    trees.set(from, { ...trees.get(from), ...more });
-    // What was read before its translation came was answered in French, and kept.
-    for (const byNs of materialized.values()) for (const ns of Object.keys(more)) byNs.delete(ns);
+/** What has come, by name. */
+const here = new Set<string>();
+
+function loadFile(name: string): Promise<void> {
+  return once(name, async () => {
+    const [from, part] = name.split(/-(?=(?:first|rest)$)/) as [string, Part | undefined];
+    if (part) {
+      const more = (await ask(name, files[from as TreeLanguage][part])).default as Trees;
+      trees.set(from as TreeLanguage, { ...trees.get(from as TreeLanguage), ...more });
+      // What was read before its translation came was answered in French, and kept.
+      for (const byNs of materialized.values()) for (const ns of Object.keys(more)) byNs.delete(ns);
+    } else {
+      const flat = await ask(name, () => import(`./catalogues/${from}.json`));
+      flats.set(from as Language, flat.default as Flat);
+      materialized.delete(from as Language);
+    }
+    here.add(name);
   });
 }
 
-function loadFlat(code: Language): Promise<void> {
-  if (code === 'fr' || treesOf(code) === code) return Promise.resolve();
-  return once(code, async () => {
-    flats.set(code, ((await import(`./catalogues/${code}.json`)) as { default: Flat }).default);
-  });
+/** Whether all of them came. */
+const loadAll = async (names: readonly string[]): Promise<boolean> =>
+  (await Promise.allSettled(names.map(loadFile))).every((r) => r.status === 'fulfilled');
+
+const missing = (code: Language): string[] => {
+  const { first, rest } = namesOf(code);
+  return [...first, ...rest].filter((name) => !here.has(name));
+};
+
+/** The language asked for: the one in force, unless its texts have not come. */
+let wanted: Language = DEFAULT_LANGUAGE;
+export const wantedLanguage = (): Language => wanted;
+
+/** Counts the texts that came after the screens that show them: the app is then drawn again (`LanguageRoot`). */
+let edition = 0;
+export const textsEdition = (): number => edition;
+
+/** Set while something is asked for later. */
+let later: (() => void) | null = null;
+
+/** Texts are missing on screen: asks for them again until they come, and shows them when nothing can be lost. */
+function askLater(): void {
+  if (later) return;
+  let turn = 0;
+  let timer: ReturnType<typeof setTimeout>;
+  const plan = () => {
+    timer = setTimeout(retry, LATER_MS[Math.min(turn++, LATER_MS.length - 1)]);
+  };
+  const stop = () => {
+    clearTimeout(timer);
+    window.removeEventListener('online', retry);
+    later = null;
+  };
+  const retry = () => {
+    clearTimeout(timer);
+    const code = wanted;
+    void loadAll(missing(code)).then((all) => {
+      if (later !== stop) return;
+      if (!all || wanted !== code) return plan();
+      stop();
+      whenSafe(() => {
+        if (wanted !== code) return;
+        current = code;
+        edition++;
+        announce();
+      });
+    });
+  };
+  later = stop;
+  window.addEventListener('online', retry);
+  plan();
 }
 
-/** Loads all of a language; resolves once `setLanguage` can switch to it without waiting. */
+/** Loads all of a language; resolves once `setLanguage` can switch to it without waiting, rejects when a file fails. */
 export async function loadLanguage(code: Language): Promise<void> {
-  await Promise.all([loadPart(code, 'first'), loadPart(code, 'rest'), loadFlat(code)]);
+  const { first, rest } = namesOf(code);
+  await Promise.all([...first, ...rest].map(loadFile));
 }
 
-/** `module`, once the texts of the screens fetched later are there too: the build puts it around their imports. */
+/**
+ * `module`, once the texts of the screens fetched later are there too: the build puts it around their imports. A screen
+ * whose texts do not come shows in French, and does not make the next ones wait.
+ */
 export async function withTexts<T>(module: Promise<T>): Promise<T> {
-  const [loaded] = await Promise.all([module, loadPart(current, 'rest')]);
+  const rest = later ? [] : namesOf(current).rest;
+  const [loaded, all] = await Promise.all([module, loadAll(rest)]);
+  if (!all) askLater();
   return loaded;
 }
 
 /** Switches the language (loading it first), updates `<html lang>` and tells the subscribers. */
 export async function setLanguage(code: Language): Promise<void> {
+  wanted = code;
   if (code === current) return;
-  await loadLanguage(code);
-  switchTo(code);
+  const { first, rest } = namesOf(code);
+  const all = await loadAll([...first, ...rest]);
+  // Another was chosen meanwhile.
+  if (wanted !== code) return;
+  if (first.length === 0 || first.some((name) => here.has(name))) switchTo(code);
+  if (all) later?.();
+  else askLater();
 }
 
 function switchTo(code: Language): void {
   if (code === current) return;
   current = code;
+  announce();
+}
+
+function announce(): void {
   if (typeof document !== 'undefined') document.documentElement.lang = locale();
   for (const l of listeners) l();
 }
@@ -257,10 +387,14 @@ export async function initLanguage(): Promise<Language> {
         : [navigator.language];
   const code = storedLanguage() ?? detectLanguage(preferred);
   timeFormat = storedClock();
-  // The rest of its texts comes with the first screen that needs it (`withTexts`).
-  await Promise.all([loadPart(code, 'first'), loadFlat(code)]);
-  switchTo(code);
-  return code;
+  wanted = code;
+  // The rest of its texts comes with the first screen that needs it (`withTexts`). What does not come does not hold the
+  // app back: it starts with the texts there are, the French ones being in the code.
+  const { first } = namesOf(code);
+  const all = await Promise.race([loadAll(first), pause(PATIENCE_MS).then(() => false)]);
+  if (first.length === 0 || first.some((name) => here.has(name))) switchTo(code);
+  if (!all) askLater();
+  return current;
 }
 
 /** Plural form picker: `plural(n, { one: 'mail', other: 'mails' })`, by the language's own rules (`zero` is exact 0 when given). */

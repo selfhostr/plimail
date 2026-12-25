@@ -20,9 +20,13 @@ try {
 try {
   const meta = document.querySelector('meta[name="plimail-texts"]');
   const texts = meta ? JSON.parse(meta.content) : {};
+  // A language of its own, or the English one with what is translated of it.
+  const names = (code) =>
+    texts[`${code}-first`] ? [`${code}-first`] : texts[code] ? ['en-first', code] : [];
   const chosen = localStorage.getItem('plimail.language');
   const own = navigator.language;
-  for (const file of (chosen ? texts[chosen] : texts[own] || texts[own.split('-')[0]]) || []) {
+  const wanted = chosen ? names(chosen) : names(own).concat(names(own.split('-')[0]));
+  for (const file of wanted.flatMap((name) => texts[name] || [])) {
     const link = document.createElement('link');
     link.rel = 'modulepreload';
     link.href = file;

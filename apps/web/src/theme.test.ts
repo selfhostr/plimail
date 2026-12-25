@@ -64,7 +64,12 @@ describe('the theme of the running app', () => {
 
 describe('the texts of the first screen', () => {
   it('come beside the code, in the language chosen here or else the browser’s', () => {
-    const texts = { de: ['/assets/de-1.js'], es: ['/assets/en-1.js', '/assets/es-1.js'] };
+    const texts = {
+      'de-first': ['/assets/de-1.js'],
+      'de-rest': ['/assets/de-2.js'],
+      'en-first': ['/assets/en-1.js'],
+      es: ['/assets/es-1.js'],
+    };
     const links = (language: string) => {
       const head = document.createElement('head');
       const page = {

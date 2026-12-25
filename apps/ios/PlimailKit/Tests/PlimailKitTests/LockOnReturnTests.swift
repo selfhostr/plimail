@@ -38,15 +38,20 @@ import Testing
 
     /// A failed reading never opens the mail as if there were no PIN: it is asked again until the server says.
     @Test func theLockIsAskedForUntilItIsKnown() async throws {
-        var asked = 0
+        let asked = Count()
         let found = try await LockOnReturn.known {
-            asked += 1
-            if asked < 3 { throw URLError(.timedOut) }
+            if asked.next() < 3 { throw URLError(.timedOut) }
             return LockSettings(hasPin: true, minutes: 5)
         } pause: {}
-        #expect(found.hasPin && asked == 3)
+        #expect(found.hasPin && asked.next() == 4)
         await #expect(throws: PlimailError.unauthorized(nil)) {
             try await LockOnReturn.known({ throw PlimailError.unauthorized(nil) }, pause: {})
         }
     }
+}
+
+private final class Count: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = 0
+    func next() -> Int { lock.withLock { value += 1; return value } }
 }

@@ -8,7 +8,7 @@ public enum LockOnReturn {
     /// The lock of the account, asked for until it is known: an account is never opened without knowing whether it has a PIN.
     /// Only a refused session ends the wait.
     public static func known(
-        _ read: () async throws -> LockSettings, pause: () async throws -> Void = { try await Task.sleep(for: .seconds(2)) }
+        _ read: @Sendable () async throws -> LockSettings, pause: @Sendable () async throws -> Void = { try await Task.sleep(for: .seconds(2)) }
     ) async throws -> LockSettings {
         while true {
             do { return try await read() } catch PlimailError.unauthorized(let reason) {

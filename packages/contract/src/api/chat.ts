@@ -888,7 +888,14 @@ export const chatRoutes = defineRoutes([
     path: '/api/chat/conversations/:id/attachments/:attachmentId/thumbnail',
     auth: 'session',
     params: AttachmentParams,
-    responses: { 200: BinaryBody, 302: z.undefined(), 400: ErrorBody, 401: ErrorBody, 404: NotFound },
+    responses: {
+      200: BinaryBody,
+      302: z.undefined(),
+      400: ErrorBody,
+      401: ErrorBody,
+      404: NotFound,
+      429: CodedErrorBody,
+    },
     spec: `${SPEC}#chatgetattachmentthumbnail`,
   },
   {

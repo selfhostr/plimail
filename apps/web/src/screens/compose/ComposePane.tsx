@@ -96,7 +96,16 @@ import { pickSender } from './sender.ts';
 import { signatureOf } from './signature.ts';
 import { type ComposeSession, useCompose } from './store.ts';
 import { tc } from './strings.ts';
-import { forgetUploads, pictures, saveDraft, withFiles, withoutUploads, withUploadsOf } from './uploads.ts';
+import {
+  discard,
+  forgetUploads,
+  type Live,
+  pictures,
+  saveDraft,
+  withFiles,
+  withoutUploads,
+  withUploadsOf,
+} from './uploads.ts';
 
 /** How long typing pauses before the draft is saved. */
 export const AUTOSAVE_MS = 2_000;
@@ -599,9 +608,15 @@ export function ComposeForm(props: {
   const outgoing = (d: ComposeDraft): ComposeDraft =>
     d.signature === 'auto' && !signatureOf(accounts, d.from) ? { ...d, signature: 'off' } : d;
 
-  /** Files uploaded once are named by id from then on. */
-  const onUploaded = (d: ComposeDraft) => {
-    draftRef.current = withUploadsOf(draftRef.current, d);
+  /** Files uploaded once are named by id from then on. A save hears here what changed since it began. */
+  const live: Live = {
+    wants: (id) => {
+      const d = draftRef.current;
+      return !d.encrypt && (id === undefined || d.attachments.some((a) => a.id === id));
+    },
+    onUploaded: (d) => {
+      draftRef.current = withUploadsOf(draftRef.current, d);
+    },
   };
   /** The message is done with: the server keeps no file of it apart. One left behind goes by itself after a day. */
   const dropUploads = () => {
@@ -634,7 +649,14 @@ export function ComposeForm(props: {
             ? await api.call(route('mailSend.saveDraft'), {
                 body: await sealedDraftBody(d, key.armoredPublic),
               })
-            : await saveDraft(d, pics, onUploaded);
+            : await saveDraft(d, pics, live);
+        if (!res) {
+          // « Chiffrer » was turned on meanwhile: it is saved again, encrypted.
+          dirty.current = true;
+          lacking.current.saving = false;
+          setSave({ kind: 'idle' });
+          return false;
+        }
         const withoutFiles = d.attachments.length > 0 && !(sealed ? sealedKeepsFiles(d) : draftKeepsFiles(d));
         lacking.current = { saving: false, cameBack: false, files: withoutFiles };
         const pointer =
@@ -935,7 +957,7 @@ export function ComposeForm(props: {
       chain.current = chain.current.then(async () => {
         if (done) return true;
         try {
-          await saveDraft(outgoing(draftRef.current), pics, onUploaded);
+          await saveDraft(outgoing(draftRef.current), pics, live);
           done = true;
           dropUploads();
           if (user) dropLocal(user, localId);
@@ -1389,7 +1411,7 @@ export function ComposeForm(props: {
               usedBytes={usedBytes(draft)}
               onRemove={(id) => {
                 const { attachments } = draftRef.current;
-                void forgetUploads(attachments.filter((x) => x.id === id)).catch(() => {});
+                discard(attachments.flatMap((x) => (x.id === id && x.uploadId ? [x.uploadId] : [])));
                 update({ attachments: attachments.filter((x) => x.id !== id) });
               }}
               onCancel={cancelUpload}

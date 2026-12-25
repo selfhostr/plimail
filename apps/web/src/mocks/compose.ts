@@ -152,7 +152,7 @@ export const composeHandlers = [
     const contentType = request.headers.get('content-type') ?? '';
     const size = (await request.arrayBuffer()).byteLength;
     const up = {
-      id: crypto.randomUUID(),
+      id: uuid(),
       filename: decodeURIComponent(request.headers.get('x-filename') ?? ''),
       contentType,
       size,

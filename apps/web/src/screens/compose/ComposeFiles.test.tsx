@@ -12,6 +12,7 @@ import { renderApp } from '../../test/renderApp.tsx';
 import { AUTOSAVE_MS } from './ComposePane.tsx';
 import { listLocal } from './localDraft.ts';
 import { useCompose } from './store.ts';
+import { RETRY_MS } from './uploads.ts';
 
 type Draft = {
   body: string;
@@ -126,8 +127,11 @@ it('saves the draft with its files when the server will not keep them apart', as
   expect(asked).toHaveBeenCalledTimes(1);
 }, 30_000);
 
-it('says the draft is not saved when a file cannot leave, and keeps all of it here', async () => {
-  server.use(http.post(`*${route('mailSend.uploadAttachment').path}`, () => HttpResponse.error()));
+it('saves the draft with its files when their upload cannot leave, and all of it later when nothing can', async () => {
+  server.use(
+    http.post(`*${route('mailSend.uploadAttachment').path}`, () => HttpResponse.error()),
+    http.post(`*${route('mailSend.saveDraft').path}`, () => HttpResponse.error(), { once: true }),
+  );
   const { pane, text, unmount } = await openNew();
   await attach(pane);
   await userEvent.type(text, 'Bonjour');
@@ -135,14 +139,102 @@ it('says the draft is not saved when a file cannot leave, and keeps all of it he
   const kept = listLocal(fx.me.id)[0]?.entry.draft;
   expect(kept?.text).toBe('Bonjour');
   expect(kept?.attachments[0]?.content).toHaveLength((SIZE / 3) * 4);
-  // The network is back, the screen is left: all of it goes.
-  server.resetHandlers();
+  // The screen is left: all of it goes, the files with the draft since they cannot be uploaded.
   unmount();
   await waitFor(() => expect(drafts()).toHaveLength(1), SAVED);
-  expect(drafts()[0]).toMatchObject({
-    body: '<p>Bonjour</p>',
-    uploadedAttachments: composeState.uploads.map((u) => u.id),
-  });
+  expect(drafts()[0]?.body).toBe('<p>Bonjour</p>');
+  expect(drafts()[0]?.attachments).toHaveLength(1);
+}, 30_000);
+
+it('tries a refused upload again later when the server was only busy', async () => {
+  const asked = vi.fn();
+  server.use(
+    http.post(`*${route('mailSend.uploadAttachment').path}`, () => {
+      asked();
+      return asked.mock.calls.length === 1
+        ? HttpResponse.json({ error: 'busy' }, { status: 429 })
+        : undefined;
+    }),
+  );
+  const { pane, text } = await openNew();
+  await attach(pane);
+  await waitFor(() => expect(drafts()).toHaveLength(1), SAVED);
+  await userEvent.type(text, 'a');
+  await waitFor(() => expect(drafts()).toHaveLength(2), SAVED);
+  expect(asked).toHaveBeenCalledTimes(1);
+  expect(drafts()[1]?.attachments).toHaveLength(1);
+  vi.setSystemTime(Date.now() + RETRY_MS);
+  await userEvent.type(text, 'b');
+  await waitFor(() => expect(drafts()).toHaveLength(3), SAVED);
+  expect(asked).toHaveBeenCalledTimes(2);
+  expect(drafts()[2]?.uploadedAttachments).toHaveLength(1);
+}, 30_000);
+
+/** A new message that starts with `html`, then typed in. */
+async function openWith(html: string) {
+  await renderApp('/mail');
+  act(() => useCompose.getState().openCompose({ mode: 'new', prefill: { html } }));
+  const pane = await screen.findByRole('region', { name: 'Nouveau message' });
+  await findFromPicker(pane);
+  const text = await within(pane).findByRole('textbox', { name: 'Corps du message' });
+  await userEvent.type(text, 'suite');
+  await waitFor(() => expect(drafts()).toHaveLength(1), SAVED);
+  return drafts()[0] as Draft;
+}
+const GOOD = 'A'.repeat((SIZE / 3) * 4);
+
+it('saves a text that holds the code of a picture, as it was typed', async () => {
+  const code = `src="data:image/png;base64,iVB${GOOD}..."`;
+  const draft = await openWith(`<p>&lt;img ${code}&gt;</p>`);
+  expect(draft.body).toContain(code);
+  expect(draft.inlineUploads).toBeUndefined();
+  expect(composeState.uploads).toHaveLength(0);
+}, 30_000);
+
+it('leaves in the text a picture that cannot be read, and uploads the others', async () => {
+  const bad = `data:image/png;base64,${GOOD}%3D%3D`;
+  const draft = await openWith(`<p><img src="${bad}"><img src="data:image/png;base64,${GOOD}"></p>`);
+  expect(draft.body).toContain(`src="${bad}"`);
+  expect(draft.inlineUploads).toEqual(composeState.uploads.map((u) => u.id));
+  expect(draft.inlineUploads).toHaveLength(1);
+}, 30_000);
+
+it('saves the draft whole when the save by ids fails, whatever the answer', async () => {
+  server.use(
+    http.post(`*${route('mailSend.saveDraft').path}`, async ({ request }) =>
+      ((await request.clone().json()) as Draft).uploadedAttachments
+        ? HttpResponse.json({}, { status: 500 })
+        : undefined,
+    ),
+  );
+  const { pane } = await openNew();
+  await attach(pane);
+  await waitFor(() => expect(drafts()).toHaveLength(1), SAVED);
+  expect(drafts()[0]?.attachments).toHaveLength(1);
+}, 30_000);
+
+it('deletes from the server a file taken off while it was on its way there', async () => {
+  let go = () => {};
+  const asked = vi.fn();
+  server.use(
+    http.post(`*${route('mailSend.uploadAttachment').path}`, async () => {
+      asked();
+      await new Promise<void>((resolve) => {
+        go = resolve;
+      });
+      return undefined;
+    }),
+  );
+  const { pane, text } = await openNew();
+  await userEvent.type(text, 'Bonjour');
+  await attach(pane);
+  await waitFor(() => expect(asked).toHaveBeenCalled(), SAVED);
+  await userEvent.click(within(pane).getByRole('button', { name: 'Retirer plan.pdf' }));
+  go();
+  // The save that was waiting, then the one for the file taken off.
+  await waitFor(() => expect(drafts()).toHaveLength(2), SAVED);
+  await waitFor(() => expect(composeState.uploads).toHaveLength(0));
+  for (const d of drafts()) expect(d.attachments ?? d.uploadedAttachments).toBeUndefined();
 }, 30_000);
 
 it('sends a pasted picture once, whatever the number of saves', async () => {

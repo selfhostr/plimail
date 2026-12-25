@@ -4,7 +4,7 @@
 // Each window holds a Web Lock under its id while it is open, so another tab does not reopen it twice.
 import type { QueryClient } from '@tanstack/react-query';
 import { type Attachment, type ComposeDraft, isBlank } from './draft.ts';
-import { inlineImagesOf } from './files.ts';
+import { shownImagesOf } from './files.ts';
 
 /** The messages to be encrypted: kept for this page only (the lock screen, another screen), never written down. */
 const inMemory = new Map<string, LocalEntry>();
@@ -58,7 +58,7 @@ function write(key: string, entry: LocalEntry): boolean {
 
 /** The text without its `data:` pictures, and their names. */
 function withoutPictures(html: string): { html: string; names: string[] } {
-  const found = inlineImagesOf(html);
+  const found = shownImagesOf(html);
   if (found.length === 0) return { html, names: [] };
   // Their addresses first, so that the parser has nothing long to read.
   let bare = '';

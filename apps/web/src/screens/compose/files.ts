@@ -69,6 +69,19 @@ export function inlineImagesOf(html: string): InlineImage[] {
   return out;
 }
 
+/**
+ * Those of `inlineImagesOf` that an `<img>` really shows. The text of a mail may hold the same letters, typed or pasted
+ * as code: the HTML alone cannot tell them apart, its document can.
+ */
+export function shownImagesOf(html: string): InlineImage[] {
+  const found = inlineImagesOf(html);
+  if (found.length === 0) return found;
+  const box = document.implementation.createHTMLDocument().createElement('div');
+  box.innerHTML = html;
+  const shown = new Set(Array.from(box.querySelectorAll('img'), (img) => img.getAttribute('src')));
+  return found.filter((i) => shown.has(html.slice(i.from, i.to)));
+}
+
 /** Bytes of the `data:` images written in the editor's HTML: they travel with the message too. */
 export function inlineImageBytes(html: string): number {
   return inlineImagesOf(html).reduce((n, i) => n + Math.ceil((i.to - i.content) * 0.75), 0);

@@ -4,7 +4,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CHAT_THUMBNAIL_SIZE, chatRoutes } from '@plimail/contract';
 import { sql } from 'kysely';
+import { tooMany } from '../auth/http.ts';
 import { PENDING_TTL_MS } from '../chat/files.ts';
+import { consumeChat } from '../chat/limits.ts';
 import { conversationOf, placeOf } from '../chat/store.ts';
 import { THUMBNAIL_MAX_INPUT_BYTES, ThumbnailError, Thumbnails, thumbnailKind } from '../mail/thumbnails.ts';
 import type { Api } from '../route.ts';
@@ -104,13 +106,18 @@ export function registerChatThumbnailRoutes(
     )
       return whole();
 
+    // Counted with the downloads. Not before: what is answered with the file's address is counted there.
+    const rate = consumeChat(api.deps.auth.limiter, seat, 'downloads');
+    if (rate.limited) return tooMany(c, rate.resetMs, { error: 'Too many requests', code: 'rate_limited' });
+
     const make = async () => {
       const release = await thumbnails.ownerSlot(userId);
       try {
         const data = (await sql<{ data: Buffer }>`SELECT data ${mine}`.execute(db)).rows[0]?.data;
         if (!data) return null;
         const colours = jpegColours(data);
-        if (!colours) return null;
+        // Grey, or in the four colours of print: no picture is made of it, whoever asks.
+        if (!colours) throw new ThumbnailError('not_image', 'Not in three colours');
         return await thumbnails.make(key, data, 'jpeg', CHAT_THUMBNAIL_SIZE, (out) =>
           withSegments(out, colours),
         );

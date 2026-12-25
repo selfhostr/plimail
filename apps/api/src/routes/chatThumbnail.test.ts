@@ -5,7 +5,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import jpeg from 'jpeg-js';
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import { CHAT_LIMITS } from '../chat/limits.ts';
 import { readImageHeader, Thumbnails } from '../mail/thumbnails.ts';
 import { createTestDb, type TestDb } from '../testing/db.ts';
 import { createTestApp, createTestDeps, jsonOf, loginCookie, type TestDeps } from '../testing.ts';
@@ -31,6 +32,14 @@ function photo(w: number, h: number): Buffer {
   ]);
   const icc = Buffer.from('ICC_PROFILE\0\x01\x01the colours of a phone', 'latin1');
   return Buffer.concat([raw.subarray(0, 2), segment(0xe1, exif), segment(0xe2, icc), raw.subarray(2)]);
+}
+
+/** The same header with one component: enough for what is read of it. */
+function inGrey(source: Buffer): Buffer {
+  const out = Buffer.from(source);
+  const sof = out.indexOf(Buffer.from([0xff, 0xc0]));
+  out[sof + 9] = 1;
+  return out;
 }
 
 async function world() {
@@ -65,7 +74,7 @@ async function world() {
     await root.call('PUT', `/api/admin/chat/orgs/${org.id}/members/${p.id}`, { role });
     return p;
   };
-  return { person, member };
+  return { person, member, deps };
 }
 
 it('serves the photo small to the members of the conversation, and to nobody else', async () => {
@@ -109,6 +118,21 @@ it('serves the photo small to the members of the conversation, and to nobody els
   // A small one, and one that is not a photo, are as well as they are.
   const tiny = await add(photo(64, 64), 'b.jpg', 'image/jpeg');
   expect((await ann.call('GET', `${tiny.url}/thumbnail`)).headers.get('location')).toBe(tiny.url);
+
+  // One in grey, large as it is, is looked at once.
+  const grey = await add(inGrey(source), 'c.jpg', 'image/jpeg');
+  const reads = vi.spyOn(Thumbnails.prototype, 'ownerSlot');
+  for (let i = 0; i < 3; i++) {
+    expect((await ann.call('GET', `${grey.url}/thumbnail`)).headers.get('location')).toBe(grey.url);
+    await new Promise((done) => setTimeout(done, 400));
+  }
+  expect(reads).toHaveBeenCalledTimes(1);
+  reads.mockRestore();
+
+  // Counted with the downloads, as the file.
+  const { max, windowMs } = CHAT_LIMITS.downloads;
+  for (let i = 0; i < max; i++) w.deps.auth.limiter.consume(`chat-downloads:${ben.id}`, max, windowMs);
+  expect((await ben.call('GET', url)).status).toBe(429);
 }, 60_000);
 
 it('keeps the colour profile only of a photo in three colours', () => {

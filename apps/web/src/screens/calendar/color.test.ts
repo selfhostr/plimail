@@ -4,14 +4,12 @@ import type { Calendar } from '../../app/api.ts';
 import {
   calendarColor,
   calendarVars,
-  cardColor,
   cardVars,
   eventColor,
   eventColorsOf,
   eventVars,
   inkOn,
   luminance,
-  whiteContrast,
 } from './color.ts';
 
 describe('calendarVars', () => {
@@ -76,21 +74,10 @@ describe('event colours', () => {
   });
 });
 
-describe('cardColor', () => {
-  it('darkens a pale calendar colour until white text on it reaches 4.5:1, keeping its hue', () => {
-    for (const c of ['#2fd17c', '#f2b033', '#c9cdd3', '#2cc4d6', '#ff7ab8', '#ef5b5b']) {
-      const card = cardColor(c);
-      expect(whiteContrast(card)).toBeGreaterThanOrEqual(4.5);
-      expect(card).not.toBe(c);
-    }
-    expect(cardColor('#2fd17c')).toMatch(/^#[0-9a-f]{2}[0-9a-f]{2}[0-9a-f]{2}$/);
-  });
-  it('leaves a colour that carries white already, and what is not hex, alone', () => {
-    expect(cardColor('#1d7a4c')).toBe('#1d7a4c');
-    expect(cardColor('red')).toBe('red');
-  });
-  it('gives --card beside --cal, and nothing without a colour', () => {
-    expect(cardVars({ color: '#1d7a4c' }, undefined)).toEqual({ '--cal': '#1d7a4c', '--card': '#1d7a4c' });
+describe('cardVars', () => {
+  it('gives --cal, the tint of the card, and nothing without a colour', () => {
+    expect(cardVars({ color: '#1d7a4c' }, undefined)).toEqual({ '--cal': '#1d7a4c' });
+    expect(cardVars({ color: null }, { color: '#2fd17c' })).toEqual({ '--cal': '#2fd17c' });
     expect(cardVars(undefined, { color: 'nope' })).toEqual({});
   });
 });

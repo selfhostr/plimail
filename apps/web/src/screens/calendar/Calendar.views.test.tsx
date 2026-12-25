@@ -6,10 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as fx from '../../mocks/fixtures.ts';
 import { server } from '../../mocks/server.ts';
 import { renderApp } from '../../test/renderApp.tsx';
-import { resetEdges } from './edges.ts';
 
 beforeEach(() => {
-  resetEdges();
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-12-01T14:20:00+01:00')); // Tuesday of the mockup's week
 });
@@ -40,43 +38,13 @@ const allDay = (summary: string, start: string, end: string, extra: object = {})
 });
 
 describe('week view, as in the mockup', () => {
-  it('gathers the events after the working hours in a strip under the grid', async () => {
-    await renderApp(week);
-    const grid = screen.getByRole('region', { name: 'Semaine' });
-    await within(grid).findByRole('button', { name: /Déjeuner Sophie/ });
-    // 18:00-19:00 on Friday: after the 08:00-18:00 the grid shows.
-    expect(within(grid).queryByRole('button', { name: /Sport/ })).toBeNull();
-    const strip = document.querySelector<HTMLElement>('[data-strip="after"]');
-    expect(strip?.textContent).toContain('Après 18:00');
-    expect(within(strip as HTMLElement).getByRole('button', { name: /18:00 Sport/ })).toBeTruthy();
-    // The edge before is there too, empty.
-    expect(
-      within(document.querySelector('[data-strip="before"]') as HTMLElement).getAllByRole('button'),
-    ).toHaveLength(1);
-  });
-
-  it('gathers the events before the working hours in a strip above the grid', async () => {
-    eventsAre([], (e) =>
-      e.summary === 'Revue backend'
-        ? { start: '2026-11-30T05:30:00.000Z', end: '2026-11-30T06:30:00.000Z' }
-        : {},
-    );
-    await renderApp(week);
-    const strip = await waitFor(() => {
-      const el = document.querySelector<HTMLElement>('[data-strip="before"]');
-      if (!el) throw new Error('no strip');
-      return el;
-    });
-    expect(strip.textContent).toContain('Avant 08:00');
-    expect(within(strip).getByRole('button', { name: /06:30 Revue backend/ })).toBeTruthy();
-  });
-
   it('draws an all-day event over its days as one bar', async () => {
     eventsAre([allDay('Salon', '2026-12-03', '2026-12-05'), allDay('Férié', '2026-12-04', '2026-12-05')]);
     await renderApp(week);
     const salon = await screen.findAllByRole('button', { name: /Salon/ });
     expect(salon).toHaveLength(1);
-    expect(salon[0]?.style.gridColumn).toBe('4 / span 2');
+    // The first column holds the calendars' names.
+    expect(salon[0]?.style.gridColumn).toBe('5 / span 2');
     expect(salon[0]?.style.gridRow).toBe('1');
     // Overlapping: the second goes on the next row.
     expect(screen.getByRole('button', { name: /Férié/ }).style.gridRow).toBe('2');
@@ -93,120 +61,52 @@ describe('week view, as in the mockup', () => {
     expect(screen.getByRole('button', { name: /Bascule G4/ }).hasAttribute('data-past')).toBe(false);
   });
 
-  it('keeps a lone event on the weekend where it is, in a narrower column', async () => {
+  it('keeps a lone event on the weekend where it is, every column as wide', async () => {
     await renderApp(week);
     const lunch = await screen.findByRole('button', { name: /Repas de famille/ });
     expect(lunch.closest('[data-day]')?.getAttribute('data-day')).toBe('2026-12-06');
-    const body = document.querySelector<HTMLElement>('[data-print-body]');
-    // (jsdom writes the zero as 0px)
-    expect(body?.style.gridTemplateColumns.replaceAll('0px', '0')).toBe(
-      '104px minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.64fr) minmax(0, 0.64fr)',
-    );
-  });
-});
-
-describe('day view, as in the mockup', () => {
-  it('shows the week as a strip, the day marked, and goes to a day from it', async () => {
-    const user = userEvent.setup();
-    const { router } = await renderApp('/calendar?week=2026-12-02&view=day');
-    await screen.findAllByRole('button', { name: /Bascule G4/ });
-    const bars = screen.getAllByRole('button', {
-      name: /^(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche) \d+ (novembre|décembre) 2026, /,
-    });
-    expect(bars.map((b) => b.querySelector('.sr-only')?.textContent)).toEqual([
-      'lundi 30 novembre 2026, 1 événement',
-      'mardi 1 décembre 2026, 3 événements',
-      'mercredi 2 décembre 2026, 1 événement',
-      'jeudi 3 décembre 2026, 1 événement',
-      'vendredi 4 décembre 2026, 1 événement',
-      'samedi 5 décembre 2026, libre',
-      'dimanche 6 décembre 2026, 1 événement',
-    ]);
-    expect(bars[2]?.getAttribute('aria-current')).toBe('date');
-    await user.click(bars[3] as HTMLElement);
-    expect(router.state.location.search).toEqual({ week: '2026-12-03', view: 'day' });
-  });
-
-  it('says when the next event begins, and lists what begins on the days after', async () => {
-    eventsAre([allDay('Stage', '2026-12-02', '2026-12-05')]);
-    await renderApp('/calendar?week=2026-12-01&view=day');
-    const panel = await screen.findByRole('complementary', { name: 'À suivre' });
-    // 14:20 now, 15:00 next.
-    expect(await within(panel).findByText('Dans 40 min')).toBeTruthy();
-    expect(within(panel).getByRole('heading', { name: /Maquettes UI/ })).toBeTruthy();
-    const heads = within(panel).getAllByRole('heading', { level: 2 });
-    expect(heads.map((h) => h.textContent).slice(1)).toEqual(['Demain, mercredi 2', 'Jeudi 3', 'Vendredi 4']);
-    // Three days long, it is said once, on the day it begins.
-    expect(within(panel).getAllByRole('button', { name: /Stage/ })).toHaveLength(1);
-    expect(screen.queryByText(/libres?\b/, { ignore: '.sr-only, script, style' })).toBeNull();
-  });
-
-  it('edits the next event from the panel, and joins its call', async () => {
-    const user = userEvent.setup();
-    eventsAre([], (e) =>
-      e.summary === 'Maquettes UI' ? { location: 'https://meet.google.com/abc-defg-hij' } : {},
-    );
-    await renderApp('/calendar?week=2026-12-01&view=day');
-    const panel = await screen.findByRole('complementary', { name: 'À suivre' });
-    const join = await within(panel).findByRole('link', { name: 'Rejoindre' });
-    expect(join.getAttribute('href')).toBe('https://meet.google.com/abc-defg-hij');
-    expect(join.getAttribute('rel')).toContain('noopener');
-    expect(within(panel).getByText('Visioconférence')).toBeTruthy(); // not the link, spelled out
-    await user.click(within(panel).getByRole('button', { name: 'Modifier' }));
-    const form = await screen.findByRole('dialog', { name: "Modifier l'événement" });
-    expect((within(form).getByLabelText('Titre') as HTMLInputElement).value).toBe('Maquettes UI');
-  });
-
-  it('says that nothing is left today, and gives the first event of another day', async () => {
-    vi.setSystemTime(new Date('2026-12-01T22:00:00+01:00'));
-    const { router } = await renderApp('/calendar?week=2026-12-01&view=day');
-    const panel = await screen.findByRole('complementary', { name: 'À suivre' });
-    expect(within(panel).getByText('Plus rien aujourd’hui.')).toBeTruthy();
-    await router.navigate({ to: '/calendar', search: { week: '2026-12-03', view: 'day' } });
-    expect(await screen.findByText('Premier rendez-vous')).toBeTruthy();
-    expect(screen.queryByText(/^Dans /)).toBeNull();
-  });
-
-  it('shows the whole day of an evening event instead of a strip', async () => {
-    await renderApp('/calendar?week=2026-12-04&view=day');
-    const hours = within(document.querySelector('[data-day]') as HTMLElement);
-    const sport = await hours.findByRole('button', { name: /Sport/ });
-    expect(sport.closest('[data-day]')?.getAttribute('data-day')).toBe('2026-12-04');
-    // 18:30 widens the day: nothing waits in the strip after it.
-    expect(
-      within(document.querySelector('[data-strip="after"]') as HTMLElement).getAllByRole('button'),
-    ).toHaveLength(1);
-  });
-
-  it('puts an all-day event above the hours', async () => {
-    eventsAre([allDay('Salon', '2026-12-02', '2026-12-03')]);
-    await renderApp('/calendar?week=2026-12-02&view=day');
-    const salon = await screen.findByRole('button', { name: /Salon/ });
-    expect(salon.closest('[data-day]')).toBeNull();
-    expect(salon.style.gridColumn).toBe('1 / span 1');
   });
 });
 
 describe('list view, as in the mockup', () => {
   const list = () => screen.findByRole('region', { name: 'Prochains événements' });
+  /** Gives the list the width it takes to open the event picked beside it. */
+  function wideScreen() {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1100);
+  }
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
 
-  it('has the days that hold something, today and tomorrow named, the month where it changes', async () => {
+  it('has the days that hold something, today and tomorrow named, the date under the others', async () => {
     eventsAre([allDay('Bilan', '2026-12-30', '2026-12-31'), allDay('Reprise', '2027-01-04', '2027-01-05')]);
     await renderApp('/calendar?week=2026-12-01&view=list');
     const region = await list();
     await within(region).findByRole('button', { name: /Bilan/ });
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('À partir du 1 décembre');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('À venir');
     const heads = within(region)
       .getAllByRole('heading', { level: 2 })
-      .map((h) => h.textContent);
+      .map((h) => h.parentElement?.textContent);
     // Saturday 5 holds nothing.
-    expect(heads.slice(0, 5)).toEqual(['mardi 1', 'mercredi 2', 'jeudi 3', 'vendredi 4', 'dimanche 6']);
-    expect(within(region).getByText("aujourd'hui")).toBeTruthy();
-    expect(within(region).getByText('demain')).toBeTruthy();
-    expect(within(region).queryByText('janvier')).toBeNull(); // the 4th is past the thirty days
+    expect(heads.slice(0, 5)).toEqual([
+      "Aujourd'huimardi 1",
+      'Demainmercredi 2',
+      'Jeudi3 décembre',
+      'Vendredi4 décembre',
+      'Dimanche6 décembre',
+    ]);
   });
 
-  it('has a line for an event: hours, place, people and calendar', async () => {
+  it('has a line for an event: hours, title over its place and people, and its calendar', async () => {
     eventsAre([], (e) =>
       e.summary === 'Dentiste'
         ? {
@@ -218,13 +118,54 @@ describe('list view, as in the mockup', () => {
     await renderApp(`${week}&view=list`);
     const row = await within(await list()).findByRole('button', { name: /Dentiste/ });
     expect([...row.children].map((c) => c.textContent)).toEqual([
-      '14:30 – 15:30',
-      '',
-      'Dentiste',
-      'Sion',
-      'Claire Dubois',
+      '14:3015:30',
+      'DentisteSion, avec Claire Dubois',
       'Perso',
     ]);
+  });
+
+  it('opens the event picked at the right, with each answer, and joins and edits it', async () => {
+    const user = userEvent.setup();
+    wideScreen();
+    eventsAre([], (e) =>
+      e.summary === 'Maquettes UI'
+        ? {
+            location: 'https://meet.google.com/abc-defg-hij',
+            description: 'Revoir les <b>prix</b>',
+            attendees: [
+              { name: 'Claire Dubois', email: 'claire@example.com', status: 'ACCEPTED' },
+              { name: 'Julien Favre', email: 'julien@example.com', status: null },
+            ],
+          }
+        : {},
+    );
+    await renderApp('/calendar?week=2026-12-01&view=list');
+    // 14:20 now: the first that is not over is open, without a press.
+    const pane = await screen.findByRole('complementary', { name: 'Maquettes UI' });
+    expect(pane.textContent).toContain('Mardi 1 décembre');
+    expect(pane.textContent).toContain('dans 40 min');
+    expect(pane.textContent).toContain('Visioconférence');
+    expect(pane.textContent).toContain('Claire DuboisVient');
+    expect(pane.textContent).toContain('Julien FavreN’a pas répondu');
+    expect(within(pane).getByText('Revoir les <b>prix</b>')).toBeTruthy();
+    expect(within(pane).getByRole('link', { name: 'Rejoindre' }).getAttribute('href')).toBe(
+      'https://meet.google.com/abc-defg-hij',
+    );
+    await user.click(within(await list()).getByRole('button', { name: /Dentiste/ }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    const other = screen.getByRole('complementary', { name: 'Dentiste' });
+    await user.click(within(other).getByRole('button', { name: 'Modifier' }));
+    const form = await screen.findByRole('dialog', { name: "Modifier l'événement" });
+    expect((within(form).getByLabelText('Titre') as HTMLInputElement).value).toBe('Dentiste');
+  });
+
+  it('opens a popover when the list is narrow', async () => {
+    const user = userEvent.setup();
+    await renderApp('/calendar?week=2026-12-01&view=list');
+    const [row] = await within(await list()).findAllByRole('button', { name: /Dentiste/ });
+    await user.click(row as HTMLElement);
+    expect(await screen.findByRole('dialog', { name: 'Dentiste' })).toBeTruthy();
+    expect(screen.queryByRole('complementary', { name: 'Dentiste' })).toBeNull();
   });
 
   it('says once, above the days, what is running, and on its first day what will last', async () => {
@@ -241,14 +182,11 @@ describe('list view, as in the mockup', () => {
       within(strip)
         .getAllByRole('button')
         .map((b) => b.textContent),
-    ).toEqual([
-      expect.stringContaining('Expositionjusqu’au 10 décembre'),
-      expect.stringContaining('Congés1 décembre au 4 décembre'),
-    ]);
+    ).toEqual(['Exposition jusqu’au 10 décembreselfhostr', 'Congés jusqu’au 4 décembreselfhostr']);
     const ski = within(region).getAllByRole('button', { name: /Ski/ });
     expect(ski).toHaveLength(1);
-    expect(ski[0]?.textContent).toContain('jusqu’au 11 décembre');
-    expect(ski[0]?.closest('section')?.querySelector('h2')?.textContent).toBe('mardi 8');
+    expect(ski[0]?.textContent).toContain('Jusqu’au 11 décembre');
+    expect(ski[0]?.closest('section')?.querySelector('h2')?.textContent).toBe('Mardi');
   });
 
   it('puts the current time between the events of today', async () => {

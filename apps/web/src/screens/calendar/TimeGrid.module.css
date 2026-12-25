@@ -6,9 +6,13 @@
   min-height: 0;
 }
 
-.head {
+.columns {
   display: grid;
-  border-bottom: 1px solid var(--c-line);
+  grid-template-columns: 104px repeat(7, minmax(0, 1fr));
+}
+
+.head {
+  flex-shrink: 0;
 }
 
 .dayHead {
@@ -16,7 +20,8 @@
   align-items: center;
   gap: var(--space-4);
   min-width: 0;
-  padding: var(--space-4) var(--space-4) var(--space-4);
+  height: 56px;
+  padding-left: var(--space-4);
 }
 
 .dayName {
@@ -27,13 +32,36 @@
   text-overflow: ellipsis;
 }
 
+.shortName {
+  display: none;
+}
+
+@container agenda (max-width: 760px) {
+  .dayHead {
+    flex-direction: column;
+    justify-content: center;
+    gap: 0;
+    padding-left: 0;
+  }
+}
+
+@container agenda (max-width: 960px) {
+  .longName {
+    display: none;
+  }
+
+  .shortName {
+    display: inline;
+  }
+}
+
 .dayNumber {
   display: flex;
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  min-width: 32px;
-  height: 32px;
+  min-width: 34px;
+  height: 34px;
   border-radius: var(--radius-round);
   color: var(--c-ink);
   font-size: var(--fs-xl);
@@ -41,19 +69,26 @@
   font-weight: var(--fw-semibold);
 }
 
-.dayNumber[data-today] {
+.dayHead[data-today] .dayNumber {
   background: var(--c-primary);
   color: var(--c-on-primary);
 }
 
+.dayHead[data-today] .dayName {
+  color: var(--c-ink);
+  font-weight: var(--fw-semibold);
+}
+
+/* The calendars' rows: past a third of the screen they scroll, so that the hours keep their room. */
 .allDay {
-  display: grid;
   flex-shrink: 0;
-  max-height: 40vh;
-  padding: var(--space-2) 0;
+  grid-auto-rows: 26px;
+  row-gap: var(--space-2);
+  max-height: 33vh;
+  padding: var(--space-2) 0 var(--space-6);
   overflow-y: auto;
   border-bottom: 1px solid var(--c-line-strong);
-  scrollbar-width: thin;
+  scrollbar-width: none;
 }
 
 .allDay[data-empty] {
@@ -62,111 +97,99 @@
   padding: 0;
 }
 
-.allDayLabel {
-  align-self: start;
-  padding: 0 var(--space-6) 0 0;
-  border: 0;
-  background: transparent;
-  color: var(--c-ink-2);
-  font: var(--fw-regular) var(--fs-md) var(--font-ui);
-  line-height: 22px;
-  white-space: nowrap;
-  text-align: right;
+.calendarRows {
+  display: contents;
 }
 
-/* Two rows, whatever the week holds: the hours under them stay where they are from a week to the next. */
-.allDayArea {
-  display: grid;
-  grid-column: 2 / -1;
-  grid-template-rows: repeat(2, 22px);
-  grid-auto-rows: 22px;
-  gap: var(--space-1) 0;
+.calendarName {
+  display: flex;
+  grid-column: 1;
+  align-items: center;
+  gap: var(--space-4);
   min-width: 0;
+  padding: 0 var(--space-2) 0 var(--space-6);
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
 }
 
-/* « + n » sits on the end of the second row of its day. */
-.allDayMore {
-  z-index: 1;
-  align-self: center;
-  justify-self: end;
-  height: 18px;
-  margin-right: var(--space-8);
-  padding: 0 var(--space-4);
-  border: 1px solid var(--c-line-strong);
-  border-radius: var(--radius-control);
-  background: var(--c-surface-raised);
-  color: var(--c-ink);
-  font: var(--fw-semibold) var(--fs-xs) var(--font-ui);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  cursor: pointer;
-  outline: none;
+.calendarDot {
+  flex-shrink: 0;
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
 }
 
-/* A day a few pixels wide: the count alone fits. */
-@container agenda (max-width: 760px) {
-  .allDayMore {
-    margin-right: 0;
-    padding: 0 var(--space-1);
-  }
+/* A long name takes two short lines in the height of its row. */
+.calendarLabel {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-height: 13px;
+  overflow-wrap: anywhere;
 }
 
-.allDayMore:hover {
-  background: var(--c-line-strong);
-}
-
-.allDayMore:focus-visible {
-  outline: 2px solid var(--c-ink);
-  outline-offset: 1px;
-}
-
-/* The solid card of an event: its calendar's colour, darkened until white text reads on it (--card, set with
-   --cal by cardVars). Over: the colour washed into the page, the text in the theme's ink. An invitation not yet
-   answered: hatched in the colour, with a dashed edge. */
+/* The card of an event: its calendar's colour as a pale ground, the text in a deep shade of it. An invitation
+   not yet answered: hatched, with a dashed edge. */
 .allDayEvent,
-.event,
-.chip {
+.event {
+  --tint: var(--cal, #5f646d);
   box-sizing: border-box;
-  --card: #5f646d;
   border: 0;
-  background: var(--card);
-  color: #fff;
+  background: light-dark(
+    color-mix(in srgb, var(--tint) 18%, var(--c-surface-raised)),
+    color-mix(in srgb, var(--tint) 34%, var(--c-canvas))
+  );
+  color: light-dark(
+    color-mix(in srgb, var(--tint) 55%, var(--c-ink-bright)),
+    color-mix(in srgb, var(--tint) 28%, var(--c-ink-bright))
+  );
   font: var(--fw-regular) var(--fs-sm) var(--font-ui);
   text-align: left;
   cursor: pointer;
   outline: none;
 }
 
-.allDayEvent[data-past],
-.event[data-past],
-.chip[data-past] {
-  background: color-mix(in srgb, var(--cal, var(--card)) 16%, var(--c-canvas));
-  color: var(--c-ink);
-}
-
 .allDayEvent[data-ask],
-.event[data-ask],
-.chip[data-ask] {
-  border: 1.5px dashed var(--card);
+.event[data-ask] {
+  border: 1.5px dashed var(--tint);
   background: repeating-linear-gradient(
     135deg,
-    color-mix(in srgb, var(--cal, var(--card)) 16%, transparent) 0 6px,
+    color-mix(in srgb, var(--tint) 16%, transparent) 0 6px,
     var(--c-canvas) 6px 14px
   );
   color: var(--c-ink);
 }
 
 .allDayEvent {
-  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
   min-width: 0;
-  margin: 0 var(--space-2);
-  padding: 0 var(--space-6);
+  margin: 0 var(--space-4) 0 var(--space-2);
+  padding: 0 var(--space-4) 0 var(--space-4);
   overflow: hidden;
-  border-radius: var(--radius-item);
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  border-radius: var(--radius-control);
   font-size: var(--fs-md);
+  white-space: nowrap;
+}
+
+.barTitle {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
   font-weight: var(--fw-semibold);
+  text-overflow: ellipsis;
+}
+
+.barUntil {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.allDayEvent > svg {
+  flex-shrink: 0;
 }
 
 .allDayEvent[data-cut-start] {
@@ -181,135 +204,36 @@
   border-bottom-right-radius: 0;
 }
 
-/* Cut at the edge of the days on show: an arrow says that it goes on. */
-.allDayEvent[data-cut-start]::before,
-.allDayEvent[data-cut-end]::after {
-  position: absolute;
-  top: 50%;
-  width: 5px;
-  height: 5px;
-  border: solid currentColor;
-  border-width: 1.5px 1.5px 0 0;
-  content: "";
-  opacity: 0.8;
-}
-
-.allDayEvent[data-cut-start]::before {
-  left: 4px;
-  transform: translateY(-50%) rotate(-135deg);
-}
-
-.allDayEvent[data-cut-end]::after {
-  right: 5px;
-  transform: translateY(-50%) rotate(45deg);
-}
-
 .allDayEvent:focus-visible,
-.event:focus-visible,
-.chip:focus-visible {
+.event:focus-visible {
   outline: 2px solid var(--c-ink);
   outline-offset: 1px;
-}
-
-/* The events before or after the hours on show, one chip each, in the columns of their days. */
-.strip {
-  display: grid;
-  align-items: start;
-  min-height: 28px;
-  background: var(--c-surface);
-}
-
-.strip[data-strip="before"] {
-  border-bottom: 1px solid var(--c-line-strong);
-}
-
-.strip[data-strip="after"] {
-  border-top: 1px solid var(--c-line-strong);
-}
-
-.stripLabel {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-2);
-  align-self: stretch;
-  padding: 0 var(--space-6) 0 0;
-  border: 0;
-  background: transparent;
-  color: var(--c-ink-2);
-  font: var(--fw-regular) var(--fs-md) var(--font-ui);
-  white-space: nowrap;
-  text-align: right;
-  cursor: pointer;
-}
-
-.stripLabel::after,
-button.allDayLabel::after {
-  width: 5px;
-  height: 5px;
-  flex-shrink: 0;
-  border: solid currentColor;
-  border-width: 0 1.5px 1.5px 0;
-  content: "";
-  transform: rotate(45deg) translate(-1px, -1px);
-}
-
-.strip[data-strip="after"] .stripLabel[aria-expanded="true"]::after,
-.strip[data-strip="before"] .stripLabel[aria-expanded="false"]::after,
-button.allDayLabel[aria-expanded="true"]::after {
-  transform: rotate(-135deg) translate(-1px, -1px);
-}
-
-button.allDayLabel {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-2);
-  cursor: pointer;
-}
-
-.stripLabel:hover,
-button.allDayLabel:hover {
-  color: var(--c-ink);
-}
-
-.stripLabel:focus-visible,
-button.allDayLabel:focus-visible {
-  outline: 2px solid var(--c-ink);
-  outline-offset: -2px;
-}
-
-.stripCell {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  min-width: 0;
-  padding: var(--space-2);
-}
-
-.chip {
-  height: 28px;
-  min-width: 0;
-  padding: 0 var(--space-4);
-  overflow: hidden;
-  border-radius: var(--radius-item);
-  font-size: var(--fs-md);
-  font-weight: var(--fw-semibold);
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .scroller {
   flex: 1 1 auto;
   min-height: 0;
-  padding-top: var(--space-6);
+  padding-top: var(--space-4);
   overflow-y: auto;
   scrollbar-width: none;
 }
 
 .body {
   position: relative;
-  display: grid;
+}
+
+/* A line at every hour, under the columns, whose tints let it through. */
+.rules {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 104px;
+  pointer-events: none;
+}
+
+.rule {
+  box-sizing: border-box;
+  border-top: 1px solid var(--c-line-strong);
 }
 
 .hours {
@@ -318,77 +242,50 @@ button.allDayLabel:focus-visible {
 
 .hour {
   display: block;
-  height: var(--hour, 60px);
   box-sizing: border-box;
   padding: 0 var(--space-6) 0 0;
-  color: var(--c-ink-2);
-  font-size: var(--fs-md);
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums;
   line-height: 16px;
   text-align: right;
   transform: translateY(-8px);
 }
 
-.nowPill {
-  position: absolute;
-  right: var(--space-2);
-  z-index: 2;
-  height: 20px;
-  box-sizing: border-box;
-  padding: 0 7px;
-  border-radius: 10px;
-  background: var(--c-warning);
-  color: var(--c-on-primary);
-  font-size: var(--fs-xs);
-  font-variant-numeric: tabular-nums;
-  font-weight: var(--fw-bold);
-  line-height: 20px;
-}
-
 .column {
   position: relative;
   border-left: 1px solid var(--c-line);
-  background-image: repeating-linear-gradient(
-    to bottom,
-    var(--c-line) 0,
-    var(--c-line) 1px,
-    transparent 1px,
-    transparent var(--hour, 60px)
-  );
 }
 
-/* Outside the working hours: the ink at a few percent over the grid, so it holds in every theme and the events
-   (later in the column, so above) stay as they are. A line marks where the working hours begin and end. */
+.column[data-today] {
+  background: color-mix(in srgb, var(--c-info) 4%, transparent);
+}
+
+/* Outside the working hours and at the weekend: the ink at a hint, over the grid, the events above it. */
 .off {
   position: absolute;
   right: 0;
   left: 0;
-  background: color-mix(in srgb, var(--c-ink) 4%, transparent);
+  background: color-mix(in srgb, var(--c-ink) 1%, transparent);
   pointer-events: none;
 }
 
-/* Saturday and Sunday: a stronger level of the same neutral, so a weekend reads at a glance. */
 .off[data-off="day"] {
-  background: color-mix(in srgb, var(--c-ink) 8%, transparent);
-}
-
-.off[data-off="before"] {
-  border-bottom: 1px solid var(--c-ink-3);
-}
-
-.off[data-off="after"] {
-  border-top: 1px solid var(--c-ink-3);
+  background: color-mix(in srgb, var(--c-ink) 2%, transparent);
 }
 
 .event {
   position: absolute;
   display: flex;
   align-items: flex-start;
-  gap: var(--space-4);
-  padding: 6px var(--space-4);
+  padding: 7px var(--space-4);
   overflow: hidden;
-  border-radius: 9px;
-  container-type: size;
+  border-radius: var(--radius-block);
+}
+
+.event[data-short] {
+  padding-top: var(--space-1);
+  padding-bottom: var(--space-1);
 }
 
 .eventMain {
@@ -396,14 +293,14 @@ button.allDayLabel:focus-visible {
   flex: 1;
   flex-direction: column;
   min-width: 0;
-  gap: 1px;
 }
 
 .eventTitle,
-.eventTime,
-.eventPlace {
+.eventLine,
+.eventNames {
   max-width: 100%;
   overflow: hidden;
+  line-height: 17px;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
@@ -411,73 +308,23 @@ button.allDayLabel:focus-visible {
 .eventTitle {
   font-size: var(--fs-md);
   font-weight: var(--fw-semibold);
-  line-height: 17px;
 }
 
-.eventTime,
-.eventPlace {
-  display: none;
-  font-size: var(--fs-sm);
+.eventLine {
   font-variant-numeric: tabular-nums;
-  line-height: 16px;
 }
 
-/* What fits: the title alone in a short card, the time from 40 px, the place from 56. */
-@container (min-height: 40px) {
-  .eventTime {
-    display: block;
-  }
-}
-
-@container (min-height: 56px) {
-  .eventPlace {
-    display: block;
-  }
-}
-
-.event[data-shared] .eventTitle {
-  white-space: normal;
-}
-
-/* The day: the hours take less of the width, what is beside them more. The labels of the strips run over the column. */
-[data-single] .allDayArea {
-  grid-template-rows: 22px;
-}
-
-[data-single] .allDayArea,
-[data-single] .column {
-  margin-right: var(--space-6);
-}
-
-[data-single] .stripLabel {
-  z-index: 1;
-  justify-content: flex-start;
-  padding: 0 0 0 var(--space-6);
-  overflow: visible;
-}
-
-[data-single] .eventTitle {
-  font-size: var(--fs-lg);
-}
-
-/* Where the panel of the day has no room (DayPanel), the card itself says that it is next. */
-.soon {
-  display: none;
-  flex-shrink: 0;
-  padding: 3px 10px;
-  border-radius: 12px;
-  background: var(--c-surface-raised);
-  color: var(--c-ink);
-  font-size: var(--fs-sm);
+.eventNames {
   font-weight: var(--fw-semibold);
-  line-height: 18px;
-  white-space: nowrap;
 }
 
-@container agenda (max-width: 900px) {
-  .soon {
-    display: block;
-  }
+.eventNotes {
+  display: -webkit-box;
+  margin-top: var(--space-2);
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  line-height: 17px;
+  overflow-wrap: anywhere;
 }
 
 .now {
@@ -493,7 +340,7 @@ button.allDayLabel:focus-visible {
 .nowDot {
   position: absolute;
   top: -6px;
-  right: -1px;
+  left: -5px;
   width: 10px;
   height: 10px;
   border-radius: var(--radius-round);

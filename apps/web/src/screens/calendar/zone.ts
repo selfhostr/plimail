@@ -90,7 +90,7 @@ export function addMonths(month: Date, n: number): Date {
   return new Date(Date.UTC(month.getUTCFullYear(), month.getUTCMonth() + n, 1));
 }
 
-function capitalize(s: string): string {
+export function capitalize(s: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
@@ -102,9 +102,9 @@ export function monthTitle(month: Date): string {
   );
 }
 
-/** "7–13 déc. 2026", "30 nov. – 6 déc. 2026": a month or a year shared by both ends is written once. */
+/** "7–13 décembre 2026", "30 novembre – 6 décembre 2026": what both ends share is written once. */
 export function weekTitle(monday: Date): string {
-  const f = new Intl.DateTimeFormat(locale(), { ...utc, day: 'numeric', month: 'short', year: 'numeric' });
+  const f = new Intl.DateTimeFormat(locale(), { ...utc, day: 'numeric', month: 'long', year: 'numeric' });
   // ICU sets the dash between thin spaces; the rest of the interface uses plain ones.
   return f.formatRange(monday, addDays(monday, 6)).replaceAll('\u2009', ' ');
 }
@@ -119,6 +119,13 @@ export function weekdayNarrow(day: Date): string {
 
 export function dayNumber(day: Date): string {
   return new Intl.DateTimeFormat(locale(), { ...utc, day: 'numeric' }).format(day);
+}
+
+/** "mercredi 23 décembre". */
+export function weekdayDayMonth(day: Date): string {
+  return new Intl.DateTimeFormat(locale(), { ...utc, weekday: 'long', day: 'numeric', month: 'long' }).format(
+    day,
+  );
 }
 
 /** "mardi 1 décembre 2026". */
@@ -197,4 +204,35 @@ export function clockLabel(minutes: number): string {
     minute: '2-digit',
     ...timeOptions(),
   }).format(Date.UTC(2000, 0, 1, 0, minutes));
+}
+
+function numeric(): Intl.DateTimeFormat {
+  return new Intl.DateTimeFormat(locale(), { ...utc, day: '2-digit', month: '2-digit', year: 'numeric' });
+}
+
+/** "23.12.2026", as the person writes a date. */
+export function numericDay(day: Date): string {
+  return numeric().format(day);
+}
+
+/** A typed date, in the person's order of day, month and year, or as `YYYY-MM-DD`; else null. */
+export function parseNumericDay(text: string): Date | null {
+  const found = /^\D*(\d{1,4})\D+(\d{1,2})\D+(\d{1,4})\D*$/.exec(text.trim());
+  if (!found) return null;
+  const typed = found.slice(1) as [string, string, string];
+  const order =
+    typed[0].length === 4
+      ? ['year', 'month', 'day']
+      : numeric()
+          .formatToParts(Date.UTC(2000, 10, 22))
+          .map((part) => part.type)
+          .filter((type) => type === 'day' || type === 'month' || type === 'year');
+  const of = (type: string) => typed[order.indexOf(type)] ?? '';
+  const year = of('year').length <= 2 ? 2000 + Number(of('year')) : Number(of('year'));
+  return parseIsoDay(`${year}-${of('month').padStart(2, '0')}-${of('day').padStart(2, '0')}`);
+}
+
+/** "Perso, selfhostr et Famille". */
+export function listText(items: readonly string[]): string {
+  return new Intl.ListFormat(locale(), { type: 'conjunction' }).format(items);
 }

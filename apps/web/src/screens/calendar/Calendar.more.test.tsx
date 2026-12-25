@@ -382,7 +382,7 @@ describe('list view, shortcuts, time zones', () => {
     await user.keyboard('m');
     expect(router.state.location.search).toMatchObject({ view: 'month' });
     await user.keyboard('d');
-    expect(router.state.location.search).toMatchObject({ view: 'day' });
+    expect(router.state.location.search.view).toBeUndefined();
     await user.keyboard('l');
     expect(router.state.location.search).toMatchObject({ view: 'list' });
     await user.keyboard('w');
@@ -392,7 +392,7 @@ describe('list view, shortcuts, time zones', () => {
   it('leaves the keys to a field being typed in', async () => {
     const user = userEvent.setup({ advanceTimers: () => {} });
     const { router } = await renderApp(week);
-    await user.click(screen.getByRole('button', { name: 'Rechercher' }));
+    await user.click(screen.getByRole('searchbox', { name: "Rechercher dans l'agenda" }));
     await user.keyboard('jm');
     expect(router.state.location.search).toEqual({ week: '2026-11-30' });
   });

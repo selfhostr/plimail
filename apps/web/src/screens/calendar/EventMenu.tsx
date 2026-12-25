@@ -5,7 +5,7 @@ import { t } from '../../strings.ts';
 import { type Answer, useActions } from './actions.ts';
 import d from './CalendarManage.module.css';
 import { type MenuPoint, PointPopover } from './ContextMenu.tsx';
-import { Dots } from './EventName.tsx';
+import { Mark } from './EventName.tsx';
 import { partsOf, type Shown } from './merge.ts';
 import { tc } from './moreStrings.ts';
 import { shortWhen } from './whenText.ts';
@@ -44,7 +44,7 @@ export function SameEventMenu({
           const when = shortWhen(part, zone);
           return (
             <MenuItem key={part.id} id={part.id} className={d.item} textValue={`${name}, ${when}`}>
-              <Dots of={[part]} />
+              <Mark of={part} />
               {name}, {when}
             </MenuItem>
           );

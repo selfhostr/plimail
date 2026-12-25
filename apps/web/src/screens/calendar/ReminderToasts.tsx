@@ -83,7 +83,7 @@ export function ReminderToasts() {
                 close(d);
                 void navigate({
                   to: '/calendar',
-                  search: searchFor('day', wall(d.start, browserZone()).day),
+                  search: searchFor('week', wall(d.start, browserZone()).day),
                 });
               }}
             >

@@ -1,4 +1,4 @@
-import { IconChevronDown } from '@plimail/ui';
+import { IconChevronDown, IconSearch } from '@plimail/ui';
 import { useNavigate } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
 import { Button as AriaButton, Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
@@ -14,10 +14,8 @@ import { LoadError } from '../../status/StateViews.tsx';
 import { t } from '../../strings.ts';
 import p from '../mail/Popover.module.css';
 import { type Actions, ActionsContext, type Answer } from './actions.ts';
-import { dayCount } from './agendaViews.ts';
 import s from './Calendar.module.css';
-import { DayPanel } from './DayPanel.tsx';
-import { DayStrip } from './DayStrip.tsx';
+import { DateJump } from './DateJump.tsx';
 import {
   calendarBody,
   createBody,
@@ -35,7 +33,7 @@ import {
 } from './draft.ts';
 import { EventForm } from './EventForm.tsx';
 import { writeError } from './errors.ts';
-import { Next, Prev, Printer, Search } from './icons.tsx';
+import { Next, Prev, Printer } from './icons.tsx';
 import { useAgendaKeys } from './keys.ts';
 import { ListView } from './ListView.tsx';
 import { mergeSame } from './merge.ts';
@@ -59,23 +57,14 @@ import { ScopeDialog } from './ScopeDialog.tsx';
 import { SearchResults } from './SearchPanel.tsx';
 import { shiftBody } from './shift.ts';
 import { NOW_LINE, TimeGrid } from './TimeGrid.tsx';
-import {
-  anchorOf,
-  fetchDays,
-  NEXT_DAYS,
-  searchFor,
-  stepAnchor,
-  useAgendaSearch,
-  type View,
-  viewDays,
-} from './week.ts';
+import { anchorOf, searchFor, stepAnchor, useAgendaSearch, type View, viewDays } from './week.ts';
 import {
   addDays,
   browserZone,
-  dayLong,
   dayMonth,
   monthTitle,
   parseIsoDay,
+  sameDay,
   startOfMonth,
   wall,
   weekTitle,
@@ -94,24 +83,21 @@ type Target = {
 type Pending = { kind: 'save' } | { kind: 'delete'; target: Target; fromForm: boolean };
 
 const VIEWS: { view: View; label: string }[] = [
-  { view: 'day', label: t.agenda.day },
   { view: 'week', label: t.agenda.week },
   { view: 'month', label: t.agenda.month },
   { view: 'list', label: tc.list },
 ];
 
-function periodTitle(view: View, anchor: Date, first: Date): string {
-  if (view === 'day') return dayLong(anchor).replace(/^./, (c) => c.toLocaleUpperCase());
+function periodTitle(view: View, anchor: Date, first: Date, today: Date): string {
   if (view === 'month') return monthTitle(anchor);
-  if (view === 'list') return tc.listFrom(dayMonth(anchor));
+  if (view === 'list') return sameDay(anchor, today) ? tc.upcoming : tc.listFrom(dayMonth(anchor));
   return weekTitle(first);
 }
 
 const LABELS: Record<View, { previous: string; next: string }> = {
-  day: { previous: t.agenda.previousDay, next: t.agenda.nextDay },
   week: { previous: t.agenda.previousWeek, next: t.agenda.nextWeek },
   month: { previous: t.agenda.previousMonth, next: t.agenda.nextMonth },
-  list: { previous: t.agenda.previousDay, next: t.agenda.nextDay },
+  list: { previous: tc.previous, next: tc.next },
 };
 
 function targetOf(o: Occurrence): Target {
@@ -125,7 +111,7 @@ function targetOf(o: Occurrence): Target {
   };
 }
 
-/** The agenda: day, week and month views, search, and the creation and edition of events. */
+/** The agenda: week, month and list views, search, and the creation and edition of events. */
 export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: string; firstDay?: number }) {
   const now = useNow();
   const params = useAgendaSearch();
@@ -133,8 +119,7 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
   const anchor = anchorOf(params.week, now, zone);
   const { first, count } = viewDays(view, anchor, firstDay);
   const navigate = useNavigate();
-  const fetched = fetchDays(view, anchor, firstDay);
-  const events = useRangeEvents(fetched.first, fetched.count, zone);
+  const events = useRangeEvents(first, count, zone);
   const calendarsQuery = useCalendars();
   const calendars = calendarsQuery.data ?? [];
 
@@ -154,8 +139,8 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
   const [pending, setPending] = useState<Pending | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [replying, setReplying] = useState<string | null>(null);
-  const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState('');
+  const searching = query.trim() !== '';
 
   const go = (nextView: View, day: Date | null) =>
     void navigate({ to: '/calendar', search: searchFor(nextView, day) });
@@ -170,7 +155,7 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
   };
 
   // On the period that holds today, going to it would change nothing: today is brought into view instead,
-  // the current-time line in the day and week views, today's cell (focused) in the month.
+  // the current-time line in the week and the list, today's cell (focused) in the month.
   const goToday = () => {
     const today = wall(now, zone).day;
     if (today.getTime() < first.getTime() || today.getTime() > addDays(first, count - 1).getTime()) {
@@ -184,10 +169,9 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
   // A calendar the user hid shows no events; before the list loads, everything shows.
   const hidden = new Set(calendars.filter((c) => !c.visible || c.ignored).map((c) => c.id));
   // The same event held by several calendars is shown as one, in every view.
-  const shown = mergeSame(
-    (events.data?.events ?? []).filter((e) => !hidden.has(e.calendarId)),
-    calendars.map((c) => c.id),
-  );
+  const apart = (events.data?.events ?? []).filter((e) => !hidden.has(e.calendarId));
+  const calendarIds = calendars.map((c) => c.id);
+  const shown = mergeSame(apart, calendarIds);
   const calendarById = new Map(calendars.map((c) => [c.id, c]));
 
   const writable = calendars.filter((c) => !c.readOnly && !c.ignored);
@@ -465,7 +449,7 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
       next: () => step(1),
       previous: () => step(-1),
       view: (v) => {
-        setSearching(false);
+        setQuery('');
         switchTo(v);
       },
     },
@@ -486,7 +470,6 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
   }, []);
 
   const days = Array.from({ length: count }, (_, i) => addDays(first, i));
-  const weekDays = Array.from({ length: 7 }, (_, i) => addDays(fetched.first, i));
   const ghost =
     form &&
     !form.initial &&
@@ -518,32 +501,46 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
     <ActionsContext.Provider value={actions}>
       <div className={s.page}>
         <header className={s.header} data-print-header>
-          <h1 className={s.title}>{periodTitle(view, anchor, first)}</h1>
+          <h1 className={s.title}>
+            <DateJump
+              title={periodTitle(view, anchor, first, wall(now, zone).day)}
+              anchor={anchor}
+              today={wall(now, zone).day}
+              firstDay={firstDay}
+              onPick={(day) => {
+                setQuery('');
+                go(view, day);
+              }}
+            />
+          </h1>
           <AriaButton className={s.icon} aria-label={LABELS[view].previous} onPress={() => step(-1)}>
             <Prev />
           </AriaButton>
           <AriaButton className={s.icon} aria-label={LABELS[view].next} onPress={() => step(1)}>
             <Next />
           </AriaButton>
+          <AriaButton className={s.print} data-noprint aria-label={tc.print} onPress={() => window.print()}>
+            <Printer />
+          </AriaButton>
           <AriaButton className={s.today} onPress={goToday}>
             {t.agenda.today}
           </AriaButton>
-          <div className={s.spacer} />
-          {searching && (
+          <label className={s.search}>
+            <IconSearch size="sm" />
             <input
               type="search"
-              className={s.search}
+              className={s.searchInput}
               aria-label={t.agenda.searchLabel}
               placeholder={t.agenda.searchPlaceholder}
-              // biome-ignore lint/a11y/noAutofocus: the field appears because the user asked to search
-              autoFocus
               value={query}
               onChange={(e) => setQuery(e.currentTarget.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Escape') setSearching(false);
+                if (e.key !== 'Escape') return;
+                setQuery('');
+                e.currentTarget.blur();
               }}
             />
-          )}
+          </label>
           <fieldset className={s.views}>
             <legend className="sr-only">{t.agenda.view}</legend>
             {VIEWS.map((v) => (
@@ -553,7 +550,7 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
                 data-current={view === v.view || undefined}
                 aria-pressed={view === v.view}
                 onPress={() => {
-                  setSearching(false);
+                  setQuery('');
                   switchTo(v.view);
                 }}
               >
@@ -580,7 +577,7 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
                 onSelectionChange={(keys) => {
                   const picked = [...keys][0] as View | undefined;
                   if (!picked) return;
-                  setSearching(false);
+                  setQuery('');
                   switchTo(picked);
                 }}
               >
@@ -597,23 +594,6 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
               </Menu>
             </Popover>
           </MenuTrigger>
-          <AriaButton
-            className={`${s.icon} ${s.print}`}
-            data-noprint
-            aria-label={tc.print}
-            onPress={() => window.print()}
-          >
-            <Printer />
-          </AriaButton>
-          <AriaButton
-            className={s.icon}
-            aria-label={searching ? t.agenda.searchClose : t.agenda.search}
-            aria-pressed={searching}
-            data-search-toggle
-            onPress={() => setSearching((on) => !on)}
-          >
-            <Search />
-          </AriaButton>
         </header>
         {events.isError && <LoadError message={t.agenda.unavailable} onRetry={() => void events.refetch()} />}
         {notice && (
@@ -631,7 +611,7 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
             calendars={calendars}
             onOpen={(e) => {
               const day = e.allDay ? parseIsoDay(e.start) : wall(new Date(e.start), zone).day;
-              setSearching(false);
+              setQuery('');
               // The week, not the month, where an event cannot be crowded out of its cell; then its details open.
               const next = view === 'month' ? 'week' : view;
               claimed.current = null;
@@ -639,7 +619,7 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
             }}
           />
         ) : (
-          // Another view (day, week, month, list) fades in; moving along the same one does not.
+          // Another view (week, month, list) fades in; moving along the same one does not.
           <div key={view} className={`${s.viewPane} motion-fade-in`}>
             {view === 'list' ? (
               <ListView days={days} now={now} zone={zone} events={shown} />
@@ -649,42 +629,16 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
                 month={startOfMonth(anchor)}
                 now={now}
                 events={shown}
-                onOpenDay={(d) => go('day', d)}
+                onOpenDay={(d) => go('week', d)}
               />
-            ) : view === 'day' ? (
-              <>
-                <DayStrip
-                  days={weekDays}
-                  counts={weekDays.map((d) => dayCount(shown, d, zone))}
-                  today={wall(now, zone).day}
-                  current={anchor}
-                  onPick={(d) => go('day', d)}
-                />
-                <div className={s.dayPage}>
-                  <TimeGrid
-                    days={days}
-                    now={now}
-                    zone={zone}
-                    events={shown}
-                    ghost={ghost}
-                    workingHours={calendarPrefs.workingHours}
-                  />
-                  <DayPanel
-                    day={anchor}
-                    after={Array.from({ length: NEXT_DAYS }, (_, i) => addDays(anchor, i + 1))}
-                    now={now}
-                    zone={zone}
-                    events={shown}
-                    onOpenDay={(d) => go('day', d)}
-                  />
-                </div>
-              </>
             ) : (
               <TimeGrid
                 days={days}
                 now={now}
                 zone={zone}
                 events={shown}
+                apart={apart}
+                calendars={calendarIds}
                 ghost={ghost}
                 workingHours={calendarPrefs.workingHours}
               />

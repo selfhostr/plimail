@@ -11,10 +11,6 @@ export const tc = defineStrings('screens.calendar.moreStrings.tc', {
   fromTo: (first: string, last: string) => `${first} au ${last}`,
   running: 'En ce moment',
   runningOn: (day: string) => `En cours le ${day}`,
-  dayPanel: 'À suivre',
-  nothingAhead: 'Plus rien aujourd’hui.',
-  firstOf: 'Premier rendez-vous',
-  underWay: 'En cours',
   join: 'Rejoindre',
   videoCall: 'Visioconférence',
   soon: (minutes: number) => {
@@ -22,24 +18,30 @@ export const tc = defineStrings('screens.calendar.moreStrings.tc', {
     const m = minutes % 60;
     return `Dans ${Math.floor(minutes / 60)} h${m ? ` ${String(m).padStart(2, '0')}` : ''}`;
   },
-  before: (time: string) => `Avant ${time}`,
-  after: (time: string) => `Après ${time}`,
-  edgeUnfold: 'Afficher toute la journée de ce côté',
-  edgeFold: 'Replier',
   /** Several events of the same name shown as one. */
   same: {
     count: (n: number) => `${n} événements du même nom`,
     calendars: (names: string) => `agendas : ${names}`,
     choose: (title: string) => `Quel événement ${title} ?`,
   },
-  allDayUnfold: 'Afficher toutes les journées entières',
-  wholeDay: 'journée',
   toAnswer: 'à répondre',
-  dayLoad: (day: string, n: number) =>
-    `${day}, ${n === 0 ? 'libre' : n === 1 ? '1 événement' : `${n} événements`}`,
+  upcoming: 'À venir',
+  previous: 'Précédent',
+  next: 'Suivant',
+  goToDate: 'Aller à une date',
+  year: 'Année',
+  withPeople: (names: string) => `avec ${names}`,
+  answerOf: (status: string | null) =>
+    status === 'ACCEPTED'
+      ? 'Vient'
+      : status === 'DECLINED'
+        ? 'Ne vient pas'
+        : status === 'TENTATIVE'
+          ? 'Peut-être'
+          : 'N’a pas répondu',
   print: 'Imprimer',
   originalTime: (when: string, zone: string) => `Heure d'origine : ${when} (${zone})`,
-  shortcuts: 'Raccourcis : t aujourd’hui, j suivant, k précédent, d jour, w semaine, m mois, l liste',
+  shortcuts: 'Raccourcis : t aujourd’hui, j suivant, k précédent, w semaine, m mois, l liste',
   guestsUntold: "Les participants venus d'un fichier importé ne seront pas prévenus.",
   invite: {
     region: 'Invitation',

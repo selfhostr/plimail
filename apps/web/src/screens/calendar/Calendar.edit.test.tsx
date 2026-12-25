@@ -66,36 +66,14 @@ function dayColumn(day: string): HTMLElement {
   return column;
 }
 
-describe('agenda, day and month views', () => {
-  it('shows one day, and steps by days', async () => {
-    const user = userEvent.setup();
-    const { router } = await renderApp('/calendar?week=2026-12-02&view=day');
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Mercredi 2 décembre 2026');
-    // The hours alone: the panel beside them also names the days after.
-    const hours = () => within(document.querySelector('[data-day]') as HTMLElement);
-    expect(await hours().findByRole('button', { name: /Bascule G4/ })).toBeTruthy();
-    expect(hours().queryByRole('button', { name: /Dentiste/ })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Jour suivant' }));
-    expect(router.state.location.search).toEqual({ week: '2026-12-03', view: 'day' });
-    expect(await hours().findByRole('button', { name: /Dentiste/ })).toBeTruthy();
-  });
-
-  it('asks for the whole week of the day in the zone, and the two weeks after it', async () => {
-    const seen: URLSearchParams[] = [];
-    server.use(
-      http.get(at('calendar.listEvents'), ({ request }) => {
-        seen.push(new URL(request.url).searchParams);
-        return HttpResponse.json({ events: [] });
-      }),
-    );
+describe('agenda, week and month views', () => {
+  it('opens the week of an address of the old day view', async () => {
     await renderApp('/calendar?week=2026-12-02&view=day');
-    await waitFor(() => expect(seen.some((q) => q.get('from') === '2026-11-29T23:00:00.000Z')).toBe(true));
-    expect(seen.find((q) => q.get('from') === '2026-11-29T23:00:00.000Z')?.get('to')).toBe(
-      '2026-12-16T23:00:00.000Z',
-    );
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('30 novembre – 6 décembre 2026');
+    expect(screen.queryByRole('button', { name: 'Jour' })).toBeNull();
   });
 
-  it('shows the month as whole weeks with the events of each day, and opens a day', async () => {
+  it('shows the month as whole weeks with the events of each day, and opens the week of a day', async () => {
     const user = userEvent.setup();
     const { router } = await renderApp('/calendar?week=2026-12-10&view=month');
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Décembre 2026');
@@ -104,7 +82,7 @@ describe('agenda, day and month views', () => {
     const lunch = await within(grid).findByRole('button', { name: /Déjeuner Sophie/ });
     expect(lunch.textContent).toBe('12:00Déjeuner Sophie');
     await user.click(within(grid).getByRole('button', { name: 'Ouvrir jeudi 3 décembre 2026' }));
-    expect(router.state.location.search).toEqual({ week: '2026-12-03', view: 'day' });
+    expect(router.state.location.search).toEqual({ week: '2026-12-03' });
   });
 
   it('switches view from the header and keeps what is shown', async () => {
@@ -116,8 +94,8 @@ describe('agenda, day and month views', () => {
     await user.click(screen.getByRole('button', { name: 'Semaine' }));
     expect(router.state.location.search).toEqual({ week: '2026-12-01' });
     await user.click(screen.getByRole('button', { name: 'Semaine suivante' }));
-    await user.click(screen.getByRole('button', { name: 'Jour' }));
-    expect(router.state.location.search).toEqual({ week: '2026-12-08', view: 'day' });
+    await user.click(screen.getByRole('button', { name: 'Liste' }));
+    expect(router.state.location.search).toEqual({ week: '2026-12-08', view: 'list' });
   });
 
   it('folds a crowded day into "+ n autres"', async () => {
@@ -134,7 +112,7 @@ describe('agenda, creating an event', () => {
     await renderApp(week);
     await screen.findByRole('button', { name: /Dentiste/ });
     await user.pointer([
-      { keys: '[MouseLeft>]', target: dayColumn('2026-12-02'), coords: { clientY: 545 } },
+      { keys: '[MouseLeft>]', target: dayColumn('2026-12-02'), coords: { clientY: 1076 } },
       { keys: '[/MouseLeft]' },
     ]);
     const form = await screen.findByRole('dialog', { name: 'Nouvel événement' });
@@ -162,9 +140,9 @@ describe('agenda, creating an event', () => {
     await screen.findByRole('button', { name: /Dentiste/ });
     const column = dayColumn('2026-12-04');
     await user.pointer([
-      { keys: '[MouseLeft>]', target: column, coords: { clientY: 120 } },
-      { target: column, coords: { clientY: 240 } },
-      { keys: '[/MouseLeft]', target: column, coords: { clientY: 240 } },
+      { keys: '[MouseLeft>]', target: column, coords: { clientY: 630 } },
+      { target: column, coords: { clientY: 756 } },
+      { keys: '[/MouseLeft]', target: column, coords: { clientY: 756 } },
     ]);
     const form = await screen.findByRole('dialog', { name: 'Nouvel événement' });
     expect((within(form).getByLabelText('Heure de début') as HTMLInputElement).value).toBe('10:00');
@@ -671,7 +649,6 @@ describe('agenda, search', () => {
       }),
     );
     const { router } = await renderApp(week);
-    await user.click(screen.getByRole('button', { name: 'Rechercher' }));
     const field = screen.getByRole('searchbox', { name: "Rechercher dans l'agenda" });
     await user.type(field, 'd');
     expect(screen.getByText('Saisissez au moins deux caractères.')).toBeTruthy();
@@ -681,7 +658,7 @@ describe('agenda, search', () => {
     expect(seen).toEqual(['dent']);
     await user.click(result);
     expect(router.state.location.search).toEqual({ week: '2026-12-03' });
-    expect(screen.queryByRole('searchbox')).toBeNull();
+    expect(document.querySelector<HTMLInputElement>('input[type="search"]')?.value).toBe('');
   });
 
   it('says when nothing is found, and when there are too many searches', async () => {
@@ -694,7 +671,6 @@ describe('agenda, search', () => {
       ),
     );
     await renderApp(week);
-    await user.click(screen.getByRole('button', { name: 'Rechercher' }));
     const field = screen.getByRole('searchbox');
     await user.type(field, 'rien');
     expect(await screen.findByText('Aucun événement trouvé.')).toBeTruthy();

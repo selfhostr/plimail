@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Occurrence } from '../../app/api.ts';
-import { allDayBars } from './agendaViews.ts';
+import { calendarRows } from './agendaViews.ts';
 import { daySegments } from './layout.ts';
-import { dotRuns, dotsOf, isMerged, mergeSame, nameKey, partsOf, type Shown } from './merge.ts';
+import { dotsOf, isMerged, mergeSame, nameKey, partsOf, type Shown } from './merge.ts';
 import { addDays, isoDay, parseIsoDay } from './zone.ts';
 
 const day = (s: string) => parseIsoDay(s) as Date;
@@ -150,31 +150,15 @@ describe('what the group says of itself', () => {
   });
 });
 
-describe('the dots of a bar', () => {
-  const [bar] = mergeSame([
-    ev('a', 'Congés', '2026-12-23', '2026-12-26'),
-    ev('b', 'Congés', '2026-12-24', '2026-12-28'),
-    ev('c', 'Congés', '2026-12-24', '2026-12-28'),
-  ]) as [Shown];
-  const runs = (days: Date[]) =>
-    dotRuns(bar, days).map((r) => [r.col, r.span, r.dots.map((d) => d.calendarId).join('')]);
-  it('changes on the day a calendar joins or leaves', () => {
-    expect(runs(week('2026-12-23').slice(0, 5))).toEqual([
-      [0, 1, 'a'],
-      [1, 2, 'abc'],
-      [3, 2, 'bc'],
-    ]);
-  });
-  it('is one stretch when the calendars stay the same', () => {
-    expect(runs([day('2026-12-24'), day('2026-12-25')])).toEqual([[0, 2, 'abc']]);
-  });
-  it('gives one calendar one dot, in the same place, when it comes back later', () => {
-    const [back] = mergeSame([
-      ev('a', 'R', '2026-12-21', '2026-12-22'),
-      ev('b', 'R', '2026-12-21', '2026-12-25'),
-      ev('a', 'R', '2026-12-22', '2026-12-25'),
+describe('the calendars of a bar', () => {
+  it('names each calendar once, those of one day when asked', () => {
+    const [bar] = mergeSame([
+      ev('a', 'Congés', '2026-12-23', '2026-12-26'),
+      ev('b', 'Congés', '2026-12-24', '2026-12-28'),
+      ev('a', 'Congés', '2026-12-26', '2026-12-28'),
     ]) as [Shown];
-    expect(dotRuns(back, week('2026-12-21').slice(0, 4)).map((r) => [r.col, r.span])).toEqual([[0, 4]]);
+    expect(dotsOf(bar).map((d) => d.calendarId)).toEqual(['a', 'b']);
+    expect(dotsOf(bar, day('2026-12-23')).map((d) => d.calendarId)).toEqual(['a']);
   });
 });
 
@@ -203,13 +187,16 @@ describe('with many events', () => {
 
 describe('the views draw a group as one event', () => {
   it('is one bar of the week and one card of the day', () => {
-    const bars = allDayBars(
+    const [merged] = calendarRows(
       mergeSame([
         ev('a', 'Congés', '2026-12-23', '2026-12-26'),
         ev('b', 'Congés', '2026-12-24', '2026-12-28'),
       ]),
       week('2026-12-21'),
+      ['a', 'b'],
+      'Europe/Zurich',
     );
+    const bars = merged?.bars ?? [];
     expect(bars.map((b) => [b.col, b.span, b.row])).toEqual([[2, 5, 0]]);
     const cards = daySegments(
       mergeSame([

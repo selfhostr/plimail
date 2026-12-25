@@ -332,7 +332,6 @@ describe('opening an event from a search', () => {
     );
     const u = user();
     const { router } = await renderApp(week);
-    await u.click(screen.getByRole('button', { name: 'Rechercher' }));
     await u.type(screen.getByRole('searchbox', { name: "Rechercher dans l'agenda" }), 'dent');
     await u.click(await screen.findByRole('button', { name: /Dentiste/ }));
     expect(await screen.findByRole('dialog', { name: 'Dentiste' })).toBeTruthy();
@@ -345,7 +344,6 @@ describe('opening an event from a search', () => {
     );
     const u = user();
     const { router } = await renderApp(`${week}&view=month`);
-    await u.click(screen.getByRole('button', { name: 'Rechercher' }));
     await u.type(screen.getByRole('searchbox', { name: "Rechercher dans l'agenda" }), 'dent');
     await u.click(await screen.findByRole('button', { name: /Dentiste/ }));
     await screen.findByRole('dialog', { name: 'Dentiste' });

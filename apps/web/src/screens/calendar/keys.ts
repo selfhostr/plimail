@@ -19,7 +19,7 @@ function ignored(e: KeyboardEvent): boolean {
   return !!el.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]');
 }
 
-/** t today, j next, k previous, d day, w week, m month, l list (declared in shortcuts/registry.ts). Off while `enabled` is false (a form is open). */
+/** t today, j next, k previous, w (or d, once the day) week, m month, l list (declared in shortcuts/registry.ts). Off while `enabled` is false (a form is open). */
 export function useAgendaKeys(keys: AgendaKeys, enabled: boolean) {
   const ref = useRef(keys);
   ref.current = keys;
@@ -37,7 +37,6 @@ export function useAgendaKeys(keys: AgendaKeys, enabled: boolean) {
         case 'k':
           return k.previous();
         case 'd':
-          return k.view('day');
         case 'w':
           return k.view('week');
         case 'm':

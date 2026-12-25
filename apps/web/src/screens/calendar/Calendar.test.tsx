@@ -18,7 +18,7 @@ const week = '/calendar?week=2026-11-30';
 describe('agenda, week view', () => {
   it('shows the week with its days, today and every event with its time and place', async () => {
     await renderApp(week);
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('30 nov. – 6 déc. 2026');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('30 novembre – 6 décembre 2026');
     const lunch = await screen.findByRole('button', { name: /Déjeuner Sophie/ });
     expect(lunch.textContent).toBe('Déjeuner Sophie12:00 – 13:30Café du Marché, Lausanne');
     expect(screen.getByRole('button', { name: /Revue backend/ }).textContent).toBe(
@@ -31,47 +31,22 @@ describe('agenda, week view', () => {
     ).toHaveLength(8);
     const days = screen.getAllByText(/^[a-z]+ \d+ [a-zé]+ 2026$/).filter((e) => e.className === 'sr-only');
     expect(days.map((d) => d.parentElement?.textContent)).toEqual([
-      'lundi 30 novembre 202630lun.',
-      'mardi 1 décembre 20261mar.',
-      'mercredi 2 décembre 20262mer.',
-      'jeudi 3 décembre 20263jeu.',
-      'vendredi 4 décembre 20264ven.',
-      'samedi 5 décembre 20265sam.',
-      'dimanche 6 décembre 20266dim.',
+      'lundi 30 novembre 202630lundilun.',
+      'mardi 1 décembre 20261mardimar.',
+      'mercredi 2 décembre 20262mercredimer.',
+      'jeudi 3 décembre 20263jeudijeu.',
+      'vendredi 4 décembre 20264vendrediven.',
+      'samedi 5 décembre 20265samedisam.',
+      'dimanche 6 décembre 20266dimanchedim.',
     ]);
   });
 
   it('draws the current time on today only', async () => {
     await renderApp(week);
     const now = screen.getByRole('img', { name: 'Maintenant, 14:20' });
-    // On Tuesday's column only; 14:20 is 380 minutes below the 08:00 the grid starts at.
+    // On Tuesday's column only; 14:20 is 860 minutes below midnight, at 63 px an hour.
     expect(now.closest('[data-day]')?.getAttribute('data-day')).toBe('2026-12-01');
-    expect(now.style.top).toBe('380px');
-  });
-
-  it('stretches the hours to the height the screen gives the grid', async () => {
-    vi.stubGlobal(
-      'ResizeObserver',
-      class {
-        observe() {}
-        disconnect() {}
-      },
-    );
-    const height = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (
-      this: HTMLElement,
-    ) {
-      return this.tagName === 'SECTION' ? 1200 : 0;
-    });
-    try {
-      await renderApp(week);
-      // 08:00 to 18:00 over 1200 px: two pixels a minute, so 14:20 is 760 px down.
-      await waitFor(() =>
-        expect(screen.getByRole('img', { name: 'Maintenant, 14:20' }).style.top).toBe('760px'),
-      );
-    } finally {
-      height.mockRestore();
-      vi.unstubAllGlobals();
-    }
+    expect(now.style.top).toBe('903px');
   });
 
   it('draws no current time on another week', async () => {
@@ -84,13 +59,13 @@ describe('agenda, week view', () => {
     const { router } = await renderApp(week);
     await user.click(screen.getByRole('button', { name: 'Semaine suivante' }));
     expect(router.state.location.search).toEqual({ week: '2026-12-07' });
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('7–13 déc. 2026');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('7–13 décembre 2026');
     await user.click(screen.getByRole('button', { name: 'Semaine précédente' }));
     await user.click(screen.getByRole('button', { name: 'Semaine précédente' }));
     expect(router.state.location.search).toEqual({ week: '2026-11-23' });
     await user.click(screen.getByRole('button', { name: "Aujourd'hui" }));
     expect(router.state.location.search).toEqual({});
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('30 nov. – 6 déc. 2026');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('30 novembre – 6 décembre 2026');
   });
 
   it("brings the current time into view when « Aujourd'hui » is pressed on this week", async () => {
@@ -164,7 +139,7 @@ describe('agenda, week view', () => {
     await renderApp(week);
     const bar = await screen.findAllByRole('button', { name: 'Vacances' });
     expect(bar).toHaveLength(1);
-    expect(bar[0]?.style.gridColumn).toBe('3 / span 2'); // Wednesday and Thursday
+    expect(bar[0]?.style.gridColumn).toBe('4 / span 2'); // Wednesday and Thursday, after the names
   });
 });
 
@@ -179,7 +154,7 @@ describe('agenda, left column', () => {
     ).toBe('date');
     await user.click(within(month).getByRole('button', { name: 'jeudi 17 décembre 2026' }));
     expect(router.state.location.search).toEqual({ week: '2026-12-17' });
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('14–20 déc. 2026');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('14–20 décembre 2026');
   });
 
   it("puts the focus on today when « Aujourd'hui » is pressed on this month", async () => {
@@ -199,7 +174,7 @@ describe('agenda, left column', () => {
     expect(day.hasAttribute('data-outside')).toBe(true);
     await user.click(day);
     expect(router.state.location.search).toEqual({ week: '2027-01-02' });
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('28 déc. 2026 – 3 janv. 2027');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('28 décembre 2026 – 3 janvier 2027');
   });
 
   it('pages through months without leaving the week', async () => {

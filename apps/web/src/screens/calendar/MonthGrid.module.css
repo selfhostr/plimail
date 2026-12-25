@@ -9,13 +9,30 @@
   display: grid;
   flex-shrink: 0;
   grid-template-columns: repeat(7, minmax(0, 1fr));
-  border-bottom: 1px solid var(--c-line);
+  border-bottom: 1px solid var(--c-line-strong);
 }
 
 .dow {
-  padding: var(--space-4) var(--space-6);
+  overflow: hidden;
+  padding: 0 var(--space-6) var(--space-4);
   color: var(--c-ink-2);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-md);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.shortName {
+  display: none;
+}
+
+@container agenda (max-width: 760px) {
+  .longName {
+    display: none;
+  }
+
+  .shortName {
+    display: inline;
+  }
 }
 
 .grid {
@@ -30,21 +47,21 @@
   min-height: 0;
   grid-template-rows: minmax(0, 1fr);
   grid-template-columns: repeat(7, minmax(0, 1fr));
-  border-top: 1px solid var(--c-line);
+  border-top: 1px solid var(--c-line-strong);
 }
 
 .week:first-child {
   border-top: 0;
 }
 
-/* The bars of the week, over its cells, from under the day numbers. Lines of 20 px, 2 px apart, as in the cells. */
+/* The bars of the week, over its cells, from under the day numbers. Lines of 24 px, 2 px apart, as in the cells. */
 .bars {
   position: absolute;
-  top: calc(var(--space-2) + var(--size-chip) + var(--space-1));
+  top: calc(var(--space-2) + var(--size-avatar) + var(--space-1));
   right: 0;
   left: 0;
   display: grid;
-  grid-auto-rows: 20px;
+  grid-auto-rows: 24px;
   grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: var(--space-1) 0;
   pointer-events: none;
@@ -52,9 +69,20 @@
 
 .bar {
   z-index: 1;
-  font-size: var(--fs-sm);
-  font-weight: var(--fw-medium);
   pointer-events: auto;
+}
+
+.barTitle {
+  overflow: hidden;
+  font-weight: var(--fw-semibold);
+  text-overflow: ellipsis;
+}
+
+.barNames {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .barTime {
@@ -65,7 +93,7 @@
 /* The room the bars take in a cell. */
 .under {
   flex-shrink: 0;
-  height: calc(var(--rows) * (20px + var(--space-1)) - var(--space-1));
+  height: calc(var(--rows) * (24px + var(--space-1)) - var(--space-1));
 }
 
 .cell {
@@ -86,7 +114,11 @@
 }
 
 .cell[data-weekend] {
-  background: var(--c-surface);
+  background: color-mix(in srgb, var(--c-ink) 2%, transparent);
+}
+
+.cell[data-today] {
+  background: color-mix(in srgb, var(--c-info) 4%, transparent);
 }
 
 .fill {
@@ -110,15 +142,15 @@
   align-items: center;
   justify-content: center;
   align-self: flex-start;
-  width: var(--size-chip);
-  height: var(--size-chip);
+  width: var(--size-avatar);
+  height: var(--size-avatar);
   flex-shrink: 0;
   padding: 0;
   border: 0;
   border-radius: var(--radius-round);
   background: transparent;
   color: var(--c-ink);
-  font: var(--fw-medium) var(--fs-md) var(--font-ui);
+  font: var(--fw-semibold) var(--fs-lg) var(--font-ui);
   cursor: pointer;
   outline: none;
 }
@@ -140,14 +172,14 @@
 .event {
   display: flex;
   align-items: center;
-  height: 20px;
+  height: 24px;
   flex-shrink: 0;
-  padding: 0 var(--space-4);
+  padding: 0 var(--space-2);
   border: 0;
   border-radius: var(--radius-chip);
   background: transparent;
   color: var(--c-ink);
-  font: var(--fw-regular) var(--fs-sm) var(--font-ui);
+  font: var(--fw-medium) var(--fs-md) var(--font-ui);
   text-align: left;
   cursor: pointer;
   outline: none;
@@ -161,6 +193,15 @@
   flex-shrink: 0;
   margin-right: var(--space-4);
   color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--fw-regular);
+}
+
+.names {
+  margin-left: var(--space-4);
+  color: var(--c-ink-2);
+  font-weight: var(--fw-regular);
 }
 
 .name {
@@ -205,11 +246,6 @@
 
   .event {
     padding: 0 var(--space-1);
-  }
-
-  .event [data-dots],
-  .bar [data-dots] {
-    margin-right: var(--space-1);
   }
 
   .bars .bar {

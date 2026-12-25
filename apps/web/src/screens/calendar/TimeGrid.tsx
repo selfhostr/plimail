@@ -1,18 +1,18 @@
-import { type CSSProperties, type PointerEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type CSSProperties, type PointerEvent, useLayoutEffect, useRef, useState } from 'react';
 import type { Occurrence } from '../../app/api.ts';
 import type { WorkingHours } from '../../settings/calendar/calendarPrefs.ts';
 import { t } from '../../strings.ts';
-import { AllDayZone } from './AllDayZone.tsx';
 import { useActions } from './actions.ts';
-import { allDayBars, columnWidths, dayHours, isWeekend, nextUp, weekHours } from './agendaViews.ts';
+import { isLong, isWeekend } from './agendaViews.ts';
 import { cardVars } from './color.ts';
 import { DRAG_THRESHOLD, slotFromGesture } from './drag.ts';
-import { EventName } from './EventName.tsx';
+import { useCalendarNames } from './EventName.tsx';
 import { EventPopover } from './EventPopover.tsx';
-import { type Edge, useEdges } from './edges.ts';
-import { allDaySpan, daySegmentsIn } from './layout.ts';
+import { allDaySpan, daySegments, type Segment } from './layout.ts';
+import { isMerged } from './merge.ts';
 import { tc } from './moreStrings.ts';
 import s from './TimeGrid.module.css';
+import { WeekRows } from './WeekRows.tsx';
 import {
   clockLabel,
   dayLong,
@@ -22,25 +22,38 @@ import {
   timeLabel,
   timeRange,
   wall,
+  weekdayLong,
   weekdayShort,
 } from './zone.ts';
 
-const FIRST_HOUR = 8;
+/** An hour, the same height whatever the week or the window: the 24 of them scroll. */
+export const HOUR_HEIGHT = 63;
+const SCALE = HOUR_HEIGHT / 60;
+const px = (minutes: number) => minutes * SCALE;
+const HOURS = Array.from({ length: 24 }, (_, i) => i);
 /** The shortest a card is drawn, so that a quarter of an hour can still be pressed. */
 const MIN_CARD = 22;
+/** The heights, in pixels, of what a card holds: its padding, its title, each line after. */
+const PADDING = 14;
+const TITLE = 17;
+const LINE = 17;
+const NOTES_GAP = 4;
 
 export type Slot = { day: Date; start: number; end: number };
 
 type Props = {
-  /** The days of the grid: one for the day view, seven for the week. */
+  /** The seven days of the week. */
   days: Date[];
   now: Date;
   zone: string;
-  /** The occurrences of the days (the day view may be given the whole week; the other days are ignored). */
+  /** What the hours show: events held by several calendars are one. */
   events: Occurrence[];
+  /** The same events apart, for the rows of the calendars above the hours. */
+  apart: Occurrence[];
+  /** The calendars, in the order of their rows. */
+  calendars: readonly string[];
   /** The event being drafted, drawn where it will be. */
   ghost: (Slot & { label: string }) | null;
-  /** Whole hours; the week shows them, the day widens them to hold its events, the rest is shaded. */
   workingHours: WorkingHours;
 };
 
@@ -48,7 +61,7 @@ type Props = {
 export const NOW_LINE = 'agenda-now';
 
 /** What a card says of its state: over, or an invitation still unanswered. */
-function stateOf(o: Occurrence, now: Date, today: Date): { past?: true; ask?: true } {
+export function stateOf(o: Occurrence, now: Date, today: Date): { past?: true; ask?: true } {
   const over = o.allDay ? allDaySpan(o).last.getTime() < today.getTime() : new Date(o.end) <= now;
   return {
     ...(over ? { past: true as const } : {}),
@@ -56,151 +69,77 @@ function stateOf(o: Occurrence, now: Date, today: Date): { past?: true; ask?: tr
   };
 }
 
-/** The days as columns over a one-hour grid (at least 1 px a minute, stretched to the screen), scrolled to the morning. */
-export function TimeGrid({ days, now, zone, events, ghost, workingHours }: Props) {
-  const { create, calendarOf } = useActions();
+/** The week: a column a day over 24 hours of one height, opened on the working hours or on now. */
+export function TimeGrid({ days, now, zone, events, apart, calendars, ghost, workingHours }: Props) {
+  const { create } = useActions();
   const [gesture, setGesture] = useState<{
     day: Date;
     anchor: number;
     current: number;
     moved: boolean;
   } | null>(null);
-  const single = days.length === 1;
-  const template = `${single ? 88 : 104}px ${columnWidths(days)}`;
-  const cols = { '--cols': days.length, gridTemplateColumns: template } as CSSProperties;
   const today = wall(now, zone);
   const todayIndex = days.findIndex((d) => sameDay(d, today.day));
+  const nowTop = px(today.minutes);
+  const timed = events.filter((e) => !isLong(e));
 
-  const first = days[0] as Date;
-  const base = single ? dayHours(workingHours, events, first, zone) : weekHours(workingHours);
-  // The edges of the working hours: each can be opened to the whole day, and stays so in the session.
-  const edges = useEdges();
-  const hasEdge = { before: base.from > 0, after: base.to < 1440 };
-  const hours = {
-    from: edges.open.before && hasEdge.before ? 0 : base.from,
-    to: edges.open.after && hasEdge.after ? 1440 : base.to,
-  };
-  const { from, to } = hours;
-  const perDay = days.map((day) => ({ day, ...daySegmentsIn(events, day, zone, hours) }));
-  const bars = allDayBars(events, days);
-  const next = single && todayIndex >= 0 ? nextUp(events, now, zone) : null;
-  const hourMarks = Array.from({ length: Math.ceil((to - from) / 60) }, (_, i) => from / 60 + i);
-  const nowTop = today.minutes - from;
-  const nowShown = todayIndex >= 0 && today.minutes >= from && today.minutes < to;
-
-  const scroller = useRef<HTMLDivElement>(null);
-  // The hours on show stretch to the height of the screen: never less than a pixel a minute, then it scrolls.
-  const [room, setRoom] = useState(0);
-  useEffect(() => {
-    const el = scroller.current;
-    if (!el || typeof ResizeObserver === 'undefined') return;
-    const measure = () => {
-      const pad = Number.parseFloat(getComputedStyle(el).paddingTop) || 0;
-      setRoom(el.clientHeight - pad);
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
-  const scale = Math.max(1, room / (to - from));
-  const px = (minutes: number) => minutes * scale;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: scrolls to the morning when the hours on show change
+  const scroller = useRef<HTMLElement>(null);
+  const opens = workingHours.start * 60;
+  // Early or late in the day, today's week opens on the current time; else on the start of work.
+  const onNow = todayIndex >= 0 && (today.minutes < opens || today.minutes > opens + 360);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: opens once, and again when the working hours arrive
   useLayoutEffect(() => {
-    if (scroller.current) scroller.current.scrollTop = Math.max(FIRST_HOUR * 60 - from, 0) * scale;
-  }, [from]);
-
-  const strip = (which: 'before' | 'after') => (
-    <div className={s.strip} style={cols} data-strip={which}>
-      <button
-        type="button"
-        className={s.stripLabel}
-        aria-expanded={edges.open[which]}
-        title={edges.open[which] ? tc.edgeFold : tc.edgeUnfold}
-        onClick={() => edges.set(which, !edges.open[which])}
-      >
-        {which === 'before' ? tc.before(clockLabel(base.from)) : tc.after(clockLabel(base.to))}
-      </button>
-      {perDay.map((p) => (
-        <div key={p.day.getTime()} className={s.stripCell}>
-          {p[which].map((seg) => {
-            const o = seg.occurrence;
-            return (
-              <EventPopover
-                key={`${o.id}-${seg.start}`}
-                segment={seg}
-                className={s.chip}
-                style={cardVars(o, calendarOf(o.calendarId))}
-                flags={{ card: true, ...stateOf(o, now, today.day) }}
-              >
-                {timeLabel(new Date(o.start), zone)} <EventName occurrence={o} />
-              </EventPopover>
-            );
-          })}
-        </div>
-      ))}
-    </div>
-  );
+    if (scroller.current) scroller.current.scrollTop = Math.max(px(onNow ? today.minutes - 120 : opens), 0);
+  }, [opens]);
 
   return (
-    <div className={s.root} data-grid data-single={single || undefined}>
-      {!single && (
-        <div className={s.head} style={cols}>
-          <span />
-          {days.map((d) => {
-            const isToday = sameDay(d, today.day);
-            return (
-              <div key={d.getTime()} className={s.dayHead} data-col data-weekend={isWeekend(d) || undefined}>
-                <span className="sr-only">{dayLong(d)}</span>
-                <span aria-hidden="true" className={s.dayNumber} data-today={isToday || undefined}>
-                  {dayNumber(d)}
-                </span>
-                <span aria-hidden="true" className={s.dayName}>
-                  {weekdayShort(d)}
-                </span>
-              </div>
-            );
-          })}
-        </div>
-      )}
+    <div className={s.root} data-grid>
+      <div className={`${s.columns} ${s.head}`}>
+        <span />
+        {days.map((d) => {
+          const isToday = sameDay(d, today.day);
+          return (
+            <div key={d.getTime()} className={s.dayHead} data-col data-today={isToday || undefined}>
+              <span className="sr-only">{dayLong(d)}</span>
+              <span aria-hidden="true" className={s.dayNumber}>
+                {dayNumber(d)}
+              </span>
+              <span aria-hidden="true" className={s.dayName}>
+                <span className={s.longName}>{weekdayLong(d)}</span>
+                <span className={s.shortName}>{weekdayShort(d)}</span>
+              </span>
+            </div>
+          );
+        })}
+      </div>
 
-      <AllDayZone
-        bars={bars}
-        days={days}
-        edges={edges}
-        style={cols}
-        stateOf={(o) => stateOf(o, now, today.day)}
-      />
+      <WeekRows days={days} now={now} zone={zone} events={apart} calendars={calendars} />
 
-      {hasEdge.before && strip('before')}
-
-      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable region has to be reachable by keyboard */}
-      <section ref={scroller} className={s.scroller} tabIndex={0} aria-label={t.agenda.grid}>
-        <div
-          className={s.body}
-          style={{ ...cols, height: px(to - from), '--hour': `${px(60)}px` } as CSSProperties}
-          data-print-body
-        >
+      <section
+        ref={scroller}
+        className={s.scroller}
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable region has to be reachable by keyboard
+        tabIndex={0}
+        aria-label={t.agenda.grid}
+        data-scroll
+      >
+        <div className={`${s.columns} ${s.body}`} style={{ height: px(1440) }} data-print-body>
+          <div className={s.rules} aria-hidden="true">
+            {HOURS.map((h) => (
+              <div key={h} className={s.rule} style={{ height: HOUR_HEIGHT }} />
+            ))}
+          </div>
           <div className={s.hours} aria-hidden="true">
-            {hourMarks.map((h) => (
-              <span key={h} className={s.hour}>
-                {h === 0 ? '' : clockLabel(h * 60)}
+            {HOURS.map((h) => (
+              <span key={h} className={s.hour} style={{ height: HOUR_HEIGHT }}>
+                {clockLabel(h * 60)}
               </span>
             ))}
-            {nowShown && (
-              <span className={s.nowPill} data-noprint style={{ top: px(nowTop) - 9 }}>
-                {timeLabel(now, zone)}
-              </span>
-            )}
           </div>
-          {perDay.map(({ day: d, inside }, index) => {
+          {days.map((d, index) => {
             const live =
               gesture && sameDay(gesture.day, d)
-                ? slotFromGesture(
-                    gesture.anchor / scale + from,
-                    gesture.current / scale + from,
-                    gesture.moved,
-                  )
+                ? slotFromGesture(gesture.anchor / SCALE, gesture.current / SCALE, gesture.moved)
                 : null;
             const shownGhost = live
               ? { start: live.start, end: live.end, label: '' }
@@ -213,7 +152,7 @@ export function TimeGrid({ days, now, zone, events, ghost, workingHours }: Props
                 key={d.getTime()}
                 className={s.column}
                 data-day={isoDay(d)}
-                data-weekend={weekend || undefined}
+                data-today={index === todayIndex || undefined}
                 data-creating={gesture ? true : undefined}
                 onPointerDown={(e) => {
                   if (e.button !== 0 || e.target !== e.currentTarget) return;
@@ -235,102 +174,58 @@ export function TimeGrid({ days, now, zone, events, ghost, workingHours }: Props
                   setGesture(null);
                   create({
                     day: d,
-                    ...slotFromGesture(
-                      gesture.anchor / scale + from,
-                      gesture.current / scale + from,
-                      gesture.moved,
-                    ),
+                    ...slotFromGesture(gesture.anchor / SCALE, gesture.current / SCALE, gesture.moved),
                   });
                 }}
                 onPointerCancel={() => setGesture(null)}
               >
                 {weekend ? (
-                  <div className={s.off} data-off="day" style={{ top: 0, height: px(to - from) }} />
+                  <div className={s.off} data-off="day" style={{ top: 0, height: px(1440) }} />
                 ) : (
                   <>
-                    {workingHours.start * 60 > from && (
+                    {workingHours.start > 0 && (
                       <div
                         className={s.off}
                         data-off="before"
-                        style={{ top: 0, height: px(workingHours.start * 60 - from) }}
+                        style={{ top: 0, height: px(workingHours.start * 60) }}
                       />
                     )}
-                    {workingHours.end * 60 < to && (
+                    {workingHours.end < 24 && (
                       <div
                         className={s.off}
                         data-off="after"
-                        style={{
-                          top: px(workingHours.end * 60 - from),
-                          height: px(to - workingHours.end * 60),
-                        }}
+                        style={{ top: px(workingHours.end * 60), height: px(1440 - workingHours.end * 60) }}
                       />
                     )}
                   </>
                 )}
-                {shownGhost && shownGhost.end > from && shownGhost.start < to && (
+                {shownGhost && (
                   <div
                     aria-hidden="true"
                     className={s.ghost}
                     style={{
-                      top: px(shownGhost.start - from) + 2,
+                      top: px(shownGhost.start) + 2,
                       height: Math.max(px(shownGhost.end - shownGhost.start) - 4, 18),
                     }}
                   >
                     {shownGhost.label}
                   </div>
                 )}
-                {inside.map((seg) => {
-                  const o = seg.occurrence;
-                  const state = stateOf(o, now, today.day);
-                  const top = px(Math.max(seg.start, from) - from);
-                  const height = Math.max(
-                    px(Math.min(seg.end, to) - Math.max(seg.start, from)) - 4,
-                    MIN_CARD,
-                  );
-                  const style: CSSProperties = {
-                    ...cardVars(o, calendarOf(o.calendarId)),
-                    top: top + 2,
-                    height,
-                    left: `calc(${(seg.lane / seg.lanes) * 100}% + 4px)`,
-                    right: `calc(${((seg.lanes - seg.lane - 1) / seg.lanes) * 100}% + 4px)`,
-                  };
-                  const range = timeRange(new Date(o.start), new Date(o.end), zone);
-                  const detail = placeOf(o);
-                  return (
-                    <EventPopover
-                      key={`${o.id}-${seg.start}`}
-                      segment={seg}
-                      className={s.event}
-                      style={style}
-                      draggable
-                      origin={from}
-                      scale={scale}
-                      onEdge={(edge) => edges.set(edge, true)}
-                      flags={{ card: true, ...state, ...(seg.lanes > 1 ? { shared: true as const } : {}) }}
-                    >
-                      <span className={s.eventMain}>
-                        <span className={s.eventTitle}>
-                          <EventName occurrence={o} />
-                        </span>
-                        <span className={s.eventTime}>
-                          {seg.lanes > 1 ? timeLabel(new Date(o.start), zone) : range}
-                        </span>
-                        {detail && <span className={s.eventPlace}>{detail}</span>}
-                      </span>
-                      {next && next.occurrence.id === o.id && (
-                        <span className={s.soon}>{tc.soon(next.minutes)}</span>
-                      )}
-                    </EventPopover>
-                  );
-                })}
-                {nowShown && index === todayIndex && (
+                {daySegments(timed, d, zone).map((seg) => (
+                  <Card
+                    key={`${seg.occurrence.id}-${seg.start}`}
+                    segment={seg}
+                    state={stateOf(seg.occurrence, now, today.day)}
+                  />
+                ))}
+                {index === todayIndex && (
                   <div
                     id={NOW_LINE}
                     role="img"
                     aria-label={t.agenda.now(timeLabel(now, zone))}
                     className={s.now}
                     data-noprint
-                    style={{ top: px(nowTop) }}
+                    style={{ top: nowTop }}
                   >
                     <span className={s.nowDot} />
                   </div>
@@ -340,13 +235,60 @@ export function TimeGrid({ days, now, zone, events, ghost, workingHours }: Props
           })}
         </div>
       </section>
-
-      {hasEdge.after && strip('after')}
     </div>
   );
 }
 
-/** The second line of a card: where it is, and that an answer is waited for. */
-function placeOf(o: Occurrence): string {
-  return [o.location, o.myStatus === 'NEEDS-ACTION' ? tc.toAnswer : null].filter(Boolean).join(', ');
+/** A timed event: what fits in its height, whole lines only. */
+function Card({ segment: seg, state }: { segment: Segment; state: { past?: true; ask?: true } }) {
+  const { zone, calendarOf } = useActions();
+  const namesOf = useCalendarNames();
+  const o = seg.occurrence;
+  const height = Math.max(px(seg.end - seg.start) - 4, MIN_CARD);
+  let room = height - PADDING - TITLE;
+  const take = (wanted: unknown) => {
+    if (!wanted || room < LINE) return false;
+    room -= LINE;
+    return true;
+  };
+  const time = take(true);
+  const names = isMerged(o) ? namesOf(o) : '';
+  const showNames = take(names);
+  const place = [o.location, o.myStatus === 'NEEDS-ACTION' ? tc.toAnswer : null].filter(Boolean).join(', ');
+  const showPlace = take(place);
+  const lines = o.description ? Math.floor((room - NOTES_GAP) / LINE) : 0;
+  return (
+    <EventPopover
+      segment={seg}
+      className={s.event}
+      style={{
+        ...cardVars(o, calendarOf(o.calendarId)),
+        top: px(seg.start) + 2,
+        height,
+        left: `calc(${(seg.lane / seg.lanes) * 100}% + 4px)`,
+        right: `calc(${((seg.lanes - seg.lane - 1) / seg.lanes) * 100}% + 6px)`,
+      }}
+      draggable
+      scale={SCALE}
+      flags={{ card: true, ...state, ...(height < 32 ? { short: true as const } : {}) }}
+    >
+      <span className={s.eventMain}>
+        <span className={s.eventTitle}>{o.summary || t.agenda.untitled}</span>
+        {time && (
+          <span className={s.eventLine}>
+            {seg.lanes > 1
+              ? timeLabel(new Date(o.start), zone)
+              : timeRange(new Date(o.start), new Date(o.end), zone)}
+          </span>
+        )}
+        {names && <span className={showNames ? s.eventNames : 'sr-only'}>{names}</span>}
+        {place && <span className={showPlace ? s.eventLine : 'sr-only'}>{place}</span>}
+        {lines > 0 && (
+          <span className={s.eventNotes} style={{ WebkitLineClamp: lines } as CSSProperties}>
+            {o.description}
+          </span>
+        )}
+      </span>
+    </EventPopover>
+  );
 }

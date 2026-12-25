@@ -72,9 +72,16 @@
     font-size: 18pt;
   }
 
-  /* The week and the day: the 24 hours at 3/4 of their screen size, so that a day is read on two sheets at most,
+  body[data-agenda-print] [data-print-header] h1 button {
+    height: auto;
+    padding: 0;
+    background: none;
+    font-size: inherit;
+  }
+
+  /* The week: the 24 hours at 3/4 of their screen size, so that they are read on two sheets at most,
      and an event is never cut across two pages. */
-  body[data-agenda-print] [aria-label="Semaine"] {
+  body[data-agenda-print] [data-scroll] {
     height: auto !important;
     overflow: visible !important;
   }
@@ -83,18 +90,10 @@
     zoom: 0.75;
   }
 
-  /* The all-day zone is printed whole, folded or not. */
+  /* The calendars' rows are printed whole. */
   body[data-agenda-print] [data-all-day] {
     max-height: none;
     overflow: visible;
-  }
-
-  body[data-agenda-print] [data-all-day] [data-card][hidden] {
-    display: block !important;
-  }
-
-  body[data-agenda-print] [data-all-day] [aria-haspopup] {
-    display: none !important;
   }
 
   /* The month: a fixed height, because its rows share what the page gives them and a free height would be 0. */
@@ -117,11 +116,11 @@
     print-color-adjust: exact;
   }
 
-  /* The solid cards of the week, the day and the list: on paper a card is its colour washed out, with black text
-     and an edge in the colour, not a block of ink. */
+  /* The cards of the week and the month: on paper a card is its colour washed out, with black text and an edge
+     in the colour. */
   body[data-agenda-print] [data-card] {
-    border: 1px solid var(--cal, var(--card));
-    background: color-mix(in srgb, var(--cal, var(--card)) 22%, var(--c-canvas));
+    border: 1px solid var(--cal, var(--c-ink-2));
+    background: color-mix(in srgb, var(--cal, var(--c-ink-2)) 22%, var(--c-canvas));
     color: var(--c-ink);
   }
 

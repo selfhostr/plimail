@@ -115,3 +115,20 @@ export function People() {
     </Svg>
   );
 }
+
+export function Video() {
+  return (
+    <Svg size={18}>
+      <rect x="3" y="6" width="12" height="12" rx="2" />
+      <path d="m15 10 6-3v10l-6-3" />
+    </Svg>
+  );
+}
+
+export function Notes() {
+  return (
+    <Svg size={18}>
+      <path d="M4 7h16M4 12h16M4 17h10" />
+    </Svg>
+  );
+}

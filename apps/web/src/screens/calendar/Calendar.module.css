@@ -10,31 +10,27 @@
 .header {
   display: flex;
   flex-shrink: 0;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-4);
-  height: 70px;
-  padding: 0 var(--space-8) 0 var(--space-12);
-  border-bottom: 1px solid var(--c-line);
+  min-height: 72px;
+  box-sizing: border-box;
+  padding: var(--space-6) var(--space-10) var(--space-6) var(--space-6);
 }
 
 .title {
-  flex-shrink: 1;
   min-width: 0;
-  margin: 0 var(--space-4) 0 0;
-  overflow: hidden;
-  font-size: var(--fs-xl);
-  font-weight: var(--fw-semibold);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  margin: 0;
 }
 
-.icon {
+.icon,
+.print {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  width: var(--size-app-button);
-  height: var(--size-app-button);
+  width: 36px;
+  height: 36px;
   padding: 0;
   border: 0;
   border-radius: var(--radius-item);
@@ -54,8 +50,21 @@
   cursor: default;
 }
 
+.print {
+  width: 38px;
+  height: 38px;
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-control);
+  color: var(--c-ink);
+}
+
+.print[data-hovered] {
+  background: var(--c-line);
+}
+
 .today {
-  height: var(--size-control);
+  flex-shrink: 0;
+  height: 38px;
   padding: 0 var(--space-6);
   border: 1px solid var(--c-line-strong);
   border-radius: var(--radius-item);
@@ -71,15 +80,12 @@
 }
 
 .icon[data-focus-visible],
+.print[data-focus-visible],
 .dismiss[data-focus-visible],
 .today[data-focus-visible],
 .view[data-focus-visible] {
   outline: 2px solid var(--c-ink);
   outline-offset: 2px;
-}
-
-.spacer {
-  flex: 1;
 }
 
 .views {
@@ -89,25 +95,27 @@
   margin: 0;
   border: 0;
   gap: var(--space-1);
-  padding: var(--space-1);
-  border-radius: var(--radius-item);
-  background: var(--c-surface-2);
+  padding: 3px;
+  border-radius: var(--radius-rail-button);
+  background: var(--c-line);
 }
 
 .view {
-  padding: 4px var(--space-6);
+  height: var(--size-app-button);
+  padding: 0 var(--space-8);
   border: 0;
-  border-radius: var(--radius-chip);
+  border-radius: var(--radius-item);
   background: transparent;
   color: var(--c-ink-2);
-  font: var(--fw-medium) var(--fs-md) var(--font-ui);
+  font: var(--fw-medium) var(--fs-lg) var(--font-ui);
   cursor: pointer;
   outline: none;
 }
 
 .view[data-current] {
-  background: var(--c-line-strong);
+  background: light-dark(var(--c-surface-raised), var(--c-canvas));
   color: var(--c-ink);
+  font-weight: var(--fw-semibold);
 }
 
 .error {
@@ -119,21 +127,38 @@
 }
 
 .search {
-  flex: 0 1 240px;
-  width: 240px;
-  min-width: 120px;
-  height: var(--size-control);
+  display: flex;
+  flex: 1 1 180px;
+  align-items: center;
+  gap: var(--space-4);
+  max-width: 420px;
+  height: 38px;
+  box-sizing: border-box;
+  margin-left: auto;
   padding: 0 var(--space-6);
-  border: 1px solid var(--c-line-strong);
-  border-radius: var(--radius-item);
-  background: transparent;
-  color: var(--c-ink);
-  font: var(--fs-md) var(--font-ui);
-  outline: none;
+  border: 1px solid transparent;
+  border-radius: var(--radius-block);
+  background: var(--c-line);
+  color: var(--c-ink-2);
 }
 
-.search:focus-visible {
+.search:focus-within {
   border-color: var(--c-ink-2);
+}
+
+.search > svg {
+  flex-shrink: 0;
+}
+
+.searchInput {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--c-ink);
+  font: var(--fs-lg) var(--font-ui);
+  outline: none;
 }
 
 .dismiss {
@@ -184,16 +209,11 @@
   font-weight: var(--fw-semibold);
 }
 
-/* Under 760 px of page the header keeps one line: a smaller title, the views in a menu, no print button (the
-   browser's own print does the same). */
+/* Under 760 px of page the views are a menu and the print button goes (the browser's own print does the same). */
 @container agenda (max-width: 760px) {
   .header {
     gap: var(--space-2);
-    padding: 0 var(--space-6) 0 var(--space-8);
-  }
-
-  .title {
-    font-size: var(--fs-lg);
+    padding: var(--space-4) var(--space-6);
   }
 
   .views,
@@ -208,6 +228,11 @@
   .today {
     padding: 0 var(--space-4);
   }
+
+  .search {
+    flex-basis: 100px;
+    min-width: 0;
+  }
 }
 
 /* The wrapper of the view being shown: the same column as the view's own page, so that it changes nothing. */
@@ -216,11 +241,4 @@
   flex: 1;
   min-height: 0;
   flex-direction: column;
-}
-
-/* The day: its hours over the width, and the panel of what comes next at their right. */
-.dayPage {
-  display: flex;
-  flex: 1;
-  min-height: 0;
 }

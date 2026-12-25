@@ -45,14 +45,8 @@ export function moveFocus(direction: 1 | -1, root: ParentNode = document): boole
 
 function focusSearch(): boolean {
   const field = document.querySelector<HTMLElement>(SEARCH_FIELD);
-  if (field) {
-    field.focus();
-    return true;
-  }
-  // The agenda opens its search field from a button: it focuses the field itself when it appears.
-  const toggle = document.querySelector<HTMLElement>('[data-search-toggle]');
-  toggle?.click();
-  return !!toggle;
+  field?.focus();
+  return !!field;
 }
 
 export function GlobalKeys() {

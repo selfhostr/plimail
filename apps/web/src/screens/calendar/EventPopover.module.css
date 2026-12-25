@@ -62,46 +62,6 @@
   overflow-wrap: anywhere;
 }
 
-/* The all-day events a day has no room for. */
-.rest {
-  max-height: 55vh;
-  margin: 0;
-  padding: 0;
-  overflow-y: auto;
-  list-style: none;
-}
-
-.restItem {
-  display: flex;
-  align-items: center;
-  width: 100%;
-  height: var(--size-control);
-  padding: 0 var(--space-4);
-  border: 0;
-  border-radius: var(--radius-item);
-  background: transparent;
-  color: var(--c-ink);
-  font: var(--fw-medium) var(--fs-md) var(--font-ui);
-  text-align: left;
-  cursor: pointer;
-  outline: none;
-}
-
-.restItem:hover {
-  background: var(--c-line);
-}
-
-.restItem:focus-visible {
-  outline: 2px solid var(--c-ink);
-  outline-offset: -2px;
-}
-
-.restName {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
 /* The events behind one that stands for several, each under its calendar's name. */
 .parts {
   display: flex;

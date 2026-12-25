@@ -12,10 +12,6 @@ export const tc: Shape<typeof fc> = {
   fromTo: (first: string, last: string) => `${first} to ${last}`,
   running: 'Right now',
   runningOn: (day: string) => `Under way on ${day}`,
-  dayPanel: 'Coming up',
-  nothingAhead: 'Nothing else today.',
-  firstOf: 'First appointment',
-  underWay: 'Under way',
   join: 'Join',
   videoCall: 'Video call',
   soon: (minutes: number) => {
@@ -23,22 +19,29 @@ export const tc: Shape<typeof fc> = {
     const m = minutes % 60;
     return `In ${Math.floor(minutes / 60)} h${m ? ` ${String(m).padStart(2, '0')}` : ''}`;
   },
-  before: (time: string) => `Before ${time}`,
-  after: (time: string) => `After ${time}`,
-  edgeUnfold: 'Show the whole day on this side',
-  edgeFold: 'Fold back',
   same: {
     count: (n: number) => `${n} events with the same name`,
     calendars: (names: string) => `calendars: ${names}`,
     choose: (title: string) => `Which ${title} event?`,
   },
-  allDayUnfold: 'Show all the all-day events',
-  wholeDay: 'all day',
   toAnswer: 'reply needed',
-  dayLoad: (day: string, n: number) => `${day}, ${n === 0 ? 'free' : n === 1 ? '1 event' : `${n} events`}`,
+  upcoming: 'Upcoming',
+  previous: 'Previous',
+  next: 'Next',
+  goToDate: 'Go to a date',
+  year: 'Year',
+  withPeople: (names: string) => `with ${names}`,
+  answerOf: (status: string | null) =>
+    status === 'ACCEPTED'
+      ? 'Coming'
+      : status === 'DECLINED'
+        ? 'Not coming'
+        : status === 'TENTATIVE'
+          ? 'Maybe'
+          : 'No answer yet',
   print: 'Print',
   originalTime: (when: string, zone: string) => `Original time: ${when} (${zone})`,
-  shortcuts: 'Shortcuts: t today, j next, k previous, d day, w week, m month, l list',
+  shortcuts: 'Shortcuts: t today, j next, k previous, w week, m month, l list',
   guestsUntold: 'Guests that came with an imported file will not be told.',
   invite: {
     region: 'Invitation',

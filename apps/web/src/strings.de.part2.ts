@@ -646,7 +646,6 @@ export const part2: Pick<
       today: 'Zu heute springen',
       nextPeriod: 'Nächster Zeitraum',
       previousPeriod: 'Vorheriger Zeitraum',
-      viewDay: 'Tagesansicht',
       viewWeek: 'Wochenansicht',
       viewMonth: 'Monatsansicht',
       viewList: 'Listenansicht',

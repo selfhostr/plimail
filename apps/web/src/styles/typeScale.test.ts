@@ -35,6 +35,9 @@ const GLYPHS: Record<string, string[]> = {
   'screens/chat/Chat.module.css': ['10px', '22px'],
   // The initials in the enlarged photo of a person, sized to the photo (300 px).
   'screens/chat/decorations/Decorations.module.css': ['6rem', '6rem'],
+  // The period of the agenda and the title of the event open in its list, to the validated mockup.
+  'screens/calendar/DateJump.module.css': ['3px'],
+  'screens/calendar/ListView.module.css': ['calc(var(--fs-xl) + 4px)'],
   'screens/compose/Compose.module.css': ['9px'],
   // Collapsed sidebar: the label of a button is hidden by a zero size.
   'shell/Shell.module.css': ['0'],
@@ -77,16 +80,9 @@ const OFF_GRID: Record<string, string[]> = {
   ],
   'screens/chat/ProfileMenuPanel.module.css': ['padding: 6px'],
   'screens/calendar/DayBars.module.css': ['gap: 5px'],
-  'screens/calendar/ListView.module.css': [
-    'padding: 7px var(--space-6) 7px var(--space-8)',
-    'padding: 5.5px 10.5px 5.5px 14.5px',
-    'padding: 0 7px',
-  ],
-  'screens/calendar/TimeGrid.module.css': [
-    'padding: 0 7px',
-    'padding: 6px var(--space-4)',
-    'padding: 3px 10px',
-  ],
+  // The segmented views and the cards of the week, to the pixel of the validated mockup.
+  'screens/calendar/Calendar.module.css': ['padding: 3px'],
+  'screens/calendar/TimeGrid.module.css': ['padding: 7px var(--space-4)'],
 };
 
 function stylesheets(dir: string): string[] {

@@ -134,7 +134,7 @@ describe('settings calendar', () => {
     );
     await router.navigate({ to: '/calendar', search: { week: '2026-12-02' } });
     await waitFor(() =>
-      expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('29 nov. – 5 déc. 2026'),
+      expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('29 novembre – 5 décembre 2026'),
     );
   });
 

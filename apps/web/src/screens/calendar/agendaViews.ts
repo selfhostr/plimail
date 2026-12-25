@@ -1,9 +1,7 @@
-// The arithmetic of the views: bars over their days (all-day, and the month's long events), the hours on show, the load of
-// a day, the days of the list. Pure, so the screens only draw what it says.
+// The arithmetic of the views: bars over their days (above the week's hours, and in the month), the days of the list. Pure, so the screens only draw what it says.
 import type { Occurrence } from '../../app/api.ts';
-import type { WorkingHours } from '../../settings/calendar/calendarPrefs.ts';
-import { allDaySpan, daySegments, type Hours, occurrencesByDay, spanOf } from './layout.ts';
-import { DAY_MINUTES, DAY_MS, wall } from './zone.ts';
+import { occurrencesByDay, spanOf } from './layout.ts';
+import { DAY_MS } from './zone.ts';
 
 /** An occurrence over the columns it covers: `col` from 0, `span` days, stacked on `row`. */
 export type DayBar = {
@@ -52,12 +50,30 @@ function layBars(spans: readonly Spanned[], days: readonly Date[]): DayBar[] {
   });
 }
 
-/** The all-day occurrences as bars over `days`. */
-export function allDayBars(events: readonly Occurrence[], days: readonly Date[]): DayBar[] {
-  return layBars(
-    events.filter((e) => e.allDay).map((occurrence) => ({ occurrence, ...allDaySpan(occurrence) })),
-    days,
-  );
+/** What lasts the day or more: above the hours in the week, one row per calendar. A night is not. */
+export function isLong(o: Occurrence): boolean {
+  return o.allDay || Date.parse(o.end) - Date.parse(o.start) >= DAY_MS;
+}
+
+/** The rows of one calendar above the week's hours: its own bars, never joined with another's. */
+export type CalendarRows = { calendarId: string; bars: DayBar[]; rows: number };
+
+/** For each calendar of `calendars` (in their order) that has something long on `days`, its bars. */
+export function calendarRows(
+  events: readonly Occurrence[],
+  days: readonly Date[],
+  calendars: readonly string[],
+  zone: string,
+): CalendarRows[] {
+  const long = events.filter(isLong);
+  const ids = [...new Set([...calendars, ...long.map((e) => e.calendarId)])];
+  return ids.flatMap((calendarId) => {
+    const bars = layBars(
+      long.filter((e) => e.calendarId === calendarId).map((o) => ({ occurrence: o, ...spanOf(o, zone) })),
+      days,
+    );
+    return bars.length > 0 ? [{ calendarId, bars, rows: Math.max(...bars.map((b) => b.row)) + 1 }] : [];
+  });
 }
 
 /** The bars that cover the column `col`. */
@@ -114,42 +130,6 @@ export function isWeekend(day: Date): boolean {
   return day.getUTCDay() % 6 === 0;
 }
 
-/** The columns of the grid: the weekend narrower than the weekdays, as in the mockup. */
-export function columnWidths(days: Date[]): string {
-  if (days.length === 1) return 'minmax(0, 1fr)';
-  return days.map((d) => (isWeekend(d) ? 'minmax(0, 0.64fr)' : 'minmax(0, 1fr)')).join(' ');
-}
-
-/** The hours the week grid shows: the working hours, whole hours of the day. */
-export function weekHours(working: WorkingHours): Hours {
-  return { from: working.start * 60, to: working.end * 60 };
-}
-
-/**
- * The hours the day grid shows: the working hours, widened to the whole hours that hold an event of the day, so
- * a day that runs late is not cut (the day has room for it, the week gathers it in a strip).
- */
-export function dayHours(working: WorkingHours, occurrences: Occurrence[], day: Date, zone: string): Hours {
-  let from = working.start * 60;
-  let to = working.end * 60;
-  for (const seg of daySegments(occurrences, day, zone)) {
-    from = Math.min(from, Math.floor(seg.start / 60) * 60);
-    to = Math.max(to, Math.ceil(seg.end / 60) * 60);
-  }
-  return { from, to: Math.min(to, DAY_MINUTES) };
-}
-
-/** How many occurrences touch `day`: the all-day ones that cover it and the timed ones that are on it. */
-export function dayCount(occurrences: Occurrence[], day: Date, zone: string): number {
-  const t = day.getTime();
-  const allDay = occurrences.filter((o) => {
-    if (!o.allDay) return false;
-    const { first, last } = allDaySpan(o);
-    return t >= first.getTime() && t <= last.getTime();
-  }).length;
-  return allDay + daySegments(occurrences, day, zone).length;
-}
-
 /** The days `first` to `last` are more than one, and more than a night: an evening that ends past midnight is not. */
 function lasts(o: Occurrence, first: Date, last: Date): boolean {
   if (last.getTime() <= first.getTime()) return false;
@@ -194,22 +174,4 @@ export function underWay(occurrences: readonly Occurrence[], now: Date): Occurre
     if (!best || Date.parse(o.start) > Date.parse(best.start)) best = o;
   }
   return best;
-}
-
-/** The minutes until the first timed occurrence of today that starts after `now`, and which it is. */
-export function nextUp(
-  occurrences: Occurrence[],
-  now: Date,
-  zone: string,
-): { occurrence: Occurrence; minutes: number } | null {
-  const today = wall(now, zone);
-  let best: { occurrence: Occurrence; start: number } | null = null;
-  for (const seg of daySegments(occurrences, today.day, zone)) {
-    if (seg.start <= today.minutes) continue;
-    if (!best || seg.start < best.start) best = { occurrence: seg.occurrence, start: seg.start };
-  }
-  if (!best) return null;
-  // The real gap, so a change of offset between now and then is counted.
-  const minutes = Math.round((new Date(best.occurrence.start).getTime() - now.getTime()) / 60_000);
-  return minutes > 0 ? { occurrence: best.occurrence, minutes } : null;
 }

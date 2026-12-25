@@ -12,10 +12,6 @@ export const tc: Shape<typeof fc> = {
   fromTo: (first: string, last: string) => `${first} – ${last}`,
   running: 'In questo momento',
   runningOn: (day: string) => `In corso il ${day}`,
-  dayPanel: 'In arrivo',
-  nothingAhead: 'Nient’altro per oggi.',
-  firstOf: 'Primo appuntamento',
-  underWay: 'In corso',
   join: 'Partecipa',
   videoCall: 'Videoconferenza',
   soon: (minutes: number) => {
@@ -23,22 +19,29 @@ export const tc: Shape<typeof fc> = {
     const m = minutes % 60;
     return `Tra ${Math.floor(minutes / 60)} h${m ? ` ${String(m).padStart(2, '0')}` : ''}`;
   },
-  before: (time: string) => `Prima ${time}`,
-  after: (time: string) => `Dopo ${time}`,
-  edgeUnfold: 'Mostra tutta la giornata da questo lato',
-  edgeFold: 'Ripiega',
   same: {
     count: (n: number) => `${n} eventi con lo stesso nome`,
     calendars: (names: string) => `calendari: ${names}`,
     choose: (title: string) => `Quale evento ${title}?`,
   },
-  allDayUnfold: 'Mostra tutti gli eventi di tutto il giorno',
-  wholeDay: 'tutto il giorno',
   toAnswer: 'da rispondere',
-  dayLoad: (day: string, n: number) => `${day}, ${n === 0 ? 'libero' : n === 1 ? '1 evento' : `${n} eventi`}`,
+  upcoming: 'In arrivo',
+  previous: 'Precedente',
+  next: 'Successivo',
+  goToDate: 'Vai a una data',
+  year: 'Anno',
+  withPeople: (names: string) => `con ${names}`,
+  answerOf: (status: string | null) =>
+    status === 'ACCEPTED'
+      ? 'Partecipa'
+      : status === 'DECLINED'
+        ? 'Non partecipa'
+        : status === 'TENTATIVE'
+          ? 'Forse'
+          : 'Nessuna risposta',
   print: 'Stampa',
   originalTime: (when: string, zone: string) => `Orario originale: ${when} (${zone})`,
-  shortcuts: 'Scorciatoie: t oggi, j successivo, k precedente, d giorno, w settimana, m mese, l elenco',
+  shortcuts: 'Scorciatoie: t oggi, j successivo, k precedente, w settimana, m mese, l elenco',
   guestsUntold: 'Gli invitati arrivati con un file importato non saranno avvisati.',
   invite: {
     region: 'Invito',

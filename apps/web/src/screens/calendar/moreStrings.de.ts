@@ -12,10 +12,6 @@ export const tc: Shape<typeof fc> = {
   fromTo: (first: string, last: string) => `${first} bis ${last}`,
   running: 'Zurzeit',
   runningOn: (day: string) => `Läuft am ${day}`,
-  dayPanel: 'Demnächst',
-  nothingAhead: 'Heute nichts mehr.',
-  firstOf: 'Erster Termin',
-  underWay: 'Läuft gerade',
   join: 'Beitreten',
   videoCall: 'Videokonferenz',
   soon: (minutes: number) => {
@@ -23,22 +19,29 @@ export const tc: Shape<typeof fc> = {
     const m = minutes % 60;
     return `In ${Math.floor(minutes / 60)} Std.${m ? ` ${String(m).padStart(2, '0')}` : ''}`;
   },
-  before: (time: string) => `Vor ${time}`,
-  after: (time: string) => `Nach ${time}`,
-  edgeUnfold: 'Ganzen Tag auf dieser Seite anzeigen',
-  edgeFold: 'Einklappen',
   same: {
     count: (n: number) => `${n} Termine mit demselben Namen`,
     calendars: (names: string) => `Kalender: ${names}`,
     choose: (title: string) => `Welcher Termin ${title}?`,
   },
-  allDayUnfold: 'Alle ganztägigen Termine anzeigen',
-  wholeDay: 'ganztägig',
   toAnswer: 'Antwort ausstehend',
-  dayLoad: (day: string, n: number) => `${day}, ${n === 0 ? 'frei' : n === 1 ? '1 Termin' : `${n} Termine`}`,
+  upcoming: 'Demnächst',
+  previous: 'Zurück',
+  next: 'Weiter',
+  goToDate: 'Zu einem Datum',
+  year: 'Jahr',
+  withPeople: (names: string) => `mit ${names}`,
+  answerOf: (status: string | null) =>
+    status === 'ACCEPTED'
+      ? 'Nimmt teil'
+      : status === 'DECLINED'
+        ? 'Nimmt nicht teil'
+        : status === 'TENTATIVE'
+          ? 'Vielleicht'
+          : 'Noch keine Antwort',
   print: 'Drucken',
   originalTime: (when: string, zone: string) => `Ursprüngliche Zeit: ${when} (${zone})`,
-  shortcuts: 'Tastenkürzel: t heute, j nächster, k vorheriger, d Tag, w Woche, m Monat, l Liste',
+  shortcuts: 'Tastenkürzel: t heute, j nächster, k vorheriger, w Woche, m Monat, l Liste',
   guestsUntold: 'Gäste aus einer importierten Datei werden nicht benachrichtigt.',
   invite: {
     region: 'Einladung',

@@ -2,8 +2,8 @@ import { useNavigate } from '@tanstack/react-router';
 import { useCallback, useRef, useState } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { type Calendar, useCalendars } from '../../app/api.ts';
-import { SyncButton } from '../../syncbutton/SyncButton.tsx';
 import { t } from '../../strings.ts';
+import { SyncButton } from '../../syncbutton/SyncButton.tsx';
 import { CalendarMenu, HiddenCalendars } from './CalendarManage.tsx';
 import s from './CalendarNav.module.css';
 import { usePointMenu } from './ContextMenu.tsx';
@@ -39,7 +39,7 @@ export function CalendarNav({ zone = browserZone(), firstDay = 1 }: { zone?: str
   const monday = startOfWeek(anchor, firstDay);
   const navigate = useNavigate();
 
-  // The month of the week's Thursday (of the day or the month shown, in those views), until the user pages
+  // The month of the week's Thursday (of the month or the first day shown, in the other views), until the user pages
   // through months; moving the agenda resets that.
   const weekKey = `${view}:${isoDay(anchor)}`;
   const [paged, setPaged] = useState<{ week: string; month: Date } | null>(null);
@@ -79,10 +79,7 @@ export function CalendarNav({ zone = browserZone(), firstDay = 1 }: { zone?: str
           {days.map((d) => {
             const inMonth = d.getUTCMonth() === month.getUTCMonth();
             const isToday = sameDay(d, today);
-            const inPeriod =
-              view === 'week'
-                ? sameDay(startOfWeek(d, firstDay), monday)
-                : view === 'day' && sameDay(d, anchor);
+            const inPeriod = view === 'week' && sameDay(startOfWeek(d, firstDay), monday);
             return (
               <AriaButton
                 key={d.getTime()}

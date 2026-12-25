@@ -25,13 +25,14 @@ export function EventDetails({
   asked,
 }: {
   occurrence: Shown;
-  close: () => void;
+  /** Absent where the details are not in a popover: there is nothing to close. */
+  close?: (() => void) | undefined;
   /** The event of a group to bring into view (a search asked for it). */
   asked?: string | null | undefined;
 }) {
   const { zone } = useActions();
   const parts = partsOf(o);
-  const end = (
+  const end = close && (
     <>
       <span className={s.grow} />
       <AriaButton className={s.close} onPress={close}>
@@ -39,6 +40,7 @@ export function EventDetails({
       </AriaButton>
     </>
   );
+  const done = close ?? (() => {});
   return (
     <>
       <Heading slot="title" className={s.title}>
@@ -49,16 +51,16 @@ export function EventDetails({
         <>
           <ul className={s.parts}>
             {parts.map((part) => (
-              <Part key={part.id} occurrence={part} close={close} asked={part.id === asked} />
+              <Part key={part.id} occurrence={part} close={done} asked={part.id === asked} />
             ))}
           </ul>
-          <div className={s.actions}>{end}</div>
+          {end && <div className={s.actions}>{end}</div>}
         </>
       ) : (
         <>
           {o.location && <Place>{o.location}</Place>}
           <CalendarRow occurrence={o} />
-          <Rest occurrence={o} close={close} end={end} />
+          <Rest occurrence={o} close={done} end={end} />
         </>
       )}
     </>
@@ -125,10 +127,8 @@ function Rest({
   /** What follows the actions on their line. */
   end?: ReactNode;
 }) {
-  const { edit, remove, reply, replying } = useActions();
+  const { edit, remove } = useActions();
   const people = o.attendees.map((a) => a.name ?? a.email).filter(Boolean);
-  // An invitation from someone else, in a calendar that can be written to.
-  const invited = o.organizer !== null && !o.organizerIsMe && !o.readOnly;
   const label = (action: string) => (which ? `${action}, ${which}` : undefined);
   return (
     <>
@@ -143,27 +143,7 @@ function Rest({
         </p>
       )}
       {o.description && <p className={s.description}>{o.description}</p>}
-      {invited && (
-        <fieldset className={s.answer}>
-          <legend className={s.meta}>{t.agenda.answer}</legend>
-          <div className={s.answers}>
-            {ANSWERS.map(({ answer, label }) => (
-              <AriaButton
-                key={answer}
-                className={s.choice}
-                aria-pressed={o.myStatus === answer}
-                isDisabled={replying === o.id}
-                onPress={() => {
-                  reply(o, answer);
-                  close();
-                }}
-              >
-                {label}
-              </AriaButton>
-            ))}
-          </div>
-        </fieldset>
-      )}
+      <Invitation occurrence={o} close={close} />
       {o.readOnly && <p className={s.meta}>{t.agenda.readOnly}</p>}
       {(!o.readOnly || end) && (
         <div className={s.actions}>
@@ -195,5 +175,32 @@ function Rest({
         </div>
       )}
     </>
+  );
+}
+
+/** The answer to an invitation from someone else, in a calendar that can be written to. */
+export function Invitation({ occurrence: o, close }: { occurrence: Occurrence; close?: () => void }) {
+  const { reply, replying } = useActions();
+  if (o.organizer === null || o.organizerIsMe || o.readOnly) return null;
+  return (
+    <fieldset className={s.answer}>
+      <legend className={s.meta}>{t.agenda.answer}</legend>
+      <div className={s.answers}>
+        {ANSWERS.map(({ answer, label }) => (
+          <AriaButton
+            key={answer}
+            className={s.choice}
+            aria-pressed={o.myStatus === answer}
+            isDisabled={replying === o.id}
+            onPress={() => {
+              reply(o, answer);
+              close?.();
+            }}
+          >
+            {label}
+          </AriaButton>
+        ))}
+      </div>
+    </fieldset>
   );
 }

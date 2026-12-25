@@ -294,14 +294,14 @@ describe('reminders coming due', () => {
     expect(screen.queryByRole('region', { name: 'Rappels' })).toBeNull();
   });
 
-  it('opens the day of the event and closes the notice', async () => {
+  it('opens the week of the event and closes the notice', async () => {
     due();
     const u = user();
     const { router } = await renderApp('/mail');
     const region = await screen.findByRole('region', { name: 'Rappels' });
     await u.click(within(region).getByRole('button', { name: 'Ouvrir' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/calendar'));
-    expect(router.state.location.search).toMatchObject({ week: '2026-12-01', view: 'day' });
+    expect(router.state.location.search).toEqual({ week: '2026-12-01' });
     expect(screen.queryByRole('region', { name: 'Rappels' })).toBeNull();
   });
 

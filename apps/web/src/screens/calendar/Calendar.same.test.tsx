@@ -1,4 +1,5 @@
-// The same event held by several calendars, shown as one in every view, and the all-day zone of the week.
+// The same event held by several calendars, shown as one in the hours, the month and the list, and the rows of
+// the calendars above the hours of the week, where nothing is joined.
 import { route } from '@plimail/client';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
@@ -7,10 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as fx from '../../mocks/fixtures.ts';
 import { server } from '../../mocks/server.ts';
 import { renderApp } from '../../test/renderApp.tsx';
-import { resetEdges } from './edges.ts';
 
 beforeEach(() => {
-  resetEdges();
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-12-01T14:20:00+01:00'));
 });
@@ -83,67 +82,74 @@ async function drag(target: HTMLElement, dx: number, dy = 0) {
   ]);
 }
 
-const colours = (el: Element) =>
-  [...el.querySelectorAll<HTMLElement>('[data-dots] > *')].map((d) => d.style.getPropertyValue('--dot'));
-const [blue, green, amber] = fx.calendars.map((c) => c.color);
+const zone = () => {
+  const found = document.querySelector<HTMLElement>('[data-all-day]');
+  if (!found) throw new Error('no rows');
+  return found;
+};
+const [blue, green] = fx.calendars.map((c) => c.color);
+const toMonth = async (router: Awaited<ReturnType<typeof renderApp>>['router']) => {
+  await router.navigate({ to: '/calendar', search: { week: '2026-12-03', view: 'month' } });
+  return screen.findByRole('region', { name: 'Mois' });
+};
 
 describe('one event for the same name', () => {
-  it('is one bar of the week over all the days, without a colour, a dot added where a calendar joins', async () => {
+  it('stays apart above the hours of the week, a row per calendar with its name', async () => {
     serve(holidays());
     await renderApp(week);
-    const bars = await screen.findAllByRole('button', { name: /cong[eé]s/i });
-    expect(bars).toHaveLength(1);
-    const bar = bars[0] as HTMLElement;
-    expect(bar.style.gridColumn).toBe('3 / span 4');
-    expect(bar.style.getPropertyValue('--card')).toBe('');
-    // Wednesday the first calendar alone; from Thursday all three; Saturday the two that are left.
-    const runs = [...bar.querySelectorAll<HTMLElement>('[style*="grid-column"]')];
-    expect(runs.map((r) => [r.style.gridColumn, colours(r)])).toEqual([
-      ['1 / span 1', [blue]],
-      ['2 / span 2', [blue, green, amber]],
-      ['4 / span 1', [green, amber]],
+    const bars = await within(await waitFor(zone)).findAllByRole('button', { name: /cong[eé]s/i });
+    expect(bars.map((b) => [b.style.gridColumn, b.style.gridRow])).toEqual([
+      ['4 / span 3', '1'],
+      ['5 / span 3', '2'],
+      ['5 / span 3', '3'],
     ]);
-    expect(bar.textContent).toContain('agendas : Perso, selfhostr, Famille');
+    expect(
+      within(zone())
+        .getAllByRole('group')
+        .map((g) => g.textContent?.startsWith('Perso') || g.textContent),
+    ).toHaveLength(3);
+    expect(bars[0]?.style.getPropertyValue('--cal')).toBe(blue);
+    expect(bars[1]?.style.getPropertyValue('--cal')).toBe(green);
+    expect(screen.queryByRole('group', { name: 'Jours fériés' })?.closest('[data-all-day]')).toBeFalsy();
   });
 
-  it('is one card at its hours, with its dots', async () => {
+  it('is one card at its hours, in the first calendar colour, the calendars in words', async () => {
     serve(twins());
     await renderApp(week);
     const cards = await screen.findAllByRole('button', { name: /Camping/ });
     expect(cards).toHaveLength(1);
-    expect(colours(cards[0] as HTMLElement)).toEqual([blue, green]);
-    expect((cards[0] as HTMLElement).style.left).toContain('0%'); // the whole width, not half a lane
+    const card = cards[0] as HTMLElement;
+    expect(card.style.getPropertyValue('--cal')).toBe(blue);
+    expect(card.textContent).toContain('Perso et selfhostr');
+    expect(card.querySelector('[data-dots]')).toBeNull();
+    expect(card.style.left).toContain('0%'); // the whole width, not half a lane
   });
 
-  it('is one in the day, the month and the list, and counts for one', async () => {
+  it('is one in the month and the list, the calendars in words', async () => {
     serve([...holidays(), ...twins()]);
-    const { router } = await renderApp('/calendar?week=2026-12-03&view=day');
-    expect(await screen.findAllByRole('button', { name: /cong[eé]s/i })).toHaveLength(1);
-    expect(screen.getByRole('button', { name: /^mercredi 2 décembre 2026, 2 événements/ })).toBeTruthy();
-    await router.navigate({ to: '/calendar', search: { week: '2026-12-03', view: 'month' } });
-    const month = await screen.findByRole('region', { name: 'Mois' });
-    expect(await within(month).findAllByRole('button', { name: /cong[eé]s/i })).toHaveLength(1);
+    const { router } = await renderApp(week);
+    const month = await toMonth(router);
+    const bar = await within(month).findAllByRole('button', { name: /cong[eé]s/i });
+    expect(bar).toHaveLength(1);
+    expect(bar[0]?.textContent).toContain('Perso, selfhostr et Famille');
+    expect(bar[0]?.style.getPropertyValue('--cal')).toBe(blue);
     expect(within(month).getAllByRole('button', { name: /Camping/ })).toHaveLength(1);
     await router.navigate({ to: '/calendar', search: { week: '2026-12-02', view: 'list' } });
     const list = await screen.findByRole('region', { name: 'Prochains événements' });
-    // Once, in the strip of what is running, with every calendar.
+    // Once, above the days, with every calendar.
     const bars = await within(list).findAllByRole('button', { name: /cong[eé]s/i });
-    expect(bars.map(colours)).toEqual([[blue, green, amber]]);
-    expect(within(list).getAllByRole('button', { name: /Camping.*Perso, selfhostr/ })).toHaveLength(1);
-  });
-
-  it('shows four dots at most, then how many more', async () => {
-    serve(
-      [0, 1, 2, 3, 0].map((c, i) =>
-        event(c, 'Fête', '2026-12-02', '2026-12-03', i === 4 ? { calendarId: fx.id(9999) } : {}),
-      ),
-    );
-    await renderApp(week);
-    const bar = await screen.findByRole('button', { name: /Fête/ });
-    expect(bar.querySelectorAll('[data-dots] > [style]')).toHaveLength(4);
-    expect(bar.querySelector('[data-dots]')?.textContent).toBe('+1');
+    expect(bars).toHaveLength(1);
+    expect(bars[0]?.textContent).toContain('Perso, selfhostr et Famille');
+    expect(within(list).getAllByRole('button', { name: /Camping.*Perso et selfhostr/ })).toHaveLength(1);
   });
 });
+
+/** The bar that stands for several, in the month. */
+const openBar = async () => {
+  const { router } = await renderApp(week);
+  const month = await toMonth(router);
+  return within(month).findByRole('button', { name: /cong[eé]s/i });
+};
 
 describe('the popover of several events', () => {
   it('lists each with its calendar, dates, place and notes, and edits the one chosen', async () => {
@@ -154,8 +160,7 @@ describe('the popover of several events', () => {
       { location: 'Berne' },
     ]);
     const sent = serve(events);
-    await renderApp(week);
-    await user.click(await screen.findByRole('button', { name: /cong[eé]s/i }));
+    await user.click(await openBar());
     const dialog = await screen.findByRole('dialog', { name: 'Congés' });
     expect(within(dialog).getByText('3 événements du même nom')).toBeTruthy();
     const items = within(dialog).getAllByRole('listitem');
@@ -205,106 +210,83 @@ describe('the popover of several events', () => {
     expect(sent[0]).toMatchObject({ id: events[1]?.eventId, body: { calendarId: fx.calendars[2]?.id } });
   });
 
-  it('opens on the event a search asked for, unfolding the zone when it is folded away', async () => {
-    const events = [
-      event(0, 'Un', '2026-11-30', '2026-12-07'),
-      event(0, 'Deux', '2026-11-30', '2026-12-07'),
-      ...holidays(),
-    ];
+  it('opens on the event a search asked for, in its calendar row', async () => {
+    const events = holidays();
     serve(events);
-    await renderApp(`${week}&open=${events[3]?.id}`);
-    expect(await screen.findByRole('dialog', { name: 'Congés' })).toBeTruthy();
-    expect(document.querySelector('[data-merged]')?.hasAttribute('hidden')).toBe(false);
+    await renderApp(`${week}&open=${events[1]?.id}`);
+    expect(await screen.findByRole('dialog', { name: 'conges' })).toBeTruthy();
   });
 });
 
 describe('dragging what stands for several', () => {
-  it('moves the only one that can be edited, in the week and in the month', async () => {
+  it('moves the only one that can be edited, in the month', async () => {
     const events = holidays([{ readOnly: true }, {}, { readOnly: true }]);
     const sent = serve(events);
     box();
-    const { router } = await renderApp(week);
-    await drag(await screen.findByRole('button', { name: /cong[eé]s/i }), 200);
+    // The week is 100 px wide here, a day a seventh of it, and a week 80 px high.
+    await drag(await openBar(), 15, 80);
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toMatchObject({
-      id: events[1]?.eventId,
-      body: { start: '2026-12-05', end: '2026-12-08' },
-    });
-    await router.navigate({ to: '/calendar', search: { week: '2026-12-03', view: 'month' } });
-    const month = await screen.findByRole('region', { name: 'Mois' });
-    // The week is 100 px wide here, a day a seventh of it, and a week 80 px high.
-    await drag(await within(month).findByRole('button', { name: /cong[eé]s/i }), 15, 80);
-    await waitFor(() => expect(sent).toHaveLength(2));
-    expect(sent[1]).toMatchObject({
       id: events[1]?.eventId,
       body: { start: '2026-12-11', end: '2026-12-14' },
     });
   });
 
+  it('moves each calendar own bar in the week', async () => {
+    const events = holidays();
+    const sent = serve(events);
+    box();
+    await renderApp(week);
+    await drag(await screen.findByRole('button', { name: 'conges' }), 200);
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({ id: events[1]?.eventId });
+  });
+
   it('does nothing when several can be edited, or none', async () => {
     const sent = serve([...holidays(), ...twins([{ readOnly: true }, { readOnly: true }])]);
     box();
-    await renderApp(week);
-    const bar = await screen.findByRole('button', { name: /cong[eé]s/i });
-    const card = screen.getByRole('button', { name: /Camping/ });
-    expect(bar.querySelector('[data-resize]')).toBeNull();
+    const { router } = await renderApp(week);
+    const card = await screen.findByRole('button', { name: /Camping/ });
     expect(card.querySelector('[data-resize]')).toBeNull();
-    await drag(bar, 200);
     await drag(card, 0, 60);
+    const bar = await within(await toMonth(router)).findByRole('button', { name: /cong[eé]s/i });
+    expect(bar.querySelector('[data-resize]')).toBeNull();
+    await drag(bar, 200);
     expect(sent).toEqual([]);
   });
 
   it('stretches it only when its end is the end of the bar', async () => {
     serve(holidays([{}, { readOnly: true }, { readOnly: true }])); // ends a day before the others
-    await renderApp(week);
-    const bar = await screen.findByRole('button', { name: /cong[eé]s/i });
-    expect(bar.querySelector('[data-resize]')).toBeNull();
+    expect((await openBar()).querySelector('[data-resize]')).toBeNull();
   });
 });
 
-describe('the all-day zone', () => {
-  const four = () =>
-    ['Un', 'Deux', 'Trois', 'Quatre'].map((name) => event(0, name, '2026-12-02', '2026-12-04'));
-  const zone = () => document.querySelector<HTMLElement>('[data-all-day]') as HTMLElement;
-
-  it('shows two rows, then « + n » on each day, which opens the rest', async () => {
-    const user = userEvent.setup();
-    serve(four());
+describe('the rows above the hours', () => {
+  it('cut a bar at the end of the week and say until when', async () => {
+    serve([event(0, 'Vacances', '2026-12-02', '2027-01-04')]);
     await renderApp(week);
-    const more = await screen.findByRole('button', { name: '+ 2, jeudi 3 décembre 2026' });
-    expect(screen.getAllByRole('button', { name: /^\+ 2, / })).toHaveLength(2);
-    expect(within(zone()).queryByRole('button', { name: 'Trois' })).toBeNull();
-    await user.click(more);
-    const dialog = await screen.findByRole('dialog', { name: 'jeudi 3 décembre 2026' });
-    expect(within(dialog).getAllByRole('listitem')).toHaveLength(2);
-    await user.click(within(dialog).getByRole('button', { name: /^Trois/ }));
-    const details = await screen.findByRole('dialog', { name: 'Trois' });
-    expect(within(details).getByRole('button', { name: 'Modifier' })).toBeTruthy();
+    const bar = await screen.findByRole('button', { name: /Vacances/ });
+    expect(bar.hasAttribute('data-cut-end')).toBe(true);
+    expect(bar.textContent).toBe('Vacancesjusqu’au 3 janvier');
   });
 
-  it('unfolds with its arrow, and stays so on the next week and day', async () => {
-    const user = userEvent.setup();
-    serve([...four(), ...['A', 'B', 'C'].map((name) => event(0, name, '2026-12-08', '2026-12-09'))]);
+  it('take a row more where events of one calendar overlap, and show them all', async () => {
+    serve(['Un', 'Deux', 'Trois'].map((name) => event(0, name, '2026-12-02', '2026-12-04')));
     await renderApp(week);
-    const arrow = await screen.findByRole('button', { name: 'Journée' });
-    expect(arrow.getAttribute('aria-expanded')).toBe('false');
-    await user.click(arrow);
-    expect(within(zone()).getByRole('button', { name: 'Quatre' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /^\+ / })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Semaine suivante' }));
-    expect(await within(zone()).findByRole('button', { name: 'C' })).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Journée' }));
-    expect(within(zone()).queryByRole('button', { name: 'C' })).toBeNull();
+    await screen.findByRole('button', { name: 'Trois' });
+    expect(
+      within(zone())
+        .getAllByRole('button')
+        .map((b) => b.style.gridRow)
+        .sort(),
+    ).toEqual(['1', '2', '3']);
+    expect(within(zone()).getAllByRole('group')).toHaveLength(1);
   });
 
-  it('has no arrow when two rows are enough, and is a thin line when there is nothing', async () => {
-    serve(four().slice(0, 1));
-    const { router } = await renderApp(week);
-    await screen.findByRole('button', { name: 'Un' });
-    expect(screen.queryByRole('button', { name: 'Journée' })).toBeNull();
-    await router.navigate({ to: '/calendar', search: { week: '2026-12-14' } });
+  it('are a thin line when there is nothing', async () => {
+    serve([]);
+    await renderApp(week);
     await waitFor(() => expect(document.querySelector('[data-empty]')).toBeTruthy());
-    expect(screen.queryByText('Journée')).toBeNull();
   });
 });
 

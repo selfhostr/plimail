@@ -1,20 +1,51 @@
-import type { CSSProperties } from 'react';
+import { type CSSProperties, useEffect, useRef, useState } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import type { Occurrence } from '../../app/api.ts';
 import { t } from '../../strings.ts';
 import { useActions } from './actions.ts';
 import { monthWeeks } from './agendaViews.ts';
 import { cardVars } from './color.ts';
-import { BarName, CalendarNames, Dots } from './EventName.tsx';
+import { Mark, useCalendarNames } from './EventName.tsx';
 import { EventPopover } from './EventPopover.tsx';
 import { spanOf } from './layout.ts';
 import s from './MonthGrid.module.css';
-import { dotsOf, isMerged } from './merge.ts';
+import { isMerged } from './merge.ts';
 import g from './TimeGrid.module.css';
-import { dayLong, dayNumber, rangeShort, sameDay, timeLabel, wall, weekdayShort } from './zone.ts';
+import {
+  dayLong,
+  dayNumber,
+  rangeShort,
+  sameDay,
+  timeLabel,
+  wall,
+  weekdayLong,
+  weekdayShort,
+} from './zone.ts';
 
-/** The lines of a day: its bars, then its timed events; the others are behind « + n autres ». */
+/** The lines of a day when the page is not measured: its bars, then its timed events. */
 const SHOWN = 3;
+/** A line of a day with the gap under it, and what else a cell holds: its number and « + n autres ». */
+const LINE = 26;
+const AROUND = 56;
+
+/** As many lines as the height of a week takes; the others are behind « + n autres ». */
+function useLines(weeks: number) {
+  const ref = useRef<HTMLElement>(null);
+  const [lines, setLines] = useState(SHOWN);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const measure = () => {
+      const room = el.clientHeight / weeks - AROUND;
+      if (el.clientHeight > 0) setLines(Math.min(6, Math.max(2, Math.floor(room / LINE))));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [weeks]);
+  return { ref, lines };
+}
 
 type Props = {
   /** The days of the grid, whole weeks from a Monday. */
@@ -26,31 +57,33 @@ type Props = {
   onOpenDay: (day: Date) => void;
 };
 
-const columns = (days: Date[]) => `repeat(${days.length}, minmax(0, 1fr))`;
-
 /**
  * The month as whole weeks of day cells. What lasts is a bar over its days, cut at the end of the week; under the
  * bars, each day's first timed events. A click on a cell starts an event.
  */
 export function MonthGrid({ days, month, now, events, onOpenDay }: Props) {
   const { zone, create, calendarOf } = useActions();
+  const namesOf = useCalendarNames();
   const today = wall(now, zone).day;
+  const { ref, lines } = useLines(days.length / 7);
   return (
     <div className={s.page}>
       <div className={s.head}>
         {days.slice(0, 7).map((d) => (
           <span key={d.getTime()} className={s.dow}>
-            {weekdayShort(d)}
+            <span className={s.longName}>{weekdayLong(d)}</span>
+            <span className={s.shortName}>{weekdayShort(d)}</span>
           </span>
         ))}
       </div>
       <section
+        ref={ref}
         className={s.grid}
         aria-label={t.agenda.gridMonth}
         data-print-month
         style={{ gridTemplateRows: `repeat(${days.length / 7}, minmax(0, 1fr))` }}
       >
-        {monthWeeks(events, days, zone, SHOWN).map((week) => {
+        {monthWeeks(events, days, zone, lines).map((week) => {
           const weekDays = week.days.map((d) => d.day);
           return (
             <div key={weekDays[0]?.getTime()} className={s.week} data-week>
@@ -80,17 +113,13 @@ export function MonthGrid({ days, month, now, events, onOpenDay }: Props) {
                           ...(b.continuesAfter ? { 'cut-end': true as const } : {}),
                         }}
                       >
-                        <BarName
-                          bar={b}
-                          days={weekDays}
-                          columns={columns}
-                          lead={
-                            !e.allDay &&
-                            !b.continuesBefore && (
-                              <span className={s.barTime}>{timeLabel(new Date(e.start), zone)} </span>
-                            )
-                          }
-                        />
+                        <span className={s.barTitle}>
+                          {!e.allDay && !b.continuesBefore && (
+                            <span className={s.barTime}>{timeLabel(new Date(e.start), zone)} </span>
+                          )}
+                          {e.summary || t.agenda.untitled}
+                        </span>
+                        {isMerged(e) && <span className={s.barNames}>{namesOf(e)}</span>}
                         {last.getTime() > first.getTime() && (
                           <span className="sr-only">, {rangeShort(first, last)}</span>
                         )}
@@ -107,6 +136,7 @@ export function MonthGrid({ days, month, now, events, onOpenDay }: Props) {
                     className={s.cell}
                     data-outside={d.getUTCMonth() !== month.getUTCMonth() || undefined}
                     data-weekend={d.getUTCDay() % 6 === 0 || undefined}
+                    data-today={isToday || undefined}
                   >
                     {/* Behind the content: a click on the empty part of the cell starts an event there. */}
                     <AriaButton
@@ -133,11 +163,11 @@ export function MonthGrid({ days, month, now, events, onOpenDay }: Props) {
                         style={{}}
                         dayDrag={{ weekRows: true, isLast: true }}
                       >
-                        <Dots of={dotsOf(e)} />
+                        <Mark of={e} />
                         <span className={s.time}>{timeLabel(new Date(e.start), zone)}</span>
                         <span className={s.name}>
                           {e.summary || t.agenda.untitled}
-                          {isMerged(e) && <CalendarNames of={dotsOf(e)} />}
+                          {isMerged(e) && <span className={s.names}>{namesOf(e)}</span>}
                         </span>
                       </EventPopover>
                     ))}

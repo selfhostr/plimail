@@ -104,30 +104,6 @@ export function daySegments(occurrences: Occurrence[], day: Date, zone: string):
   return layLanes(rawSegments(occurrences, day, zone));
 }
 
-/** The minutes of the day a grid shows, `from` included, `to` excluded. */
-export type Hours = { from: number; to: number };
-
-/**
- * One day's timed occurrences against the hours on show: those that touch them (the ones that cross an edge
- * keep their real minutes and are cut by the grid), spread over lanes among themselves, and the ones that lie
- * wholly before or after, for the strips above and below the grid.
- */
-export function daySegmentsIn(
-  occurrences: Occurrence[],
-  day: Date,
-  zone: string,
-  hours: Hours,
-): { inside: Segment[]; before: Segment[]; after: Segment[] } {
-  const raw = rawSegments(occurrences, day, zone);
-  const before = raw.filter((r) => r.end <= hours.from);
-  const after = raw.filter((r) => r.start >= hours.to && r.end > hours.from);
-  const rest = raw.filter((r) => !before.includes(r) && !after.includes(r));
-  const alone = (list: Raw[]): Segment[] => list.map((r) => ({ ...r, lane: 0, lanes: 1 }));
-  before.sort((a, b) => a.start - b.start);
-  after.sort((a, b) => a.start - b.start);
-  return { inside: layLanes(rest), before: alone(before), after: alone(after) };
-}
-
 /** The range to ask the API for: `days` whole days from `first` at 00:00, in `zone`. */
 export function rangeOf(first: Date, days: number, zone: string): { from: string; to: string } {
   return {

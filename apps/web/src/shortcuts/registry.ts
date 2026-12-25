@@ -88,8 +88,7 @@ export const defs: readonly Def[] = [
   def('calendar.today', 'calendar', [['t']], () => t.help.keys.today, 'screen'),
   def('calendar.next', 'calendar', [['j']], () => t.help.keys.nextPeriod, 'screen'),
   def('calendar.previous', 'calendar', [['k']], () => t.help.keys.previousPeriod, 'screen'),
-  def('calendar.day', 'calendar', [['d']], () => t.help.keys.viewDay, 'screen'),
-  def('calendar.week', 'calendar', [['w']], () => t.help.keys.viewWeek, 'screen'),
+  def('calendar.week', 'calendar', [['w'], ['d']], () => t.help.keys.viewWeek, 'screen'),
   def('calendar.month', 'calendar', [['m']], () => t.help.keys.viewMonth, 'screen'),
   def('calendar.list', 'calendar', [['l']], () => t.help.keys.viewList, 'screen'),
   // Contacts: the same j and k, run by `GlobalKeys` on the rows marked `data-kb-item`

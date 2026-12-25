@@ -1,4 +1,5 @@
 import { useRouterState } from '@tanstack/react-router';
+import { useMemo } from 'react';
 import { addDays, addMonths, isoDay, parseIsoDay, startOfMonth, startOfWeek, wall } from './zone.ts';
 
 /**
@@ -21,22 +22,19 @@ export function shiftWeek(monday: Date, weeks: number): Date {
   return addDays(monday, weeks * 7);
 }
 
-export type View = 'day' | 'week' | 'month' | 'list';
+export type View = 'week' | 'month' | 'list';
 
 /** The days the list view reads ahead. */
 export const LIST_DAYS = 30;
 
-/** The days after the one on show that the panel of the day view looks into. */
-export const NEXT_DAYS = 14;
-
 /** The search of `/calendar`: `week` is the day shown (any day of the week or month), `view` the layout. */
 /** `open` is the id of an occurrence whose details come up as the agenda shows it (from a search). */
-export type AgendaSearch = { week?: string; view?: 'day' | 'month' | 'list'; new?: '1'; open?: string };
+export type AgendaSearch = { week?: string; view?: 'month' | 'list'; new?: '1'; open?: string };
 
 export function parseAgendaSearch(search: Record<string, unknown>): AgendaSearch {
   const out: AgendaSearch = {};
   if (typeof search.week === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(search.week)) out.week = search.week;
-  if (search.view === 'day' || search.view === 'month' || search.view === 'list') out.view = search.view;
+  if (search.view === 'month' || search.view === 'list') out.view = search.view;
   if (search.new === '1' || search.new === 1) out.new = '1';
   if (typeof search.open === 'string' && search.open.length > 0 && search.open.length <= 200)
     out.open = search.open;
@@ -44,7 +42,9 @@ export function parseAgendaSearch(search: Record<string, unknown>): AgendaSearch
 }
 
 export function useAgendaSearch(): AgendaSearch {
-  return useRouterState({ select: (st) => st.location.search as AgendaSearch });
+  const search = useRouterState({ select: (st) => st.location.search as Record<string, unknown> });
+  // An address of another time (the day view, gone) reads as what it still says.
+  return useMemo(() => parseAgendaSearch(search), [search]);
 }
 
 export function useView(): View {
@@ -62,11 +62,10 @@ export function searchFor(view: View, day: Date | null): AgendaSearch {
 }
 
 /**
- * The days a view lays out, from its first one: a day, a week, or the whole weeks that hold a month. Weeks
+ * The days a view lays out, from its first one: a week, or the whole weeks that hold a month. Weeks
  * start on `firstDay` (Réglages > Agenda), Monday by default.
  */
 export function viewDays(view: View, anchor: Date, firstDay = 1): { first: Date; count: number } {
-  if (view === 'day') return { first: anchor, count: 1 };
   if (view === 'list') return { first: anchor, count: LIST_DAYS };
   if (view === 'week') return { first: startOfWeek(anchor, firstDay), count: 7 };
   const month = startOfMonth(anchor);
@@ -76,21 +75,9 @@ export function viewDays(view: View, anchor: Date, firstDay = 1): { first: Date;
   return { first, count: Math.ceil((lead + length) / 7) * 7 };
 }
 
-/** The anchor one step before or after: a day, a week, or a month (whose first day it lands on). */
+/** The anchor one step before or after: a week, a month (whose first day it lands on) or a list's span. */
 export function stepAnchor(view: View, anchor: Date, n: number): Date {
-  if (view === 'day') return addDays(anchor, n);
   if (view === 'list') return addDays(anchor, LIST_DAYS * n);
   if (view === 'week') return addDays(anchor, 7 * n);
   return addMonths(startOfMonth(anchor), n);
-}
-
-/**
- * The days to read from the server for a view. The day view reads its whole week (the strip above it says each day's
- * load) and the days after it (the panel at its right).
- */
-export function fetchDays(view: View, anchor: Date, firstDay = 1): { first: Date; count: number } {
-  if (view !== 'day') return viewDays(view, anchor, firstDay);
-  const first = startOfWeek(anchor, firstDay);
-  const lead = Math.round((anchor.getTime() - first.getTime()) / 86_400_000);
-  return { first, count: Math.max(7, lead + 1 + NEXT_DAYS) };
 }

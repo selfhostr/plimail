@@ -1,4 +1,4 @@
-// The same event held by several calendars, shown as one: « Vacances » three times is one bar with three dots.
+// The same event held by several calendars, shown as one: « Vacances » three times is one bar, its calendars in words.
 // Display only: nothing is merged on the server, and every write names one of the events inside.
 import type { Occurrence } from '../../app/api.ts';
 import { allDaySpan } from './layout.ts';
@@ -39,7 +39,7 @@ function combine(parts: Occurrence[], start: string, end: string): Shown {
     isRecurring: false,
     recurrenceId: null,
     color: null,
-    description: null,
+    description: common(parts, (o) => o.description),
     organizer: null,
     attendees: [],
     location: common(parts, (o) => o.location),
@@ -121,9 +121,9 @@ function unions(group: Occurrence[], inOrder: (a: Occurrence, b: Occurrence) => 
   return out;
 }
 
-/** One event for each calendar of the group, for its dot; with `day`, only the calendars that cover it. */
+/** One event for each calendar of the group, for its name; with `day`, only the calendars that cover it. */
 export function dotsOf(o: Shown, day?: Date): Occurrence[] {
-  // Every calendar takes its place first, so that the dots keep their order from a day to the next.
+  // Every calendar takes its place first, so that the names keep their order from a day to the next.
   const byCalendar = new Map<string, Occurrence | null>();
   for (const part of partsOf(o)) {
     if (byCalendar.get(part.calendarId)) continue;
@@ -138,13 +138,13 @@ export function placesOf(o: Shown): string[] {
 }
 
 /** The people invited to it, each once. */
-export function peopleOf(o: Shown): string {
+export function peopleOf(o: Shown): string[] {
   const byMail = new Map<string, string>();
   for (const a of partsOf(o).flatMap((p) => p.attendees)) {
     const name = a.name || a.email;
     if (name && !byMail.has(a.email || name)) byMail.set(a.email || name, name);
   }
-  return [...byMail.values()].join(', ');
+  return [...byMail.values()];
 }
 
 /** The one event an edit of what is drawn is about: it, or the only one of the group that can be edited. */
@@ -157,22 +157,4 @@ function covers(o: Occurrence, day: Date): boolean {
   if (!o.allDay) return true;
   const { first, last } = allDaySpan(o);
   return day.getTime() >= first.getTime() && day.getTime() <= last.getTime();
-}
-
-/** A stretch of days (`col` from 0) held by the same calendars. */
-export type DotRun = { col: number; span: number; dots: Occurrence[] };
-
-/** The bar of a group over `days`, cut where the calendars that hold it change: each stretch says which. */
-export function dotRuns(o: Shown, days: readonly Date[]): DotRun[] {
-  const out: DotRun[] = [];
-  let before = '';
-  for (const [col, day] of days.entries()) {
-    const dots = dotsOf(o, day);
-    const key = dots.map((d) => d.calendarId).join(' ');
-    const last = out[out.length - 1];
-    if (last && key === before) last.span++;
-    else out.push({ col, span: 1, dots });
-    before = key;
-  }
-  return out;
 }

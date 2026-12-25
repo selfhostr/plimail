@@ -18,7 +18,6 @@ import { useDialogFocus } from './dialogFocus.ts';
 import { columnAt, DRAG_THRESHOLD, moveSpan, resizeSpan, snap } from './drag.ts';
 import { EventDetails } from './EventDetails.tsx';
 import { EventMenu, SameEventMenu } from './EventMenu.tsx';
-import n from './EventName.module.css';
 import s from './EventPopover.module.css';
 import { type Segment, spanOf } from './layout.ts';
 import { editableOf, isMerged, partsOf, type Shown } from './merge.ts';
@@ -40,16 +39,12 @@ type Props = {
    * the cells are in rows of seven, in the week's all-day strip in one row.
    */
   dayDrag?: { weekRows: boolean; isLast: boolean };
-  /** The minute of the day at the top of the grid the event is in (the grid may start later than midnight). */
-  origin?: number;
   /** Pixels a minute of that grid. */
   scale?: number;
   /** Marks of the card the stylesheet draws, as `data-` attributes (past, ask, shared…). */
   flags?: Record<string, true | undefined>;
-  /** The pointer of a drag is over the strip of hours before or after the grid: the grid opens that side. */
-  onEdge?: (edge: 'before' | 'after') => void;
-  /** Given while the grid folds the event away: it is there, hidden, and this unfolds it (a search leads to it). */
-  onReveal?: (() => void) | undefined;
+  /** Where the screen shows the details itself (the list's pane), instead of a popover. */
+  onPick?: (() => void) | undefined;
 };
 
 /** The columns of the grid the event is in (the day heads carry `data-col`), as they are now; none outside one. */
@@ -82,7 +77,13 @@ type Drag = {
   moved: boolean;
   cols: { left: number; right: number }[];
   from: number;
+  /** How far the hours were scrolled when the drag began. */
+  scroll: number;
 };
+
+/** A drag this close to the top or bottom of the hours scrolls them. */
+const SCROLL_EDGE = 40;
+const SCROLL_STEP = 16;
 
 type Preview = { days: number; dx: number; start: number; end: number; mode: 'move' | 'resize' };
 
@@ -94,11 +95,9 @@ export function EventPopover({
   children,
   draggable = false,
   dayDrag,
-  origin = 0,
   scale = 1,
   flags,
-  onEdge,
-  onReveal,
+  onPick,
 }: Props) {
   const { zone, move, moveDays, asked: wanted, claimOpen, calendarOf } = useActions();
   const o = segment.occurrence;
@@ -116,7 +115,8 @@ export function EventPopover({
   const about = parts.find((part) => part.id === asked) ?? parts[0] ?? o;
   const show = (event: Occurrence) => {
     showDockEvent(event);
-    setOpen(true);
+    if (onPick) onPick();
+    else setOpen(true);
   };
   usePublishDockEvent(about, open);
   const dialog = useDialogFocus(open);
@@ -130,7 +130,6 @@ export function EventPopover({
     const found = parts.find((part) => claimOpen(part.id));
     if (!found) return;
     setAsked(found.id);
-    onReveal?.();
     button.current?.scrollIntoView?.({ block: 'center', inline: 'nearest' });
     show(found);
   }, [parts.map((part) => part.id).join(), wanted]);
@@ -153,7 +152,8 @@ export function EventPopover({
   const span = { start: segment.start ?? 0, end: segment.end ?? 0 };
 
   const previewOf = (d: Drag, e: PointerEvent): Preview => {
-    const dy = (e.clientY - d.y) / scale;
+    const scrolled = (button.current?.closest('[data-scroll]')?.scrollTop ?? 0) - d.scroll;
+    const dy = (e.clientY - d.y + scrolled) / scale;
     if (d.mode === 'resize') return { days: 0, dx: 0, ...resizeSpan(span, dy), mode: 'resize' };
     // Over the real columns when the grid has them (the weekend is narrower), else in steps of the event's own.
     const to = d.cols.length > 0 ? columnAt(d.cols, e.clientX) : d.from;
@@ -198,6 +198,7 @@ export function EventPopover({
       mode: resize ? 'resize' : 'move',
       column: button.current?.parentElement?.getBoundingClientRect().width ?? 0,
       moved: false,
+      scroll: button.current?.closest('[data-scroll]')?.scrollTop ?? 0,
     };
     button.current?.setPointerCapture?.(e.pointerId);
   };
@@ -214,12 +215,11 @@ export function EventPopover({
     if (!d) return;
     if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < DRAG_THRESHOLD) return;
     d.moved = true;
-    if (onEdge) {
-      for (const strip of document.querySelectorAll<HTMLElement>('[data-strip]')) {
-        const r = strip.getBoundingClientRect();
-        if (e.clientY >= r.top && e.clientY <= r.bottom && r.height > 0)
-          onEdge(strip.dataset.strip === 'before' ? 'before' : 'after');
-      }
+    const hours = button.current?.closest<HTMLElement>('[data-scroll]');
+    const box = hours?.getBoundingClientRect();
+    if (hours && box && box.height > 0) {
+      if (e.clientY < box.top + SCROLL_EDGE) hours.scrollTop -= SCROLL_STEP;
+      else if (e.clientY > box.bottom - SCROLL_EDGE) hours.scrollTop += SCROLL_STEP;
     }
     setPreview(previewOf(d, e));
   };
@@ -279,7 +279,7 @@ export function EventPopover({
   }
   if (preview) {
     const left = preview.mode === 'move' ? preview.dx : 0;
-    shown.top = (preview.start - origin) * scale + 2;
+    shown.top = preview.start * scale + 2;
     shown.height = Math.max((preview.end - preview.start) * scale - 4, 18);
     shown.transform = left ? `translateX(${left}px)` : undefined;
   }
@@ -289,8 +289,7 @@ export function EventPopover({
       <button
         ref={button}
         type="button"
-        className={[className, merged && dragging ? n.held : n.face].filter(Boolean).join(' ')}
-        hidden={!!onReveal}
+        className={className}
         style={shown}
         title={originText(o, zone) ?? undefined}
         data-dragging={dragging || undefined}

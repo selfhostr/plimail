@@ -2,6 +2,7 @@ package io.selfhostr.plimail.feature.compose
 
 import io.selfhostr.plimail.core.ui.uses24Hour
 import androidx.activity.compose.BackHandler
+import androidx.annotation.PluralsRes
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -67,6 +68,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -126,6 +128,8 @@ interface ComposeActions {
     fun attachFiles() {}
     fun attachPhotos() {}
     fun removeAttachment(key: String) {}
+    fun retryFiles() {}
+    fun withoutFiles() {}
     fun undo() {}
     fun confirmSend() {}
     fun dismissDialog() {}
@@ -180,6 +184,8 @@ fun ComposeRoute(mode: ComposeMode, sourceId: String?, onClose: () -> Unit, init
             override fun attachPhotos() =
                 photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
             override fun removeAttachment(key: String) = viewModel.removeAttachment(key)
+            override fun retryFiles() = viewModel.retryFiles()
+            override fun withoutFiles() = viewModel.withoutFiles()
             override fun undo() = viewModel.undo()
             override fun confirmSend() = viewModel.confirmSend()
             override fun dismissDialog() = viewModel.dismissDialog()
@@ -248,8 +254,25 @@ fun ComposeScreen(state: ComposeUiState, actions: ComposeActions) {
             onPick = { actions.schedule(it.toInstant(), it.zone) },
             onDismiss = actions::dismissDialog,
         )
+        ComposeDialog.SendWithoutFiles, ComposeDialog.ScheduleWithoutFiles -> WithoutFiles(R.plurals.compose_send_without, state, actions)
+        ComposeDialog.SaveWithoutFiles -> WithoutFiles(R.plurals.compose_save_without, state, actions)
         null -> Unit
     }
+}
+
+/** Files could not be attached: tried again, or left out on purpose. */
+@Composable
+private fun WithoutFiles(@PluralsRes question: Int, state: ComposeUiState, actions: ComposeActions) {
+    val files = state.missing
+    AlertDialog(
+        onDismissRequest = actions::dismissDialog,
+        title = { Text(pluralStringResource(question, files.size)) },
+        text = { Text(pluralStringResource(R.plurals.compose_files_missing, files.size, files.joinToString { it.name })) },
+        confirmButton = { TextButton(onClick = actions::retryFiles) { Text(stringResource(R.string.compose_retry)) } },
+        dismissButton = {
+            TextButton(onClick = actions::withoutFiles) { Text(stringResource(R.string.compose_go_without), color = PlimailTheme.colors.warning) }
+        },
+    )
 }
 
 /** iOS `EditorHeader`: the round cross, the title with the draft's state under it, the round send button. */
@@ -324,7 +347,7 @@ internal fun errorText(error: ComposeError): String = when (error) {
     ComposeError.DraftEncrypted -> stringResource(R.string.compose_error_draft_encrypted)
     ComposeError.SmtpDisabled -> stringResource(R.string.compose_error_smtp_disabled)
     is ComposeError.SendFailed ->
-        error.detail?.takeIf { it.isNotBlank() }?.let { stringResource(R.string.compose_error_send_detail, it) }
+        (error.reason?.let { stringResource(it.message) } ?: error.said)?.let { stringResource(R.string.compose_error_send_detail, it) }
             ?: stringResource(R.string.compose_error_send)
     ComposeError.SendUnknown -> stringResource(R.string.compose_error_unknown)
     ComposeError.ScheduleFailed -> stringResource(R.string.compose_error_schedule)
@@ -334,6 +357,7 @@ internal fun errorText(error: ComposeError): String = when (error) {
     ComposeError.UndoTooLate -> stringResource(R.string.compose_error_undo_late)
     ComposeError.UndoFailed -> stringResource(R.string.compose_error_undo_failed)
     ComposeError.SaveFailed -> stringResource(R.string.compose_save_failed)
+    ComposeError.DraftIncomplete -> stringResource(R.string.compose_error_draft_incomplete)
     ComposeError.DraftElsewhere -> stringResource(R.string.compose_error_draft_elsewhere)
     is ComposeError.FilesLost -> stringResource(R.string.compose_error_files_lost, error.names)
     ComposeError.DeleteFailed -> stringResource(R.string.compose_error_delete)
@@ -670,11 +694,12 @@ private fun Attachments(state: ComposeUiState, actions: ComposeActions) {
                 Icon(ComposeIcons.File, contentDescription = null, tint = colors.ink, modifier = Modifier.size(15.dp))
                 Text(a.name, color = colors.ink, style = TextStyle(fontSize = FontSize.md), maxLines = 1, overflow = TextOverflow.MiddleEllipsis, modifier = Modifier.widthIn(max = 200.dp))
                 val size = when {
+                    upload?.failed == true -> stringResource(R.string.compose_file_missing)
                     upload?.uploading == true && upload.progress != null ->
                         stringResource(R.string.compose_uploading, a.size?.let(::formatSize).orEmpty(), (upload.progress * 100).toInt())
                     else -> a.size?.let(::formatSize).orEmpty()
                 }
-                if (size.isNotEmpty()) Text(size, color = colors.ink2, style = TextStyle(fontSize = FontSize.sm), maxLines = 1)
+                if (size.isNotEmpty()) Text(size, color = if (upload?.failed == true) colors.warningInk else colors.ink2, style = TextStyle(fontSize = FontSize.sm), maxLines = 1)
                 if (upload?.uploading == true) {
                     val p = upload.progress
                     if (p != null) {

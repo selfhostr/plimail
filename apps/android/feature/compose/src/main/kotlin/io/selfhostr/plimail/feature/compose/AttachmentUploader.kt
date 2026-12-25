@@ -21,6 +21,7 @@ import okhttp3.Response
 import okio.BufferedSink
 import java.io.IOException
 import java.io.InputStream
+import java.net.ProtocolException
 import java.net.URLEncoder
 import javax.inject.Inject
 import kotlin.coroutines.resume
@@ -43,7 +44,15 @@ fun interface AttachmentUploader {
  * OkHttp client, so the server address and the device token are those of every other call.
  */
 class HttpAttachmentUploader @Inject constructor(private val client: OkHttpClient) : AttachmentUploader {
-    override suspend fun upload(file: PickedFile, onProgress: (Long, Long?) -> Unit): AttachmentUpload {
+    override suspend fun upload(file: PickedFile, onProgress: (Long, Long?) -> Unit): AttachmentUpload = try {
+        post(file, onProgress)
+    } catch (e: ProtocolException) {
+        // Not the number of bytes announced: whoever gave the file was wrong about its size.
+        if (file.size == null) throw e
+        post(PickedFile(file.name, file.type, null, file.source, file.open), onProgress)
+    }
+
+    private suspend fun post(file: PickedFile, onProgress: (Long, Long?) -> Unit): AttachmentUpload {
         val request = Request.Builder()
             .url(ServerUrlInterceptor.PLACEHOLDER_BASE + "api/mail/attachments")
             .header("X-Filename", encodeFilename(file.name))

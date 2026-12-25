@@ -6,6 +6,7 @@ import io.selfhostr.plimail.api.models.MailSendGetReplyDraft200Response
 import io.selfhostr.plimail.api.models.MailAddress
 import io.selfhostr.plimail.api.models.MessageBody
 import io.selfhostr.plimail.api.models.MessageDetail
+import io.selfhostr.plimail.core.network.fileSize
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -238,7 +239,7 @@ fun startingDraft(
     val fromKey = fromKeyFor(m, identities)
     if (mode == ComposeMode.Forward) {
         val files = body?.attachments.orEmpty().filter { it.disposition != "inline" }.map {
-            ForwardedFile(m.id, it.part, it.filename, it.propertySize.toLong())
+            ForwardedFile(m.id, it.part, it.filename, it.fileSize)
         }
         return StartingDraft(subject = prefixSubject("Fwd", m.subject), quote = quoteOf(m, body, forward = true, zone), forwarded = files, fromKey = fromKey)
     }
@@ -306,6 +307,8 @@ data class ResumedDraft(
     val readReceipt: Boolean,
     val files: List<DraftFile>,
     val fromKey: String?,
+    /** The saved copy has files or a text that could not be read: it is not to be replaced by what is here. */
+    val incomplete: Boolean = false,
 )
 
 /** The [ResumedDraft] of an answer, or null when there is no saved draft (or it is not usable). */
@@ -326,8 +329,9 @@ fun resumedDraft(answer: MailSendGetReplyDraft200Response, identities: List<Iden
         references = d.threadReferences?.ifBlank { null },
         highPriority = body?.priority == DraftBodyContent.Priority.HIGH,
         readReceipt = body?.readReceipt == true,
-        files = body?.attachments.orEmpty().map { DraftFile(d.id, it.part, it.filename, it.type, it.propertySize.toLong()) },
+        files = body?.attachments.orEmpty().map { DraftFile(d.id, it.part, it.filename, it.type, null) },
         fromKey = from?.key,
+        incomplete = body == null || d.hasAttachments == true && body.attachments.isNullOrEmpty(),
     )
 }
 
@@ -346,8 +350,9 @@ fun resumedDraftOf(message: MessageDetail, body: MessageBody, ref: DraftRef, ide
         references = message.threadReferences?.ifBlank { null },
         highPriority = false,
         readReceipt = false,
-        files = body.attachments.filter { it.disposition != "inline" }.map { DraftFile(message.id, it.part, it.filename, it.type, it.propertySize.toLong()) },
+        files = body.attachments.filter { it.disposition != "inline" }.map { DraftFile(message.id, it.part, it.filename, it.type, it.fileSize) },
         fromKey = from?.key,
+        incomplete = message.hasAttachments == true && body.attachments.isEmpty(),
     )
 }
 

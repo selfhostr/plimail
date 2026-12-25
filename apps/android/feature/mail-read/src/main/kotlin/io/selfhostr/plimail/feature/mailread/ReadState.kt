@@ -8,6 +8,7 @@ import io.selfhostr.plimail.api.models.MailUnsubscribeResult
 import io.selfhostr.plimail.api.models.MessageBody
 import io.selfhostr.plimail.api.models.MessageDetail
 import io.selfhostr.plimail.api.models.ThreadMessage
+import io.selfhostr.plimail.core.network.fileSize
 import io.selfhostr.plimail.core.designsystem.LabelOption
 import io.selfhostr.plimail.feature.maillist.data.MailRow
 import java.io.File
@@ -202,7 +203,7 @@ internal fun ThreadMessage.toReader() = ReaderMessage(
     isDraft = isDraft, accountName = accountName, senderVerified = senderVerified,
 )
 
-internal fun AttachmentInfo.toReader() = Attachment(part, filename, type, propertySize.toLong().coerceAtLeast(0))
+internal fun AttachmentInfo.toReader() = Attachment(part, filename, type, fileSize)
 
 internal fun MessageBody.toReader(remoteImagesRequested: Boolean) = ReaderBody(
     html = html, text = text, darkCss = darkCss, lightOnly = lightOnly,

@@ -104,6 +104,33 @@
     <string name="compose_error_undo_late">Trop tard : le message est parti.</string>
     <string name="compose_error_undo_failed">L\'annulation a échoué : vérifiez Envoyés.</string>
     <!-- A message taken back after the app was closed. -->
+    <string name="compose_error_draft_incomplete">Ce brouillon n\'a pas pu être lu en entier. Il reste tel quel dans Brouillons ; ce message sera enregistré à part.</string>
+    <!-- Files that could not be attached. -->
+    <string name="compose_file_missing">non joint</string>
+    <string name="compose_go_without">Continuer sans</string>
+    <plurals name="compose_send_without">
+        <item quantity="one">Envoyer sans ce fichier ?</item>
+        <item quantity="many">Envoyer sans ces fichiers ?</item>
+        <item quantity="other">Envoyer sans ces fichiers ?</item>
+    </plurals>
+    <plurals name="compose_save_without">
+        <item quantity="one">Enregistrer le brouillon sans ce fichier ?</item>
+        <item quantity="many">Enregistrer le brouillon sans ces fichiers ?</item>
+        <item quantity="other">Enregistrer le brouillon sans ces fichiers ?</item>
+    </plurals>
+    <plurals name="compose_files_missing">
+        <item quantity="one">%1$s n\'a pas pu être joint.</item>
+        <item quantity="many">Ces fichiers n\'ont pas pu être joints : %1$s.</item>
+        <item quantity="other">Ces fichiers n\'ont pas pu être joints : %1$s.</item>
+    </plurals>
+    <!-- Why the mail server did not take the message; after « L'envoi a échoué. ». -->
+    <string name="compose_send_reason_connect">Le serveur de mail ne répond pas. Vérifiez les réglages d\'envoi du compte.</string>
+    <string name="compose_send_reason_sign_in">Le serveur de mail refuse la connexion. Reconnectez le compte dans Réglages.</string>
+    <string name="compose_send_reason_busy">Le serveur de mail reçoit trop de demandes. Réessayez dans une minute.</string>
+    <string name="compose_send_reason_refused">Le serveur de mail a refusé le message.</string>
+    <string name="compose_send_reason_tls">La connexion sécurisée au serveur de mail a échoué. Vérifiez les réglages d\'envoi du compte.</string>
+    <string name="compose_send_reason_microsoft_off">Microsoft a désactivé l\'envoi depuis les applications pour ce compte.</string>
+    <string name="compose_send_reason_files_gone">Une pièce jointe du message transféré n\'est plus disponible.</string>
     <string name="compose_error_draft_elsewhere">Ce brouillon a été modifié ou supprimé ailleurs. Voici la copie gardée sur ce téléphone.</string>
     <string name="compose_error_files_lost">À joindre de nouveau : %1$s</string>
     <string name="compose_error_delete">Le brouillon n\'a pas pu être supprimé.</string>

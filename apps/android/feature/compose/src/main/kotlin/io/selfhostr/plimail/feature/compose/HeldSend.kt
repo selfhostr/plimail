@@ -54,7 +54,7 @@ internal sealed interface HeldEnd {
     data object Cancelled : HeldEnd
 
     /** `failed` or `lost`: certainly not delivered. */
-    data class Failed(val error: String?) : HeldEnd
+    data class Failed(val error: String?, val code: String? = null) : HeldEnd
 
     /** `unknown`, or no answer for as long as the server may wait: it may have gone out. */
     data object Unknown : HeldEnd
@@ -86,7 +86,7 @@ internal suspend fun followHeldSend(
         when (answer?.status) {
             HeldSendStatusName.SENT -> return HeldEnd.Sent
             HeldSendStatusName.CANCELLED -> return HeldEnd.Cancelled
-            HeldSendStatusName.FAILED, HeldSendStatusName.LOST -> return HeldEnd.Failed(answer?.error)
+            HeldSendStatusName.FAILED, HeldSendStatusName.LOST -> return HeldEnd.Failed(answer?.error, answer?.code)
             HeldSendStatusName.UNKNOWN -> return HeldEnd.Unknown
             else -> if (answer?.awaitingServer == true) {
                 val level = waitingLevel(waited, said)

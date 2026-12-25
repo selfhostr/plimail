@@ -56,6 +56,7 @@ private const val BODY = """{"lightOnly":false,"inlineImagesFitted":false,"hasBl
 "attachments":[{"part":"2","filename":"ordre-du-jour.pdf","type":"application/pdf","size":98304,"disposition":"attachment"}]}"""
 
 private const val HELD = """{"ok":true,"pending":true,"pendingId":"22222222-2222-4222-8222-222222222222","sendAt":"2026-12-03T10:00:10Z","remainingMs":10000}"""
+private const val LOST_FILE = "/api/mail/messages/33333333-3333-4333-8333-333333333333/attachments/2"
 private const val PENDING_ID = "22222222-2222-4222-8222-222222222222"
 
 class ComposeViewModelTest {
@@ -387,7 +388,8 @@ class ComposeViewModelTest {
         assertEquals("2", forwarded["part"]!!.jsonPrimitive.content)
         advance(11_000)
         until("failed") { it.phase == SendPhase.Editing }
-        assertEquals(ComposeError.SendFailed("Mailbox unavailable"), vm.state.value.error)
+        // Not a sentence of the mail server: nothing in English.
+        assertEquals(ComposeError.SendFailed(), vm.state.value.error)
     }
 
     @Test
@@ -488,6 +490,128 @@ class ComposeViewModelTest {
         vm.start(ComposeMode.New, null, draft = DraftRef(41, "Drafts", "a1"))
         until("failed") { it.loadError != null }
         assertNotNull(vm.state.value.loadError)
+    }
+
+    @Test
+    fun `a file of a reopened draft comes back, though the server gives its size as the mail carries it`() {
+        baseRoutes()
+        val draftId = "33333333-3333-4333-8333-333333333333"
+        val row = MESSAGE.replace("11111111-1111-4111-8111-111111111111", draftId).replace("\"uid\":\"7\"", "\"uid\":\"41\"").replace("INBOX", "Drafts")
+        on("GET /api/mail/messages", 200, """{"messages":[${row.trimEnd().dropLast(1)},"is_bulk":false,"reaction_emoji":null,"has_contact_photo":false}],"total":1,"nextCursor":null}""")
+        on("GET /api/mail/messages/$draftId", 200, row)
+        // 16 bytes, 24 in base64.
+        on("GET /api/mail/messages/$draftId/body", 200, BODY.replace("\"size\":98304", "\"size\":24,\"encoding\":\"base64\""))
+        on("GET /api/mail/messages/$draftId/attachments/2", 200, "0123456789abcdef")
+        on("POST /api/mail/attachments", 201, """{"id":"55555555-5555-4555-8555-555555555555","filename":"ordre-du-jour.pdf","contentType":"application/pdf","size":16,"expiresAt":"2026-12-05T10:00:00Z"}""")
+        vm.start(ComposeMode.New, null, draft = DraftRef(41, "Drafts", "a1"))
+        until("file") { st -> st.attachments.any { (it as ComposeAttachment.Upload).serverId != null } }
+        assertEquals("0123456789abcdef", sent("POST /api/mail/attachments").single().body.readUtf8())
+        assertEquals(16L, vm.state.value.attachments.single().size)
+        assertNull(vm.state.value.error)
+    }
+
+    private val uploaded = """{"id":"55555555-5555-4555-8555-555555555555","filename":"ordre-du-jour.pdf","contentType":"application/pdf","size":16,"expiresAt":"2026-12-05T10:00:00Z"}"""
+
+    /** A saved draft (41) with a file of 16 bytes, 24 in base64, whose bytes the server does not give for now. */
+    private fun draftWithLostFile(reply: Boolean) {
+        baseRoutes("""{"undoSend":false}""")
+        val id = "11111111-1111-4111-8111-111111111111"
+        val draftId = "33333333-3333-4333-8333-333333333333"
+        val body = BODY.replace("\"size\":98304", "\"size\":24,\"encoding\":\"base64\"")
+        val row = MESSAGE.replace(id, draftId).replace("\"uid\":\"7\"", "\"uid\":\"41\"").replace("INBOX", "Drafts")
+        on("GET /api/mail/messages", 200, """{"messages":[${row.trimEnd().dropLast(1)},"is_bulk":false,"reaction_emoji":null,"has_contact_photo":false}],"total":1,"nextCursor":null}""")
+        on("GET /api/mail/messages/$draftId", 200, row)
+        on("GET /api/mail/messages/$draftId/body", 200, body)
+        on("GET /api/mail/messages/$id", 200, MESSAGE)
+        on("GET /api/mail/messages/$id/body", 200, BODY)
+        on(
+            "GET /api/mail/messages/$id/reply-draft", 200,
+            """{"draft":{"id":"$draftId","account_id":"a1","folder":"Drafts","uid":41,"message_id":"<d@exemple.ch>","subject":"Re: Réunion de jeudi","from_email":"noe@exemple.ch",
+            "to_addresses":[{"name":"","email":"camille@exemple.ch"}],"cc_addresses":[],"bcc_addresses":[],"has_attachments":true},
+            "body":{"html":null,"text":"Oui.","attachments":[{"part":"2","filename":"ordre-du-jour.pdf","type":"application/pdf","size":24,"encoding":"base64"}]}}""",
+        )
+        on("GET /api/mail/messages/$draftId/attachments/2", 502, """{"error":"Could not read the attachment"}""")
+        on("POST /api/mail/attachments", 201, uploaded)
+        on("POST /api/mail/draft", 200, """{"uid":42,"folder":"Drafts"}""")
+        on("POST /api/mail/send", 200, """{"ok":true,"sentFolder":"Sent"}""")
+        if (reply) vm.start(ComposeMode.Reply, id) else vm.start(ComposeMode.New, null, draft = DraftRef(41, "Drafts", "a1"))
+        until("not back") { it.missing.size == 1 }
+    }
+
+    @Test
+    fun `a reopened send goes without its file only on the person's word`() {
+        draftWithLostFile(reply = false)
+        vm.onSubject("Sans le fichier")
+        vm.send()
+        assertEquals(ComposeDialog.SendWithoutFiles, vm.state.value.dialog)
+        assertTrue(sent("POST /api/mail/send").isEmpty())
+        vm.withoutFiles()
+        until("sent") { it.closed }
+        assertNull(json(sent("POST /api/mail/send").single())["uploadedAttachments"])
+    }
+
+    @Test
+    fun `a shared file that is gone is asked about, a forward without its files does not open`() {
+        val id = shares.newId()
+        shares.save(SharedItem(id, 1, "", "Titre", listOf(SharedFile("f0", "plan.pdf", "application/pdf", 5))))
+        baseRoutes()
+        on("POST /api/mail/attachments", 201, uploaded)
+        vm.start(ComposeMode.New, null, sharedId = id)
+        until("gone") { it.missing.size == 1 }
+        vm.onRecipientInput(RecipientField.To, "luc@exemple.ch ")
+        vm.send()
+        assertEquals(ComposeDialog.SendWithoutFiles, vm.state.value.dialog)
+
+        val forward = composer(NoLocalDrafts)
+        on("GET /api/mail/messages/11111111-1111-4111-8111-111111111111", 200, MESSAGE)
+        on("GET /api/mail/messages/11111111-1111-4111-8111-111111111111/body", 502, """{"error":"x"}""")
+        forward.start(ComposeMode.Forward, "11111111-1111-4111-8111-111111111111")
+        forward.wait("not opened") { it.loadError != null }
+    }
+
+    @Test
+    fun `a forward's base64 file is counted at its own size, and sent by the server`() {
+        baseRoutes("""{"undoSend":false}""")
+        on("GET /api/mail/messages/11111111-1111-4111-8111-111111111111", 200, MESSAGE)
+        on("GET /api/mail/messages/11111111-1111-4111-8111-111111111111/body", 200, BODY.replace("\"size\":98304", "\"size\":24,\"encoding\":\"base64\""))
+        on("POST /api/mail/draft", 200, """{"uid":41,"folder":"Drafts"}""")
+        on("POST /api/mail/send", 404, """{"error":"Attachment not found in message"}""")
+        vm.start(ComposeMode.Forward, "11111111-1111-4111-8111-111111111111")
+        until("message") { !it.loading }
+        assertEquals(18L, vm.state.value.attachedBytes)
+        vm.onRecipientInput(RecipientField.To, "luc@exemple.ch ")
+        vm.send()
+        until("refused") { it.phase == SendPhase.Editing && it.error != null }
+        assertEquals("2", json(sent("POST /api/mail/send").single())["forwardedAttachments"]!!.jsonArray.single().jsonObject["part"]!!.jsonPrimitive.content)
+        assertEquals(ComposeError.SendFailed(SendReason.FilesGone), vm.state.value.error)
+        assertTrue(sent("POST /api/mail/attachments").isEmpty())
+    }
+
+    @Test
+    fun `a draft whose files could not be listed stays as it is in Drafts`() {
+        draftWithLostFile(reply = false)
+        val reply = "GET /api/mail/messages/11111111-1111-4111-8111-111111111111/reply-draft"
+        reset(reply)
+        on(reply, 200, """{"draft":{"id":"33333333-3333-4333-8333-333333333333","account_id":"a1","folder":"Drafts","uid":41,"message_id":"<d@exemple.ch>","has_attachments":true},"body":{"html":null,"text":"Oui.","attachments":[]}}""")
+        val other = composer(NoLocalDrafts)
+        other.start(ComposeMode.Reply, "11111111-1111-4111-8111-111111111111")
+        other.wait("opened") { !it.loading }
+        assertEquals(ComposeError.DraftIncomplete, other.state.value.error)
+        assertNull(other.state.value.draft)
+    }
+
+    @Test
+    fun `a file whose size was said wrong goes up all the same`() {
+        baseRoutes()
+        on("POST /api/mail/attachments", 201, uploaded)
+        vm.start(ComposeMode.New, null)
+        until("ready") { !it.loading }
+        for (said in listOf(24L, 10L)) {
+            vm.addFiles(listOf(PickedFile("a.txt", "text/plain", said) { "0123456789abcdef".byteInputStream() }))
+            until("up") { s -> s.attachments.isNotEmpty() && s.attachments.all { (it as ComposeAttachment.Upload).serverId != null } }
+            assertEquals("0123456789abcdef", sent("POST /api/mail/attachments").last().body.readUtf8())
+        }
+        assertEquals(2, vm.state.value.attachments.size)
     }
 
     private val quoteRoute = "GET /api/mail/messages/11111111-1111-4111-8111-111111111111/quote"
@@ -591,11 +715,78 @@ class ComposeViewModelTest {
         vm.addFiles(listOf(PickedFile("film.mov", "video/quicktime", 1_000L) { ByteArray(1_000).inputStream() }))
         until("refused") { it.error != null }
         assertEquals(ComposeError.TooLarge("film.mov"), vm.state.value.error)
-        assertTrue(vm.state.value.attachments.isEmpty())
+        // It stays, marked, until it is taken out or tried again.
+        assertEquals(listOf("film.mov"), vm.state.value.missing.map { it.name })
+        assertFalse(vm.state.value.uploading)
 
         // Over 25 MB together: refused before any upload.
         vm.addFiles(listOf(PickedFile("gros.zip", "application/zip", MAX_ATTACHMENT_BYTES + 1) { error("not read") }))
         assertEquals(ComposeError.TooLarge("gros.zip"), vm.state.value.error)
+        assertEquals(0L, vm.state.value.attachedBytes)
+        vm.onRecipientInput(RecipientField.To, "luc@exemple.ch ")
+        vm.send()
+        assertEquals(ComposeDialog.SendWithoutFiles, vm.state.value.dialog)
+        vm.dismissDialog()
+        vm.state.value.missing.forEach { vm.removeAttachment(it.key) }
+        assertTrue(vm.state.value.missing.isEmpty())
+    }
+
+    /** A reply draft (41) with a file of 16 bytes, 24 in base64, that the server does not give for now. */
+    private fun replyWithLostFile() {
+        val id = "11111111-1111-4111-8111-111111111111"
+        baseRoutes("""{"undoSend":false}""")
+        on("GET /api/mail/messages/$id", 200, MESSAGE)
+        on("GET /api/mail/messages/$id/body", 200, BODY)
+        on(
+            "GET /api/mail/messages/$id/reply-draft", 200,
+            """{"draft":{"id":"33333333-3333-4333-8333-333333333333","account_id":"a1","folder":"Drafts","uid":41,"message_id":"<d@exemple.ch>","subject":"Re: Réunion de jeudi",
+            "from_email":"noe@exemple.ch","to_addresses":[{"name":"","email":"camille@exemple.ch"}],"cc_addresses":[],"bcc_addresses":[],"has_attachments":true},
+            "body":{"html":null,"text":"Oui.","attachments":[{"part":"2","filename":"doc1.txt","type":"text/plain","size":24,"encoding":"base64"}]}}""",
+        )
+        on("GET $LOST_FILE", 502, """{"error":"Could not read the attachment"}""")
+        on("POST /api/mail/attachments", 201, """{"id":"55555555-5555-4555-8555-555555555555","filename":"doc1.txt","contentType":"text/plain","size":16,"expiresAt":"2026-12-05T10:00:00Z"}""")
+        on("POST /api/mail/draft", 200, """{"uid":42,"folder":"Drafts"}""")
+        on("POST /api/mail/send", 200, """{"ok":true,"sentFolder":"Sent"}""")
+        vm.start(ComposeMode.Reply, id)
+        until("not back") { it.missing.size == 1 && it.error != null }
+    }
+
+    @Test
+    fun `a file of the draft that did not come back stops the mail and the draft, and comes back when tried again`() {
+        replyWithLostFile()
+        assertEquals(ComposeError.UploadFailed("doc1.txt"), vm.state.value.error)
+        // Written on: the copy in Drafts, which has the file, is not replaced.
+        vm.onBody(TextFieldValue("Oui, voir le document.", TextRange(22)))
+        advance(10_000)
+        vm.send()
+        assertEquals(ComposeDialog.SendWithoutFiles, vm.state.value.dialog)
+        vm.dismissDialog()
+        vm.openSchedule()
+        assertEquals(ComposeDialog.ScheduleWithoutFiles, vm.state.value.dialog)
+        vm.dismissDialog()
+        vm.saveAndClose()
+        until("asked") { it.dialog == ComposeDialog.SaveWithoutFiles }
+        assertTrue(sent("POST /api/mail/send").isEmpty())
+        assertTrue(sent("POST /api/mail/draft").isEmpty())
+
+        reset("GET $LOST_FILE")
+        on("GET $LOST_FILE", 200, "0123456789abcdef")
+        vm.retryFiles()
+        until("back") { it.missing.isEmpty() && !it.uploading }
+        assertEquals("0123456789abcdef", sent("POST /api/mail/attachments").last().body.readUtf8())
+        vm.send()
+        until("sent") { it.closed }
+        assertEquals(1, json(sent("POST /api/mail/send").single())["uploadedAttachments"]!!.jsonArray.size)
+    }
+
+    @Test
+    fun `the mail goes without its file on the person's word only`() {
+        replyWithLostFile()
+        vm.send()
+        assertTrue(sent("POST /api/mail/send").isEmpty())
+        vm.withoutFiles()
+        until("sent") { it.closed }
+        assertNull(json(sent("POST /api/mail/send").single())["uploadedAttachments"])
     }
 
     @Test
@@ -1200,8 +1391,10 @@ class ComposeViewModelTest {
         on("POST /api/mail/attachments", 201, upload("55555555-5555-4555-8555-555555555555", "plan.pdf"))
         val again = reopened()
         assertEquals(ComposeError.FilesLost("perdu.pdf"), again.state.value.error)
-        again.wait("read again from the phone") { s -> s.attachments.map { (it as ComposeAttachment.Upload).serverId } == listOf("33333333-3333-4333-8333-333333333333", "55555555-5555-4555-8555-555555555555") }
+        again.wait("read again from the phone") { s -> s.attachments.mapNotNull { (it as ComposeAttachment.Upload).serverId } == listOf("33333333-3333-4333-8333-333333333333", "55555555-5555-4555-8555-555555555555") }
         assertEquals("%PDF-", sent("POST /api/mail/attachments").last().body.readUtf8())
+        // The lost one is not forgotten: it is still asked about.
+        assertEquals(listOf("perdu.pdf"), again.state.value.missing.map { it.name })
     }
 
     @Test

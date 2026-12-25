@@ -20,8 +20,10 @@ sealed interface ComposeAttachment {
         /** See [KeptFile]. */
         val source: String? = null,
         val uploadedAt: Long = 0,
+        /** It could not be attached: the message neither goes nor replaces its draft without it until the person decides. */
+        val failed: Boolean = false,
     ) : ComposeAttachment {
-        val uploading: Boolean get() = serverId == null
+        val uploading: Boolean get() = serverId == null && !failed
     }
 
     data class Forwarded(override val key: String, val file: ForwardedFile) : ComposeAttachment {
@@ -46,7 +48,8 @@ sealed interface ComposeError {
     /** `409 draft_encrypted`: the saved copy is encrypted and this app has no key; nothing was stored or deleted. */
     data object DraftEncrypted : ComposeError
     data object SmtpDisabled : ComposeError
-    data class SendFailed(val detail: String? = null) : ComposeError
+    /** [reason], in the app's words; else [said], what the mail server itself answered; else nothing more is known. */
+    data class SendFailed(val reason: SendReason? = null, val said: String? = null) : ComposeError
     data object SendUnknown : ComposeError
     data object ScheduleFailed : ComposeError
     data object ScheduleTooSoon : ComposeError
@@ -61,6 +64,9 @@ sealed interface ComposeError {
 
     /** A message taken back without these files: the phone cannot read them any more. */
     data class FilesLost(val names: String) : ComposeError
+
+    /** What the saved draft holds could not all be read: it stays in Drafts as it is, this is another message. */
+    data object DraftIncomplete : ComposeError
     data object DeleteFailed : ComposeError
 }
 
@@ -88,7 +94,16 @@ sealed interface SendPhase {
 }
 
 /** A question in a dialog before going on. */
-enum class ComposeDialog { NoSubject, Discard, Schedule }
+enum class ComposeDialog {
+    NoSubject,
+    Discard,
+    Schedule,
+
+    /** Files could not be attached ([ComposeUiState.missing]): go on without them? */
+    SendWithoutFiles,
+    ScheduleWithoutFiles,
+    SaveWithoutFiles,
+}
 
 /** The autosave line next to the toolbar. */
 sealed interface DraftStatus {
@@ -164,7 +179,10 @@ data class ComposeUiState(
 
     val uploading: Boolean get() = attachments.any { it is ComposeAttachment.Upload && it.uploading }
 
-    val attachedBytes: Long get() = attachments.sumOf { it.size ?: 0L }
+    /** The files that could not be attached. */
+    val missing: List<ComposeAttachment.Upload> get() = attachments.filterIsInstance<ComposeAttachment.Upload>().filter { it.failed }
+
+    val attachedBytes: Long get() = (attachments - missing.toSet()).sumOf { it.size ?: 0L }
 
     /** Nothing changed by the user and no draft saved: leaving needs no question. */
     val pristine: Boolean get() = !edited && draft == null

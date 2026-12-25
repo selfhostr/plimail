@@ -27,7 +27,9 @@ import io.selfhostr.plimail.core.network.isReady
 import kotlinx.serialization.Serializable
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.FileNotFoundException
 import java.io.IOException
+import java.io.InputStream
 import javax.inject.Inject
 
 /** Where a saved draft is, to replace it on the next save and to delete it once sent (`DraftPointer`). */
@@ -133,16 +135,21 @@ class ComposeRepository @Inject constructor(
      * by the next save, so the composer carries its files as its own uploads, never as parts of the old copy. Without a
      * size: the server gives the one in the mail (base64, a third larger), and an upload announced so never ends.
      */
-    fun draftFile(file: DraftFile): PickedFile = PickedFile(file.name, file.type, null) {
+    fun draftFile(file: DraftFile): PickedFile =
+        PickedFile(file.name, file.type, null, source = "$DRAFT_SOURCE${file.messageId}/${file.part}") { draftFile(file.messageId, file.part) }
+
+    /** The bytes of a file of a saved draft; [FileNotFoundException] when it is not there any more. */
+    fun draftFile(messageId: String, part: String): InputStream {
         val request = Request.Builder()
-            .url(ServerUrlInterceptor.PLACEHOLDER_BASE + "api/mail/messages/${file.messageId}/attachments/${file.part}")
+            .url(ServerUrlInterceptor.PLACEHOLDER_BASE + "api/mail/messages/$messageId/attachments/$part")
             .build()
         val response = client.newCall(request).execute()
         if (!response.isSuccessful) {
             response.close()
-            throw IOException("draft file ${file.part}: HTTP ${response.code}")
+            if (response.code == 404) throw FileNotFoundException("draft file $part")
+            throw IOException("draft file $part: HTTP ${response.code}")
         }
-        response.body?.byteStream() ?: throw IOException("draft file ${file.part}: no body")
+        return response.body?.byteStream() ?: throw IOException("draft file $part: no body")
     }
 
     /**
@@ -161,6 +168,9 @@ class ComposeRepository @Inject constructor(
 
     companion object {
         private const val DRAFTS_PAGE = 100
+
+        /** The [PickedFile.source] of a file of a saved draft: `draft:<message>/<part>`. */
+        const val DRAFT_SOURCE = "draft:"
 
         const val DEFAULT_UNDO_SECONDS = 10
     }

@@ -2,6 +2,7 @@ import { ApiError, LockedError, NetworkError, SessionExpiredError } from '@plima
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ComposeDraft } from './draft.ts';
 import { keepLocal, parkSend, takeParked } from './localDraft.ts';
+import { savedDraftOf } from './savedDraft.ts';
 import {
   forget,
   isSendChanged,
@@ -210,5 +211,66 @@ describe('the words of a message', () => {
     expect(sendFingerprint(a)).not.toBe(sendFingerprint(b));
     expect(looseFingerprint(a)).toBe(looseFingerprint(b));
     expect(looseFingerprint(a)).not.toBe(looseFingerprint(withHtml('<p>Bonjour Noé</p><p>a &amp; c</p>')));
+  });
+
+  // The server's own cleaning of these (sanitizeComposeBody of @plimail/mime, run on them): `<br />`, no space in a
+  // style, no `nofollow`.
+  const CLEANED: [string, string][] = [
+    [
+      '<p>Bonjour <strong>Noé</strong><br></p><p style="text-align: center">a &amp; b</p>',
+      '<p>Bonjour <strong>Noé</strong><br /></p><p style="text-align:center">a &amp; b</p>',
+    ],
+    [
+      '<p><a href="https://x.ch/a?b=1&amp;c=2" target="_blank" rel="noopener noreferrer nofollow">lien</a> <s>barré</s> <u>sou</u> <em>it</em></p>',
+      '<p><a href="https://x.ch/a?b=1&amp;c=2" target="_blank" rel="noopener noreferrer">lien</a> <s>barré</s> <u>sou</u> <em>it</em></p>',
+    ],
+    [
+      '<p><img src="https://x.ch/p.png" alt="x"><span style="color: #ff0000">rouge</span></p><blockquote><p>q</p></blockquote>',
+      '<p><img src="https://x.ch/p.png" alt="x" /><span style="color:#ff0000">rouge</span></p><blockquote><p>q</p></blockquote>',
+    ],
+  ];
+
+  it('is the same after the server cleaned the markup, and not the same when what a reader sees changed', () => {
+    for (const [before, after] of CLEANED) {
+      expect(looseFingerprint(withHtml(before))).toBe(looseFingerprint(withHtml(after)));
+    }
+    const base = '<p><a href="https://x.ch/a">lien</a> <s>barré</s> <img src="https://x.ch/p.png"></p>';
+    const f = (html: string) => looseFingerprint(withHtml(html));
+    expect(f(base)).not.toBe(f(base.replace('x.ch/a', 'evil.ch/a')));
+    expect(f(base)).not.toBe(f(base.replace('p.png', 'q.png')));
+    expect(f(base)).not.toBe(f(base.replace('<s>barré</s>', 'barré')));
+    expect(f('<p>a</p>')).not.toBe(f('<p><strong>a</strong></p>'));
+    expect(f('<table><tbody><tr><td><p>a</p></td><td><p>b</p></td></tr></tbody></table>')).not.toBe(
+      f('<table><tbody><tr><td><p>ab</p></td></tr></tbody></table>'),
+    );
+    expect(f('<p>a</p>')).not.toBe(
+      looseFingerprint(
+        draft({
+          html: '<p>a</p>',
+          reply: { forwardedAttachments: [{ messageId: 'm', part: '2' }] } as never,
+        }),
+      ),
+    );
+  });
+
+  it('is the same for the draft the server gives back with its signature and a priority it does not keep', () => {
+    const sent = draft({ html: '<p>Bonjour</p>', signature: 'auto', priority: 'high' });
+    const back = savedDraftOf(
+      {
+        to_addresses: [{ name: '', email: 'a@x.test' }],
+        cc_addresses: [],
+        subject: 'S',
+        uid: 3,
+        folder: 'Drafts',
+        account_id: 'a',
+      } as never,
+      { html: '<p>Bonjour</p><p>Noé</p>', text: '' } as never,
+      '',
+      [],
+    );
+    expect(back.signature).toBe('inText');
+    const onto = { ...back, to: sent.to, subject: sent.subject, from: sent.from };
+    expect(looseFingerprint(onto)).toBe(looseFingerprint(sent, '', '<p>Noé</p>'));
+    expect(looseFingerprint(onto)).not.toBe(looseFingerprint(sent, '', '<p>Autre</p>'));
   });
 });

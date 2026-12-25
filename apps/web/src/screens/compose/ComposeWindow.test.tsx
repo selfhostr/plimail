@@ -414,10 +414,14 @@ describe('the formatting bar', () => {
     const bar = within(win).getByRole('toolbar', { name: 'Mise en forme' });
     await userEvent.click(editor);
     await userEvent.keyboard('Texte');
+    // After an item the menu gives its button the focus and the text takes it back one frame later (Formatting.tsx):
+    // a click on « … » made before that is taken by the text's focus, which closes the menu it has just opened.
+    const textHasFocus = () => waitFor(() => expect(document.activeElement).toBe(editor));
     const fromMore = async (name: RegExp) => {
       await userEvent.click(within(bar).getByRole('button', { name: 'Plus de mise en forme' }));
       await userEvent.click(await screen.findByRole('menuitem', { name }));
       await frame();
+      await textHasFocus();
     };
     await fromMore(/^Augmenter le retrait/);
     await fromMore(/^Augmenter le retrait/);
@@ -442,6 +446,7 @@ describe('the formatting bar', () => {
     ]);
     await userEvent.click(within(more).getByRole('menuitem', { name: /^Barré/ }));
     await frame();
+    await textHasFocus();
     await userEvent.keyboard(' barré');
     expect(editor.innerHTML).toContain('<s> barré</s>');
     // « Effacer la mise en forme » takes the indent and the marks away.
@@ -449,6 +454,7 @@ describe('the formatting bar', () => {
     await userEvent.click(within(bar).getByRole('button', { name: 'Plus de mise en forme' }));
     await userEvent.click(await screen.findByRole('menuitem', { name: /^Effacer la mise en forme/ }));
     await frame();
+    await textHasFocus();
     expect(editor.innerHTML).not.toContain('<s>');
     expect(editor.querySelector('p')?.getAttribute('style')).toBeNull();
   });

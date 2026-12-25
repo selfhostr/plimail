@@ -131,7 +131,7 @@ export function inlineDataImages(
 const CID_IMG_RE = /<img\b[^>]*?\bsrc="cid:([^"]*)"[^>]*>/gi;
 
 /** A Content-ID as a `cid:` URL names it (RFC 2392: URL-encoded), compared without case. */
-function cidKey(cid: string): string {
+export function cidKey(cid: string): string {
   let out = cid.trim().replace(/^<|>$/g, '');
   try {
     out = decodeURIComponent(out);

@@ -1,4 +1,5 @@
 import {
+  type ContentOptions,
   contentChanged,
   contentOf,
   knownFiles,
@@ -42,11 +43,11 @@ const MAYBE_SENT = 'This message may already have been sent. Check the Sent fold
 const CHECK_SENT = 'check_sent';
 const CHANGED: SendAnswer = { status: 409, body: { error: SEND_CHANGED, code: SEND_CHANGED_CODE } };
 
-/** Before anything went, once the key was read. */
-const refusal = (err: SendError): SendAnswer => {
-  const code = err.code ?? (err.status >= 500 ? NOT_SENT : undefined);
-  return { status: err.status, body: { error: err.message, ...(code ? { code } : {}) } };
-};
+/** Before anything of this try went: it says nothing of another one with the same key. */
+const refusal = (err: SendError): SendAnswer => ({
+  status: err.status,
+  body: { error: err.message, ...(err.code ? { code: err.code } : {}) },
+});
 
 /**
  * A held send whose SMTP attempt may have delivered it (see mayHaveBeenDelivered): its status reads
@@ -73,12 +74,17 @@ export class HeldStartError extends Error {
   }
 }
 
+/** The parts of a built message: a picture of the text by `cid:` is one of them. */
+const partsOf = (d: Delivery) =>
+  (d.built.mail.attachments ?? []) as Array<{ cid?: string; content?: unknown }>;
+
 export class Outbox {
   readonly held: HeldSends;
   readonly idempotency: IdempotencyKeys;
   private readonly deps: DeliverDeps;
   private readonly now: () => number;
   private readonly contentKey: Buffer | null;
+  private readonly tries = new Map<string, number>();
   private readonly log: Log;
 
   constructor(
@@ -100,16 +106,11 @@ export class Outbox {
   }
 
   /** Writes the `started` mark of a held send, retried briefly; false when it could not be written. */
-  private async markStarted(
-    userId: string,
-    key: string | null,
-    value: StoredHeldAnswer,
-    content: SendContent | null,
-  ): Promise<boolean> {
+  private async markStarted(userId: string, key: string | null, value: StoredHeldAnswer): Promise<boolean> {
     if (!key) return true;
     for (let attempt = 0; ; attempt++) {
       try {
-        await this.idempotency.store(userId, key, value, content);
+        await this.idempotency.store(userId, key, value);
         return true;
       } catch (err) {
         if (attempt >= MARK_RETRY_DELAYS_MS.length) {
@@ -127,6 +128,29 @@ export class Outbox {
   }
 
   /**
+   * Counts a request with this key until what it returns is called. The route says so before it reads the body: a first
+   * try still on its way in must keep a second one from saying `not_sent`. `send` counts by itself.
+   */
+  trying(userId: string, idempotencyHeader: unknown): () => void {
+    const key = IdempotencyCache.key(idempotencyHeader);
+    if (!key) return () => {};
+    const k = `${userId}\u0000${key}`;
+    this.tries.set(k, (this.tries.get(k) ?? 0) + 1);
+    let done = false;
+    return () => {
+      if (done) return;
+      done = true;
+      const left = (this.tries.get(k) ?? 1) - 1;
+      if (left) this.tries.set(k, left);
+      else this.tries.delete(k);
+    };
+  }
+
+  private othersTrying(userId: string, key: string): boolean {
+    return (this.tries.get(`${userId}\u0000${key}`) ?? 0) > 1;
+  }
+
+  /**
    * `settled` is called once, when nothing of this send is in memory any more: refused, sent, failed or undone.
    * `uploads`: the ids of the last attachments of `body`, freed once it is sent.
    */
@@ -139,12 +163,14 @@ export class Outbox {
     uploads: readonly string[] = [],
   ): Promise<SendAnswer> {
     let kept = false;
+    const tried = this.trying(userId, idempotencyHeader);
     try {
       return await this.sendOrHold(userId, body, idempotencyHeader, prepare, uploads, () => {
         kept = true;
         return settled;
       });
     } finally {
+      tried();
       if (!kept) settled();
     }
   }
@@ -153,14 +179,9 @@ export class Outbox {
     return { status: 200, body: { ...answer, remainingMs: this.remaining(answer.sendAt) } };
   }
 
-  private contentOf(
-    userId: string,
-    body: unknown,
-    uploads: readonly string[],
-    gone: Record<string, string> = {},
-  ): SendContent | null {
+  private contentOf(userId: string, body: unknown, options: ContentOptions): SendContent | null {
     if (!this.contentKey) return null;
-    return contentOf(this.contentKey, userId, validateSendInput(body, { allowPgp: true }), uploads, gone);
+    return contentOf(this.contentKey, userId, validateSendInput(body, { allowPgp: true }), options);
   }
 
   /**
@@ -201,11 +222,11 @@ export class Outbox {
     if (!before) return null;
     const answer = this.settled(userId, before.value);
     if (typeof answer === 'string') return null;
-    if (!before.content) return answer;
+    if (!before.content?.files) return answer;
     const { gone, others } = knownFiles(before.content, asked);
     if (others.length && !(await read(others))) return null;
     try {
-      const now = this.contentOf(userId, body, others, gone);
+      const now = this.contentOf(userId, body, { uploads: others, gone, known: before.content.files });
       return contentChanged(before.content, now) ? CHANGED : answer;
     } catch (err) {
       if (err instanceof SendError) return refusal(err);
@@ -233,7 +254,11 @@ export class Outbox {
       const before = key ? await this.idempotency.entry(userId, key) : null;
       const answer = before && this.settled(userId, before.value);
       if (key && before && answer && typeof answer !== 'string') {
-        return before.content && contentChanged(before.content, this.contentOf(userId, body, uploads))
+        return before.content &&
+          contentChanged(
+            before.content,
+            this.contentOf(userId, body, { uploads, known: before.content.files }),
+          )
           ? CHANGED
           : answer;
       }
@@ -247,8 +272,8 @@ export class Outbox {
           this.log.warn({ pendingId }, 'held send lost before delivery: sending it again');
         }
       }
-      if (key) content = this.contentOf(userId, body, uploads);
       delivery = await prepare(validateSendInput(body, { allowPgp: true }));
+      if (key) content = this.contentOf(userId, body, { uploads, parts: partsOf(delivery) });
     } catch (err) {
       if (err instanceof SendError) return refusal(err);
       throw err;
@@ -268,7 +293,8 @@ export class Outbox {
         : null,
     };
 
-    if (key && !(await this.idempotency.reserve(userId, key, content))) {
+    const reserved = key ? await this.idempotency.reserve(userId, key, content) : 'fresh';
+    if (key && !reserved) {
       const other = await this.idempotency.entry(userId, key);
       return other && contentChanged(other.content, content)
         ? CHANGED
@@ -287,7 +313,7 @@ export class Outbox {
     const remember = async (r: SendResult | StoredHeldAnswer | typeof MAYBE_SENT_MARK) => {
       if (!key) return false;
       try {
-        await this.idempotency.store(userId, key, r, content);
+        await this.idempotency.store(userId, key, r);
         return true;
       } catch (err) {
         this.log.error({ err }, 'idempotency key store failed: a retry of this send may send it again');
@@ -333,7 +359,7 @@ export class Outbox {
           // Before SMTP: from here a retry that cannot find this job must not send again. Without the mark
           // a retry after a crash could send it a second time, so no mark, no SMTP: the send fails (the
           // client reopens the message) and the key is freed for the retry.
-          if (stored && !(await this.markStarted(userId, key, { ...stored, started: true }, content))) {
+          if (stored && !(await this.markStarted(userId, key, { ...stored, started: true }))) {
             await free();
             done();
             throw new HeldStartError();
@@ -385,10 +411,13 @@ export class Outbox {
     } catch (err) {
       if (await settleFailure(err)) return { status: 500, body: { error: MAYBE_SENT, code: CHECK_SENT } };
       if (err instanceof DeliveryError) {
+        // Said of the key, not of this try alone: no earlier one under it, nor another being prepared now.
+        const sure = reserved === 'fresh' && !(key && this.othersTrying(userId, key));
+        const code = err.publicCode ?? (sure ? NOT_SENT : undefined);
         return {
           // Sending switched off (SMTP_DISABLED) is the server's state, not a failed delivery.
           status: err.publicCode === SMTP_DISABLED_CODE ? 503 : 500,
-          body: { error: err.publicMessage, code: err.publicCode ?? NOT_SENT },
+          body: { error: err.publicMessage, ...(code ? { code } : {}) },
           ...(err.saysWhy ? { saysWhy: true as const } : {}),
         };
       }

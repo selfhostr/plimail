@@ -8,6 +8,7 @@ import type { Database, DB, Logger } from '@plimail/core';
 import {
   aad,
   attachmentMetas,
+  type ContentOptions,
   contentChanged,
   contentKey,
   contentOf,
@@ -17,7 +18,6 @@ import {
   LIMITS,
   lockUser,
   missingSendFields,
-  NOT_SENT,
   open,
   readAttachments,
   replaceContent,
@@ -455,9 +455,12 @@ const contentOfBody = (
   ctx: ScheduledContext,
   userId: string,
   body: Record<string, unknown>,
-  uploads: readonly string[],
-  gone?: Record<string, string>,
-) => contentOf(contentKey(ctx.svc.key), userId, validateSendInput(body), uploads, gone);
+  options: ContentOptions,
+) =>
+  contentOf(contentKey(ctx.svc.key), userId, validateSendInput(body), {
+    ...options,
+    sendAt: new Date(body.sendAt as string),
+  });
 
 /**
  * What a retry gets when files it names are no longer there: a sent message frees its uploads. `read` puts the files
@@ -477,7 +480,14 @@ export async function replayScheduled(
   const { gone, others } = knownFiles(before.content as SendContent, asked);
   if (others.length && !(await read(others))) return null;
   try {
-    return answerExisting(before, contentOfBody(ctx, userId, body, others, gone));
+    return answerExisting(
+      before,
+      contentOfBody(ctx, userId, body, {
+        uploads: others,
+        gone,
+        known: (before.content as SendContent).files,
+      }),
+    );
   } catch (err) {
     return sendErrorAnswer(err);
   }
@@ -502,15 +512,13 @@ export async function createScheduled(
   let sendAt: Date;
   let content: SendContent | null;
   try {
-    const answer = before && answerExisting(before, contentOfBody(ctx, userId, body, uploads));
+    const known = (before?.content as SendContent | undefined)?.files;
+    const answer = before && answerExisting(before, contentOfBody(ctx, userId, body, { uploads, known }));
     if (answer) return answer;
     sendAt = checkSendAt(body.sendAt, ctx.svc.now());
     spec = await buildSpec(ctx, userId, body, uploads);
-    content = contentOfBody(ctx, userId, body, uploads);
+    content = contentOfBody(ctx, userId, body, { uploads, parts: spec.attachments });
   } catch (err) {
-    // Nothing is scheduled, by this request or an earlier one with its key.
-    if (err instanceof SendError && err.status >= 500 && !err.code)
-      return fail(err.status, err.message, { code: NOT_SENT });
     return sendErrorAnswer(err);
   }
   const timeZone = checkTimeZone(body.timeZone);

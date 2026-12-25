@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { contentChanged, contentKey, contentOf, knownFiles } from './content.ts';
+import {
+  type ContentOptions,
+  contentChanged,
+  contentKey,
+  contentOf,
+  knownFiles,
+  type SendContent,
+} from './content.ts';
 import { type SendInput, validateSendInput } from './input.ts';
 
 const KEY = contentKey('00'.repeat(32));
@@ -23,8 +30,8 @@ const base = {
   forwardedAttachments: [{ messageId: '11111111-1111-4111-8111-111111111111', part: '2' }],
 };
 type Extra = Record<string, unknown>;
-const of = (extra: Extra = {}, ids: string[] = [], gone = {}, user = 'u') =>
-  contentOf(KEY, user, validateSendInput({ ...base, ...extra }, { allowPgp: true }), ids, gone);
+const of = (extra: Extra = {}, options: ContentOptions = {}, user = 'u') =>
+  contentOf(KEY, user, validateSendInput({ ...base, ...extra }, { allowPgp: true }), options);
 const changed = (extra: Extra) => contentChanged(of(), of(extra));
 
 describe('the content of a send', () => {
@@ -122,23 +129,107 @@ describe('the content of a send', () => {
   });
 
   it('is the same with files under other ids, and with files that are gone', () => {
-    const first = of({}, ['a', 'b']);
+    const first = of({}, { uploads: ['a', 'b'] });
     expect(Object.keys(first?.files ?? {})).toEqual(['a', 'b']);
-    expect(contentChanged(first, of({}, ['c', 'd']))).toBe(false);
+    expect(contentChanged(first, of({}, { uploads: ['c', 'd'] }))).toBe(false);
     if (!first) throw new Error('no content');
     const { gone, others } = knownFiles(first, ['a', 'b']);
     expect(others).toEqual([]);
-    expect(contentChanged(first, of({ attachments: [] }, [], gone))).toBe(false);
+    expect(contentChanged(first, of({ attachments: [] }, { gone }))).toBe(false);
     const less = knownFiles(first, ['a', 'c', 'constructor']);
     expect(less.others).toEqual(['c', 'constructor']);
-    expect(contentChanged(first, of({ attachments: [] }, [], less.gone))).toBe(true);
-    expect(contentChanged(first, of({ attachments: [base.attachments[1]] }, ['c'], less.gone))).toBe(false);
+    expect(contentChanged(first, of({ attachments: [] }, { gone: less.gone }))).toBe(true);
+    expect(
+      contentChanged(first, of({ attachments: [base.attachments[1]] }, { uploads: ['c'], gone: less.gone })),
+    ).toBe(false);
+  });
+
+  it('knows a picture by its bytes, in any form, and its place', () => {
+    const img = (src: string) => `<img src="${src}">`;
+    const data = (x: string) => img(`data:image/png;base64,${b64(x)}`);
+    const say = (body: string, options: ContentOptions = {}) => of({ body: `<p>see ${body}</p>` }, options);
+    const file = { attachments: [{ filename: 'p.png', content: b64('A') }] };
+    const parts = [{ cid: 'x@y', content: Buffer.from('A') }];
+    const first = say(data('A'));
+    // the same one
+    expect(contentChanged(first, say(img(`DATA:image/x-png;name=a;base64,${b64('A')}`)))).toBe(false);
+    expect(contentChanged(first, say(img('cid:X%40y'), { parts }))).toBe(false);
+    const byId = (options: ContentOptions, src = 'upload:U1', attachments = file.attachments) =>
+      of({ body: `<p>see ${img(src)}</p>`, attachments }, options);
+    const uploaded = byId({ uploads: ['u1'] });
+    expect(contentChanged(of({ body: `<p>see ${data('A')}</p>`, ...file }), uploaded)).toBe(false);
+    const { gone } = knownFiles(uploaded as SendContent, ['u1']);
+    expect(contentChanged(uploaded, byId({ gone }, 'upload:u1', []))).toBe(false);
+    // another one, one less, one more, two that changed places, one moved in the text
+    expect(contentChanged(first, say(data('B')))).toBe(true);
+    expect(contentChanged(say(img('cid:x@y'), { parts }), say(data('B')))).toBe(true);
+    expect(contentChanged(uploaded, of({ body: `<p>see ${data('B')}</p>`, ...file }))).toBe(true);
+    expect(contentChanged(first, say(''))).toBe(true);
+    expect(contentChanged(first, say(data('A') + data('A')))).toBe(true);
+    expect(contentChanged(say(data('A') + data('B')), say(data('B') + data('A')))).toBe(true);
+    expect(contentChanged(first, of({ body: `<p>${data('A')} see</p>` }))).toBe(true);
+    // a `cid:` read the first time is known to the next one, which reads nothing
+    const read = say(img('cid:x@y') + data('B'), { parts });
+    const known = read?.files ?? {};
+    expect(contentChanged(read, say(img('cid:x@y') + data('B'), { known }))).toBe(false);
+    expect(say(img('cid:x@y'), { known })?.pictures).toEqual(first?.pictures);
+    // nobody knows what it shows
+    for (const src of [
+      'cid:other',
+      'upload:u9',
+      'https://a.test/x.png',
+      '/api/images/1',
+      'blob:1',
+      '',
+      'data:image/svg+xml,x',
+    ])
+      expect([src, contentChanged(first, say(img(src)))]).toEqual([src, false]);
+    expect(contentChanged(say(img('cid:q') + data('A')), say(data('Z') + data('B')))).toBe(true);
+  });
+
+  it('reads an HTML text as the plain one it came from', () => {
+    const plain = (body: string) => of({ body, bodyIsHtml: false });
+    const html = (body: string) => of({ body });
+    for (const [a, b] of [
+      ['a & b < c > d "e" \'f\'', '<div>a &amp; b &lt; c &gt; d &quot;e&quot; &#39;f&#x27;</div>'],
+      ['a &amp; b', 'a &amp;amp; b'],
+      [
+        'see https://a.test/x?a=1&b=2 now',
+        'see <a href="https://a.test/x?a=1&amp;b=2">https://a.test/x?a=1&amp;b=2</a> now',
+      ],
+      ['at a.test', 'at <a href="https://a.test/">a.test</a>'],
+      ['one\ntwo\n\n- x\n- y', '<div>one</div><div>two</div><div><br></div><ul><li>x</li><li>y</li></ul>'],
+    ] as const)
+      expect([a, contentChanged(plain(a), html(b))]).toEqual([a, false]);
+    expect(contentChanged(html('<s>no</s> yes'), html('no yes'))).toBe(true);
+    expect(contentChanged(html('<strike>no</strike>'), html('<del>no</del>'))).toBe(false);
+  });
+
+  it('takes a space that moved for a change, not one that grows or shrinks', () => {
+    const say = (body: string) => of({ body, bodyIsHtml: false });
+    expect(contentChanged(say('a bc'), say('ab c'))).toBe(true);
+    expect(contentChanged(say('a bc'), say('abc'))).toBe(true);
+    expect(contentChanged(say('a   bc '), say('a\r\n\r\nbc'))).toBe(false);
+    expect(contentChanged(of({ body: '<p>a</p><p>bc</p>' }), of({ body: '<p>a<br>\n bc</p>' }))).toBe(false);
+  });
+
+  it('counts when a scheduled message leaves, to the minute', () => {
+    const at = (s: string) => of({}, { sendAt: new Date(s) });
+    const first = at('2026-12-25T10:00:01Z');
+    expect(contentChanged(first, at('2026-12-25T10:00:59Z'))).toBe(false);
+    expect(contentChanged(first, at('2026-12-25T10:01:00Z'))).toBe(true);
+  });
+
+  it('tells nothing of a content made by another version', () => {
+    const old = { ...(of({ subject: 'Other' }) as SendContent), v: 1 };
+    expect(contentChanged(old, of())).toBe(false);
+    expect(contentChanged({ again: true } as unknown as SendContent, of())).toBe(false);
   });
 
   it('holds hashes alone, of this instance and this user', () => {
-    const kept = JSON.stringify(of({}, ['a', 'b']));
+    const kept = JSON.stringify(of({}, { uploads: ['a', 'b'] }));
     for (const word of ['Lunch', 'noon', 'ana', 'one.txt', b64('one')]) expect(kept).not.toContain(word);
-    expect(of({}, [], {}, 'v')?.hash).not.toBe(of()?.hash);
+    expect(of({}, {}, 'v')?.hash).not.toBe(of()?.hash);
     const input = validateSendInput(base);
     expect(contentOf(contentKey('11'.repeat(32)), 'u', input)?.hash).not.toBe(of()?.hash);
   });
@@ -150,6 +241,8 @@ describe('the content of a send', () => {
     of({ body: `<a ${' href'.repeat(400_000)}>` });
     of({ body: `<a ${' '.repeat(400_000)}>` });
     of({ body: '<a>'.repeat(400_000) });
+    of({ body: '&amp'.repeat(400_000) });
+    of({ body: '<a href=x><img src=y>'.repeat(100_000) });
     expect(Date.now() - t).toBeLessThan(3_000);
   });
 });

@@ -82,7 +82,7 @@ describe('PgIdempotencyKeys', () => {
     expect(tries.filter(Boolean)).toHaveLength(1);
     expect(await keys.get(a, 'k')).toBe('inflight');
     expect(await keys.get(b, 'k')).toBeNull();
-    expect(await keys.reserve(b, 'k')).toBe(true);
+    expect(await keys.reserve(b, 'k')).toBe('fresh');
     await keys.store(a, 'k', { ok: true, sentFolder: 'Sent' });
     expect(await keys.get(a, 'k')).toEqual({ ok: true, sentFolder: 'Sent' });
     expect(await keys.reserve(a, 'k')).toBe(false);
@@ -109,8 +109,20 @@ describe('PgIdempotencyKeys', () => {
       [a],
     );
     expect(await keys.get(a, 'r')).toBeNull();
-    expect(await keys.reserve(a, 'm')).toBe(true);
-    // A new answer prunes the user's expired rows ('r').
+    expect(await keys.reserve(a, 'm')).toBe('again');
+    // Whatever frees it, it says so.
+    await keys.release(a, 'm');
+    expect(await keys.get(a, 'm')).toBeNull();
+    expect(await keys.reserve(a, 'm')).toBe('again');
+    // A new answer prunes the user's rows that lapsed a week ago.
+    await keys.store(a, 'm', { ok: true });
+    expect((await t.pool.query('SELECT 1 FROM send_idempotency WHERE user_id = $1', [a])).rows).toHaveLength(
+      2,
+    );
+    await t.pool.query(
+      "UPDATE send_idempotency SET expires_at = NOW() - interval '7 days 1 second' WHERE user_id = $1 AND key = 'r'",
+      [a],
+    );
     await keys.store(a, 'm', { ok: true });
     expect((await t.pool.query('SELECT key FROM send_idempotency WHERE user_id = $1', [a])).rows).toEqual([
       { key: 'm' },
@@ -147,7 +159,7 @@ describe('PgIdempotencyKeys', () => {
   it('keeps the "may have been sent" mark of a send that may have gone out, and never frees it as lost', async () => {
     const keys = new PgIdempotencyKeys(t.db);
     const a = await user();
-    expect(await keys.reserve(a, 'm')).toBe(true);
+    expect(await keys.reserve(a, 'm')).toBe('fresh');
     await keys.store(a, 'm', MAYBE_SENT_MARK);
     expect(await keys.get(a, 'm')).toEqual({ ok: false, maybeSent: true });
     expect(await keys.reserve(a, 'm')).toBe(false);

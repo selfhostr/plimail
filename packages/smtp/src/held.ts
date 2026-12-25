@@ -233,7 +233,9 @@ export type IdempotencyValue = 'inflight' | SendResult | StoredHeldAnswer | Mayb
 /** What a key holds, and the content of the send it was used for (null: kept by an older version, or OpenPGP). */
 export type IdempotencyEntry = { value: IdempotencyValue; content: SendContent | null };
 
-type IdemEntry = IdempotencyEntry & { until: number };
+export type Reserved = 'fresh' | 'again' | false;
+
+type IdemEntry = IdempotencyEntry & { until: number; again: boolean };
 
 /**
  * An in-flight marker lapses after this (a process that died mid-send frees the key). Longer than any send can take:
@@ -244,6 +246,8 @@ export const IDEMPOTENCY_INFLIGHT_TTL_MS = SEND_MAX_MS + 5 * 60 * 1000;
 export const IDEMPOTENCY_RESULT_TTL_MS = 24 * 60 * 60 * 1000;
 const INFLIGHT_TTL_MS = IDEMPOTENCY_INFLIGHT_TTL_MS;
 const RESULT_TTL_MS = IDEMPOTENCY_RESULT_TTL_MS;
+/** A key that lapsed is remembered this long, for `reserve` to answer `again`. */
+export const IDEMPOTENCY_TRACE_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_KEYS = 50_000;
 
 /**
@@ -253,15 +257,13 @@ const MAX_KEYS = 50_000;
  */
 export interface IdempotencyKeys {
   entry(userId: string, key: string): IdempotencyEntry | null | Promise<IdempotencyEntry | null>;
-  /** Takes the in-flight marker ; false when the key is already taken (answer 409). */
-  reserve(userId: string, key: string, content?: SendContent | null): boolean | Promise<boolean>;
-  /** Replaces the marker by the answer (24 h). Without a `content` the key keeps the one it has. */
-  store(
-    userId: string,
-    key: string,
-    value: Exclude<IdempotencyValue, 'inflight'>,
-    content?: SendContent | null,
-  ): void | Promise<void>;
+  /**
+   * Takes the in-flight marker; false when the key is already taken (answer 409). `again` when it was used before, even
+   * by a try that lapsed: what became of that one is not known, and the key says so until it is pruned, whatever frees it.
+   */
+  reserve(userId: string, key: string, content?: SendContent | null): Reserved | Promise<Reserved>;
+  /** Replaces the marker by the answer (24 h); the key keeps its content. */
+  store(userId: string, key: string, value: Exclude<IdempotencyValue, 'inflight'>): void | Promise<void>;
   release(userId: string, key: string): void | Promise<void>;
   /**
    * Frees the key only while it still holds the never-started held answer `pendingId` (compare and
@@ -298,32 +300,31 @@ export class IdempotencyCache implements IdempotencyKeys {
 
   entry(userId: string, key: string): IdempotencyEntry | null {
     const e = this.entries.get(this.k(userId, key));
-    if (!e) return null;
-    if (e.until <= this.now()) {
-      this.entries.delete(this.k(userId, key));
-      return null;
-    }
-    return { value: e.value, content: e.content };
+    return e && e.until > this.now() ? { value: e.value, content: e.content } : null;
   }
 
   /** Takes the in-flight marker; false when the key is already taken (answer 409). */
-  reserve(userId: string, key: string, content: SendContent | null = null): boolean {
-    if (this.get(userId, key) !== null) return false;
-    this.set(userId, key, 'inflight', content, INFLIGHT_TTL_MS);
-    return true;
+  reserve(userId: string, key: string, content: SendContent | null = null): Reserved {
+    if (this.entry(userId, key)) return false;
+    const again = this.entries.has(this.k(userId, key));
+    this.set(userId, key, { value: 'inflight', content, again, until: this.now() + INFLIGHT_TTL_MS });
+    return again ? 'again' : 'fresh';
   }
 
-  store(
-    userId: string,
-    key: string,
-    value: Exclude<IdempotencyValue, 'inflight'>,
-    content?: SendContent | null,
-  ): void {
-    this.set(userId, key, value, content ?? this.entry(userId, key)?.content ?? null, RESULT_TTL_MS);
+  store(userId: string, key: string, value: Exclude<IdempotencyValue, 'inflight'>): void {
+    const e = this.entries.get(this.k(userId, key));
+    this.set(userId, key, {
+      value,
+      content: e?.content ?? null,
+      again: e?.again ?? false,
+      until: this.now() + RESULT_TTL_MS,
+    });
   }
 
   release(userId: string, key: string): void {
-    this.entries.delete(this.k(userId, key));
+    const e = this.entries.get(this.k(userId, key));
+    if (e?.again) this.set(userId, key, { ...e, value: 'inflight', content: null, until: this.now() });
+    else this.entries.delete(this.k(userId, key));
   }
 
   releaseLost(userId: string, key: string, pendingId: string): boolean {
@@ -333,19 +334,13 @@ export class IdempotencyCache implements IdempotencyKeys {
     return true;
   }
 
-  private set(
-    userId: string,
-    key: string,
-    value: IdempotencyValue,
-    content: SendContent | null,
-    ttl: number,
-  ): void {
+  private set(userId: string, key: string, entry: IdemEntry): void {
     const k = this.k(userId, key);
     this.entries.delete(k);
-    this.entries.set(k, { value, content, until: this.now() + ttl });
-    // Oldest first: drop expired entries, and the oldest ones past the cap.
+    this.entries.set(k, entry);
+    // Oldest first: drop those that lapsed long ago, and the oldest ones past the cap.
     for (const [old, e] of this.entries) {
-      if (e.until > this.now() && this.entries.size <= MAX_KEYS) break;
+      if (e.until > this.now() - IDEMPOTENCY_TRACE_MS && this.entries.size <= MAX_KEYS) break;
       this.entries.delete(old);
     }
   }

@@ -9,6 +9,7 @@ import io.selfhostr.plimail.core.network.ApiException
 import io.selfhostr.plimail.core.network.ErrorPayload
 import io.selfhostr.plimail.core.network.PlimailHttp
 import io.selfhostr.plimail.core.network.ServerUrlInterceptor
+import io.selfhostr.plimail.core.network.openPhoneFile
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
 import okhttp3.Callback
@@ -79,7 +80,7 @@ class HttpAttachmentUploader @Inject constructor(private val client: OkHttpClien
         override fun writeTo(sink: BufferedSink) {
             var sent = 0L
             onProgress(0, file.size)
-            file.open().use { input ->
+            openPhoneFile(file.open).use { input ->
                 val buffer = ByteArray(CHUNK)
                 while (true) {
                     val n = input.read(buffer)

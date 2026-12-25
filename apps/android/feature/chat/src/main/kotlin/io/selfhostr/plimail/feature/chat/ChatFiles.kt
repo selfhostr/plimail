@@ -11,6 +11,7 @@ import dagger.Module
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import io.selfhostr.plimail.core.network.openPhoneFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType
@@ -109,7 +110,7 @@ internal class UploadBody(
     // A retry (a redirect, a dropped connection) reads the file again from the start.
     override fun writeTo(sink: BufferedSink) {
         var sent = 0L
-        open().source().use { source ->
+        openPhoneFile(open).source().use { source ->
             while (true) {
                 val read = source.read(sink.buffer, SEGMENT)
                 if (read < 0) break

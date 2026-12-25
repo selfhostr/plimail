@@ -43,9 +43,9 @@ export const tc: Shape<typeof fr> = {
   againText:
     'The server says this message may already have gone. Look in Sent first. Do you want to send it once more?',
   sendAgain: 'Send again',
-  alreadyScheduledTitle: 'A version is already scheduled',
+  alreadyScheduledTitle: 'A version is already scheduled or sent',
   alreadyScheduledText:
-    'An earlier version of this message is already scheduled. You can change it, move it or delete it in the scheduled messages.',
+    'An earlier version of this message is already scheduled or sent. If it is still scheduled, you can change it, move it or delete it in the scheduled messages.',
   seeScheduled: 'See scheduled messages',
   changedSendTitle: 'Send this version too?',
   changedSendText:

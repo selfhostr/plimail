@@ -47,9 +47,9 @@ export const tc = defineStrings('screens.compose.strings.tc', {
   againText:
     'Le serveur dit que ce message est peut-être déjà parti. Regardez d’abord dans Envoyés. Voulez-vous l’envoyer encore une fois ?',
   sendAgain: 'Envoyer encore',
-  alreadyScheduledTitle: 'Une version est déjà programmée',
+  alreadyScheduledTitle: 'Une version est déjà programmée ou partie',
   alreadyScheduledText:
-    'Une version précédente de ce message est déjà programmée. Vous pouvez la modifier, la déplacer ou la supprimer dans les envois programmés.',
+    'Une version précédente de ce message est déjà programmée ou partie. Si elle est encore programmée, vous pouvez la modifier, la déplacer ou la supprimer dans les envois programmés.',
   seeScheduled: 'Voir les envois programmés',
   changedSendTitle: 'Envoyer cette version aussi ?',
   changedSendText:

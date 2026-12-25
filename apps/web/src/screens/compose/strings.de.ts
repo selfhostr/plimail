@@ -45,9 +45,9 @@ export const tc: Shape<typeof fr> = {
   againText:
     'Der Server meldet, dass diese Nachricht möglicherweise schon gesendet wurde. Prüfen Sie zuerst den Ordner Gesendet. Möchten Sie sie noch einmal senden?',
   sendAgain: 'Noch einmal senden',
-  alreadyScheduledTitle: 'Eine Version ist schon geplant',
+  alreadyScheduledTitle: 'Eine Version ist schon geplant oder gesendet',
   alreadyScheduledText:
-    'Eine frühere Version dieser Nachricht ist schon geplant. Sie können sie unter den geplanten Nachrichten ändern, verschieben oder löschen.',
+    'Eine frühere Version dieser Nachricht ist schon geplant oder gesendet. Wenn sie noch geplant ist, können Sie sie unter den geplanten Nachrichten ändern, verschieben oder löschen.',
   seeScheduled: 'Geplante Nachrichten ansehen',
   changedSendTitle: 'Diese Version auch senden?',
   changedSendText:

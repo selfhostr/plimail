@@ -44,9 +44,9 @@ export const tc: Shape<typeof fr> = {
   againText:
     'Il server dice che questo messaggio potrebbe essere già partito. Controlla prima Posta inviata. Vuoi inviarlo ancora una volta?',
   sendAgain: 'Invia ancora',
-  alreadyScheduledTitle: 'Una versione è già programmata',
+  alreadyScheduledTitle: 'Una versione è già programmata o inviata',
   alreadyScheduledText:
-    'Una versione precedente di questo messaggio è già programmata. Puoi modificarla, spostarla o eliminarla nei messaggi programmati.',
+    'Una versione precedente di questo messaggio è già programmata o inviata. Se è ancora programmata, puoi modificarla, spostarla o eliminarla nei messaggi programmati.',
   seeScheduled: 'Vedi i messaggi programmati',
   changedSendTitle: 'Inviare anche questa versione?',
   changedSendText:

@@ -1,7 +1,10 @@
 // Undo in a message window of its own: the window waits for the server's answer and has the message again.
 import { expect, test } from '@playwright/test';
 
-test('undo in the window of its own brings the message back in it, however slow the server is', async ({ page, context }) => {
+test('undo in the window of its own brings the message back in it, however slow the server is', async ({
+  page,
+  context,
+}) => {
   await page.goto('/mail');
   const opened = context.waitForEvent('page');
   // Opened by a script, as the app does: only such a window can close itself.

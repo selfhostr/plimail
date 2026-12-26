@@ -1785,6 +1785,39 @@ const APP_MIGRATIONS: Migration[] = [
         WHERE list_unsubscribe IS NOT NULL AND is_deleted = false`,
     ],
   },
+  {
+    // specs/api/promotions.md#storage: the Promotions folder of an account (no row: off), where a person wants the mail of
+    // a sender, and the memory of what was filed, by Message-ID: a mail taken out of the folder is never filed again, after
+    // a restart either. `trial` is a mail that would have been filed, `kept` one looked at closely and left in the inbox.
+    // New tables only: an older image ignores them, and files nothing.
+    name: '0110_promotions',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS account_promotions (
+        account_id  UUID PRIMARY KEY REFERENCES email_accounts(id) ON DELETE CASCADE,
+        mode        TEXT NOT NULL DEFAULT 'off' CHECK (mode IN ('off', 'trial', 'on')),
+        folder      TEXT,
+        enabled_at  TIMESTAMPTZ
+      )`,
+      `CREATE TABLE IF NOT EXISTS promotion_senders (
+        user_id         UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        address         TEXT NOT NULL,
+        place           TEXT NOT NULL CHECK (place IN ('inbox', 'promotions')),
+        previous_place  TEXT CHECK (previous_place IN ('inbox', 'promotions')),
+        updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+        PRIMARY KEY (user_id, address)
+      )`,
+      `CREATE TABLE IF NOT EXISTS promotion_moves (
+        account_id     UUID NOT NULL REFERENCES email_accounts(id) ON DELETE CASCADE,
+        message_id     TEXT NOT NULL,
+        state          TEXT NOT NULL CHECK (state IN ('trial', 'moving', 'moved', 'failed', 'returned', 'kept')),
+        by_person      BOOLEAN NOT NULL DEFAULT false,
+        moved_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+        returned_at    TIMESTAMPTZ,
+        missing_since  TIMESTAMPTZ,
+        PRIMARY KEY (account_id, message_id)
+      )`,
+    ],
+  },
 ];
 /**
  * Every migration, apps/api's and the mail engine's (@plimail/core: pending_flag_pushes, ...), run in the

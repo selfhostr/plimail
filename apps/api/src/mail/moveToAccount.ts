@@ -6,6 +6,7 @@ import type { Flag, MessageRef } from '@plimail/contract';
 import type { Database } from '@plimail/core';
 import { relocate } from './actions.ts';
 import type { MailContext } from './context.ts';
+import { notePersonalMove } from './promotionsLearn.ts';
 import {
   CountDeltas,
   folderRow,
@@ -232,6 +233,8 @@ export async function moveToAccount(
       ctx.db,
       todo.map((r) => r.id),
     );
+    // The person wants them in that inbox: its Promotions folder does not take them.
+    await notePersonalMove(ctx.db, userId, accountId, todo, folder === 'INBOX' ? folder : '');
     for (const row of todo) {
       let plan = plans.get(row.account_id);
       if (!plan) {

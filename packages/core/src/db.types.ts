@@ -710,7 +710,33 @@ export interface SentSealClaims {
   verified: boolean;
 }
 
+export interface AccountPromotions {
+  account_id: string;
+  enabled_at: Timestamp | null;
+  folder: string | null;
+  mode: Generated<string>;
+}
+
+export interface PromotionMoves {
+  account_id: string;
+  by_person: Generated<boolean>;
+  message_id: string;
+  missing_since: Timestamp | null;
+  moved_at: Generated<Timestamp>;
+  returned_at: Timestamp | null;
+  state: string;
+}
+
+export interface PromotionSenders {
+  address: string;
+  place: string;
+  previous_place: string | null;
+  updated_at: Generated<Timestamp>;
+  user_id: string;
+}
+
 export interface DB {
+  account_promotions: AccountPromotions;
   account_aliases: AccountAliases;
   address_books: AddressBooks;
   ai_codex_credentials: AiCodexCredentials;
@@ -749,6 +775,8 @@ export interface DB {
   secure_messages: SecureMessages;
   signature_images: SignatureImages;
   signatures: Signatures;
+  promotion_moves: PromotionMoves;
+  promotion_senders: PromotionSenders;
   sender_account_state: SenderAccountState;
   newsletter_senders: NewsletterSenders;
   sender_server_votes: SenderServerVotes;

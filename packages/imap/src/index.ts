@@ -4,6 +4,7 @@ export * from './categories/index.ts';
 export * from './conn/index.ts';
 export * from './engine/index.ts';
 export * from './events/index.ts';
+export * from './promotions/index.ts';
 export * from './readmodel/index.ts';
 export * from './readonly.ts';
 export * from './rules/index.ts';

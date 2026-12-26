@@ -39,6 +39,10 @@ export async function deleteFolder(ctx: MailContext, accountId: string, path: st
     .where('folder', '=', path)
     .execute();
   await ctx.db.deleteFrom('folders').where('account_id', '=', accountId).where('path', '=', path).execute();
+  // Its Promotions folder: nothing is filed until the person turns it on again, which makes a new one.
+  await sql`UPDATE account_promotions SET mode = 'off', folder = NULL WHERE account_id = ${accountId} AND folder = ${path}`.execute(
+    ctx.db,
+  );
   // A folder made later under the same path is a new folder: synced, as any new one.
   const dropped =
     await sql`DELETE FROM folder_sync_exclusions WHERE account_id = ${accountId} AND path = ${path}`.execute(
@@ -330,6 +334,9 @@ async function repath(
     AND EXISTS (SELECT 1 FROM folder_sync_exclusions n WHERE n.account_id = o.account_id
       AND n.path = ${renamed('o.path')})`.execute(ctx.db);
   await sql`UPDATE folder_sync_exclusions SET path = ${renamed('path')} WHERE account_id = ${accountId} AND ${moved('path')}`.execute(
+    ctx.db,
+  );
+  await sql`UPDATE account_promotions SET folder = ${renamed('folder')} WHERE account_id = ${accountId} AND ${moved('folder')}`.execute(
     ctx.db,
   );
   await sql`UPDATE snoozed_messages SET snoozed_folder = ${renamed('snoozed_folder')}

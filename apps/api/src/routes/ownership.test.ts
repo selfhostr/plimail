@@ -1363,6 +1363,35 @@ const CASES: Record<string, Case> = {
     req: (v) => post(`/api/categories/recategorize/${v.accountId}`),
   },
 
+  'promotions.setMode': {
+    error: ACCOUNT,
+    req: (v) => put(`/api/promotions/accounts/${v.accountId}`, { mode: 'off' }),
+  },
+  'promotions.recent': {
+    error: ACCOUNT,
+    req: (v) => ({ method: 'GET', path: `/api/promotions/accounts/${v.accountId}/recent` }),
+  },
+  'promotions.fileRecent': {
+    error: ACCOUNT,
+    req: (v) => post(`/api/promotions/accounts/${v.accountId}/recent`),
+  },
+  'promotions.trial': {
+    error: ACCOUNT,
+    req: (v) => ({ method: 'GET', path: `/api/promotions/accounts/${v.accountId}/trial` }),
+  },
+  'promotions.putBack': {
+    error: ACCOUNT,
+    req: (v) => post(`/api/promotions/accounts/${v.accountId}/put-back`),
+  },
+  'promotions.notPromotion': {
+    error: MESSAGE,
+    req: (v) => post(`/api/promotions/messages/${v.messageId}/not-promotion`),
+  },
+  'promotions.undoNotPromotion': {
+    error: MESSAGE,
+    req: (v) => post(`/api/promotions/messages/${v.messageId}/not-promotion/undo`, { refile: false }),
+  },
+
   // AI assistant: the text of the message and its thread is read only through the user's accounts
   'ai.run': {
     error: MESSAGE,
@@ -1512,6 +1541,7 @@ const EXEMPT: Record<string, string> = {
   'calendar.dueReminders':
     'no id: reads only the session user’s events, read only, no CalDAV (calendar.test.ts, due reminders)',
   'auth.validateInvite': 'an invitation token, not a resource of a user',
+  'promotions.forgetSender': 'an address of the caller’s own list, never an id (routes/promotions.test.ts)',
   'senderFavicons.get': 'a public domain name, not a resource of a user; no engine, SMTP or CalDAV',
   // Team chat: scoped by the caller's org (read from chat_org_members on each request) and by their membership of
   // the conversation; anything else answers 404 chat_not_found and changes nothing. Proved per route in

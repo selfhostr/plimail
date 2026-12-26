@@ -9,6 +9,7 @@ import type { Database } from '@plimail/core';
 import { sql } from 'kysely';
 import type { MailContext } from './context.ts';
 import type { FlagName, MovedRef } from './engine.ts';
+import { notePersonalMove } from './promotionsLearn.ts';
 import {
   adjustCounts,
   CountDeltas,
@@ -663,16 +664,37 @@ export async function bulkMove(
   const done: string[] = [];
   for (const [accountId, list] of groupByAccount(rows)) {
     if (!(await folderRow(ctx.db, accountId, folder))) continue;
-    const report = await ctx.ops.guarded(list.map(refOf), async () => {
-      const moved = await ctx.ops.move(list.map(refOf), folder);
-      await applyMoves(ctx, moved.moved, byRef(list), folder, false);
-      return moved;
-    });
-    done.push(...report.moved.map((m) => byRef(list)(m.ref).id));
-    resyncSources(ctx, [...report.refused, ...report.failed]);
-    if (report.moved.length > 0) ctx.notify(userId, { type: 'folder_updated', accountId, folder });
+    // Before the move: once in its folder, a mail may be read by a sync at any time.
+    const learn = await notePersonalMove(ctx.db, userId, accountId, list, folder);
+    const moved = await moveOwned(ctx, userId, list, folder, false);
+    await learn(moved.map((m) => m.row));
+    done.push(...moved.map((m) => m.row.id));
   }
   return done;
+}
+
+/**
+ * Moves rows of one account of the user on the server, then in the database; the ones the server moved. `keepId`: a row
+ * keeps its id (one by one), when the new UID is known.
+ */
+export async function moveOwned(
+  ctx: MailContext,
+  userId: string,
+  rows: OwnedMessage[],
+  folder: string,
+  keepId: boolean,
+): Promise<{ row: OwnedMessage; newUid: number | null }[]> {
+  const accountId = rows[0]?.account_id;
+  if (!accountId) return [];
+  const rowOf = byRef(rows);
+  const report = await ctx.ops.guarded(rows.map(refOf), async () => {
+    const moved = await ctx.ops.move(rows.map(refOf), folder);
+    await applyMoves(ctx, moved.moved, rowOf, folder, keepId);
+    return moved;
+  });
+  resyncSources(ctx, [...report.refused, ...report.failed]);
+  if (report.moved.length > 0) ctx.notify(userId, { type: 'folder_updated', accountId, folder });
+  return report.moved.map((m) => ({ row: rowOf(m.ref), newUid: m.newUid }));
 }
 
 export async function bulkArchive(ctx: MailContext, userId: string, ids: string[]) {

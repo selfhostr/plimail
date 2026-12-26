@@ -29,6 +29,7 @@ Every route has a `## <route id>` heading in its spec and one entry in the contr
 | [api/system.md](api/system.md)                     | `api/system.ts`           | `/api/health`, `/api/version`, `/api/update`                                            | V1         |
 | [api/address-books.md](api/address-books.md)       | `api/address-books.ts`    | `/api/address-books`: remote CardDAV address books (new, no old route)                  | V1.1       |
 | [api/tasks.md](api/tasks.md)                       | `api/tasks.ts`            | `/api/tasks`: CalDAV task lists (new, no old route)                                     | V1.1       |
+| [api/promotions.md](api/promotions.md)             | `api/promotions.ts`       | `/api/promotions`: the Promotions folder of each account                                | V1.1       |
 | [api/categories.md](api/categories.md)             | `api/categories.ts`       | `/api/categories`: category sources, Recategorize                                       | V1.1       |
 | [api/ai.md](api/ai.md)                             | `api/ai.ts`               | `/api/ai/settings`, `/api/ai/run`: the assistant of the new frontend, off by default    | new        |
 | [api/chat.md](api/chat.md)                         | `api/chat.ts`             | `/api/chat`, `/api/admin/chat`: team chat of an organisation (new, no old route)        | new        |

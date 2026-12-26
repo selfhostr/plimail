@@ -97,6 +97,7 @@ const EXTRAS_BY_ACCOUNT = [
   'renameFolder',
   'deleteFolder',
   'supportsUidExpunge',
+  'promotionEvidence',
   'syncNow',
   'reloadSyncSelection',
 ] as const;

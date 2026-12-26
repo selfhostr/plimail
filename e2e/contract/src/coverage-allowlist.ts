@@ -12,6 +12,14 @@ import { baseline } from './coverage-baseline.ts';
  * 401 is not listed per route: the unauthenticated probe of the run covers it for every session route.
  */
 const justified: readonly Exemption[] = [
+  // The Promotions folder moves mail the other fixtures read.
+  ...(['success', 400, 404, 409, 429, 502] as const).map(
+    (want): Exemption => ({
+      route: 'promotions.*',
+      want,
+      reason: 'files and puts back mail of the lab account: apps/api routes/promotions.test.ts covers it',
+    }),
+  ),
   // The sign-in with a code: past its input checks it asks Microsoft.
   ...(
     [

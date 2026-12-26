@@ -29,6 +29,7 @@ export * from './api/mail-transfer.ts';
 export * from './api/notifications.ts';
 export * from './api/oauth.ts';
 export * from './api/pgp.ts';
+export * from './api/promotions.ts';
 export * from './api/push.ts';
 export * from './api/rules.ts';
 export * from './api/sender-favicons.ts';

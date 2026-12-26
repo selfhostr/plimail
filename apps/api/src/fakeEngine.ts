@@ -596,6 +596,15 @@ export class FakeMailEngine implements MailEngine {
     return path;
   }
 
+  /** What `promotionEvidence` answers: whether the server moves mail whole, and the UIDs that must stay. */
+  readonly promotions = { canMove: true, unfit: new Set<number>() };
+
+  async promotionEvidence(accountId: string, mails: ReadonlyArray<{ uid: number }>) {
+    this.record('promotionEvidence', [accountId, mails]);
+    const uids = mails.map((m) => m.uid).filter((uid) => !this.promotions.unfit.has(uid));
+    return { canMove: this.promotions.canMove, namesUids: true, fit: new Set(uids) };
+  }
+
   async renameFolder(accountId: string, oldPath: string, newPath: string): Promise<void> {
     this.record('renameFolder', [accountId, oldPath, newPath]);
     this.folder(accountId, oldPath, false);

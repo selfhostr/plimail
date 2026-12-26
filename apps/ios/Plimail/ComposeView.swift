@@ -767,7 +767,10 @@ struct ComposeView: View {
     }
 
     /// Not with files: every save would send them again. Nor in place of a draft whose pictures it would drop: only when asked.
-    private var canAutosave: Bool { hasContent && !draft.losesPictures && files.isEmpty && forwardedChips.isEmpty && !lacksFiles && !sending }
+    /// Nor one that may have left: the server's copy would know nothing of the doubt, and the phone has it.
+    private var canAutosave: Bool {
+        hasContent && !draft.losesPictures && files.isEmpty && forwardedChips.isEmpty && !lacksFiles && !sending && !sendKey.mayHaveLeft
+    }
 
     private func autosave() async {
         guard canAutosave, savedContent != content, store.sample == nil else { return }

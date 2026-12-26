@@ -42303,7 +42303,7 @@
         "tags": [
           "mail"
         ],
-        "description": "specs/api/mail-newsletters.md#mailnewsletters",
+        "description": "specs/api/mail-read.md#mailnewsletters",
         "security": [
           {
             "session": []
@@ -42384,7 +42384,7 @@
         "tags": [
           "mail"
         ],
-        "description": "specs/api/mail-newsletters.md#mailnewslettermessages",
+        "description": "specs/api/mail-read.md#mailnewslettermessages",
         "security": [
           {
             "session": []

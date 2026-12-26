@@ -224,8 +224,13 @@ export function registerAdminBackupRoutes(api: Api): void {
           500,
         );
       }
-      const { files, bytes } = await chatFilesSize(deps.db);
-      return c.json({ ok: true as const, chatFiles: { count: files, bytes }, maxBytes: maxRestoreBytes() });
+      const [all, channels] = [await chatFilesSize(deps.db), await chatFilesSize(deps.db, false)];
+      return c.json({
+        ok: true as const,
+        chatFiles: { count: all.files, bytes: all.bytes },
+        channelFiles: { count: channels.files, bytes: channels.bytes },
+        maxBytes: maxRestoreBytes(),
+      });
     },
     ADMIN,
   );

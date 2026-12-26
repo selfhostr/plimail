@@ -211,9 +211,12 @@ export const ad: Shape<typeof fr> = {
     exportTitle: 'Herunterladen',
     exportRow: 'Backup der Einstellungen',
     exportStart: 'Herunterladen',
-    exportInfo: 'Mit den Chat-Unterhaltungen, private Nachrichten inbegriffen. Ohne E-Mails.',
+    exportInfo:
+      'Mit den Kanälen des Chats. Private Nachrichten sind nur enthalten, wenn Sie Passwörter und Schlüssel einschliessen. Ohne E-Mails.',
     chatInside:
       'Die Chat-Unterhaltungen sind im Backup, private Nachrichten inbegriffen: Wer die Datei und die Passphrase hat, kann alles lesen. Bewahren Sie beide getrennt auf.',
+    chatChannelsInside:
+      'Private Chat-Nachrichten werden nicht in diesem Backup sein, nur die Kanäle: Nur das vollständige Backup mit Passwörtern und Schlüsseln enthält sie.',
     chatFiles: 'Chat-Dateien einschliessen',
     chatFilesHint:
       'Ohne sie ist das Backup kleiner. Nach der Wiederherstellung zeigt jede Nachricht, welche Dateien fehlen.',
@@ -349,6 +352,20 @@ export const ad: Shape<typeof fr> = {
         'Alle Chat-Dateien auf diesem Server werden endgültig gelöscht: Dieses Backup wurde ohne die Dateien erstellt, und keine kommt zurück.',
       chat_no_files:
         'Die Chat-Dateien sind nicht in diesem Backup: Nach der Wiederherstellung nennen die Nachrichten nur ihre Namen.',
+      chat_teams_go_back:
+        'Die Kanäle des Chats gehen auf den Tag des Backups zurück: Seither darin gesendete Nachrichten und Dateien werden endgültig gelöscht.',
+      chat_team_files_lost:
+        'Alle Dateien der Chat-Kanäle auf diesem Server werden endgültig gelöscht: Dieses Backup wurde ohne die Dateien erstellt, und keine kommt zurück.',
+      chat_private_lost:
+        'Die privaten Nachrichten auf diesem Server werden endgültig gelöscht: Dieses Backup kennt die beteiligten Personen nicht. Nur ein vollständiges Backup enthält sie.',
+      chat_private_some_lost:
+        'Ein Teil der privaten Nachrichten auf diesem Server wird endgültig gelöscht: jene, von denen dieses Backup keine der beteiligten Personen kennt. Die anderen bleiben. Nur ein vollständiges Backup enthält alle.',
+      chat_private_kept:
+        'Private Nachrichten sind nicht in diesem Backup: Jene auf diesem Server bleiben erhalten.',
+      chat_private_absent:
+        'Private Nachrichten sind nicht in diesem Backup: Nur ein vollständiges Backup enthält sie.',
+      chat_private_left_out:
+        'Die Kanäle des Chats sind in dieser Datei, die privaten Nachrichten nicht: Nur das vollständige Backup mit Passwörtern und Schlüsseln enthält sie.',
       chat_included:
         'Die Chat-Unterhaltungen sind in dieser Datei, private Nachrichten inbegriffen: Wer die Datei und die Passphrase hat, kann alles lesen.',
       other_version: 'Dieses Backup stammt aus einer anderen Version von Plimail.',

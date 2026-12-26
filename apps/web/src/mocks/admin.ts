@@ -265,7 +265,11 @@ export const adminMock = {
   /** The bodies `backupPrepare` and the restore calls received, to check what leaves the browser. */
   prepareBodies: [] as Record<string, unknown>[],
   /** What `backupCheck` says of the files of the chat and of the limit. */
-  backupCheck: {} as { chatFiles?: { count: number; bytes: number }; maxBytes?: number },
+  backupCheck: {} as {
+    chatFiles?: { count: number; bytes: number };
+    channelFiles?: { count: number; bytes: number };
+    maxBytes?: number;
+  },
   /** Warnings `backupPrepare` gives before its usual one. */
   prepareWarnings: [] as Record<string, unknown>[],
   restoreCalls: [] as { query: Record<string, string>; passphrase: string | null; bytes: number }[],

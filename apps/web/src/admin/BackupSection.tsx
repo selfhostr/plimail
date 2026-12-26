@@ -189,7 +189,8 @@ function Export() {
     prepare.mutate({ includeSecrets: secrets, includeChatFiles: chatFiles, passphrase: pass });
   };
   const ready = prepare.data;
-  const files = check?.chatFiles?.bytes ?? 0;
+  // Without passwords and keys the files of the private messages stay out too.
+  const files = (secrets ? check?.chatFiles : check?.channelFiles)?.bytes ?? 0;
   const max = check?.maxBytes ?? 0;
   const over = max > 0 && files > max;
   const filesHint = !chatFiles
@@ -210,7 +211,7 @@ function Export() {
         >
           {(aria) => <Toggle {...aria} checked={chatFiles} onChange={setChatFiles} />}
         </Setting>
-        <Note>{b.chatInside}</Note>
+        <Note>{secrets ? b.chatInside : b.chatChannelsInside}</Note>
         <Setting label={b.passphrase} hint={b.passphraseHint} error={passError}>
           {(aria) => (
             <TextInput
@@ -285,9 +286,19 @@ function Counts({ counts, empty }: { counts: Record<string, number>; empty: stri
 }
 
 /** What this server loses of its conversations for good. */
-const CHAT_LOST = ['chat_deleted', 'chat_goes_back', 'chat_files_lost'];
+const CHAT_LOST = [
+  'chat_deleted',
+  'chat_goes_back',
+  'chat_files_lost',
+  'chat_teams_go_back',
+  'chat_team_files_lost',
+  'chat_private_lost',
+  'chat_private_some_lost',
+];
+/** What becomes of the private messages when nothing is lost: said at the same places, without alarm. */
+const CHAT_PRIVATE = ['chat_private_kept', 'chat_private_absent'];
 /** The warnings shown apart from the list. */
-const ALONE = [...CHAT_LOST, 'only_you'];
+const ALONE = [...CHAT_LOST, ...CHAT_PRIVATE, 'only_you'];
 
 type Attempt = { file: File; pass: string; error: string };
 /** The restore the server refused: the page comes back with its file, its passphrase and why. */
@@ -366,6 +377,9 @@ function Restore({ last }: { last: Attempt | null }) {
   const chatLost = (plan?.warnings ?? [])
     .filter((w) => CHAT_LOST.includes(w.code))
     .map((w) => <ErrorText key={w.code}>{warningText(w)}</ErrorText>);
+  const chatPrivate = (plan?.warnings ?? [])
+    .filter((w) => CHAT_PRIVATE.includes(w.code))
+    .map((w) => <Note key={w.code}>{warningText(w)}</Note>);
   const onlyYou = plan?.warnings.find((w) => w.code === 'only_you');
   // The admin who restores is one of them.
   const others = plan?.needsWipeConfirm ? Math.max(1, (plan.existing.users ?? 0) - 1) : 0;
@@ -415,6 +429,7 @@ function Restore({ last }: { last: Attempt | null }) {
           <h3 className={s.sub}>{b.previewTitle}</h3>
           <Note>{b.previewHint}</Note>
           {chatLost}
+          {chatPrivate}
           {onlyYou && <ErrorText>{warningText(onlyYou)}</ErrorText>}
           <Row
             label={b.createdAt}
@@ -457,6 +472,7 @@ function Restore({ last }: { last: Attempt | null }) {
         onConfirm={run}
       >
         {chatLost}
+        {chatPrivate}
         <Field label={c.typeLabel} value={typed} onChange={setTyped} autoComplete="off" />
       </ConfirmDialog>
     </>

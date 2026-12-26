@@ -210,9 +210,12 @@ export const ad = defineStrings('admin.strings.ad', {
     exportTitle: 'Télécharger',
     exportRow: 'Sauvegarde des réglages',
     exportStart: 'Télécharger',
-    exportInfo: 'Avec les conversations de la Messagerie, messages privés compris. Les mails n’y sont pas.',
+    exportInfo:
+      'Avec les salons de la Messagerie. Les messages privés n’y sont que si vous incluez les mots de passe et les clés. Les mails n’y sont pas.',
     chatInside:
       'Les conversations de la Messagerie sont dans la sauvegarde, messages privés compris : qui a le fichier et la phrase secrète peut tout lire. Gardez-les séparément.',
+    chatChannelsInside:
+      'Les messages privés de la Messagerie ne seront pas dans cette sauvegarde, seulement les salons : seule la sauvegarde complète, avec mots de passe et clés, les contient.',
     chatFiles: 'Inclure les fichiers de la Messagerie',
     chatFilesHint:
       'Sans eux, la sauvegarde est plus légère. Après la restauration, chaque message dira quels fichiers manquent.',
@@ -348,6 +351,20 @@ export const ad = defineStrings('admin.strings.ad', {
         'Tous les fichiers de la Messagerie qui sont sur ce serveur seront supprimés définitivement : cette sauvegarde a été faite sans les fichiers, aucun ne reviendra.',
       chat_no_files:
         'Les fichiers de la Messagerie ne sont pas dans cette sauvegarde : après la restauration, les messages n’en donneront que le nom.',
+      chat_teams_go_back:
+        'Les salons de la Messagerie reviennent au jour de la sauvegarde : les messages et les fichiers qui y ont été envoyés depuis seront supprimés définitivement.',
+      chat_team_files_lost:
+        'Tous les fichiers des salons de la Messagerie qui sont sur ce serveur seront supprimés définitivement : cette sauvegarde a été faite sans les fichiers, aucun ne reviendra.',
+      chat_private_lost:
+        'Les messages privés de ce serveur seront supprimés définitivement : cette sauvegarde ne connaît pas leurs participants. Seule une sauvegarde complète les contient.',
+      chat_private_some_lost:
+        'Une partie des messages privés de ce serveur sera supprimée définitivement : ceux dont cette sauvegarde ne connaît aucun participant. Les autres restent. Seule une sauvegarde complète les contient tous.',
+      chat_private_kept:
+        'Les messages privés ne sont pas dans cette sauvegarde : ceux de ce serveur restent en place.',
+      chat_private_absent:
+        'Les messages privés ne sont pas dans cette sauvegarde : seule une sauvegarde complète les contient.',
+      chat_private_left_out:
+        'Les salons de la Messagerie sont dans ce fichier, pas les messages privés : seule la sauvegarde complète, avec mots de passe et clés, les contient.',
       chat_included:
         'Les conversations de la Messagerie sont dans ce fichier, messages privés compris : qui a le fichier et la phrase secrète peut tout lire.',
       other_version: "Cette sauvegarde vient d'une autre version de Plimail.",

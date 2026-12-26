@@ -128,7 +128,9 @@ describe('admin: backup, the team conversations', () => {
   it('says before the backup that private messages are in it, and can leave the files out', async () => {
     adminMock.reauthSecret = SECRET;
     const user = await open();
-    expect(screen.getByText(/Avec les conversations de la Messagerie, messages privés compris/)).toBeTruthy();
+    expect(
+      screen.getByText(/Les messages privés n’y sont que si vous incluez les mots de passe et les clés/),
+    ).toBeTruthy();
     const who = await askWho(user);
     await user.type(who.getByLabelText('Mot de passe'), SECRET);
     await user.click(who.getByRole('button', { name: 'Confirmer' }));
@@ -173,6 +175,56 @@ describe('admin: backup, the team conversations', () => {
     await user.click(screen.getByRole('switch', { name: 'Inclure les fichiers de la Messagerie' }));
     expect(screen.queryByText(/Faites-la sans eux/)).toBeNull();
   });
+
+  it('says that the private messages are only in the full backup, at the choice', async () => {
+    adminMock.confirmedUntil = inFiveMinutes();
+    adminMock.backupCheck = {
+      chatFiles: { count: 3, bytes: 90_000_000 },
+      channelFiles: { count: 1, bytes: 30_000_000 },
+      maxBytes: 52_428_800,
+    };
+    const user = await open();
+    expect(await screen.findByText(/ne pourrait pas restaurer cette sauvegarde/)).toBeTruthy();
+    expect(screen.getByText(/messages privés compris : qui a le fichier/)).toBeTruthy();
+    await user.click(screen.getByRole('switch', { name: 'Inclure mots de passe et clés' }));
+    expect(
+      screen.getByText(/messages privés de la Messagerie ne seront pas dans cette sauvegarde/),
+    ).toBeTruthy();
+    expect(screen.queryByText(/messages privés compris : qui a le fichier/)).toBeNull();
+    // The files of the private messages do not count any more.
+    expect(screen.getByText(/Ces fichiers font .*30/)).toBeTruthy();
+  });
+
+  it.each([
+    ['chat_private_kept', /ceux de ce serveur restent en place/],
+    ['chat_private_absent', /seule une sauvegarde complète les contient/],
+    ['chat_private_lost', /Les messages privés de ce serveur seront supprimés définitivement/],
+    ['chat_private_some_lost', /Une partie des messages privés de ce serveur sera supprimée/],
+  ])(
+    'says in the plan and in the confirmation what becomes of the private messages: %s',
+    async (code, words) => {
+      adminMock.confirmedUntil = inFiveMinutes();
+      const { warnings, ...plan } = mockPlan();
+      server.use(
+        http.post('*/api/admin/backup/restore', () =>
+          HttpResponse.json({
+            ...plan,
+            warnings: [...warnings.filter((w) => w.code !== 'chat_deleted'), { code, message: 'x' }],
+          }),
+        ),
+      );
+      const user = await open();
+      await user.upload(screen.getByLabelText('Fichier de sauvegarde'), archive());
+      await user.type(screen.getByLabelText('Phrase secrète de la sauvegarde'), 'a long passphrase');
+      await user.click(screen.getByRole('button', { name: 'Analyser' }));
+      expect((await screen.findByText(words)).closest('ul')).toBeNull();
+      // An alert when something is lost, a plain line otherwise.
+      expect(Boolean(screen.getByText(words).closest('[role="alert"]'))).toBe(code.endsWith('lost'));
+      await user.click(screen.getByRole('button', { name: 'Restaurer…' }));
+      const d = await screen.findByRole('alertdialog', { name: "Remplacer toute l'instance ?" });
+      expect(within(d).getByText(words)).toBeTruthy();
+    },
+  );
 
   it('says apart, and again before the restore, that the files of this server will be lost', async () => {
     adminMock.confirmedUntil = inFiveMinutes();

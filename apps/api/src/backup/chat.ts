@@ -11,10 +11,12 @@ import { type BackupKeys, openArchive, SEAL_BYTES, sealArchive } from './crypto.
 import type { ArchiveWriter } from './stream.ts';
 import {
   type ColumnTypes,
+  carried,
   exactColumn,
   RECORD_BY_KIND,
   type RecordSpec,
   type Row,
+  SHARED_CONVERSATIONS,
   STREAMED_RECORDS,
 } from './tables.ts';
 
@@ -61,15 +63,24 @@ const SEQ_MAX = 1e15;
 export const RECORDS_LIMIT = { ratio: 200, floor: 1024 * MIB };
 
 /** The files of the conversations: how many, and their bytes. */
-export async function chatFilesSize(db: Database): Promise<{ files: number; bytes: number }> {
+export async function chatFilesSize(
+  db: Database,
+  withPrivate = true,
+): Promise<{ files: number; bytes: number }> {
   const { rows } = await sql<{ n: string; bytes: string }>`
     SELECT count(*)::text AS n, coalesce(sum(octet_length(data)), 0)::text AS bytes FROM chat_attachments
-    WHERE message_id IS NOT NULL AND octet_length(data) > 0`.execute(db);
+    WHERE message_id IS NOT NULL AND octet_length(data) > 0
+      AND (${withPrivate} OR conversation_id IN (${sql.raw(SHARED_CONVERSATIONS)}))`.execute(db);
   return { files: Number(rows[0]?.n ?? 0), bytes: Number(rows[0]?.bytes ?? 0) };
 }
 
 /** The rows of a table, a few at a time in the order of its key. */
-async function* rowsOf(db: Database, r: RecordSpec, types: ColumnTypes): AsyncGenerator<Row> {
+async function* rowsOf(
+  db: Database,
+  r: RecordSpec,
+  types: ColumnTypes,
+  withPrivate: boolean,
+): AsyncGenerator<Row> {
   const typeOf = (c: string) => types.get(r.table)?.get(c) ?? 'text';
   const bytes = streamedBytes(r);
   const cols = sql.join(
@@ -79,7 +90,7 @@ async function* rowsOf(db: Database, r: RecordSpec, types: ColumnTypes): AsyncGe
     }),
   );
   const key = sql.join(r.key.map((c) => sql.ref(c)));
-  const where = r.where ? sql.raw(r.where) : sql`true`;
+  const where = sql.raw(carried(r, withPrivate));
   let last: Row | null = null;
   for (;;) {
     const after: RawBuilder<unknown> = last
@@ -125,7 +136,7 @@ export async function writeChat(
   for (const r of STREAMED_RECORDS) {
     const bytes = streamedBytes(r);
     counts[r.kind] = 0;
-    for await (const row of rowsOf(db, r, opts.types)) {
+    for await (const row of rowsOf(db, r, opts.types, opts.includeSecrets)) {
       const data: Row = Object.fromEntries(Object.entries(row).map(([c, v]) => [c, lineValue(v)]));
       let follows = 0;
       if (bytes) {
@@ -137,6 +148,8 @@ export async function writeChat(
         if (there > 0) data.size = String(there);
       }
       r.onExport?.(data, opts.includeSecrets);
+      // A hole in the numbers would tell how much was written in private, and when.
+      if (r.identity && !opts.includeSecrets) data[r.identity] = String((counts[r.kind] ?? 0) + 1);
       const line = JSON.stringify({ kind: r.kind, v: r.v, data });
       const size = Buffer.byteLength(line);
       if (size > LINE_MAX_BYTES) throw new Error(`a ${r.kind} row is larger than a backup line may be`);
@@ -187,7 +200,7 @@ function parseLine(text: string): StreamedRow {
 function checkRow(spec: RecordSpec, row: Row): void {
   if (spec.identity) {
     const n = Number(row[spec.identity]);
-    if (!Number.isInteger(n) || n < 1 || n > SEQ_MAX)
+    if (!/^\d+$/.test(String(row[spec.identity])) || n < 1 || n > SEQ_MAX)
       throw invalid(`A ${spec.kind} record has no valid number.`);
   }
   // The address a reader opens with a click: never a script.

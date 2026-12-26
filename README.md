@@ -141,8 +141,10 @@ keep that sign-in once you have signed in over https: redirect http to https.
 ## Backups
 
 An administrator downloads and restores a backup in the settings (Administration, Backup). It holds the users, accounts,
-contacts, calendars, rules and settings, and the team chat with its private conversations and files, encrypted with the
-passphrase you choose. Whoever has the file and the passphrase can read all of it: keep them apart. It holds no mail,
+contacts, calendars, rules and settings, and the team chat with its files, encrypted with the
+passphrase you choose. The private messages of the chat are only in the full backup, made with passwords and keys. A
+backup without them restored over a server leaves the private messages there in place, as long as somebody in the
+conversation is in the backup; the page says it when some would be deleted. Whoever has the file and the passphrase can read all of it: keep them apart. It holds no mail,
 which stays on your mail server. Backups made before the team chat was added to them still restore, but they bring back
 no conversation, and those on the server are deleted.
 
@@ -153,7 +155,8 @@ answers when it is done (with nginx, keep `proxy_read_timeout` at 900s at least)
 them out: the messages then only give their names.
 
 While a backup is made or restored, its file waits in the database. Keep free disk space there of up to three times the
-size of the backup: the file, what is restored from it, and what it replaces, which goes only at the end. During the
+size of the backup: the file, what is restored from it, and what it replaces, which goes only at the end; and, for a backup without passwords and keys, twice the size of the private files that
+stay. During the
 restore plimail answers slowly or not at all: from half a minute to several minutes for 400 MB, more for 2 GB. A restore of 200 MB of data other than the chat needs about 1 GB of free memory.
 
 ## Outgoing connections

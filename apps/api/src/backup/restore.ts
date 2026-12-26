@@ -39,6 +39,12 @@ import {
   SYSTEM_EMAIL_KEY,
   type Warning,
 } from './export.ts';
+import {
+  bringPrivateBack,
+  type PrivateConversation,
+  privateConversations,
+  putPrivateAside,
+} from './privateChat.ts';
 import { readStaged, type StagedFile } from './stage.ts';
 import { readEntries } from './stream.ts';
 import {
@@ -52,6 +58,7 @@ import {
   type RecordSpec,
   type Row,
   SETUP_RECORDS,
+  SHARED_KIND,
 } from './tables.ts';
 
 type Manifest = z.output<typeof BackupManifest>;
@@ -70,7 +77,12 @@ export type ParsedBackup = {
   counts: Record<string, number>;
   /** The messages of the team chat and what hangs from them, read from the file as they are asked for; null in a file
    * from before the team chat was in backups. */
-  chat: { files: boolean; read(db: Database): AsyncGenerator<StreamedItem, unknown, undefined> } | null;
+  chat: {
+    files: boolean;
+    /** False, without secrets: only the shared conversations are in it, their messages numbered from 1. */
+    private: boolean;
+    read(db: Database): AsyncGenerator<StreamedItem, unknown, undefined>;
+  } | null;
 };
 
 const tampered = (what: string) =>
@@ -169,6 +181,17 @@ export async function openBackup(
     const { chat } = content.manifest;
     if (!chat)
       throw new BackupFileError('invalid_backup', 'The backup does not say what it holds of the team chat.');
+    // Unsaid in a file of a test version, never released: it held them all.
+    const withPrivate = chat.private ?? true;
+    if (
+      withPrivate
+        ? chat.private && !content.includesSecrets
+        : content.records.get('chatConversation')?.some((c) => c.kind !== SHARED_KIND)
+    )
+      throw new BackupFileError(
+        'invalid_backup',
+        'The backup holds private conversations that it should not, or does not say.',
+      );
     const { keys, backupId } = opened;
     const streamed = readChat(entries, keys, backupId);
     let step = await streamed.next();
@@ -180,6 +203,7 @@ export async function openBackup(
       counts: { ...content.counts, ...withoutZeros(step.value) },
       chat: {
         files: chat.files,
+        private: withPrivate,
         read: async function* (from) {
           const again = entriesOf(from);
           try {
@@ -454,7 +478,7 @@ function checkSecretFields(
  */
 const PASSWORDS_OFF = 'internal_auth_disabled';
 
-function normalized(r: RecordSpec, row: Row, includesSecrets: boolean): Row {
+function normalized(r: RecordSpec, row: Row, includesSecrets: boolean, after: bigint): Row {
   if (r.kind === 'user' && !row.totp_secret) return { ...row, totp_enabled: false };
   if (r.kind === 'oidcProvider' && !includesSecrets) return { ...row, enabled: false };
   // There is no single sign-on to take over from passwords: without them nobody could sign in (routes/adminSettings.ts).
@@ -465,7 +489,12 @@ function normalized(r: RecordSpec, row: Row, includesSecrets: boolean): Row {
   if (r.kind === 'chatBot' && !row.token_hash)
     return { ...row, token_hash: `none:${String(row.id)}`, enabled: false };
   // The webhooks are not in the backup: the message keeps its name.
-  if (r.kind === 'chatMessage' && !includesSecrets) return { ...row, webhook_id: null };
+  if (r.kind === 'chatMessage' && !includesSecrets) {
+    return { ...row, webhook_id: null, seq: String(BigInt(String(row.seq)) + after) };
+  }
+  // 0: nothing read yet.
+  if (r.kind === 'chatConversationMember' && after > 0n && /^[1-9]\d*$/.test(String(row.last_read_seq)))
+    return { ...row, last_read_seq: String(BigInt(String(row.last_read_seq)) + after) };
   return row;
 }
 
@@ -508,6 +537,8 @@ export type InstanceState = {
   settings: Record<string, string>;
   /** Files of the team chat that are here with their bytes. */
   chatFiles: number;
+  /** The private conversations of the team chat that are here. */
+  privateChats: PrivateConversation[];
   /** Everything here: whether a backup already restored is still what the server holds. */
   fingerprint: string;
   /** What people did: whether the plan they were shown still holds. */
@@ -573,6 +604,7 @@ export async function instanceState(db: Database): Promise<InstanceState> {
     marker,
     settings,
     chatFiles: (await chatFilesSize(db)).files,
+    privateChats: await privateConversations(db),
     fingerprint,
     planFingerprint,
   };
@@ -724,7 +756,9 @@ function comesBack(backup: ParsedBackup, state: InstanceState): Warning[] {
 }
 
 /** What becomes of the conversations: those of this server, and those of the backup. */
-function chatWarnings(backup: ParsedBackup, chatHere: boolean, filesHere: number): Warning[] {
+function chatWarnings(backup: ParsedBackup, state: InstanceState): Warning[] {
+  const chatHere = (state.counts.chat_orgs ?? 0) > 0;
+  const filesHere = state.chatFiles;
   if (!backup.chat) {
     return [
       chatHere
@@ -740,6 +774,7 @@ function chatWarnings(backup: ParsedBackup, chatHere: boolean, filesHere: number
           },
     ];
   }
+  if (!backup.chat.private) return channelWarnings(backup, state, chatHere);
   const out: Warning[] = [];
   if (chatHere) {
     out.push({
@@ -755,13 +790,65 @@ function chatWarnings(backup: ParsedBackup, chatHere: boolean, filesHere: number
     });
   }
   if (!backup.chat.files && (backup.counts.chatFile ?? 0) > 0) {
-    out.push({
-      code: 'chat_no_files',
-      message: `This backup was made without the files of the team chat (${backup.counts.chatFile}): their messages come back with their names only.`,
-    });
+    out.push(namesOnly(backup));
   }
   return out;
 }
+
+/**
+ * What becomes of the private conversations of this server in the restore of a backup that holds none: one stays while
+ * somebody who can read it is still of its organisation after it, as when an account is deleted.
+ */
+function privateFate(backup: ParsedBackup, state: InstanceState) {
+  const people = new Set((backup.records.get('chatPerson') ?? []).map((p) => `${p.org_id} ${p.user_id}`));
+  const stays = (c: PrivateConversation) => c.people.some((id) => people.has(`${c.orgId} ${id}`));
+  const kept = backup.chat && !backup.chat.private ? state.privateChats.filter(stays) : [];
+  return { kept, lost: state.privateChats.length - kept.length };
+}
+
+/** The same, for a backup that holds the channels only. How many private conversations there are is not said. */
+function channelWarnings(backup: ParsedBackup, state: InstanceState, chatHere: boolean): Warning[] {
+  const { kept, lost } = privateFate(backup, state);
+  const out: Warning[] = [];
+  if (chatHere) {
+    out.push({
+      code: 'chat_teams_go_back',
+      message:
+        'The channels of the team chat go back to the day of the backup: the messages and files sent in them since are deleted for good.',
+    });
+  }
+  const only = 'Only a backup with secrets holds the private conversations of the team chat';
+  if (lost > 0 && kept.length > 0) {
+    out.push({
+      code: 'chat_private_some_lost',
+      message: `${only}. Those of this server whose people are not in this backup are deleted for good; the others stay.`,
+    });
+  } else if (lost > 0) {
+    out.push({
+      code: 'chat_private_lost',
+      message: `${only}. Those of this server are deleted for good: their people are not in this backup.`,
+    });
+  } else if (kept.length > 0) {
+    out.push({ code: 'chat_private_kept', message: `${only}. Those of this server stay as they are.` });
+  } else {
+    out.push({ code: 'chat_private_absent', message: `${only}: none comes back with this one.` });
+  }
+  const files = backup.chat?.files ? 0 : state.chatFiles - kept.reduce((n, c) => n + c.storedFiles, 0);
+  if (files > 0) {
+    out.push({
+      code: 'chat_team_files_lost',
+      message:
+        'This backup was made without the files of the team chat: every file of the channels on this server is deleted for good, and none comes back.',
+    });
+  }
+  if (!backup.chat?.files && (backup.counts.chatFile ?? 0) > 0) out.push(namesOnly(backup));
+  return out;
+}
+
+const namesOnly = (backup: ParsedBackup): Warning => ({
+  code: 'chat_no_files',
+  message: `This backup was made without the files of the team chat (${backup.counts.chatFile}): their messages come back with their names only.`,
+});
 
 const isRestored = (backup: ParsedBackup, state: InstanceState) =>
   state.marker?.backupId === backup.manifest.backupId && state.marker.fingerprint === state.fingerprint;
@@ -769,7 +856,7 @@ const isRestored = (backup: ParsedBackup, state: InstanceState) =>
 /** « Nothing to do » is part of the plan: it never turns into a restore by itself. */
 export const planHashOf = (backup: ParsedBackup, state: InstanceState) =>
   sha256Hex(
-    `${backup.fileSha256}:replace:${state.planFingerprint}:${state.marker?.backupId ?? ''}:${isRestored(backup, state)}`,
+    `${backup.fileSha256}:replace:${state.planFingerprint}:${state.marker?.backupId ?? ''}:${isRestored(backup, state)}:${privateFate(backup, state).lost > 0}`,
   );
 
 /** The user of the backup the restoring admin's session moves to, if any. */
@@ -789,7 +876,18 @@ export function planRestore(
   sendsMail = true,
 ): RestorePlan {
   const alreadyRestored = isRestored(backup, state);
-  const existing = Object.fromEntries(Object.entries(state.counts).filter(([, n]) => n > 0));
+  // What it replaces: not the private conversations that stay.
+  const { kept } = privateFate(backup, state);
+  const staying: Record<string, number> = {
+    chat_conversations: kept.length,
+    chat_messages: kept.reduce((n, c) => n + c.messages, 0),
+    chat_attachments: kept.reduce((n, c) => n + c.files, 0),
+  };
+  const existing = Object.fromEntries(
+    Object.entries(state.counts)
+      .map(([table, n]) => [table, n - (staying[table] ?? 0)] as const)
+      .filter(([, n]) => n > 0),
+  );
   const staysSignedIn = Boolean(restoredAdmin(backup, admin.username));
   const { admins, able } = signInsBack(backup, sendsMail);
   if (!staysSignedIn && able.size === 0 && !alreadyRestored) {
@@ -833,8 +931,7 @@ export function planRestore(
     code: 'passkeys_excluded',
     message: 'Passkeys are not in backups: users sign in with their password and add their passkeys again.',
   });
-  if (!alreadyRestored)
-    warnings.push(...chatWarnings(backup, (state.counts.chat_orgs ?? 0) > 0, state.chatFiles));
+  if (!alreadyRestored) warnings.push(...chatWarnings(backup, state));
   if (!staysSignedIn) {
     warnings.push({
       code: 'signed_out',
@@ -1037,6 +1134,16 @@ async function continueNumbering(trx: Database, types: ColumnTypes): Promise<voi
   }
 }
 
+/** The highest number given to a message of this server. */
+async function lastNumber(trx: Database): Promise<bigint> {
+  const { rows } = await sql<{ s: string }>`
+    SELECT pg_get_serial_sequence('chat_messages', 'seq') AS s`.execute(trx);
+  const { rows: last } = await sql<{ n: string }>`
+    SELECT GREATEST((SELECT last_value FROM ${sql.raw(rows[0]?.s as string)}),
+      (SELECT max(seq) FROM chat_messages))::text AS n`.execute(trx);
+  return BigInt(last[0]?.n ?? '0');
+}
+
 export type ExecuteOptions = {
   encryptionKey: string;
   planHash: string;
@@ -1075,6 +1182,11 @@ export async function executeRestore(
       await sql`TRUNCATE ${sql.join(CACHE_TABLES.map((t) => sql.table(t)))} CASCADE`.execute(trx);
       // The team chat hangs from its organisations, not from users: left there, whoever administers the restored
       // instance could read the previous one's messages. First, so that no message is changed as its author goes.
+      // The private ones a backup without secrets does not hold are put aside first, and stay.
+      const channelsOnly = backup.chat?.private === false;
+      if (channelsOnly) await putPrivateAside(trx);
+      // Its messages are numbered from 1: they go after every number given here, those that stay included.
+      const after = channelsOnly ? await lastNumber(trx) : 0n;
       await sql`TRUNCATE chat_orgs CASCADE`.execute(trx);
       // Cascades to every table that hangs from a user (accounts, calendars, contacts, sessions...).
       await sql`DELETE FROM users`.execute(trx);
@@ -1106,7 +1218,7 @@ export async function executeRestore(
           trx,
           r,
           tableTypes,
-          rows.map((x) => ({ ...x, row: normalized(r, x.row, backup.includesSecrets) })),
+          rows.map((x) => ({ ...x, row: normalized(r, x.row, backup.includesSecrets, after) })),
           (col, row, bytes) =>
             columnValue(
               r,
@@ -1181,12 +1293,19 @@ export async function executeRestore(
         }
         await flush();
         if (spec) opts.onProgress?.((spec as RecordSpec).kind, total);
+        if (channelsOnly) {
+          try {
+            await bringPrivateBack(trx);
+          } catch (err) {
+            throw new UnfitRows('private conversation', err);
+          }
+        }
         await continueNumbering(trx, types);
       }
-      const after = await instanceState(trx);
+      const restored = await instanceState(trx);
       const marker: RestoreMarker = {
         backupId: backup.manifest.backupId,
-        fingerprint: after.fingerprint,
+        fingerprint: restored.fingerprint,
         at: new Date(now()).toISOString(),
       };
       await trx

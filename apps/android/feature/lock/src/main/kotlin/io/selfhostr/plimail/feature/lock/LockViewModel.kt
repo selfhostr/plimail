@@ -32,6 +32,8 @@ data class LockUiState(
     /** The tries left before the phone signs out and erases its mail; 0 when none was used, or not known. */
     val triesLeft: Int = 0,
     val biometric: Boolean = false,
+    /** The fingerprint or face is off until the PIN is typed once. */
+    val biometricWaits: Boolean = false,
     val signingOut: Boolean = false,
     /** What other apps shared and is not sent yet: the confirmation says a sign-out deletes it. */
     val waitingShares: Int = 0,
@@ -70,7 +72,7 @@ class LockViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             appLock.settings.collect { s ->
-                _state.update { it.copy(pinLength = s.pinLength, biometric = s.biometric && s.hasPin) }
+                _state.update { it.copy(pinLength = s.pinLength, biometric = s.biometric && s.hasPin, biometricWaits = s.biometricWaits && s.hasPin) }
             }
         }
         viewModelScope.launch { shares?.items?.collect { _ -> _state.update { it.copy(waitingShares = shares.waiting(sessions.state.value.shareOwner)) } } }

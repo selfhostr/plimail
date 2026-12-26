@@ -26,6 +26,12 @@ interface LockPrefs {
      */
     var biometricWeak: Boolean
 
+    /**
+     * The strong biometric unlock was on and waits for the PIN: its key is gone (a finger or a face added on the phone,
+     * an update of Android) or is not to be trusted. The next accepted PIN makes another. [biometric] is false meanwhile.
+     */
+    var biometricWaits: Boolean
+
     /** When the app went to the background (epoch ms), to lock on its return even after the process died. */
     var backgroundAt: Long?
 
@@ -50,6 +56,7 @@ class InMemoryLockPrefs : LockPrefs {
     override var pinLength: Int? = null
     override var biometric = false
     override var biometricWeak = false
+    override var biometricWaits = false
     override var backgroundAt: Long? = null
     override var backgroundUptime: Long? = null
     override var locked = false
@@ -61,6 +68,7 @@ class InMemoryLockPrefs : LockPrefs {
         pinLength = null
         biometric = false
         biometricWeak = false
+        biometricWaits = false
         backgroundAt = null
         backgroundUptime = null
         locked = false
@@ -88,6 +96,9 @@ class SharedPreferencesLockPrefs(private val context: Context) : LockPrefs {
     override var biometricWeak: Boolean
         get() = prefs.getBoolean("biometricWeak", false)
         set(v) = prefs.edit { putBoolean("biometricWeak", v) }
+    override var biometricWaits: Boolean
+        get() = prefs.getBoolean("biometricWaits", false)
+        set(v) = prefs.edit { putBoolean("biometricWaits", v) }
     override var backgroundAt: Long?
         get() = prefs.getLong("backgroundAt", 0).takeIf { it > 0 }
         // Committed at once, as [locked]: the process may be killed right after it goes to the background.

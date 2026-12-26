@@ -50,6 +50,8 @@ data class LockSettings(
     val autoLockMinutes: Int = 0,
     val pinLength: Int? = null,
     val biometric: Boolean = false,
+    /** The fingerprint or face comes back with the next PIN ([LockPrefs.biometricWaits]). */
+    val biometricWaits: Boolean = false,
 ) {
     /** The app locks itself only with a PIN to open it again and a delay set. */
     val enabled: Boolean get() = hasPin && autoLockMinutes > 0
@@ -228,7 +230,7 @@ class AppLock @Inject constructor(
     /** [owner] shows a secret (a sign-in code, a password being typed), or no longer: hidden the same way, PIN or not. */
     fun setSecret(owner: Any, shown: Boolean) = secrets.update { if (shown) it + owner else it - owner }
 
-    private fun read() = LockSettings(prefs.hasPin, prefs.autoLockMinutes, prefs.pinLength, prefs.biometric)
+    private fun read() = LockSettings(prefs.hasPin, prefs.autoLockMinutes, prefs.pinLength, prefs.biometric, prefs.biometricWaits)
 
     private fun publish() {
         _settings.value = read()
@@ -324,7 +326,7 @@ class AppLock @Inject constructor(
         // A PIN removed elsewhere: nothing could open the lock any more.
         if (!me.hasLockPin) {
             pins.clear()
-            if (prefs.biometric) disableBiometric()
+            if (prefs.biometric || prefs.biometricWaits) disableBiometric()
             if (_locked.value) setLocked(false)
         }
         minutes.onSuccess { prefs.autoLockMinutes = parseMinutes(it) }
@@ -425,6 +427,7 @@ class AppLock @Inject constructor(
         when (check) {
             PinCheck.Right -> {
                 pins.accepted(device)
+                rearmBiometric()
                 setLocked(false)
                 late = scope.launch { followUp(call, device, pin, opened = true, away) }
                 return UnlockResult.Unlocked
@@ -464,6 +467,7 @@ class AppLock @Inject constructor(
         Answer.Right -> {
             pins.accepted(device)
             prefs.pinLength = pin.length
+            rearmBiometric()
             setLocked(false)
             publish()
             keepVerifier(device, pin, since, versions.accepted(changed = false))
@@ -474,7 +478,7 @@ class AppLock @Inject constructor(
             pins.clear()
             prefs.hasPin = false
             prefs.pinLength = null
-            if (prefs.biometric) disableBiometric()
+            if (prefs.biometric || prefs.biometricWaits) disableBiometric()
             setLocked(false)
             publish()
             UnlockResult.Unlocked
@@ -533,6 +537,8 @@ class AppLock @Inject constructor(
             }
             is Answer.Wrong -> if (opened) {
                 pins.refusedAfterAll(device)
+                // It may have let in the fingers and faces of whoever typed it.
+                if (prefs.biometric && !prefs.biometricWeak) awaitPin()
                 setLocked(true)
                 _refusedLate.value = true
             }
@@ -543,7 +549,7 @@ class AppLock @Inject constructor(
 
     /**
      * What the biometric prompt asks for, or null when the biometric unlock is off, or when its strong key is
-     * gone (a fingerprint or face enrolled since): then it turns itself off, the PIN opens the app.
+     * gone (a fingerprint or face enrolled since): then the PIN opens the app, and brings it back.
      */
     fun biometricRequest(): BiometricRequest? {
         if (!prefs.biometric || !prefs.hasPin) return null
@@ -555,8 +561,7 @@ class AppLock @Inject constructor(
             return null
         }
         if (cipher == null) {
-            disableBiometric()
-            publish()
+            awaitPin()
             return null
         }
         return BiometricRequest.Strong(cipher)
@@ -575,9 +580,26 @@ class AppLock @Inject constructor(
         return true
     }
 
+    /** No finger nor face opens the app before the PIN is accepted again. */
+    private fun awaitPin() {
+        disableBiometric()
+        prefs.biometricWaits = true
+        publish()
+    }
+
+    /** The PIN was accepted: the fingers and faces the phone knows now are the owner's. Whatever happens, the PIN opens. */
+    private fun rearmBiometric() {
+        if (!prefs.biometricWaits) return
+        val made = runCatching { biometricKeys.create() }.getOrDefault(false)
+        prefs.biometricWaits = false
+        prefs.biometric = made
+        publish()
+    }
+
     private fun disableBiometric() {
         prefs.biometric = false
         prefs.biometricWeak = false
+        prefs.biometricWaits = false
         biometricKeys.delete()
     }
 

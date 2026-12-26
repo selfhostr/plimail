@@ -707,6 +707,56 @@ class AppLockOfflineTest {
         assertFalse(lock.settings.value.biometric)
     }
 
+    @Test
+    fun `after a new finger the PIN brings the biometric unlock back, without the server too`() = runBlocking {
+        for (offline in listOf(false, true)) {
+            reset()
+            known()
+            lock.setBiometric(true)
+            biometricKeys.invalidate()
+            assertNull(lock.biometricRequest())
+            assertTrue(lock.settings.value.biometricWaits)
+            // The app killed meanwhile, a wrong PIN: still the PIN.
+            start()
+            assertNull(lock.biometricRequest())
+            unlockAnswer = { refused }
+            lock.unlock("0000")
+            assertTrue(lock.settings.value.biometricWaits)
+            assertFalse(lock.settings.value.biometric)
+            if (offline) noServer() else unlockAnswer = { json(200, """{"ok":true}""") }
+            assertEquals(UnlockResult.Unlocked, lock.unlock("1234"))
+            assertFalse(lock.settings.value.biometricWaits)
+            assertTrue(lock.settings.value.biometric)
+            assertTrue(lock.biometricRequest() is BiometricRequest.Strong)
+        }
+    }
+
+    @Test
+    fun `a phone that cannot make the key again opens with the PIN all the same`() = runBlocking {
+        known()
+        lock.setBiometric(true)
+        biometricKeys.invalidate()
+        assertNull(lock.biometricRequest())
+        biometricKeys.broken = true
+        assertEquals(UnlockResult.Unlocked, lock.unlock("1234"))
+        assertFalse(lock.locked.value)
+        assertFalse(lock.settings.value.biometric)
+        assertFalse(lock.settings.value.biometricWaits)
+    }
+
+    @Test
+    fun `a PIN the server refuses late lets no finger in`() = runBlocking {
+        known()
+        lock.setBiometric(true)
+        biometricKeys.invalidate()
+        assertNull(lock.biometricRequest())
+        unlockAnswer = { late(refused) }
+        assertEquals(UnlockResult.Unlocked, lock.unlock("1234"))
+        until("locked again") { lock.refusedLate.value }
+        assertNull(lock.biometricRequest())
+        assertTrue(lock.settings.value.biometricWaits)
+    }
+
     /** Signed in and locked again, as at the start of a test. */
     private fun reset() {
         disk.writesLeft = Int.MAX_VALUE

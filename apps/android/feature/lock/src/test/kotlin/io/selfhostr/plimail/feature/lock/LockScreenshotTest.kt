@@ -57,6 +57,11 @@ class LockScreenshotTest {
     }
 
     @Test
+    fun biometricWaits() = shot("biometric_waits") {
+        LockScreen(LockUiState(initial = "N", pinLength = 4, biometricWaits = true), object : LockActions {})
+    }.also { compose.onNodeWithText("Saisissez votre code PIN une fois", substring = true).assertExists() }
+
+    @Test
     fun noOfflinePin() = shot("no_offline_pin") {
         LockScreen(LockUiState(initial = "N", pinLength = 4, error = LockError.Network), object : LockActions {})
     }

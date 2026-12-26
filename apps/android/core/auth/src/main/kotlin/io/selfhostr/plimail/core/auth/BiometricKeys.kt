@@ -15,7 +15,7 @@ import javax.crypto.SecretKey
  * The Keystore key behind the biometric unlock. A successful prompt only counts when it hands back a cipher
  * of this key that works ([verify]): the key needs a strong biometric for every use, and a fingerprint or
  * face enrolled after it was made destroys it, so someone who adds their own finger to the phone does not
- * open Plimail with it. The PIN stays the way in.
+ * open Plimail with it. The PIN stays the way in, and once accepted makes a key for the fingers and faces of that moment.
  */
 interface BiometricKeys {
     /** Makes the key when the user turns the biometric unlock on; false when the phone cannot. */
@@ -86,12 +86,14 @@ class KeystoreBiometricKeys : BiometricKeys {
     }
 }
 
-/** For tests: a software key; [invalidate] plays a new fingerprint enrolled on the phone, [busy] a Keystore not ready. */
+/** For tests: a software key; [invalidate] plays a new fingerprint enrolled on the phone, [busy] a Keystore not ready, [broken] one that fails. */
 class InMemoryBiometricKeys(private val available: Boolean = true) : BiometricKeys {
     private var key: SecretKey? = null
     var busy = false
+    var broken = false
 
     override fun create(): Boolean {
+        check(!broken)
         if (!available) return false
         key = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
         return true

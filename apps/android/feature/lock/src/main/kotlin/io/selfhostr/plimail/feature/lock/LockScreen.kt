@@ -213,7 +213,7 @@ private fun BiometricPrompt.ask(request: BiometricRequest, title: String, negati
 @Composable
 private fun message(state: LockUiState): String = when (state.error) {
     null -> when (state.triesLeft) {
-        0 -> stringResource(R.string.lock_prompt)
+        0 -> stringResource(if (state.biometricWaits) R.string.lock_prompt_biometric else R.string.lock_prompt)
         1 -> stringResource(R.string.lock_prompt_last)
         else -> stringResource(R.string.lock_prompt_left, state.triesLeft)
     }
@@ -230,6 +230,7 @@ private fun message(state: LockUiState): String = when (state.error) {
 @Composable
 private fun messages(): List<String> = listOf(
     stringResource(R.string.lock_prompt),
+    stringResource(R.string.lock_prompt_biometric),
     stringResource(R.string.lock_prompt_left, 4),
     stringResource(R.string.lock_prompt_last),
     stringResource(R.string.lock_error_wrong),
@@ -372,7 +373,7 @@ private fun Header(state: LockUiState, height: Dp, avatar: Boolean, cramped: Boo
                 text,
                 modifier = Modifier.testTag(MESSAGE_TAG).semantics { liveRegion = LiveRegionMode.Polite },
                 style = MessageStyle,
-                color = if (plain) colors.ink2 else colors.warningInk,
+                color = if (plain || text == stringResource(R.string.lock_prompt_biometric)) colors.ink2 else colors.warningInk,
             )
         }
     }

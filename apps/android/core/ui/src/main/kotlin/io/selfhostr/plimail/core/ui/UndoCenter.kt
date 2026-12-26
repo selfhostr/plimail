@@ -24,7 +24,7 @@ import javax.inject.Singleton
 /**
  * What a toast says, in the strings of the module that posts it: [res] for one item, [many] (with `%1$d`) for
  * [count] above one. Two strings rather than plurals: the single case has no number, which lint refuses.
- * [subject]: the mail it is about, put before the text (« Objet » : text) when a toast is told after the person
+ * [subject]: the mail it is about, said under the text when a toast is told after the person
  * has left the screen, so that it is known which mail it is.
  */
 data class ToastText(@StringRes val res: Int, @StringRes val many: Int = 0, val count: Int = 1, val subject: String? = null)
@@ -58,11 +58,16 @@ data class ActionToast(val id: Long, val text: ToastText, val undoable: Boolean,
  * taking a move back afterwards would mean finding it again: holding it is simpler and safer.
  */
 @Singleton
-class UndoCenter(private val scope: CoroutineScope, val windowMs: Long, private val slowMs: Long = SLOW_MS) {
+class UndoCenter(
+    private val scope: CoroutineScope,
+    val windowMs: Long,
+    private val slowMs: Long = SLOW_MS,
+    private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
+) {
     @Inject
     constructor() : this(CoroutineScope(SupervisorJob() + Dispatchers.IO), UNDO_MS)
 
-    private class Held(val ids: List<String>, val revert: () -> Unit, val commit: suspend () -> Unit, val timer: Job)
+    private class Held(val ids: List<String>, val revert: () -> Unit, val commit: suspend () -> Unit, val timer: Job, val since: Long)
 
     private class Slot(val toast: ActionToast, val undo: (() -> Unit)?, val held: Held?)
 
@@ -142,12 +147,13 @@ class UndoCenter(private val scope: CoroutineScope, val windowMs: Long, private 
 
     /**
      * Runs [block]; when the server has not answered after [slowMs] and the person is looking, says so once, as long as
-     * nothing they can take back is on screen. The line goes when the answer comes.
+     * nothing they can take back is on screen. The line goes when the answer comes. [sinceMs]: how long ago they tapped,
+     * when that is not now: they have waited for that long already, but the server is given [GRACE_MS] at least.
      */
-    suspend fun <T> awaiting(block: suspend () -> T): T = coroutineScope {
+    suspend fun <T> awaiting(sinceMs: Long = 0, block: suspend () -> T): T = coroutineScope {
         val shown = AtomicLong(0)
         val timer = launch {
-            delay(slowMs)
+            delay((slowMs - sinceMs).coerceAtLeast(minOf(GRACE_MS, slowMs)))
             if (visible()) {
                 synchronized(lock) {
                     if (slot?.toast?.undoable != true) {
@@ -191,7 +197,7 @@ class UndoCenter(private val scope: CoroutineScope, val windowMs: Long, private 
                 }
                 mine?.let(::release)
             }
-            val held = Held(ids, revert, commit, timer)
+            val held = Held(ids, revert, commit, timer, clock())
             install(Slot(ActionToast(id, text, undoable = true, durationMs = shownMs), undo = null, held = held))
             timer.start()
         }
@@ -285,7 +291,7 @@ class UndoCenter(private val scope: CoroutineScope, val windowMs: Long, private 
         held.timer.cancel()
         scope.launch {
             try {
-                awaiting { held.commit() }
+                awaiting(clock() - held.since) { held.commit() }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -305,6 +311,9 @@ class UndoCenter(private val scope: CoroutineScope, val windowMs: Long, private 
 
         /** How long the server may take before the person is told that it has not answered yet. */
         const val SLOW_MS = 5_000L
+
+        /** The time an ordinary answer takes, on a poor network too: nothing is said of the server before. */
+        const val GRACE_MS = 2_000L
 
         /** How long a toast stays that says what a long wait ended in. */
         const val LATE_MS = 8_000L

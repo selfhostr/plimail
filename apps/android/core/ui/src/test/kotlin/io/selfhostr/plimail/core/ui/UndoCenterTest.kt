@@ -128,6 +128,34 @@ class UndoCenterTest {
     }
 
     @Test
+    fun `after the time to take it back, a silent server is said without five seconds more`() = runTest {
+        val center = UndoCenter(this, UndoCenter.UNDO_MS, clock = { testScheduler.currentTime })
+        val answer = kotlinx.coroutines.CompletableDeferred<Unit>()
+        center.hold(text, listOf("m1")) { answer.await() }
+        advanceTimeBy(UndoCenter.UNDO_MS + 1_900)
+        runCurrent()
+        assertNull(center.toast.value)
+        advanceTimeBy(200)
+        runCurrent()
+        assertEquals(R.string.toast_slow, center.toast.value!!.text.res)
+        // Sent at once by another action, right after the tap: the five seconds of the tap.
+        answer.complete(Unit)
+        runCurrent()
+        assertNull(center.toast.value)
+        val second = kotlinx.coroutines.CompletableDeferred<Unit>()
+        center.hold(text, listOf("m2")) { second.await() }
+        advanceTimeBy(1_000)
+        center.dismiss(center.toast.value!!.id)
+        advanceTimeBy(3_900)
+        runCurrent()
+        assertNull(center.toast.value)
+        advanceTimeBy(200)
+        runCurrent()
+        assertEquals(R.string.toast_slow, center.toast.value!!.text.res)
+        second.complete(Unit)
+    }
+
+    @Test
     fun `a quick answer says nothing, and a slow one is not said to somebody who is not looking`() = runTest {
         val center = center()
         center.awaiting { delay(4_000) }

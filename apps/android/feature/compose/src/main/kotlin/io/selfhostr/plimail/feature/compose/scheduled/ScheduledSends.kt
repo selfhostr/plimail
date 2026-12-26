@@ -101,7 +101,7 @@ class ScheduledSends(
         // A second tap while the first is on its way.
         if (m.id in _busy.getAndUpdate { it + m.id }) return@async ScheduledOutcome.Refused
         try {
-            undo.awaiting(block)
+            undo.awaiting(block = block)
             ScheduledOutcome.Done
         } catch (e: CancellationException) {
             throw e

@@ -406,6 +406,7 @@ export interface Messages {
   thread_references: string | null;
   to_addresses: Generated<Json | null>;
   uid: Int8;
+  unsubscribe_state: string | null;
   unsubscribed_at: Timestamp | null;
 }
 

@@ -1061,7 +1061,7 @@ describe.skipIf(!url)('syncFolder against a scripted server (postgres)', () => {
       box.add('read elsewhere', ['\\Seen']);
       (box.msgs.get(seen) as { flags: string[] }).flags = ['\\Seen', '\\Flagged'];
       // a move dropped the row of this message; the destination files it again
-      const carried = { category: null, unsubscribedAt: null, bccAddresses: null };
+      const carried = { category: null, unsubscribedAt: null, unsubscribeState: null, bccAddresses: null };
       deps.categories = {
         classifier: async () => null,
         take: (_a, _f, messageId) => (messageId?.includes('.moved@') ? carried : null),

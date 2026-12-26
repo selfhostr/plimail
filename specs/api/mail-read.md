@@ -76,6 +76,7 @@ columns. Each route returns a different subset; the table says which. `L` = flat
 | `labels`                                               | string[] (label ids)               | x                 | x          | x   | x   | x   | x   |
 | `list_unsubscribe`, `list_unsubscribe_post`            | string or null                     | x                 | x          | x   | x   | x   |     |
 | `unsubscribed_at`                                      | ISO string or null                 |                   |            | x   | x   | x   |     |
+| `unsubscribe_state`                                    | `done`, `page`, `mail`…            |                   |            | x   | x   | x   |     |
 | `is_pinned`, `is_muted`                                | boolean (optional, absent = false) | x                 | x          | x   | x   | x   |     |
 | `delivery_addresses`                                   | string[] or null                   | x                 | x          | x   | x   | x   | x   |
 | `sender_verified`, `reply_sender_verified`             | boolean or null (optional)         | x                 | x          | x   | x   | x   | x   |

@@ -182,7 +182,7 @@ export async function getThread(
   const { rows } = await sql<Record<string, unknown>>`
     WITH deduped AS (
       SELECT DISTINCT ON (m.account_id, coalesce(m.message_id, m.id::text))
-             ${ROW_COLUMNS}, m.thread_id, ${LIST_EXTRA}, m.unsubscribed_at,
+             ${ROW_COLUMNS}, m.thread_id, ${LIST_EXTRA}, ${UNSUBSCRIPTION},
              ${IS_DRAFT} AS is_draft, ${IN_TRASH} AS in_trash
       FROM messages m JOIN email_accounts a ON a.id = m.account_id
       WHERE m.is_deleted = false AND m.account_id = ANY(${ids}::uuid[]) AND m.thread_key = ${threadId}
@@ -197,7 +197,14 @@ export async function getThread(
   return { messages: truncated ? rows.slice(1) : rows, truncated };
 }
 
-const DETAIL = sql`${ROW_COLUMNS}, ${LIST_EXTRA}, m.unsubscribed_at`;
+/**
+ * `unsubscribed_at` only for what is done. A row marked before the state existed was marked when a page or an
+ * address was merely given too: `unknown`, never done.
+ */
+const UNSUBSCRIPTION = sql`CASE WHEN m.unsubscribe_state = 'done' THEN m.unsubscribed_at END AS unsubscribed_at,
+  coalesce(m.unsubscribe_state, CASE WHEN m.unsubscribed_at IS NOT NULL THEN 'unknown' END) AS unsubscribe_state`;
+
+const DETAIL = sql`${ROW_COLUMNS}, ${LIST_EXTRA}, ${UNSUBSCRIPTION}`;
 
 export async function getMessage(db: Database, userId: string, id: string) {
   const { rows } = await sql<Record<string, unknown>>`

@@ -2567,7 +2567,8 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
         url: 'https://x.org/u',
         mailto: 'mailto:u@x',
       });
-      expect((await rowById(a.id))?.unsubscribed_at).not.toBeNull();
+      // A page given is not an unsubscription done.
+      expect(await rowById(a.id)).toMatchObject({ unsubscribed_at: null, unsubscribe_state: 'page' });
       const b = await msg('INBOX');
       expect((await call('POST', `/api/mail/messages/${b.id}/unsubscribe`)).status).toBe(400);
     });
@@ -2630,6 +2631,12 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
   // ── Image proxy, one-click unsubscribe, body repair (no real network: fake DNS and transport) ──
 
   describe('extras', () => {
+    const DKIM = 'DKIM-Signature: v=1; d=list.example; h=from:list-unsubscribe:list-unsubscribe-post; b=x';
+    /** The headers the mail server has for this message, signed for one click unless said otherwise. */
+    const signedOnServer = (uid: number, headers = DKIM) => {
+      fakeAt('INBOX', uid).headers = new TextEncoder().encode(`${headers}\r\n\r\n`);
+    };
+
     it('unsubscribe: one POST when sending is on, none and the fallback under SMTP_DISABLED', async () => {
       const link = 'https://list.example/u?x=1';
       const header = {
@@ -2639,6 +2646,7 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       net.dns.set('list.example', ['93.184.216.34']);
       net.replies.set(link, { status: 200 });
       const on = await msg('INBOX', header);
+      signedOnServer(on.uid);
       expect(await call('POST', `/api/mail/messages/${on.id}/unsubscribe`)).toMatchObject({
         status: 200,
         data: { ok: true, type: 'one-click' },
@@ -2788,17 +2796,20 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
         list_unsubscribe: '<mailto:u@list.example>, <https://list.example/u>',
         list_unsubscribe_post: 'List-Unsubscribe=One-Click',
       });
+      signedOnServer(a.uid);
       expect((await call('POST', `/api/mail/messages/${a.id}/unsubscribe`)).data).toEqual({
         ok: true,
         type: 'one-click',
       });
       expect((await rowById(a.id))?.unsubscribed_at).not.toBeNull();
+      expect(await get(`/api/mail/messages/${a.id}`)).toMatchObject({ data: { unsubscribe_state: 'done' } });
       expect(net.requests[0]?.method).toBe('POST');
 
       const b = await msg('INBOX', {
         list_unsubscribe: '<https://10.1.1.1/u>',
         list_unsubscribe_post: 'List-Unsubscribe=One-Click',
       });
+      signedOnServer(b.uid);
       expect((await call('POST', `/api/mail/messages/${b.id}/unsubscribe`)).data).toEqual({
         error: 'Unsubscribe URL not allowed',
       });
@@ -2809,13 +2820,61 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
         list_unsubscribe: '<https://list.example/v>',
         list_unsubscribe_post: 'List-Unsubscribe=One-Click',
       });
+      signedOnServer(c.uid);
       expect((await call('POST', `/api/mail/messages/${c.id}/unsubscribe`)).data).toEqual({
         ok: true,
         type: 'url',
         url: 'https://list.example/v',
         mailto: null,
+        oneClickFailed: true,
       });
+      expect(await rowById(c.id)).toMatchObject({ unsubscribed_at: null, unsubscribe_state: 'failed' });
+
+      // By hand afterwards: no other request, and the person says when it is done.
+      const sent = net.requests.length;
+      expect((await call('POST', `/api/mail/messages/${c.id}/unsubscribe?manual=1`)).data).toEqual({
+        ok: true,
+        type: 'url',
+        url: 'https://list.example/v',
+        mailto: null,
+      });
+      expect(await rowById(c.id)).toMatchObject({ unsubscribe_state: 'page' });
+      expect((await call('POST', `/api/mail/messages/${c.id}/unsubscribe/done`)).status).toBe(200);
+      await call('POST', `/api/mail/messages/${c.id}/unsubscribe?manual=1`);
+      expect(await rowById(c.id)).toMatchObject({ unsubscribe_state: 'done' });
       expect((await rowById(c.id))?.unsubscribed_at).not.toBeNull();
+      expect(net.requests).toHaveLength(sent);
+    });
+
+    it('sends no one-click request for a failed sender or headers no signature covers', async () => {
+      net.dns.set('list.example', ['93.184.216.34']);
+      const header = {
+        list_unsubscribe: '<https://list.example/u>',
+        list_unsubscribe_post: 'List-Unsubscribe=One-Click',
+      };
+      const failed = await msg('INBOX', { ...header, sender_failed: true });
+      signedOnServer(failed.uid);
+      const unsigned = await msg('INBOX', header);
+      signedOnServer(unsigned.uid, 'DKIM-Signature: v=1; h=from:subject; b=x');
+      const before = net.requests.length;
+      for (const m of [failed, unsigned]) {
+        expect((await call('POST', `/api/mail/messages/${m.id}/unsubscribe`)).data).toMatchObject({
+          type: 'url',
+        });
+        expect(await rowById(m.id)).toMatchObject({ unsubscribed_at: null, unsubscribe_state: 'page' });
+      }
+      expect(net.requests).toHaveLength(before);
+    });
+
+    it('does not call done a row marked before the state existed', async () => {
+      const old = await msg('INBOX', { list_unsubscribe: '<https://x.org/u>', unsubscribed_at: new Date() });
+      expect(await get(`/api/mail/messages/${old.id}`)).toMatchObject({
+        data: { unsubscribed_at: null, unsubscribe_state: 'unknown' },
+      });
+      const none = await msg('INBOX');
+      expect(await get(`/api/mail/messages/${none.id}`)).toMatchObject({
+        data: { unsubscribed_at: null, unsubscribe_state: null },
+      });
     });
 
     it('repairs a stored body with unresolved cid images (data: URIs), and a prefetch declines it', async () => {

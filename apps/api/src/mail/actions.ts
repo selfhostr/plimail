@@ -65,6 +65,7 @@ const CARRIED = [
   'thread_id',
   'thread_references',
   'to_addresses',
+  'unsubscribe_state',
   'unsubscribed_at',
 ] as const;
 
@@ -165,6 +166,7 @@ export async function relocate(
       // The synced row stays, and takes what only Plimail knew from the moved row when it had it.
       await sql`UPDATE messages t SET category = coalesce(s.category, t.category),
           unsubscribed_at = coalesce(s.unsubscribed_at, t.unsubscribed_at),
+          unsubscribe_state = coalesce(s.unsubscribe_state, t.unsubscribe_state),
           bcc_addresses = coalesce(s.bcc_addresses, t.bcc_addresses),
           thread_id = coalesce(s.thread_id, t.thread_id)
         FROM messages s WHERE t.id = ${there.id} AND s.id = ${row.id}`.execute(trx);
@@ -223,6 +225,7 @@ export async function relocateMany(
       // The synced row stays, and takes what only Plimail knew from the moved row when it had it.
       await sql`UPDATE messages t SET category = coalesce(s.category, t.category),
           unsubscribed_at = coalesce(s.unsubscribed_at, t.unsubscribed_at),
+          unsubscribe_state = coalesce(s.unsubscribe_state, t.unsubscribe_state),
           bcc_addresses = coalesce(s.bcc_addresses, t.bcc_addresses),
           thread_id = coalesce(s.thread_id, t.thread_id)
         FROM unnest(${merge.map((m) => m.to)}::uuid[], ${merge.map((m) => m.from)}::uuid[]) AS v(target, source)

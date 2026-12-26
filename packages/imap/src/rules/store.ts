@@ -187,7 +187,14 @@ export function createRulesStore(db: Database) {
           const r = await trx
             .deleteFrom('messages')
             .where('id', '=', id)
-            .returning(['message_id', 'date', 'category', 'unsubscribed_at', 'bcc_addresses'])
+            .returning([
+              'message_id',
+              'date',
+              'category',
+              'unsubscribed_at',
+              'unsubscribe_state',
+              'bcc_addresses',
+            ])
             .executeTakeFirst();
           if (!r) return null;
           return {
@@ -196,6 +203,7 @@ export function createRulesStore(db: Database) {
             date: r.date === null ? null : new Date(r.date),
             category: r.category,
             unsubscribedAt: r.unsubscribed_at === null ? null : new Date(r.unsubscribed_at),
+            unsubscribeState: r.unsubscribe_state,
             bccAddresses: r.bcc_addresses,
           };
         }

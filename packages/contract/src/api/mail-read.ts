@@ -96,6 +96,12 @@ const Flags = {
   is_replied_all: z.boolean().optional(),
 };
 
+/**
+ * `done`: accepted by the sender's server, or said by the person. `page` / `mail`: only given. `failed`: the one-click
+ * request did not work. `unknown`: marked by an earlier version, which did not tell these apart.
+ */
+const UnsubscribeState = z.enum(['done', 'page', 'mail', 'failed', 'unknown']).nullable().optional();
+
 const Unsubscribe = {
   list_unsubscribe: z.string().nullable(),
   list_unsubscribe_post: z.string().nullable(),
@@ -157,6 +163,7 @@ export const ThreadMessage = MessageRowBase.extend({
   ...Unsubscribe,
   ...Flags,
   unsubscribed_at: IsoDateTime.nullable(),
+  unsubscribe_state: UnsubscribeState,
   is_bulk: z.boolean().nullable(),
   reaction_emoji: z.string().nullable(),
   is_draft: z.boolean(),
@@ -171,6 +178,7 @@ export const MessageDetail = MessageRowBase.extend({
   ...Unsubscribe,
   ...Flags,
   unsubscribed_at: IsoDateTime.nullable(),
+  unsubscribe_state: UnsubscribeState,
 });
 
 /** `GET /api/mail/resolve-message`. */

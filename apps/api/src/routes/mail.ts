@@ -8,6 +8,7 @@ import { isConnectionRefusal } from '@plimail/imap';
 import { boundHeaderBlock, loadInlineImages, sniffImageType } from '@plimail/mime';
 import { smtpDisabled } from '@plimail/smtp';
 import type { Context } from 'hono';
+import { sql } from 'kysely';
 import type { z } from 'zod';
 import type { AppEnv } from '../env.ts';
 import { listLabels } from '../labels/store.ts';
@@ -111,7 +112,7 @@ import {
   Thumbnails,
   thumbnailKind,
 } from '../mail/thumbnails.ts';
-import { unsubscribe } from '../mail/unsubscribe.ts';
+import { dkimCoversUnsubscribe, unsubscribe } from '../mail/unsubscribe.ts';
 import { zipStream } from '../mail/zip.ts';
 import type { Api, InputPart, RouteModule } from '../route.ts';
 
@@ -1366,36 +1367,76 @@ function registerActions(api: Api, ctx: MailContext) {
     },
   );
 
+  /** What Plimail knows of the unsubscription of a mail: `unsubscribed_at` only once it is done. */
+  const setUnsubscribeState = (id: string, state: 'done' | 'failed' | 'page' | 'mail') =>
+    db
+      .updateTable('messages')
+      .set({ unsubscribe_state: state, unsubscribed_at: state === 'done' ? new Date() : null })
+      .where('id', '=', id)
+      // Done stays done, whatever is tried again afterwards.
+      .where(sql<boolean>`unsubscribe_state IS DISTINCT FROM 'done'`)
+      .execute();
+
   api.route(
     actionRoute('mail.unsubscribe'),
-    async (c, { params }) => {
+    async (c, { params, query }) => {
       const over = overBudget(c, 'unsubscribe');
       if (over) return over;
       const row = await ownedMessage(db, c.get('userId'), params.id);
       if (!row) return fail(c, 404, 'Message not found');
       const header = await db
         .selectFrom('messages')
-        .select(['list_unsubscribe', 'list_unsubscribe_post'])
+        .select(['list_unsubscribe', 'list_unsubscribe_post', 'sender_failed'])
         .where('id', '=', row.id)
         .executeTakeFirst();
       if (!header?.list_unsubscribe) return fail(c, 400, 'No unsubscribe header');
       const outcome = await unsubscribe(
         ctx.outbound,
         header.list_unsubscribe,
-        // SMTP_DISABLED: no POST to a third party, the fallback below hands the link to the user.
-        smtpDisabled() ? null : header.list_unsubscribe_post,
-        (what) => ctx.log.warn({ messageId: row.id }, what),
+        // SMTP_DISABLED: no POST to a third party, the fallback below hands the link to the user. So does `manual`.
+        smtpDisabled() || query.manual ? null : header.list_unsubscribe_post,
+        {
+          // RFC 8058: not for a mail that failed authentication, nor when no DKIM signature covers the headers.
+          mayPost: async () => {
+            if (header.sender_failed) return false;
+            try {
+              const block = await withTimeout(ctx.ops.fetchHeaders(refOf(row)), BODY_FETCH_TIMEOUT_MS);
+              return dkimCoversUnsubscribe(block);
+            } catch (err) {
+              ctx.log.warn({ err, messageId: row.id }, 'unsubscribe: headers not read, no one-click request');
+              return false;
+            }
+          },
+          onWarning: (what) => ctx.log.warn({ messageId: row.id }, what),
+        },
       );
       if (outcome.kind === 'error') return fail(c, 400, outcome.error);
-      // Set either way: the fallback hands the user the way to finish it.
-      await db
-        .updateTable('messages')
-        .set({ unsubscribed_at: new Date() })
-        .where('id', '=', row.id)
-        .execute();
-      if (outcome.kind === 'one-click') return c.json({ ok: true as const, type: 'one-click' as const });
-      const { url, mailto } = outcome;
-      return c.json({ ok: true as const, type: url ? ('url' as const) : ('mailto' as const), url, mailto });
+      if (outcome.kind === 'one-click') {
+        await setUnsubscribeState(row.id, 'done');
+        return c.json({ ok: true as const, type: 'one-click' as const });
+      }
+      const { url, mailto, failed } = outcome;
+      if (url || mailto) await setUnsubscribeState(row.id, failed ? 'failed' : url ? 'page' : 'mail');
+      return c.json({
+        ok: true as const,
+        type: url ? ('url' as const) : ('mailto' as const),
+        url,
+        mailto,
+        ...(failed ? { oneClickFailed: true } : {}),
+      });
+    },
+    { onInvalid: badId },
+  );
+
+  api.route(
+    actionRoute('mail.unsubscribeDone'),
+    async (c, { params }) => {
+      const over = overBudget(c, 'unsubscribe');
+      if (over) return over;
+      const row = await ownedMessage(db, c.get('userId'), params.id);
+      if (!row) return fail(c, 404, 'Message not found');
+      await setUnsubscribeState(row.id, 'done');
+      return c.json({ ok: true as const });
     },
     { onInvalid: badId },
   );

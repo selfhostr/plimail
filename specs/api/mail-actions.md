@@ -739,23 +739,36 @@ stopped on shutdown before the pool closes). The old backend ran it in the IMAP 
 
 `POST /api/mail/messages/:id/unsubscribe`, session.
 
-- Params: `id` UUID. No body.
-- 200 `{ "ok": true, "type": "one-click" }`, or `{ "ok": true, "type": "url" | "mailto", "url": string | null, "mailto": string | null }`.
+- Params: `id` UUID. Query `manual=1` (optional): no one-click request. No body.
+- 200 `{ "ok": true, "type": "one-click" }`, or `{ "ok": true, "type": "url" | "mailto", "url": string | null,
+  "mailto": string | null, "oneClickFailed"?: true }`.
 - 400 `Invalid message id`, `No unsubscribe header`, `Invalid unsubscribe URL`,
   `Unsubscribe URL not allowed`. 404 `Message not found` (also a deleted row).
 - 429 `Too many unsubscribe requests, try again in a minute` with `Retry-After` (seconds): more than 20 a
-  minute per user, checked before the message lookup. New (the old backend had no limit).
-- Effects: reads `List-Unsubscribe` (MIME words decoded) and `List-Unsubscribe-Post`. With
-  `List-Unsubscribe=One-Click` and an `https` link: the server POSTs `List-Unsubscribe=One-Click` to it
-  (10 s timeout, every hop's resolved IP checked against private ranges, SSRF guard). 2xx: sets
-  `unsubscribed_at` and answers `one-click`. Otherwise falls through. Fallback: sets `unsubscribed_at`
-  anyway and returns the `https` link (`url`) or the `mailto`, for the front to open
-  (`MessagePane.jsx` l. 1236-1245).
-- With `SMTP_DISABLED` the server makes no POST at all (the `List-Unsubscribe-Post` header is ignored) and
-  answers the fallback `{ url, mailto }`. The `mailto` is never sent by the server in any mode.
-- Sharp edges: `type` is `mailto` even when neither a link nor a mailto was found (both null). The
-  outbound POST is the only network call to a third party in this file; the lab must stub it.
-- Source: `mail.js` l. 2601-2664.
+  minute per user, checked before the message lookup.
+- One-click (RFC 8058): only on this call, when `List-Unsubscribe-Post` says `List-Unsubscribe=One-Click`, there is
+  an `https` link, the receiving server did not report a failed DKIM or DMARC (`sender_failed`; unknown is
+  allowed), and a `DKIM-Signature` of the mail names both headers in `h=` (read from the mail server at the click;
+  Plimail does not verify the signature itself). One POST of `List-Unsubscribe=One-Click`: public addresses only,
+  the socket pinned to the checked one, no redirect followed, no cookie or referrer, 10 s in all, a link of 2000
+  characters at most, the body of the answer never read. Only 2xx is `one-click`.
+- Anything else gives the `https` link (`url`) or the `mailto`, for the person to use. `oneClickFailed` says the
+  POST was due and did not work. A link to a private address is never POSTed to nor given: the `mailto` alone, or
+  400 when there is none.
+- State (`unsubscribe_state` of the message): `done` on a 2xx; `failed`, `page` or `mail` otherwise, when there is
+  something to give. `unsubscribed_at` is set with `done` only. `done` is never replaced.
+- Rows written before the state existed carry `unsubscribed_at` alone, whatever had happened: the reads give them
+  `unsubscribed_at: null` and `unsubscribe_state: "unknown"`.
+- With `SMTP_DISABLED` the server makes no POST at all. The `mailto` is never sent by the server in any mode.
+- Sharp edge: `type` is `mailto` even when neither a link nor a mailto was found (both null).
+
+## mail.unsubscribeDone
+
+`POST /api/mail/messages/:id/unsubscribe/done`, session. « C'est fait »: the person says they finished it.
+
+- Params: `id` UUID. No body.
+- 200 `{ "ok": true }`: `unsubscribe_state = 'done'`, `unsubscribed_at` set. No request to anybody.
+- 400 `Invalid message id`. 404 `Message not found`. 429 as `mail.unsubscribe` (same budget).
 
 ## mail.syncNow
 

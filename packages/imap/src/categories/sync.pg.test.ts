@@ -194,6 +194,7 @@ describe.skipIf(!url)('categories in the folder sync (postgres)', () => {
         date: new Date(DATE),
         category: 'primary',
         unsubscribedAt,
+        unsubscribeState: null,
         bccAddresses: [{ email: 'b@t.test' }],
       },
     ]);
@@ -225,6 +226,7 @@ describe.skipIf(!url)('categories in the folder sync (postgres)', () => {
         date: null,
         category: 'social',
         unsubscribedAt: null,
+        unsubscribeState: null,
         bccAddresses: null,
       },
     ]);

@@ -8,6 +8,7 @@ const dropped = (o: Partial<DroppedRow> = {}): DroppedRow => ({
   date: at,
   category: 'newsletter',
   unsubscribedAt: null,
+  unsubscribeState: null,
   bccAddresses: null,
   ...o,
 });
@@ -22,6 +23,7 @@ describe('MovedRowCarry', () => {
     expect(carry.take('a', 'Archive', '<m@x>', at)).toEqual({
       category: 'newsletter',
       unsubscribedAt: null,
+      unsubscribeState: null,
       bccAddresses: null,
     });
     // A second copy of the same message is new mail.

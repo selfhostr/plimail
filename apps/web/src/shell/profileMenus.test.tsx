@@ -10,11 +10,18 @@ const file = vi.hoisted(() => {
   const held = new Promise<void>((resolve) => {
     come = resolve;
   });
-  return { held, come: () => come() };
+  let here = () => {};
+  /** The file has come, and all it brings: on a slow machine that is long after it was let go. */
+  const arrived = new Promise<void>((resolve) => {
+    here = resolve;
+  });
+  return { held, come: () => come(), arrived, here: () => here() };
 });
 vi.mock('../screens/chat/ChatProfileMenu.tsx', async (original) => {
   await file.held;
-  return original();
+  const module = await original();
+  file.here();
+  return module as object;
 });
 
 beforeEach(() => {
@@ -31,7 +38,8 @@ it('a press begun before the chat’s menu comes opens a menu, which stays until
   await user.pointer({ keys: '[MouseLeft>]', target: button });
   await act(async () => {
     file.come();
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await file.arrived;
+    await new Promise((resolve) => setTimeout(resolve, 0));
   });
   expect(button.isConnected).toBe(true);
   await user.pointer({ keys: '[/MouseLeft]' });

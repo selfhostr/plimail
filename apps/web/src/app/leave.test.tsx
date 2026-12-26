@@ -62,6 +62,16 @@ function hold(off: () => void): () => void {
   return off;
 }
 
+/**
+ * Leaves the field that was typed in. userEvent answers its blur with a `change` inside `act`, and when the blur comes
+ * from the page that takes over (the sign-in page and the lock screen focus their first field as React draws them),
+ * React is interrupted at work: « Should not already be working ». On a slow machine only, where the page comes late.
+ */
+const letGo = () =>
+  act(() => {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  });
+
 /** Things a user leaves here by using the app, and two choices about the device. */
 async function leaveTraces(user = fx.me.id) {
   await waitFor(() => expect(localStorage.getItem(USER)).toBe(user));
@@ -109,6 +119,7 @@ async function writeDraft(subject: string) {
   await findFromPicker(document.body);
   const pane = screen.getByRole('region', { name: 'Nouveau message' });
   await userEvent.type(within(pane).getByRole('textbox', { name: 'Objet' }), subject);
+  letGo();
 }
 
 const signIn = async () => {
@@ -119,6 +130,7 @@ const signIn = async () => {
 const refuseDrafts = () => server.use(http.post(SAVE, () => HttpResponse.json({}, { status: 500 })));
 /** The session is over: every call says so, `auth.me` too. */
 const dead = () => {
+  letGo();
   resetMockSession('signedOut');
   server.use(mock('accounts.list', () => ({ error: 'Not authenticated' }), 401));
 };
@@ -151,6 +163,7 @@ describe('nothing stays', () => {
     await act(() => queryClient.invalidateQueries({ queryKey: ['auth.me'] }));
     server.use(mock('auth.unlock', () => ({ error: 'Too many attempts', signedOut: true }), 401));
     await userEvent.type(await screen.findByLabelText('Code PIN'), '999999');
+    letGo();
     await waitFor(() => expect(loads).toEqual(['reload']));
     expect(router.state.location.search).toEqual({ notice: 'lockedOut', redirect: '/mail' });
     await expectNothingLeft();
@@ -619,6 +632,7 @@ describe('a message being written', () => {
     await act(() => queryClient.invalidateQueries({ queryKey: ['auth.me'] }));
     server.use(mock('auth.unlock', () => ({ error: 'Too many attempts', signedOut: true }), 401));
     await userEvent.type(await screen.findByLabelText('Code PIN'), '999999');
+    letGo();
     await waitFor(() => expect(loads).toEqual(['reload']));
     expect(router.state.location.search).toEqual({ notice: 'lockedOutDraft', redirect: '/mail' });
     await expectNothingLeft();

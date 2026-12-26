@@ -10,6 +10,7 @@ export const part2: Pick<
   | 'lastSyncOn'
   | 'bulk'
   | 'move'
+  | 'newsletters'
   | 'snooze'
   | 'scheduled'
   | 'folderActions'
@@ -159,6 +160,7 @@ export const part2: Pick<
     filterPlaceholder: 'Move to…',
     none: 'No folders',
   },
+  newsletters: { nav: 'Newsletters' },
   snooze: {
     action: 'Later…',
     menu: 'Snooze until',

@@ -515,6 +515,7 @@ export const t = defineStrings('shell', {
     filterPlaceholder: 'Déplacer vers…',
     none: 'Aucun dossier',
   },
+  newsletters: { nav: 'Newsletters' },
   snooze: {
     action: 'Plus tard…',
     menu: 'Mettre de côté jusqu’à',

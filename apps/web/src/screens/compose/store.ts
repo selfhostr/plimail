@@ -21,7 +21,9 @@ export type OpenRequest = {
   /** The mails of the conversation to forward, oldest first (`forwardThread`); `messageId` is the newest. */
   thread?: string[];
   /** Fields a new message starts with (a `mailto:` link). */
-  prefill?: Partial<Pick<ComposeDraft, 'from' | 'to' | 'cc' | 'bcc' | 'subject' | 'html' | 'text' | 'attachments'>>;
+  prefill?: Partial<
+    Pick<ComposeDraft, 'from' | 'to' | 'cc' | 'bcc' | 'subject' | 'html' | 'text' | 'attachments'>
+  >;
   /** The account of the mailbox it is written from; by default the one on screen (`here`). */
   box?: string;
 };

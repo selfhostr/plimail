@@ -42,6 +42,7 @@ import {
   HelpPage,
   LoginPage,
   load,
+  NewslettersScreen,
   preloadLazy,
   RegisterPage,
   ResetPage,
@@ -243,6 +244,14 @@ const mailScheduled = createRoute({
   loader: () => load(ScheduledScreen),
   wrapInSuspense: true,
   component: ScheduledScreen,
+});
+
+const mailNewsletters = createRoute({
+  getParentRoute: () => root,
+  path: '/mail/newsletters',
+  loader: () => load(NewslettersScreen),
+  wrapInSuspense: true,
+  component: NewslettersScreen,
 });
 
 const mailAttachments = createRoute({
@@ -458,6 +467,7 @@ export const routeTree = top.addChildren([
     mailSnoozed,
     mailLabel,
     mailScheduled,
+    mailNewsletters,
     mailAttachments,
     mailFolder,
     calendar,

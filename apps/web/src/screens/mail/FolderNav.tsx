@@ -21,7 +21,7 @@ import { FolderIcon, type FolderIconName } from './folderIcons.tsx';
 import { currentParent, type MoveTarget, subfolderCount } from './folderMove.ts';
 import { folderNameError } from './folderName.ts';
 import { useHiddenFolders } from './hiddenFolders.ts';
-import { IconClock, IconMore, IconScheduled } from './icons.tsx';
+import { IconClock, IconMore, IconNewsletters, IconScheduled } from './icons.tsx';
 import { ConfirmDialog, FolderMovePopover, NameDialog } from './later.tsx';
 import { notify } from './Notices.tsx';
 import menu from './Popover.module.css';
@@ -573,6 +573,7 @@ export function AccountRow({
 
 export const SNOOZED_PATH = '/mail/snoozed';
 export const SCHEDULED_PATH = '/mail/scheduled';
+export const NEWSLETTERS_PATH = '/mail/newsletters';
 
 /**
  * "Plus tard" (snoozed mail) and "Programmés" (scheduled sends), under "Toutes les boîtes". Each shows only
@@ -586,6 +587,9 @@ export function MailViewsNav() {
   const attention = counts.data?.scheduled.attention ?? 0;
   return (
     <>
+      <NavItem href={NEWSLETTERS_PATH} icon={<IconNewsletters />} isActive={pathname === NEWSLETTERS_PATH}>
+        {t.newsletters.nav}
+      </NavItem>
       {snoozed > 0 || pathname === SNOOZED_PATH ? (
         <NavItem
           href={SNOOZED_PATH}

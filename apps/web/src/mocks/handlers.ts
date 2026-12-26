@@ -25,6 +25,7 @@ import { labelHandlers } from './labels.ts';
 import { mailActionHandlers } from './mailActions2.ts';
 import { mailExtraHandlers } from './mailExtras.ts';
 import * as mail from './mailFixtures.ts';
+import { newsletterHandlers } from './newsletters.ts';
 import { notifyRulesHandlers, withNotificationFolders } from './notifyRules.ts';
 import { echoFlags, listAccounts, onboardingHandlers, setBroadcaster } from './onboardingMock.ts';
 import * as perf from './perfFixtures.ts';
@@ -208,6 +209,7 @@ export const mailHandlers = [
     mail.removeMail(id);
     return HttpResponse.json({ ok: true });
   }),
+  ...newsletterHandlers,
   ...mailExtraHandlers,
   ...mailActionHandlers,
 ];

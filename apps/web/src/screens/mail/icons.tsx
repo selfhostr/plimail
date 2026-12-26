@@ -149,6 +149,16 @@ export function IconMailOpen() {
 }
 
 /** Scheduled sends: the paper plane with a clock. */
+export function IconNewsletters() {
+  return (
+    <Svg>
+      <path d="M5 5h12v14H5a2 2 0 0 1-2-2V9h2" />
+      <path d="M17 9h4v8a2 2 0 0 1-2 2h-2" />
+      <path d="M8 9h6M8 12.5h6M8 16h4" />
+    </Svg>
+  );
+}
+
 export function IconScheduled() {
   return (
     <Svg>

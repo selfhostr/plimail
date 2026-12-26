@@ -59,7 +59,10 @@ export async function unsubscribe(qc: QueryClient, mail: Unsubscribed, manual = 
     else if (res.url) {
       window.open(res.url, '_blank', 'noopener,noreferrer');
       notify(u.opened, 'info');
-    } else if (res.mailto && prepareMail(res.mailto, replyIdentity(mail, await qc.ensureQueryData(accountsQuery())))) {
+    } else if (
+      res.mailto &&
+      prepareMail(res.mailto, replyIdentity(mail, await qc.ensureQueryData(accountsQuery())))
+    ) {
       notify(u.mailReady, 'info');
     } else {
       notify(u.none);

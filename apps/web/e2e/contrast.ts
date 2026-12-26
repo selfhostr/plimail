@@ -16,6 +16,12 @@ export async function scanContrast(page: Page): Promise<Finding[]> {
   return page.evaluate(() => {
     type RGBA = [number, number, number, number];
     const parse = (c: string): RGBA => {
+      // What `color-mix` gives: `color(srgb 0.77 0.95 0.86 / 0.5)`, each part from 0 to 1.
+      const mixed = c.match(/^color\(srgb ([^)]+)\)/);
+      if (mixed) {
+        const [r = 0, g = 0, b = 0, alpha = 1] = (mixed[1] ?? '').split(/[ /]+/).map(Number);
+        return [r * 255, g * 255, b * 255, alpha];
+      }
       const m = c.match(/rgba?\(([^)]+)\)/);
       if (!m) return [0, 0, 0, 0];
       const parts = (m[1] ?? '')
@@ -113,7 +119,7 @@ export async function scanContrast(page: Page): Promise<Finding[]> {
       if (!shape) continue;
       const cs = getComputedStyle(shape);
       const paint = cs.stroke !== 'none' ? cs.stroke : cs.fill;
-      if (paint === 'none' || !paint.startsWith('rgb')) continue;
+      if (paint === 'none' || !/^(?:rgb|color\(srgb)/.test(paint)) continue;
       const bg = behind(svg);
       if (!bg) continue;
       const fg = parse(paint);

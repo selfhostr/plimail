@@ -5,6 +5,7 @@ import type { Database, Logger } from '@plimail/core';
 import { isPublicHost } from './hosts.ts';
 import { MemoryOnceGuard, MemoryRateLimiter, type OnceGuard, type RateLimiter } from './limits.ts';
 import { type SendOptions, SystemEmailNotConfigured, type SystemMail, type SystemMailer } from './mailer.ts';
+import type { SetupCode } from './setupCode.ts';
 
 /** The user's mail accounts, as sign-in and sign-out see them. Fire and forget: errors are logged. */
 export interface MailConnections {
@@ -21,7 +22,7 @@ export type AuthServices = {
   isPublicHost: (host: string) => Promise<boolean>;
   now: () => number;
   /** What the first sign-up must give while there is no user (setupCode.ts). Null, not asked: tests only. */
-  setupCode: string | null;
+  setupCode: SetupCode | null;
 };
 
 /** Starts and stops each enabled account of the user on the engine. */
@@ -102,7 +103,7 @@ export class RecordingMailer implements SystemMailer {
 export function createAuthServices(
   mailer: SystemMailer,
   mail: MailConnections,
-  setupCode: string | null,
+  setupCode: SetupCode | null,
   now: () => number = Date.now,
 ): AuthServices & { prune(): void } {
   const limiter = new MemoryRateLimiter(now);

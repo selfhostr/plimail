@@ -27,7 +27,7 @@ import { pruneExpiredCodes } from './auth/expiredCodes.ts';
 import { SettingsMailer, warnPlainTextRelay } from './auth/mailer.ts';
 import { AuthPasswordVerifier } from './auth/passwordVerifier.ts';
 import { createAuthServices, EngineMailConnections } from './auth/services.ts';
-import { announceSetupCode, newSetupCode } from './auth/setupCode.ts';
+import { announceSetupCode, SetupCode } from './auth/setupCode.ts';
 import { SIEVE_RETRY_MS, startAutoreplyResponder } from './autoreply/responder.ts';
 import { maintainSieve } from './autoreply/service.ts';
 import { pruneStaged, STAGE_STALE_MS } from './backup/stage.ts';
@@ -316,7 +316,7 @@ const sessions = new PgSessionStore(db, log);
 const auth = createAuthServices(
   new SettingsMailer(db, config.encryptionKey, log, { disabled: smtpDisabled() }),
   new EngineMailConnections(db, engine, log),
-  api.setupCode ?? newSetupCode(),
+  new SetupCode(api.setupCode ?? null),
 );
 const users = new PgUserDirectory(db, log);
 const hub = createWsHub({
@@ -649,7 +649,7 @@ for (const t of housekeeping) t.unref();
 
 // Before the port opens: whoever installs the server finds the code in the log.
 if (auth.setupCode) {
-  await announceSetupCode(db, log, auth.setupCode, Boolean(api.setupCode)).catch((err) =>
+  await announceSetupCode(db, log, auth.setupCode).catch((err) =>
     log.error({ err }, 'could not tell whether this server has a user'),
   );
 }

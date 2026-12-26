@@ -84,9 +84,10 @@ export const a: Shape<typeof fr> = {
     setupHint: 'Questo server non ha ancora un amministratore: lo sarà questo primo account.',
     setupCode: 'Codice di installazione',
     setupWhere:
-      'È scritto nel registro del server. Con Docker: «docker compose logs plimail», la riga «Setup code».',
+      'È scritto nel registro del server. Con Docker: «docker compose logs plimail», l’ultima riga con «Setup code».',
     setupNeeded: 'Inserisci il codice di installazione.',
-    setupWrong: 'Questo codice non è corretto. Cambia a ogni avvio del server: prendi l’ultimo nel registro.',
+    setupWrong:
+      'Questo codice non è corretto. Se il server è stato riavviato, prendi l’ultimo scritto nel registro.',
     submit: 'Crea l’account',
     closedTitle: 'Registrazione chiusa',
     closedHint: 'Questo server accetta nuovi account solo su invito. Chiedi un link al tuo amministratore.',

@@ -90,7 +90,7 @@ APP_URL=https://mail.example.com
 ```
 
 The first account created becomes the administrator. The sign-up page asks for a setup code, written in the server log:
-`docker compose logs plimail`.
+`docker compose logs plimail` (the last line with `Setup code`). To choose it beforehand, set `SETUP_CODE` in `.env`.
 
 This is the bare minimum configuration required. See the [documentation](https://selfhostr.io/plimail/docs/) for more.
 

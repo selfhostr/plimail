@@ -76,7 +76,7 @@ import {
   sessionEpochSql,
 } from '../auth/sessionEpoch.ts';
 import { deviceTrustMs, passwordLoginDisabled, readSetting, readSettings } from '../auth/settings.ts';
-import { hasNoUser, setupCodeMatches } from '../auth/setupCode.ts';
+import { hasNoUser } from '../auth/setupCode.ts';
 import {
   decryptTotpSecret,
   encryptTotpSecret,
@@ -335,6 +335,7 @@ export function registerAuthRoutes(api: Api): void {
     const hash = await hashPassword(password as string);
 
     let user: Awaited<ReturnType<typeof selectUser>>;
+    let firstAccount = false;
     try {
       user = await deps.db.transaction().execute(async (trx) => {
         await sql`SELECT pg_advisory_xact_lock(${REGISTRATION_LOCK})`.execute(trx);
@@ -344,7 +345,9 @@ export function registerAuthRoutes(api: Api): void {
           .executeTakeFirstOrThrow();
         const first = Number(count) === 0;
         // The first account administers the server: only someone who can read its log takes it.
-        if (first && deps.auth.setupCode && !setupCodeMatches(deps.auth.setupCode, setupCode)) {
+        if (first && deps.auth.setupCode && !deps.auth.setupCode.matches(setupCode)) {
+          // A server emptied since it started has a code nobody was told.
+          deps.auth.setupCode.tell(deps.log);
           throw setupCode
             ? new Refusal(403, 'This setup code is not right.', 'setup_code_wrong')
             : new Refusal(403, 'Enter the setup code written in the server log.', 'setup_code_required');
@@ -378,10 +381,17 @@ export function registerAuthRoutes(api: Api): void {
           .returning('id')
           .executeTakeFirstOrThrow();
         if (first) {
+          firstAccount = true;
           await trx
             .insertInto('system_settings')
             .values({ key: 'registration_open', value: 'false', updated_at: sql`NOW()` })
             .onConflict((oc) => oc.column('key').doUpdateSet({ value: 'false', updated_at: sql`NOW()` }))
+            .execute();
+          // An emptied database may keep password sign-in off, and this account has only a password.
+          await trx
+            .updateTable('system_settings')
+            .set({ value: 'false', updated_at: sql`NOW()` })
+            .where('key', '=', 'internal_auth_disabled')
             .execute();
         }
         if (invite) {
@@ -420,6 +430,7 @@ export function registerAuthRoutes(api: Api): void {
       return c.json({ error: 'Registration failed' }, 500);
     }
     if (!user) return c.json({ error: 'Registration failed' }, 500);
+    if (firstAccount) deps.auth.setupCode?.used();
     return c.json(
       await completeSignIn(
         c,
@@ -941,10 +952,11 @@ export function registerAuthRoutes(api: Api): void {
     const s = await readSettings(deps.db, ['registration_open', 'internal_auth_disabled']);
     // Asked before every sign-in page: one row at most is read.
     const setup = deps.auth.setupCode !== null && (await hasNoUser(deps.db));
+    if (setup) deps.auth.setupCode?.tell(deps.log);
     return c.json({
       // The first account is always accepted, whatever an earlier life of the database left in the setting.
       open: s.registration_open === 'true' || setup,
-      internalAuthDisabled: s.internal_auth_disabled === 'true',
+      internalAuthDisabled: !setup && s.internal_auth_disabled === 'true',
       ...(setup && { setup: true as const }),
     });
   });

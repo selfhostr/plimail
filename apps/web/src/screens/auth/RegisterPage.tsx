@@ -128,6 +128,7 @@ function RegisterForm({
             autoComplete="off"
             autoCapitalize="characters"
             spellCheck={false}
+            maxLength={128}
             hint={a.register.setupWhere}
           />
         ) : null}

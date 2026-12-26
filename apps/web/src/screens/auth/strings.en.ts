@@ -84,10 +84,9 @@ export const a: Shape<typeof fr> = {
     setupHint: 'This server has no administrator yet: this first account will be it.',
     setupCode: 'Setup code',
     setupWhere:
-      'It is written in the server log. With Docker: “docker compose logs plimail”, the line “Setup code”.',
+      'It is written in the server log. With Docker: “docker compose logs plimail”, the last line with “Setup code”.',
     setupNeeded: 'Enter the setup code.',
-    setupWrong:
-      'This code is not right. It changes each time the server starts: take the last one in the log.',
+    setupWrong: 'This code is not right. If the server has restarted, take the last one written in the log.',
     submit: 'Create the account',
     closedTitle: 'Registration closed',
     closedHint: 'This server accepts new accounts by invitation. Ask your administrator for a link.',

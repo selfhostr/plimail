@@ -1,6 +1,6 @@
 // The setup code of a server without a user (specs/api/auth.md#authregister), on a real schema.
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { announceSetupCode, newSetupCode, setupCodeFromEnv, setupCodeMatches } from '../auth/setupCode.ts';
+import { announceSetupCode, newSetupCode, SetupCode, setupCodeFromEnv } from '../auth/setupCode.ts';
 import { createTestDb, type TestDb } from '../testing/db.ts';
 import { createTestApp, createTestDeps, jsonOf } from '../testing.ts';
 
@@ -14,9 +14,11 @@ beforeEach(async () => {
   await t.pool.query('TRUNCATE users, system_settings CASCADE');
 });
 
-function build(setupCode: string | null = CODE) {
+function build(configured: string | null = CODE) {
   const deps = createTestDeps({}, t.db);
-  deps.auth.setupCode = setupCode;
+  deps.auth.setupCode = new SetupCode(configured);
+  const warn = vi.spyOn(deps.log, 'warn');
+  vi.spyOn(deps.log, 'isLevelEnabled').mockReturnValue(true);
   const { app } = createTestApp(deps);
   const register = async (body: object) => {
     const res = await app.request('/api/auth/register', {
@@ -27,7 +29,8 @@ function build(setupCode: string | null = CODE) {
     return { status: res.status, body: await jsonOf(res) };
   };
   const status = async () => jsonOf(await app.request('/api/auth/registration-status'));
-  return { register, status };
+  const said = () => warn.mock.calls.map((call) => String(call[0])).filter((l) => l.includes('Setup code'));
+  return { deps, register, status, said };
 }
 const users = async () => (await t.pool.query('SELECT username, is_admin FROM users ORDER BY username')).rows;
 
@@ -71,18 +74,71 @@ describe('a server that has a user', () => {
     ]);
   });
 
-  it('logs nothing at start; without a user, the code, or only the name of the setting that holds it', async () => {
-    const said = async (configured: boolean) => {
-      const warn = vi.fn();
-      await announceSetupCode(t.db, { warn, isLevelEnabled: () => true }, CODE, configured);
-      return warn.mock.calls.map(([line]) => String(line));
-    };
-    expect((await said(false))[0]).toContain(CODE);
-    const [configured] = await said(true);
-    expect(configured).toContain('SETUP_CODE');
-    expect(configured).not.toContain(CODE);
+  it('logs nothing at start, even with SETUP_CODE', async () => {
     await t.pool.query("INSERT INTO users (username) VALUES ('alice')");
-    expect(await said(false)).toEqual([]);
+    const warn = vi.fn();
+    await announceSetupCode(t.db, { warn, isLevelEnabled: () => true }, new SetupCode(null));
+    await announceSetupCode(t.db, { warn, isLevelEnabled: () => true }, new SetupCode(CODE));
+    expect(warn).not.toHaveBeenCalled();
+  });
+});
+
+describe('the line of the log', () => {
+  const started = async (code: SetupCode) => {
+    const warn = vi.fn();
+    await announceSetupCode(t.db, { warn, isLevelEnabled: () => true }, code);
+    await announceSetupCode(t.db, { warn, isLevelEnabled: () => true }, code);
+    return warn.mock.calls.map(([line]) => String(line));
+  };
+
+  it('is written once, with a code that works', async () => {
+    const code = new SetupCode(null);
+    const lines = await started(code);
+    expect(lines).toHaveLength(1);
+    expect(code.matches(lines[0]?.split(': ').at(-1))).toBe(true);
+  });
+
+  it('does not echo SETUP_CODE', async () => {
+    const [line] = await started(new SetupCode(CODE));
+    expect(line).toContain('Setup code: the one set in SETUP_CODE.');
+    expect(line).not.toContain(CODE);
+  });
+});
+
+describe('after the first account', () => {
+  it('a code of its own is dead: an emptied server writes and asks for a new one', async () => {
+    const { register, status, said } = build(null);
+    await status();
+    await status();
+    const first = said()[0]?.split(': ').at(-1) as string;
+    expect(said()).toHaveLength(1);
+    expect((await register({ setupCode: first })).status).toBe(200);
+    await t.pool.query('TRUNCATE users CASCADE');
+
+    expect(await register({ setupCode: first })).toMatchObject({ body: { code: 'setup_code_wrong' } });
+    await status();
+    expect(said()).toHaveLength(2);
+    const second = said()[1]?.split(': ').at(-1) as string;
+    expect(second).not.toBe(first);
+    expect((await register({ setupCode: second })).status).toBe(200);
+  });
+
+  it('a server with a user writes nothing when asked its status', async () => {
+    const { status, said } = build(null);
+    await t.pool.query("INSERT INTO users (username) VALUES ('alice')");
+    await status();
+    expect(said()).toEqual([]);
+  });
+
+  it('an emptied database with password sign-in off still takes a first account that can sign in', async () => {
+    await t.pool.query(
+      `INSERT INTO system_settings (key, value)
+       VALUES ('registration_open', 'false'), ('internal_auth_disabled', 'true')`,
+    );
+    const { register, status } = build();
+    expect(await status()).toEqual({ open: true, internalAuthDisabled: false, setup: true });
+    expect((await register({ setupCode: CODE })).status).toBe(200);
+    expect(await status()).toEqual({ open: false, internalAuthDisabled: false });
   });
 });
 
@@ -93,5 +149,6 @@ it('a code is new each time, and SETUP_CODE is not a short one', () => {
   expect(setupCodeFromEnv('  ')).toBeNull();
   expect(setupCodeFromEnv('lab-setup-code')).toBe('lab-setup-code');
   expect(() => setupCodeFromEnv('a-b-c-1')).toThrow(/SETUP_CODE/);
-  expect(setupCodeMatches(CODE, undefined)).toBe(false);
+  expect(() => setupCodeFromEnv('x'.repeat(129))).toThrow(/SETUP_CODE/);
+  expect(new SetupCode(CODE).matches(undefined)).toBe(false);
 });

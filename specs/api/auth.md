@@ -560,8 +560,11 @@ Then, in one transaction serialized by a Postgres advisory lock (the old code us
   **setup code**, else whoever reaches a new server first would administer it. Missing:
   `403 { "error", "code": "setup_code_required" }`; wrong: `403 { "error", "code": "setup_code_wrong" }` (counted by the
   sign-in budget). The code is new at each start and written in the server log before the port opens, or chosen with
-  `SETUP_CODE` (then not echoed); case, spaces and hyphens do not matter. Once there is a user it is neither asked nor
-  logged, and one that is sent is ignored.
+  `SETUP_CODE` (8 to 128 characters, then not echoed); case, spaces and hyphens do not matter. Once there is a user it
+  is neither asked nor logged, and one that is sent is ignored. A code of the server's own dies with the account it
+  made: emptied while it runs, the server writes a new one when the sign-up page is next opened. It is kept in memory,
+  never in the database or a backup; several API processes each have their own, so they need `SETUP_CODE`. The first
+  account also sets `internal_auth_disabled` to `'false'`.
 - Otherwise: `internal_auth_disabled = 'true'` gives
   `403 "Password-based registration is disabled. Please sign in with your SSO provider."`.
   With `registration_open` not `'true'`, an `inviteToken` is required
@@ -1186,7 +1189,8 @@ Source: `backend/src/routes/auth.js:743-747`
 
 `200 { "open": boolean, "internalAuthDisabled": boolean, "setup"?: true }`, the first two `true` only when the setting
 is the string `'true'`. `setup`, present only while the server has no user: the first account needs the setup code
-([auth.register](#authregister)), and `open` is then always `true`. The login page shows the register link when `open` or with an invite, and hides the
+([auth.register](#authregister)), `open` is then always `true` and
+`internalAuthDisabled` always `false`. The login page shows the register link when `open` or with an invite, and hides the
 password form when `internalAuthDisabled`.
 
 Source: `backend/src/routes/auth.js:749-760`

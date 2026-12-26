@@ -84,10 +84,10 @@ export const a: Shape<typeof fr> = {
     setupHint: 'Dieser Server hat noch keinen Administrator: Dieses erste Konto wird es sein.',
     setupCode: 'Einrichtungscode',
     setupWhere:
-      'Er steht im Protokoll des Servers. Mit Docker: „docker compose logs plimail“, die Zeile „Setup code“.',
+      'Er steht im Protokoll des Servers. Mit Docker: „docker compose logs plimail“, die letzte Zeile mit „Setup code“.',
     setupNeeded: 'Geben Sie den Einrichtungscode ein.',
     setupWrong:
-      'Dieser Code stimmt nicht. Er ändert sich bei jedem Start des Servers: Nehmen Sie den letzten im Protokoll.',
+      'Dieser Code stimmt nicht. Wurde der Server neu gestartet, nehmen Sie den zuletzt im Protokoll geschriebenen.',
     submit: 'Konto erstellen',
     closedTitle: 'Registrierung geschlossen',
     closedHint:

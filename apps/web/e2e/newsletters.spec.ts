@@ -31,8 +31,17 @@ async function shot(page: Page, name: string) {
 
 for (const scheme of ['light', 'dark'] as const) {
   test(`the list, the question and the outcome, ${scheme}`, async ({ page }) => {
-    await page.emulateMedia({ colorScheme: scheme });
-    await page.goto('/mail');
+    // Light is picked in Réglages like a user does; the mock server keeps it only while the page lives.
+    if (scheme === 'light') {
+      await page.goto('/settings/general');
+      await page.getByText('Clair', { exact: true }).click();
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+      await page.waitForLoadState('networkidle');
+      await page.evaluate(() => {
+        history.pushState({}, '', '/mail');
+        dispatchEvent(new PopStateEvent('popstate'));
+      });
+    } else await page.goto('/mail');
     await page.getByRole('link', { name: 'Newsletters' }).click();
     await expect(page.getByRole('heading', { name: 'Abonnements' })).toBeVisible();
     await axe(page);

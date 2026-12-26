@@ -413,6 +413,41 @@ export const RECORDS: readonly RecordSpec[] = [
     columns: { account_id: true, path: true, created_at: true },
   },
   {
+    table: 'account_promotions',
+    kind: 'accountPromotions',
+    entity: 'accounts',
+    v: 1,
+    key: ['account_id'],
+    columns: { account_id: true, mode: true, folder: true, enabled_at: true },
+  },
+  {
+    // The memory of what was filed goes with the setting: without it a restored server could file again a mail its
+    // owner took out of the folder.
+    table: 'promotion_moves',
+    kind: 'promotionMove',
+    entity: 'accounts',
+    v: 1,
+    key: ['account_id', 'message_id'],
+    columns: {
+      account_id: true,
+      message_id: true,
+      state: true,
+      by_person: true,
+      moved_at: true,
+      returned_at: true,
+      missing_since: true,
+    },
+    byPeople: NONE,
+  },
+  {
+    table: 'promotion_senders',
+    kind: 'promotionSender',
+    entity: 'rules',
+    v: 1,
+    key: ['user_id', 'address'],
+    columns: { user_id: true, address: true, place: true, previous_place: true, updated_at: true },
+  },
+  {
     table: 'inbox_rules',
     kind: 'rule',
     entity: 'rules',

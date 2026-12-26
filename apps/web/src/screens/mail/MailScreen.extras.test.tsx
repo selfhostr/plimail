@@ -10,6 +10,7 @@ import * as mail from '../../mocks/mailFixtures.ts';
 import { server } from '../../mocks/server.ts';
 import { notificationsHandlers, resetNotificationsMocks } from '../../mocks/settings/notifications.ts';
 import { renderApp } from '../../test/renderApp.tsx';
+import { useCompose } from '../compose/store.ts';
 import { resetFaviconCache } from './Favicon.tsx';
 import { flushHeld } from './undo.ts';
 
@@ -865,7 +866,72 @@ describe('reading', () => {
     const confirm = await screen.findByRole('alertdialog', { name: 'Se désinscrire de cette liste ?' });
     await user.click(within(confirm).getByRole('button', { name: 'Se désinscrire' }));
     await waitFor(() => expect(calls).toContain(`POST /api/mail/messages/${recraft}/unsubscribe`));
-    expect(await screen.findByText('Désinscription envoyée.')).toBeTruthy();
+    expect(await screen.findByText('Désinscription acceptée par l’expéditeur.')).toBeTruthy();
+  });
+
+  const openUnsubscribe = async (answer: Record<string, unknown>, state: 'page' | 'mail' | 'failed') => {
+    server.use(
+      http.post('*/api/mail/messages/:id/unsubscribe', () => {
+        mail.unsubscribeMail(recraft, state);
+        return HttpResponse.json(answer);
+      }),
+    );
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    await renderApp(`/mail?m=${bank}`);
+    const user = userEvent.setup();
+    await user.click(await link(recraftRow));
+    await within(reading()).findByRole('heading', { name: 'Get to know Recraft Studio' });
+    await user.click(within(reading()).getByRole('button', { name: "Plus d'actions" }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Se désinscrire' }));
+    const confirm = await screen.findByRole('alertdialog', { name: 'Se désinscrire de cette liste ?' });
+    await user.click(within(confirm).getByRole('button', { name: 'Se désinscrire' }));
+    const band = await within(reading()).findByRole('region', { name: 'Désinscription' });
+    return { user, band, open };
+  };
+  const PAGE = { ok: true, type: 'url', url: 'https://list.example/u', mailto: null };
+
+  it("a page opened is not done: the way again, and « C'est fait »", async () => {
+    const { user, band, open } = await openUnsubscribe(PAGE, 'page');
+    expect(band.textContent).toContain('Page de désinscription ouverte, à terminer.');
+    expect(open).toHaveBeenCalledWith('https://list.example/u', '_blank', 'noopener,noreferrer');
+    await user.click(within(band).getByRole('button', { name: 'Rouvrir la page' }));
+    await waitFor(() => expect(open).toHaveBeenCalledTimes(2));
+    await user.click(within(reading()).getByRole('button', { name: "Plus d'actions" }));
+    expect(
+      (await screen.findByRole('menuitem', { name: 'Se désinscrire' })).getAttribute('aria-disabled'),
+    ).toBeNull();
+    await user.keyboard('{Escape}');
+    await user.click(within(band).getByRole('button', { name: "C'est fait" }));
+    await waitFor(() => expect(calls).toContain(`POST /api/mail/messages/${recraft}/unsubscribe/done`));
+    await waitFor(() =>
+      expect(within(reading()).queryByRole('region', { name: 'Désinscription' })).toBeNull(),
+    );
+  });
+
+  it('a one-click request that failed is said, and opens nothing by itself', async () => {
+    const { user, band, open } = await openUnsubscribe({ ...PAGE, oneClickFailed: true }, 'failed');
+    expect(band.textContent).toContain("La désinscription n'a pas marché.");
+    expect(open).not.toHaveBeenCalled();
+    server.use(http.post('*/api/mail/messages/:id/unsubscribe', () => HttpResponse.json(PAGE)));
+    await user.click(within(band).getByRole('button', { name: 'Le faire moi-même' }));
+    await waitFor(() => expect(open).toHaveBeenCalledTimes(1));
+  });
+
+  it('a mailto opens Écrire with its address and subject, without the copies', async () => {
+    await openUnsubscribe(
+      {
+        ok: true,
+        type: 'mailto',
+        url: null,
+        mailto: 'mailto:leave@list.example?subject=stop&bcc=x@evil.example',
+      },
+      'mail',
+    );
+    await waitFor(() => expect(useCompose.getState().sessions).toHaveLength(1));
+    const prefill = useCompose.getState().sessions[0]?.prefill;
+    expect(prefill?.to?.map((r) => r.email)).toEqual(['leave@list.example']);
+    expect(prefill?.subject).toBe('stop');
+    expect(prefill?.bcc).toBeUndefined();
   });
 });
 

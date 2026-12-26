@@ -7,13 +7,9 @@ export function RailTip({ label, children }: { label: string; children: ReactEle
   return (
     <TooltipTrigger delay={400} closeDelay={0}>
       {children}
-      {/* Inside the rail, which is a landmark (axe `region`) and clips nothing: `main` would cut off what sticks out of it. */}
-      <Tooltip
-        placement="end"
-        offset={10}
-        className={s.tip}
-        UNSTABLE_portalContainer={document.querySelector<HTMLElement>('[data-rail]') ?? undefined}
-      >
+      {/* On the page itself, over everything: `main` would cut off what sticks out of it, and the rail is under the
+          column that opens over a narrow window. */}
+      <Tooltip placement="end" offset={10} className={s.tip}>
         {label}
       </Tooltip>
     </TooltipTrigger>

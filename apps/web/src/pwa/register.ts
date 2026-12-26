@@ -75,13 +75,16 @@ export function watchRegistration(
     // The banner stays as a manual way; the update is applied by itself at the first safe moment.
     whenSafe(applyUpdate);
   };
-  offer(reg.waiting);
-  reg.addEventListener('updatefound', () => {
+  const follow = () => {
     const next = reg.installing;
     next?.addEventListener('statechange', () => {
       if (next.state === 'installed') offer(next);
     });
-  });
+  };
+  offer(reg.waiting);
+  // The browser looks for a new version as the page opens: it may be on its way already, `updatefound` said and gone.
+  follow();
+  reg.addEventListener('updatefound', follow);
 }
 
 export async function registerAppWorker(env: WorkerEnv = browserEnv()): Promise<void> {

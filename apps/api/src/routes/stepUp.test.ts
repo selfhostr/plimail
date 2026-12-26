@@ -435,6 +435,11 @@ describe('a means that has just been set confirms nothing for an hour', () => {
   const HOUR = 60 * 60_000;
   const TOO_NEW = { status: 400, body: { code: 'means_too_new' } };
   const confirm = (call: Call, body: object) => call('POST', '/api/admin/backup/confirm', body);
+  // A means is dated by the database, in real time, while `clock` stands still since `beforeEach`: the hour is
+  // counted from the present, or a slow machine leaves the means too new.
+  const pastTheHour = () => {
+    clock = Date.now() + HOUR + 1000;
+  };
 
   it('a password: the older code or passkey does', async () => {
     const id = await user('root', { admin: true });
@@ -452,7 +457,7 @@ describe('a means that has just been set confirms nothing for an hour', () => {
     });
     await addPasskey(id, 'mine');
     expect((await passkeyConfirm(call, 'mine')).done.status).toBe(200);
-    clock += HOUR + 1000;
+    pastTheHour();
     expect((await confirm(call, { password: OTHER })).status).toBe(200);
   });
 
@@ -483,7 +488,7 @@ describe('a means that has just been set confirms nothing for an hour', () => {
       expect((await confirm(c, { totpCode: await code(secret) })).body).toMatchObject({ reauth: 'password' });
     expect(await call('GET', '/api/admin/backup/check')).toMatchObject(REAUTH);
     expect((await confirm(call, { password: PASSWORD })).status).toBe(200);
-    clock += HOUR;
+    pastTheHour();
     expect((await confirm(other, { password: PASSWORD })).status).toBe(400);
     expect((await confirm(other, { totpCode: await code(secret) })).status).toBe(200);
   });
@@ -507,7 +512,7 @@ describe('a means that has just been set confirms nothing for an hour', () => {
       status: 403,
       body: { code: 'means_too_new' },
     });
-    clock += HOUR;
+    pastTheHour();
     expect((await confirm(call, { totpCode: await code(secret) })).status).toBe(200);
   });
 

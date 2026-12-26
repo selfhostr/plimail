@@ -425,27 +425,32 @@ describe('who receives a share', () => {
     );
   });
 
-  it('a server that cannot answer ends nothing: the owner is asked, and decides', async () => {
-    const said = (error: string, code: 'auth_failed' | 'connection' = 'connection') => ({
-      ok: false as const,
-      code,
-      error,
-    });
-    for (const answer of [
-      said('IMAP connection timed out after 15s'),
-      said('IMAP: connect ECONNREFUSED 192.0.2.1:993'),
-      said('IMAP: [UNAVAILABLE] Temporary authentication failure', 'auth_failed'),
+  // One case a test: each builds a database of its own, and six in one test ran past its time on a busy machine.
+  const said = (error: string, code: 'auth_failed' | 'connection' = 'connection') => ({
+    ok: false as const,
+    code,
+    error,
+  });
+
+  it.each([
+    ['times out', said('IMAP connection timed out after 15s')],
+    ['refuses the connection', said('IMAP: connect ECONNREFUSED 192.0.2.1:993')],
+    ['is unavailable', said('IMAP: [UNAVAILABLE] Temporary authentication failure', 'auth_failed')],
+    [
+      'limits sign-ins',
       said('IMAP: [AUTHENTICATIONFAILED] Too many login attempts, try again later', 'auth_failed'),
-      new Error('boom'),
-    ]) {
-      const t = await changedHands();
-      await t.proves(answer);
-      expect(await t.holds()).toEqual({ bob: 1, mallory: [] });
-      expect(await t.notices()).toEqual([
-        ['calendar_share', `ask:${t.cal.calendarId}`, 'Family', 'bob@example.org'],
-      ]);
-      await kit.close();
-    }
+    ],
+    ['fails in the probe', new Error('boom')],
+  ])('a server that %s ends nothing: the owner is asked', async (_, answer) => {
+    const t = await changedHands();
+    await t.proves(answer);
+    expect(await t.holds()).toEqual({ bob: 1, mallory: [] });
+    expect(await t.notices()).toEqual([
+      ['calendar_share', `ask:${t.cal.calendarId}`, 'Family', 'bob@example.org'],
+    ]);
+  });
+
+  it('a mailbox that opens on another server ends nothing: the owner is asked, and decides', async () => {
     // A mailbox that still opens, but on another server than the one the address was proved on.
     const t = await changedHands('imap.elsewhere.example');
     await t.proves({ ok: true });
@@ -471,11 +476,12 @@ describe('who receives a share', () => {
     expect((await t.notices())[0]?.[1]).toBe(`moved:${t.cal.calendarId}`);
   });
 
-  it('a sign-in without a password is live while its session is open, and unclear otherwise', async () => {
-    for (const [connected, ref] of [
-      [true, undefined],
-      [false, 'ask'],
-    ] as const) {
+  it.each([
+    [true, undefined],
+    [false, 'ask'],
+  ] as const)(
+    'a sign-in without a password is live while its session is open, and unclear otherwise (%s)',
+    async (connected, ref) => {
       const t = await changedHands();
       await kit.pg.pool.query("UPDATE email_accounts SET oauth_provider = 'google' WHERE user_id = $1", [
         t.bobId,
@@ -486,10 +492,8 @@ describe('who receives a share', () => {
       expect(t.logins).toEqual([]);
       expect(await t.holds()).toEqual({ bob: 1, mallory: [] });
       expect((await t.notices())[0]?.[1].split(':')[0]).toBe(ref);
-      await kit.close();
-    }
-    await setup();
-  });
+    },
+  );
 
   it('a share stored with a non-ASCII domain as typed matches the proof of that address', async () => {
     const { cal } = await setup();

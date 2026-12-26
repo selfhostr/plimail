@@ -586,10 +586,11 @@ final class MailStore {
         do {
             try await client.cancelScheduled(id: mail.id)
             return request
-        } catch let refusal as ScheduledFailure {
+        } catch let refusal as ScheduledFailure where refusal != .other {
             forgetKept(request.keptId)
             throw refusal
         } catch {
+            // No answer, or one that does not say (a gateway's): it may be cancelled already, and this copy the only one.
             request.sendKey = content.sendKey(mayHaveLeft: mail.mayHaveLeft, stillScheduled: mail.sendAt)
             request.failure = HeldSend.unknownScheduled.text
             settle(request, key: request.sendKey ?? SendKey(), isAside: true)

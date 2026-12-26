@@ -312,11 +312,22 @@ class PushRegistrar @Inject constructor(
         val server = current.url?.toString() ?: throw IllegalStateException("signed out")
         val keys = state.keys()
         val gone = state.registration?.takeIf { it.gone }
-        if (gone != null && gone.fcmToken != token) {
-            // The relay knows the phone by the token it had: asked with that one first, or the new one would hide a removal.
-            val before = relay.register(gone.relayUrl, gone.fcmToken, gone.vapid ?: vapid)
-            if (gone.relayToken == before.token) throw RemovedElsewhereException()
-            bestEffort { relay.unregister(gone.relayUrl, before.token, gone.fcmToken) }
+        if (gone != null && (gone.fcmToken != token || gone.relayUrl != relayUrl || (gone.vapid ?: vapid) != vapid)) {
+            // The relay knows the phone as it was: asked so first, or what changed since would hide a removal.
+            val before = try {
+                relay.register(gone.relayUrl, gone.fcmToken, gone.vapid ?: vapid)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // No reason known, no registration: asked again later. But not of a relay the server has left, which may never
+                // answer again: the one it names now has the last word.
+                if (gone.relayUrl == relayUrl) throw e
+                null
+            }
+            if (before != null) {
+                if (gone.relayToken == before.token) throw RemovedElsewhereException()
+                bestEffort { relay.unregister(gone.relayUrl, before.token, gone.fcmToken) }
+            }
         }
         val onRelay = relay.register(relayUrl, token, vapid)
         if (gone?.relayToken == onRelay.token) throw RemovedElsewhereException()

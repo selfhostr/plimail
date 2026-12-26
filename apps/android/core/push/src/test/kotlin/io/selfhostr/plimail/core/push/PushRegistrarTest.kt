@@ -17,6 +17,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -517,5 +518,77 @@ class PushRegistrarTest {
         assertEquals("i-2", store.state!!.registration!!.installId)
         assertEquals("fcm-2", store.state!!.registration!!.fcmToken)
         assertNull(registrar.choice().problem)
+    }
+
+    /** Registered through [old] by the token `fcm-1`, then lost by a server that has moved to another relay. */
+    private suspend fun lostBy(old: MockWebServer) {
+        serverReady()
+        val oldUrl = old.url("/").toString().trimEnd('/')
+        routes.on("GET /api/push/config", 200, """{"vapidPublicKey":"$VAPID","relayUrl":"$oldUrl"}""")
+        old.enqueue(MockResponse().setResponseCode(201).setBody("""{"endpoint":"$oldUrl/push/ro-1","token":"ro-1"}"""))
+        registrar.enable(previews = false)
+        assertEquals("ro-1", store.state!!.registration!!.relayToken)
+        routes.on("GET /api/push/config", 200, """{"vapidPublicKey":"$VAPID","relayUrl":"$relayUrl"}""")
+        holds()
+        relayForgot(2)
+        clock.now += 8 * DAY
+    }
+
+    private fun backOnTheNewRelay(token: String) {
+        val r = store.state!!.registration!!
+        assertEquals(listOf(relayUrl, "rt-2", "i-2", token), listOf(r.relayUrl, r.relayToken, r.installId, r.fcmToken))
+        assertNull(store.state!!.problem)
+        assertTrue(store.state!!.enabled)
+    }
+
+    @Test
+    fun `lost with a relay that is gone, the phone goes to the one the server names now`() = runTest {
+        for (answer in listOf<MockResponse?>(null, MockResponse().setResponseCode(404), MockResponse().setResponseCode(403).setBody("""{"error":"x"}"""))) {
+            for (token in listOf("fcm-2", "fcm-1")) {
+                val old = MockWebServer().apply { start() }
+                store.state = null
+                fcm.current = "fcm-1"
+                lostBy(old)
+                if (answer == null) old.shutdown() else repeat(3) { old.enqueue(answer.clone()) }
+                fcm.current = token
+                registrar.refresh()
+                backOnTheNewRelay(token)
+                if (answer != null) old.shutdown()
+            }
+        }
+    }
+
+    @Test
+    fun `taken off on purpose, a phone stays off when the server also moved to another relay`() = runTest {
+        for (token in listOf("fcm-2", "fcm-1")) {
+            val old = MockWebServer().apply { start() }
+            store.state = null
+            fcm.current = "fcm-1"
+            lostBy(old)
+            // The old relay still knows it.
+            old.enqueue(MockResponse().setResponseCode(201).setBody("""{"endpoint":"x","token":"ro-1"}"""))
+            old.enqueue(MockResponse().setResponseCode(204))
+            fcm.current = token
+            registrar.refresh()
+            assertEquals(PushProblem.Removed, registrar.choice().problem)
+            assertFalse(registrar.choice().enabled)
+            old.shutdown()
+        }
+    }
+
+    @Test
+    fun `the relay the server still names is asked again later, not passed over`() = runTest {
+        serverReady()
+        registrar.enable(previews = false)
+        holds()
+        clock.now += 2 * HOUR
+        fcm.current = "fcm-2"
+        routes.on("POST /register", 503, "{}")
+        runCatching { registrar.refresh() }
+        assertEquals(PushProblem.NotRegistered, registrar.choice().problem)
+        // It knows the phone after all: taken off on purpose.
+        routes.on("POST /register", 201, """{"endpoint":"$relayUrl/push/rt-1","token":"rt-1"}""")
+        later(2 * HOUR)
+        assertEquals(PushProblem.Removed, registrar.choice().problem)
     }
 }

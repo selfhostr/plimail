@@ -83,7 +83,7 @@ export const a = defineStrings('screens.auth.strings.a', {
     setupHint: 'Ce serveur n’a pas encore d’administrateur : ce premier compte le sera.',
     setupCode: 'Code d’installation',
     setupWhere:
-      'Il est écrit dans le journal du serveur. Avec Docker : « docker compose logs plimail », la dernière ligne « Setup code ».',
+      'Il est écrit dans le journal du serveur. Avec Docker\u00a0: «\u00a0docker compose logs plimail\u00a0», la dernière ligne «\u00a0Setup code\u00a0».',
     setupNeeded: 'Saisissez le code d’installation.',
     setupWrong:
       'Ce code n’est pas le bon. Si le serveur a redémarré, prenez le dernier écrit dans le journal.',

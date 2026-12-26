@@ -316,7 +316,12 @@ struct AIMailSheet: View {
     @State private var question = ""
     @State private var task: Task<Void, Never>?
 
-    @State private var detent: PresentationDetent = .large
+    /// Half the screen beside the mail, all of it once the user writes or the answer does not fit.
+    @State private var detent: PresentationDetent = .medium
+    /// Grown once for this answer: a sheet the user made small again stays so.
+    @State private var hasGrown = false
+    @State private var pageHeight: CGFloat = 0
+    @FocusState private var asking: Bool
 
     var body: some View {
         NavigationStack {
@@ -335,8 +340,8 @@ struct AIMailSheet: View {
                 }
             }
         }
-        // The answer is the content of the sheet: it opens at full height, never half hidden.
-        .presentationDetents([.large], selection: $detent)
+        .presentationDetents([.medium, .large], selection: $detent)
+        .onChange(of: asking) { _, writing in if writing { detent = .large } }
         .onAppear { if let autoRun, action == nil { run(autoRun) } }
         .onDisappear { task?.cancel() }
     }
@@ -353,6 +358,7 @@ struct AIMailSheet: View {
             Section("Poser une question sur ce mail") {
                 HStack {
                     TextField("Votre question", text: $question)
+                        .focused($asking)
                         .submitLabel(.send)
                         .onSubmit(ask)
                     Button("Envoyer", systemImage: "arrow.up.circle.fill", action: ask)
@@ -402,11 +408,20 @@ struct AIMailSheet: View {
                 }
             }
             .padding(16)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { growIfNeeded($0) }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pageHeight = $0 }
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !running, !text.isEmpty || failure != nil { resultActions }
         }
+    }
+
+    /// The answer is the content of the sheet: never half hidden.
+    private func growIfNeeded(_ height: CGFloat) {
+        guard !hasGrown, pageHeight > 0, height > pageHeight else { return }
+        hasGrown = true
+        detent = .large
     }
 
     private var resultActions: some View {
@@ -468,6 +483,7 @@ struct AIMailSheet: View {
         text = ""
         result = nil
         failure = nil
+        hasGrown = false
         running = true
         let client = client
         let id = messageId

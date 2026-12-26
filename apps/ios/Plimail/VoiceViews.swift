@@ -312,20 +312,25 @@ struct VoiceNoteView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            VoicePlayerChip(
-                id: attachment.id, durationMs: voice.durationMs, waveform: voice.waveform, mine: isMine,
-                label: String(localized: "Note vocale de \(author), \(VoiceNote.spoken(voice.durationMs))"),
-                speed: speed, showsSpeed: true,
-                onSpeed: {
-                    speed = VoiceNote.nextSpeed(speed)
-                    playback.setRate(speed, for: attachment.id)
-                }, load: load
-            )
-            .frame(width: 280)
-            .accessibilityValue(alternativeText)
+            // Its transcription is still there.
+            if attachment.isMissing { MissingFileCard(attachment: attachment) } else { player }
             if transcriptionOn { transcriptView.frame(width: 280, alignment: .leading) }
         }
         .padding(.bottom, 6)
+    }
+
+    private var player: some View {
+        VoicePlayerChip(
+            id: attachment.id, durationMs: voice.durationMs, waveform: voice.waveform, mine: isMine,
+            label: String(localized: "Note vocale de \(author), \(VoiceNote.spoken(voice.durationMs))"),
+            speed: speed, showsSpeed: true,
+            onSpeed: {
+                speed = VoiceNote.nextSpeed(speed)
+                playback.setRate(speed, for: attachment.id)
+            }, load: load
+        )
+        .frame(width: 280)
+        .accessibilityValue(alternativeText)
     }
 
     /// What VoiceOver reads as the text of the note: the transcription when there is one.
@@ -405,6 +410,31 @@ struct VoiceNoteView: View {
                 }
             }
         }
+    }
+}
+
+/// A file whose bytes did not come back with a restored backup: what it was, and nothing to tap.
+struct MissingFileCard: View {
+    let attachment: ChatAttachment
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "exclamationmark.triangle")
+                .plimailFont(20)
+                .foregroundStyle(Color.ink3)
+                .frame(width: 40, height: 40)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(attachment.filename).plimailFont(15, weight: .medium).foregroundStyle(Color.ink2).lineLimit(1)
+                Text(ChatAttachment.missingText.text).plimailFont(12).foregroundStyle(Color.ink2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(10)
+        .frame(width: 260)
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.line, lineWidth: 1))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("chatMissing-\(attachment.filename)")
     }
 }
 

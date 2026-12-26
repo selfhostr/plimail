@@ -30,6 +30,18 @@ import Testing
         #expect(try attachment(explicit).voice == nil)
     }
 
+    /// Restored from a backup made without the files: the note keeps its transcription, a picture is not drawn.
+    @Test func aFileMissingAfterARestoreIsSaid() throws {
+        let note = try attachment(Self.note.replacingOccurrences(of: "\"inline\":false", with: "\"inline\":false,\"missing\":true"))
+        #expect(note.isMissing && note.voice?.transcript.text == "Bonjour")
+        let photo = #"{"id":"a2","filename":"p.png","contentType":"image/png","size":9,"inline":true,"url":"/x"INSERT}"#
+        #expect(try attachment(photo.replacingOccurrences(of: "INSERT", with: #","missing":true"#)).isImage == false)
+        let there = try attachment(photo.replacingOccurrences(of: "INSERT", with: ""))
+        #expect(!there.isMissing && there.isImage, "an older server never says it")
+        #expect(try attachment(photo.replacingOccurrences(of: "INSERT", with: #","missing":null"#)).isMissing == false)
+        #expect(try ChatCoding.decoder().decode(ChatAttachment.self, from: JSONEncoder().encode(note)).isMissing)
+    }
+
     @Test func aNoteThatCannotBeReadDoesNotBreakTheMessage() throws {
         let broken = #"{"id":"a3","filename":"n.m4a","contentType":"audio/mp4","size":9,"inline":false,"url":"/x","voice":{"durationMs":"long"}}"#
         let file = try attachment(broken)

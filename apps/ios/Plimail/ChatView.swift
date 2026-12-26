@@ -1731,6 +1731,8 @@ private struct BubbleRow: View {
                             transcriptionOn: voiceTranscription,
                             load: { try await ChatMedia.shared.data(attachment.url) },
                             summarize: { try await summarize(attachment) })
+                    } else if attachment.isMissing {
+                        MissingFileCard(attachment: attachment)
                     } else if attachment.isImage {
                         imageTile(attachment)
                     } else {

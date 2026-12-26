@@ -285,6 +285,13 @@ public struct ChatAttachment: Codable, Equatable, Sendable, Identifiable {
     public var url: String
     /// Set for a voice note (v2.2), nil for any other file and from an older server.
     public var voice: ChatVoice?
+    /// The server was restored from a backup made without the files: only what is said here is left of it, there is nothing to
+    /// download. An older server never says so.
+    public var isMissing = false
+
+    public static let missingText = Translated(
+        fr: "Fichier absent de la sauvegarde restaurée", en: "File missing from the restored backup",
+        de: "Datei fehlt im wiederhergestellten Backup", it: "File assente dal backup ripristinato")
 
     public init(
         id: String, filename: String, contentType: String, size: Int, width: Int? = nil, height: Int? = nil,
@@ -301,7 +308,7 @@ public struct ChatAttachment: Codable, Equatable, Sendable, Identifiable {
         self.voice = voice
     }
 
-    private enum CodingKeys: String, CodingKey { case id, filename, contentType, size, width, height, inline, url, voice }
+    private enum CodingKeys: String, CodingKey { case id, filename, contentType, size, width, height, inline, url, voice, isMissing = "missing" }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -315,11 +322,12 @@ public struct ChatAttachment: Codable, Equatable, Sendable, Identifiable {
         url = try c.decode(String.self, forKey: .url)
         // A note this app cannot read stays a file: the message must not fail as a whole.
         voice = (try? c.decodeIfPresent(ChatVoice.self, forKey: .voice)) ?? nil
+        isMissing = ((try? c.decodeIfPresent(Bool.self, forKey: .isMissing)) ?? nil) ?? false
     }
 
     /// Drawn in the thread rather than offered as a file. One the server knows to be larger than what is opened
     /// (`BoundedPicture`) is a file.
-    public var isImage: Bool { inline && contentType.hasPrefix("image/") && !isTooLarge }
+    public var isImage: Bool { inline && !isMissing && contentType.hasPrefix("image/") && !isTooLarge }
     private var isTooLarge: Bool {
         guard let width, let height else { return false }
         return !PictureLimits.opens(width: width, height: height)

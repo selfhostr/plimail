@@ -9,6 +9,9 @@ export type FakeMessage = {
   date?: string;
   size?: number;
   deleted?: boolean;
+  /** The header block and structure a FETCH of them gives; by default none, and a lone text part. */
+  headers?: string;
+  structure?: object;
 };
 
 export type FakeOptions = {
@@ -57,6 +60,8 @@ export function fakeClient(options: FakeOptions) {
   const toFetch = (m: FakeMessage) => ({
     uid: m.uid,
     size: m.size ?? 100,
+    headers: Buffer.from(m.headers ?? '\r\n'),
+    bodyStructure: m.structure ?? { type: 'text/html' },
     internalDate: new Date(m.date ?? '2026-01-01T00:00:00Z'),
     envelope: {
       messageId: m.messageId,

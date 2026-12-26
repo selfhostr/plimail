@@ -80,6 +80,13 @@ import { type ProviderProfile, providerProfile } from '../conn/profiles.ts';
 import { createInboxReader, type InboxReader, STALENESS_PROBE_TIMEOUT_MS } from '../conn/staleness.ts';
 import type { ConnEvent, ConnState, CredentialsProvider, TickHandler } from '../conn/types.ts';
 import { COUNT_REFRESH_EVENTS, type WsEvent, ws } from '../events/index.ts';
+import {
+  type FileReason,
+  type PromotionEvidence,
+  promotionEvidence,
+  rememberFolder,
+  screenPromotions,
+} from '../promotions/index.ts';
 import { backfillSenders, hasSenderBacklog } from '../readmodel/senderBackfill.ts';
 import { ReadOnlyError, readOnlyClient, readOnlyWithClient } from '../readonly.ts';
 import {
@@ -1589,11 +1596,20 @@ export class ImapMailEngine implements MailEngine {
   ): Promise<FolderSyncResult> {
     const options = { ...this.folderOptions(accountId), ...extra };
     if (folder === 'INBOX')
-      options.screenNewMail = (ids) => this.applyRules(deps.rulesWithClient, accountId, ids);
+      options.screenNewMail = async (ids) =>
+        this.filePromotions(
+          deps.rulesWithClient,
+          accountId,
+          await this.applyRules(deps.rulesWithClient, accountId, ids),
+        );
     const result = await this.whileSyncing(accountId, () =>
       this.sync.syncFolder(deps, accountId, folder, options),
     );
     if (this.started.has(accountId)) this.incomplete.note(accountId, folder, result);
+    if (folder !== 'INBOX' && result.inserted > 0)
+      await rememberFolder(this.db, accountId, folder).catch((err: unknown) =>
+        this.log.warn({ err, accountId }, 'promotions: what the folder holds was not remembered'),
+      );
     // rule 20: a poll-only account warms no bodies, it would open pool connections past its budget
     if (folder === 'INBOX' && result.inserted > 0 && !this.pollOnly(accountId)) this.prefetch(accountId);
     if (result.mode === 'initial' && result.inserted > 0) this.kickSnippets(accountId);
@@ -1631,6 +1647,41 @@ export class ImapMailEngine implements MailEngine {
       ids.map((id) => ({ id })),
       options,
     );
+  }
+
+  /** What the rules left in the inbox and is advertising goes to the Promotions folder, when the account has one. */
+  private filePromotions(
+    withClient: WithClient,
+    accountId: string,
+    screened: RulesOutcome,
+  ): Promise<RulesOutcome> {
+    return screenPromotions(
+      {
+        db: this.db,
+        withClient,
+        log: this.log,
+        readOnly: this.readOnly,
+        moveGuard: this.moveGuards,
+        carry: this.carry,
+        onFoldersChanged: (id, folders) => {
+          this.scheduler.scheduleCountRefresh(id, folders);
+          for (const f of folders) if (f !== 'INBOX') this.requestSync(id, f);
+        },
+      },
+      accountId,
+      screened,
+    );
+  }
+
+  /**
+   * The last look at inbox mail before it goes to the Promotions folder: its structure and the headers no row holds.
+   * With no mail, what the server can do. Not part of `MailEngine` (an extra the API probes).
+   */
+  promotionEvidence(
+    accountId: string,
+    mails: ReadonlyArray<{ uid: number; reason: FileReason }>,
+  ): Promise<PromotionEvidence> {
+    return promotionEvidence(this.withClient, accountId, mails);
   }
 
   /**

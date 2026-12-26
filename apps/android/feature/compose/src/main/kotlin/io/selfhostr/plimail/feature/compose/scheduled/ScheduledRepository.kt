@@ -59,6 +59,12 @@ class ScheduledRepository @Inject constructor(
     /** From here until [release] or 30 minutes, the server does not send it. */
     suspend fun hold(id: String): EditHold = send.mailSendHoldScheduled(id, MailSendHoldScheduledRequest()).bodyOrThrow()
 
+    /** Again, with the hold this phone had. */
+    suspend fun renew(id: String, token: String): EditHold = send.mailSendHoldScheduled(id, MailSendHoldScheduledRequest(editToken = token)).bodyOrThrow()
+
+    /** Again, when the answer that gave the hold was never read. */
+    suspend fun takeOver(id: String): EditHold = send.mailSendHoldScheduled(id, MailSendHoldScheduledRequest(takeover = true)).bodyOrThrow()
+
     /** Given back paused: it does not leave by itself. */
     suspend fun release(id: String, token: String) {
         send.mailSendReleaseScheduled(id, MailSendReleaseScheduledRequest(editToken = token, keepPaused = true)).bodyOrThrow()

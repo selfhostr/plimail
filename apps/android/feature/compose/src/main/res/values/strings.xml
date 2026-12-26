@@ -202,6 +202,11 @@
     <string name="scheduled_draft_paused">Pas remis en brouillon. Il reste ici et ne partira pas sans vous.</string>
     <string name="scheduled_draft_failed">Pas remis en brouillon : le serveur ne répond pas. Il peut encore partir.</string>
     <string name="scheduled_draft_twice">Copié dans Brouillons, mais il est peut-être encore programmé.</string>
+    <!-- Said at the next opening, of a mail the app was putting back when it ended. The date: « lundi 28 décembre, 08:00 ». -->
+    <string name="scheduled_later_again">Ce mail n\'a pas été remis en brouillon : il partira le %1$s.</string>
+    <string name="scheduled_later_leaving">Ce mail n\'a pas été remis en brouillon : il est en train de partir.</string>
+    <string name="scheduled_later_sent">Ce mail n\'a pas été remis en brouillon : il est parti.</string>
+    <string name="scheduled_later_gone">Ce mail n\'est plus programmé, et n\'a pas été remis en brouillon. Regardez dans Envoyés.</string>
     <string name="scheduled_error">L\'action n\'a pas pu aboutir.</string>
     <string name="scheduled_error_offline">Vous êtes hors ligne. Rien n\'a été modifié.</string>
     <string name="scheduled_error_state">Ce mail a changé d\'état entre-temps. La liste a été rechargée.</string>

@@ -24,12 +24,15 @@ import io.selfhostr.plimail.core.push.PushFirebase
 import io.selfhostr.plimail.core.push.PushRegistrar
 import io.selfhostr.plimail.core.ui.UndoCenter
 import io.selfhostr.plimail.feature.compose.SendWatcher
+import io.selfhostr.plimail.feature.compose.scheduled.ScheduledSends
 import io.selfhostr.plimail.feature.chat.RecentChats
 import io.selfhostr.plimail.feature.chat.ShareWork
 import io.selfhostr.plimail.feature.maillist.offline.OfflineWork
 import io.selfhostr.plimail.feature.widgets.AgendaWidgets
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -58,12 +61,16 @@ class PlimailApplication : Application() {
     lateinit var sends: SendWatcher
 
     @Inject
+    lateinit var scheduled: ScheduledSends
+
+    @Inject
     lateinit var recentChats: RecentChats
 
     @Inject
     lateinit var forgetPerson: ForgetPerson
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var takingBack: Job? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -105,6 +112,12 @@ class PlimailApplication : Application() {
                     if (sessions.state.value is AuthState.SignedIn) sends.resume()
                     sessions.retryIfUnavailable()
                     appLock.onForeground()
+                    // A mail that was being put back in the drafts when the app ended: nothing before the lock is open.
+                    takingBack?.cancel()
+                    takingBack = scope.launch {
+                        appLock.locked.first { !it }
+                        if (sessions.state.first { it !is AuthState.Unavailable } is AuthState.SignedIn && screen.now && !appLock.locked.value) scheduled.resume()
+                    }
                     scope.launch {
                         refresher.refreshIfDue()
                         appLock.sync()

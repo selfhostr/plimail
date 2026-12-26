@@ -79,7 +79,11 @@ import kotlin.math.roundToInt
 
 /** What happened, from the strings of the module that posted it; the mail it is about is said apart ([ToastCard]). */
 @Composable
-fun ToastText.resolve(): String = if (count > 1 && many != 0) stringResource(many, count) else stringResource(res)
+fun ToastText.resolve(): String = when {
+    count > 1 && many != 0 -> stringResource(many, count)
+    arg != null -> stringResource(res, arg)
+    else -> stringResource(res)
+}
 
 /** Space between the toast and the bar under it (or the bottom of the screen): the floating button's own margin. */
 private val ToastLift = 16.dp

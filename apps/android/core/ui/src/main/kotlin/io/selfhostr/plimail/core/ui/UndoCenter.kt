@@ -25,9 +25,9 @@ import javax.inject.Singleton
  * What a toast says, in the strings of the module that posts it: [res] for one item, [many] (with `%1$d`) for
  * [count] above one. Two strings rather than plurals: the single case has no number, which lint refuses.
  * [subject]: the mail it is about, said under the text when a toast is told after the person
- * has left the screen, so that it is known which mail it is.
+ * has left the screen, so that it is known which mail it is. [arg]: what the string of [res] leaves open (a date).
  */
-data class ToastText(@StringRes val res: Int, @StringRes val many: Int = 0, val count: Int = 1, val subject: String? = null)
+data class ToastText(@StringRes val res: Int, @StringRes val many: Int = 0, val count: Int = 1, val subject: String? = null, val arg: String? = null)
 
 /** The subject as a toast quotes it: one line, short; null when the mail has none worth quoting. */
 fun String?.forToast(): String? {

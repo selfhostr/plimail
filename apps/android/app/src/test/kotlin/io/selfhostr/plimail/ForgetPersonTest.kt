@@ -50,9 +50,12 @@ import io.selfhostr.plimail.feature.compose.LocalDraftStoreModule
 import io.selfhostr.plimail.feature.compose.PrefsHeldSendStore
 import io.selfhostr.plimail.feature.compose.PrefsRecipientCache
 import io.selfhostr.plimail.feature.compose.Recipient
+import io.selfhostr.plimail.feature.compose.DraftFinder
 import io.selfhostr.plimail.feature.compose.SendWatcher
 import io.selfhostr.plimail.feature.compose.scheduled.ScheduledRepository
+import io.selfhostr.plimail.feature.compose.scheduled.PrefsTakeBackStore
 import io.selfhostr.plimail.feature.compose.scheduled.ScheduledSends
+import io.selfhostr.plimail.feature.compose.scheduled.TakeBack
 import io.selfhostr.plimail.feature.maillist.PrefsRecentSearches
 import io.selfhostr.plimail.feature.maillist.data.FaviconCache
 import io.selfhostr.plimail.feature.maillist.data.MailRepository
@@ -108,6 +111,7 @@ class ForgetPersonTest {
         override suspend fun token() = throw IllegalStateException()
         override suspend fun delete() = Unit
     }
+    private val takeBacks = PrefsTakeBackStore(context)
     private val sends = SendWatcher({ error("no question is asked") }, undo, CoroutineScope(Job()), 1, 1, heldSends, written)
     private val forget = ForgetPerson(
         context,
@@ -116,7 +120,7 @@ class ForgetPersonTest {
         PushRegistrar(mock.api(), mock.api(), PushRelayClient(), pushStore, fcm, mock.current, PushAppInfo("0", "fr-CH")),
         reminders, agenda, requests, recipients, searches, RecentChats(), decorations, FaviconCache(mock.api()), undo, SecretClipboard(context),
         sends,
-        ScheduledSends(ScheduledRepository(mock.api(), mock.api(), OkHttpClient()), { _, _ -> error("nothing is uploaded") }, TestNetwork(), undo, sends),
+        ScheduledSends(ScheduledRepository(mock.api(), mock.api(), OkHttpClient()), { _, _ -> error("nothing is uploaded") }, TestNetwork(), undo, sends, DraftFinder(mock.api(), mock.api()), takeBacks, context),
     )
     private val notifications = context.getSystemService(NotificationManager::class.java)
 
@@ -148,6 +152,7 @@ class ForgetPersonTest {
         recipients.remember(listOf(Recipient("$MARK@exemple.ch", MARK)))
         searches.save(listOf(MARK))
         heldSends.put(HeldEntry(HeldEntry.Kind.Failed, "p-$MARK", DraftRef(7, "Drafts", "a-$MARK")))
+        takeBacks.put(TakeBack("s1", "a1", MARK, listOf("$MARK@exemple.ch"), 1))
         val id = java.util.UUID.randomUUID().toString()
         assertTrue(written.hold(id, written.generation) && written.put(LocalDraft(id, 1, body = MARK)))
         AgendaWidgetStore(context).save(AgendaSnapshot(1, listOf(WidgetEvent("e", MARK, start = 1, end = 2, allDay = false)), null))
@@ -169,7 +174,7 @@ class ForgetPersonTest {
     @Test
     fun `nothing of the person is left`() = runBlocking {
         use()
-        assertTrue(traces().size >= 9)
+        assertTrue(traces().size >= 10)
         forget.forget()
         assertEquals(emptyList<String>(), traces())
         assertEquals(0, shadowOf(context.getSystemService(AlarmManager::class.java)).scheduledAlarms.size)
@@ -177,6 +182,7 @@ class ForgetPersonTest {
         assertEquals(0, context.getSystemService(ShortcutManager::class.java).dynamicShortcuts.size)
         assertEquals(emptyList<Recipient>(), recipients.matches(MARK, 8))
         assertEquals(emptyList<HeldEntry>(), heldSends.all())
+        assertEquals(emptyList<TakeBack>(), takeBacks.all())
         assertNull(requests.pending.value)
         assertNull(undo.toast.value)
         assertNull(pushStore.state)

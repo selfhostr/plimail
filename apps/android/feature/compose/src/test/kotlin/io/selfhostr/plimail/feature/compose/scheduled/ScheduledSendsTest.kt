@@ -6,6 +6,7 @@ import io.selfhostr.plimail.core.testing.MainDispatcherExtension
 import io.selfhostr.plimail.core.testing.MockServer
 import io.selfhostr.plimail.core.testing.TestNetwork
 import io.selfhostr.plimail.core.ui.UndoCenter
+import io.selfhostr.plimail.feature.compose.DraftFinder
 import io.selfhostr.plimail.feature.compose.DraftRef
 import io.selfhostr.plimail.feature.compose.HeldReopen
 import io.selfhostr.plimail.feature.compose.HttpAttachmentUploader
@@ -77,7 +78,13 @@ class ScheduledSendsTest {
     private val undo = UndoCenter(scope, 60_000)
     private val watcher = SendWatcher({ error("no question") }, undo, scope, 1, 1)
     private val repo = ScheduledRepository(mock.api(), mock.api(), client)
-    private val sends = ScheduledSends(repo, HttpAttachmentUploader(client), network, undo, watcher, scope)
+    private val store = MemoryTakeBacks()
+    private val sends = process(scope, undo)
+
+    /** The app as one process has it: [store] is what stays between two. */
+    private fun process(scope: CoroutineScope, undo: UndoCenter) = ScheduledSends(
+        repo, HttpAttachmentUploader(client), network, undo, watcher, DraftFinder(mock.api(), mock.api()), store, scope, { true }, patienceMs = 0,
+    )
 
     @AfterEach
     fun close() {
@@ -199,6 +206,131 @@ class ScheduledSendsTest {
         assertNull(undo.toast.value!!.action)
     }
 
+    private val token = """{"editToken":"$TOKEN","editLeaseUntil":"2026-12-26T10:30:00Z","version":1,"statusBefore":"scheduled"}"""
+    private val plain = DETAIL.replace(Regex(""""attachments":\[.*]"""), """"attachments":[]""")
+
+    /** « Remettre en brouillon », and the process ends when the server gets [route], before its answer. */
+    private fun killedAt(route: String) {
+        routes[route] = MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE)
+        val before = CoroutineScope(Job() + Dispatchers.IO)
+        process(before, UndoCenter(before, 60_000)).toDraft(waiting)
+        until("asked") { asked(route).isNotEmpty() }
+        before.cancel()
+        assertEquals(1, store.all().size)
+        requests.clear()
+    }
+
+    private fun toastOf(res: Int) {
+        until("said") { undo.toast.value != null }
+        assertEquals(res, said())
+        assertEquals("Rapport de décembre", undo.toast.value!!.text.subject)
+        until("nothing kept") { store.all().isEmpty() }
+    }
+
+    /** The Drafts folder holds one mail of each of [subjects]. */
+    private fun drafts(vararg subjects: String) {
+        on("GET /api/accounts", 200, "[]")
+        on(
+            "GET /api/accounts/a1/folders", 200,
+            """[{"id":"f1","account_id":"a1","path":"Brouillons","name":"Brouillons","delimiter":"/","special_use":"\\Drafts","no_select":false,
+            "total_count":1,"unread_count":0,"cached_total_count":1,"cached_unread_count":0,"counts_known":true,"counts_stale":false}]""",
+        )
+        val rows = subjects.joinToString(",") {
+            """{"id":"11111111-1111-4111-8111-111111111111","uid":"44","folder":"Brouillons","message_id":"<d@x>","subject":"$it","from_name":"",
+            "from_email":"noe@exemple.ch","to_addresses":[{"name":"","email":"camille@exemple.ch"}],"cc_addresses":[],"reply_to":null,"in_reply_to":null,
+            "thread_references":null,"date":"${Instant.now()}","snippet":"","is_read":true,"is_starred":false,"has_attachments":false,"account_id":"a1",
+            "account_name":"Perso","account_email":"noe@exemple.ch","account_color":"#7da9ff","delivery_addresses":null,"category":null,"list_unsubscribe":null,
+            "list_unsubscribe_post":null,"is_bulk":false,"reaction_emoji":null,"has_contact_photo":false}"""
+        }
+        on("GET /api/mail/messages", 200, """{"messages":[$rows],"total":${subjects.size},"nextCursor":null}""")
+    }
+
+    @Test
+    fun `killed while the server holds the mail, the next opening makes the draft`() {
+        on("POST $base/hold", 200, token)
+        killedAt("GET $base")
+        assertEquals(TOKEN, store.all().single().token)
+        on("GET $base", 200, plain)
+        drafts()
+        on("POST /api/mail/draft", 200, """{"uid":41,"folder":"Drafts","scheduledRemoved":true}""")
+        sends.resume()
+        toastOf(R.string.scheduled_done_draft)
+        // With the hold it had, not another one.
+        assertEquals(TOKEN, json(asked("POST $base/hold").single())["editToken"]!!.jsonPrimitive.content)
+        assertEquals(1, asked("POST /api/mail/draft").size)
+        // Once: the app coming back to the front does nothing more.
+        requests.clear()
+        sends.resume()
+        Thread.sleep(100)
+        assertTrue(requests.isEmpty())
+    }
+
+    @Test
+    fun `killed before the answer of the hold, with a draft stored already, it still ends in one draft`() {
+        killedAt("POST $base/hold")
+        assertNull(store.all().single().token)
+        on("POST $base/hold", 200, token)
+        on("GET $base", 200, plain)
+        drafts("Rapport de décembre")
+        on("POST /api/mail/draft", 200, """{"uid":45,"folder":"Brouillons","scheduledRemoved":true}""")
+        sends.resume()
+        toastOf(R.string.scheduled_done_draft)
+        assertEquals("true", json(asked("POST $base/hold").single())["takeover"]!!.jsonPrimitive.content)
+        with(json(asked("POST /api/mail/draft").single())) {
+            assertEquals("44", get("existingUid")!!.jsonPrimitive.content)
+            assertEquals("Brouillons", get("existingFolder")!!.jsonPrimitive.content)
+        }
+    }
+
+    @Test
+    fun `scheduled again, it is said, and taken back only when asked`() {
+        killedAt("POST $base/hold")
+        on("GET $base", 200, plain.replace("\"editing\"", "\"scheduled\""))
+        sends.resume()
+        toastOf(R.string.scheduled_later_again)
+        assertTrue(undo.toast.value!!.text.arg!!.contains("28"))
+        assertEquals(listOf("GET"), requests.map { it.method })
+        // « Remettre en brouillon ».
+        on("POST $base/hold", 200, token)
+        on("POST /api/mail/draft", 200, """{"uid":41,"folder":"Drafts","scheduledRemoved":true}""")
+        undo.toast.value!!.action!!.run()
+        until("done") { said() == R.string.scheduled_done_draft }
+        assertEquals(1, asked("POST /api/mail/draft").size)
+    }
+
+    @Test
+    fun `gone, the draft it became is enough, and without one it is said`() {
+        killedAt("POST $base/hold")
+        on("GET $base", 404, """{"error":"Scheduled message not found"}""")
+        drafts("Rapport de décembre")
+        sends.resume()
+        until("settled") { store.all().isEmpty() }
+        assertNull(undo.toast.value)
+        until("free") { sends.busy.value.isEmpty() }
+        killedAt("POST $base/hold")
+        drafts("Autre chose")
+        sends.resume()
+        toastOf(R.string.scheduled_later_gone)
+    }
+
+    @Test
+    fun `nothing is kept of a refusal, nor of somebody who left, and no answer keeps it for later`() = runBlocking<Unit> {
+        on("POST $base/hold", 409, """{"error":"This message has been sent.","status":"sent"}""")
+        sends.toDraft(waiting).await()
+        assertTrue(store.all().isEmpty())
+        routes["POST $base/hold"] = MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
+        requests.clear()
+        sends.toDraft(waiting).await()
+        assertEquals(1, asked("POST $base/hold").size)
+        assertEquals(1, store.all().size)
+        on("GET $base", 500, """{"error":"x"}""")
+        sends.resume()
+        until("asked") { asked("GET $base").isNotEmpty() && sends.busy.value.isEmpty() }
+        assertEquals(1, store.all().size)
+        sends.forget()
+        assertTrue(store.all().isEmpty())
+    }
+
     @Test
     fun `the screen reads the list, keeps it when the server is gone, and asks before a second mail`() {
         on("GET /api/mail/scheduled", 200, LIST)
@@ -224,4 +356,12 @@ class ScheduledSendsTest {
         until("sent") { said() == R.string.scheduled_done_now }
         assertNull(vm.state.value.dialog)
     }
+}
+
+internal class MemoryTakeBacks : TakeBackStore {
+    private val entries = CopyOnWriteArrayList<TakeBack>()
+    override fun all() = entries.toList()
+    override fun put(entry: TakeBack) { remove(entry.id); entries += entry }
+    override fun remove(id: String) { entries.removeIf { it.id == id } }
+    override fun clear() = entries.clear()
 }

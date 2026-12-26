@@ -921,6 +921,10 @@ const CASES: Record<string, Case> = {
     noControl: 'the owner would reach a third party',
     req: (v) => post(`/api/mail/messages/${v.messageId}/unsubscribe`),
   },
+  'mail.unsubscribeDone': {
+    error: MESSAGE,
+    req: (v) => post(`/api/mail/messages/${v.messageId}/unsubscribe/done`),
+  },
   'mail.syncNow': { error: ACCOUNT, req: (v) => post('/api/mail/sync', { accountId: v.accountId }) },
   'sync.now': {
     error: ACCOUNT,

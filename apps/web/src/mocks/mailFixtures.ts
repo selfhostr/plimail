@@ -274,7 +274,7 @@ const state = {
   /** Moved, archived, trashed or snoozed: the folder the message is in now. */
   folder: new Map<string, string>(),
   snoozed: new Map<string, { until: string; from: string }>(),
-  unsubscribed: new Set<string>(),
+  unsubscribed: new Map<string, 'done' | 'page' | 'mail' | 'failed' | 'unknown'>(),
   category: new Map<string, string>(),
   pinned: new Set<string>(),
   /** Messages answered, answered to all or forwarded, by id. */
@@ -609,7 +609,8 @@ export function detail(now: Date, m: Mail): In<typeof MessageDetail> {
     thread_id: m.threadId,
     category: state.category.get(m.id) ?? null,
     ...unsubscribe(m),
-    unsubscribed_at: state.unsubscribed.has(m.id) ? now.toISOString() : null,
+    unsubscribed_at: state.unsubscribed.get(m.id) === 'done' ? now.toISOString() : null,
+    unsubscribe_state: state.unsubscribed.get(m.id) ?? null,
   };
 }
 
@@ -767,8 +768,11 @@ export function unsnoozeMail(messageId: string): boolean {
   return true;
 }
 
-export function unsubscribeMail(messageId: string) {
-  state.unsubscribed.add(messageId);
+export function unsubscribeMail(
+  messageId: string,
+  to: 'done' | 'page' | 'mail' | 'failed' | 'unknown' = 'done',
+) {
+  state.unsubscribed.set(messageId, to);
 }
 
 export function snoozedCount(): number {

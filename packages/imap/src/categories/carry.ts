@@ -10,6 +10,7 @@
 export type CarriedState = {
   category: string | null;
   unsubscribedAt: Date | null;
+  unsubscribeState: string | null;
   /** `messages.bcc_addresses` as read (jsonb, already parsed). */
   bccAddresses: unknown;
 };
@@ -51,6 +52,7 @@ export class MovedRowCarry {
       const state = {
         category: row.category,
         unsubscribedAt: row.unsubscribedAt,
+        unsubscribeState: row.unsubscribeState,
         bccAddresses: row.bccAddresses,
       };
       this.entries.set(key, [...kept, { date: timeOf(row.date), state, until: now + CARRY_TTL_MS }]);

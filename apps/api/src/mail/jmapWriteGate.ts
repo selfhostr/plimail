@@ -54,6 +54,7 @@ export const JMAP_WRITE_ROUTES: Readonly<Record<string, (i: Input) => Targets>> 
   'mail.moveFolder': byAccountBody,
   'mail.emptyFolder': byAccountBody,
   'mail.unsubscribe': byMessageParam,
+  'mail.unsubscribeDone': byMessageParam,
   'labels.apply': byMessageIds,
   'mailSend.send': byAccountBody,
   'mailSend.sendReaction': (i) => ({ messages: [field(i.body, 'messageId')] }),

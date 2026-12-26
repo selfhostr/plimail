@@ -1758,6 +1758,12 @@ const APP_MIGRATIONS: Migration[] = [
       )`,
     ],
   },
+  {
+    // What is known of an unsubscription: 'done', 'page', 'mail' or 'failed'. NULL with `unsubscribed_at` set is a row
+    // of before, where the date was written for a page or an address given too. An older image ignores the column.
+    name: '0108_unsubscribe_state',
+    statements: ['ALTER TABLE messages ADD COLUMN IF NOT EXISTS unsubscribe_state TEXT'],
+  },
 ];
 /**
  * Every migration, apps/api's and the mail engine's (@plimail/core: pending_flag_pushes, ...), run in the

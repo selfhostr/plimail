@@ -281,6 +281,10 @@ export const mailExtraHandlers = [
     mail.unsubscribeMail(id);
     return HttpResponse.json({ ok: true, type: 'one-click' });
   }),
+  http.post(path('mail.unsubscribeDone'), ({ params }) => {
+    mail.unsubscribeMail(String(params.id));
+    return HttpResponse.json({ ok: true });
+  }),
   // A tiny PNG and PDF, so that the preview has something to show.
   http.get(path('mail.getAttachment'), ({ params, request }) => {
     const m = mail.findMail(String(params.id));

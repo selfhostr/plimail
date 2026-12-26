@@ -120,6 +120,7 @@ import { scanText } from './safety/strings.ts';
 import { SnoozePopover } from './snooze.tsx';
 import { TrackersBlocked } from './trackers/TrackersBlocked.tsx';
 import { useHiddenIds } from './undo.ts';
+import { UnsubscribeBand, unsubscribe } from './unsubscribe.tsx';
 
 type Props = {
   id: string | undefined;
@@ -385,6 +386,7 @@ function Toolbar({
   const [popover, setPopover] = useState<'snooze' | 'move' | null>(null);
   const [showOriginal, setShowOriginal] = useState(false);
   const [confirmUnsubscribe, setConfirmUnsubscribe] = useState(false);
+  const queryClient = useQueryClient();
   const isSnoozed = snoozed || detail.folder === SNOOZED;
   const m = t.messages;
 
@@ -488,9 +490,13 @@ function Toolbar({
                 {t.original.action}
               </MenuItem>
               {detail.list_unsubscribe ? (
-                <MenuItem id="unsubscribe" className={p.item} isDisabled={!!detail.unsubscribed_at}>
+                <MenuItem
+                  id="unsubscribe"
+                  className={p.item}
+                  isDisabled={detail.unsubscribe_state === 'done'}
+                >
                   <MenuIcon name="unsubscribe" />
-                  {detail.unsubscribed_at ? t.unsubscribe.done : t.unsubscribe.action}
+                  {detail.unsubscribe_state === 'done' ? t.unsubscribe.done : t.unsubscribe.action}
                 </MenuItem>
               ) : null}
               {extraItems(target, isJunk, (key) => extra.run(key, target, isJunk), 'menu', labels.data ?? [])}
@@ -537,27 +543,11 @@ function Toolbar({
         onCancel={() => setConfirmUnsubscribe(false)}
         onConfirm={() => {
           setConfirmUnsubscribe(false);
-          void unsubscribe(detail.id);
+          void unsubscribe(queryClient, detail.id);
         }}
       />
     </>
   );
-}
-
-/** One-click when the sender offers it; otherwise the link opens in a new tab, or the address is given. */
-async function unsubscribe(id: string) {
-  const u = t.unsubscribe;
-  try {
-    const res = await api.call(route('mail.unsubscribe'), { params: { id } });
-    if (res.type === 'one-click') notify(u.oneClick, 'info');
-    else if (res.url) {
-      window.open(res.url, '_blank', 'noopener,noreferrer');
-      notify(u.opened, 'info');
-    } else if (res.mailto) notify(u.mailto(res.mailto.replace(/^mailto:/i, '').split('?')[0] ?? ''), 'info');
-    else notify(u.none);
-  } catch (err) {
-    notify(err instanceof ApiError && err.status === 400 ? u.none : u.error);
-  }
 }
 
 /** The id of a mail's place in the pane, of the conversation. */
@@ -703,6 +693,7 @@ function Conversation(props: Props & { detail: Detail; ai: ReactNode; aiMenu: Re
         </section>
       ) : null}
       <Card id={anchorOf(detail.id)}>
+        <UnsubscribeBand key={detail.id} detail={detail} />
         <MessageView
           {...props}
           m={detail}

@@ -127,6 +127,8 @@ export const MailUnsubscribeResult = z.union([
     type: z.enum(['url', 'mailto']),
     url: z.string().nullable(),
     mailto: z.string().nullable(),
+    /** The one-click request was sent and did not work: nothing is unsubscribed yet. */
+    oneClickFailed: z.boolean().optional(),
   }),
 ]);
 
@@ -418,8 +420,19 @@ export const mailActionsRoutes = defineRoutes([
     path: '/api/mail/messages/:id/unsubscribe',
     auth: 'session',
     params: IdParams,
+    /** `manual=1`: no one-click request, only the sender's page or address. */
+    query: z.object({ manual: z.literal('1').optional() }),
     responses: { 200: MailUnsubscribeResult, ...E404, ...E429 },
     spec: `${SPEC}#mailunsubscribe`,
+  },
+  {
+    id: 'mail.unsubscribeDone',
+    method: 'POST',
+    path: '/api/mail/messages/:id/unsubscribe/done',
+    auth: 'session',
+    params: IdParams,
+    responses: { 200: z.object({ ok: z.literal(true) }), ...E404, ...E429 },
+    spec: `${SPEC}#mailunsubscribedone`,
   },
   {
     id: 'mail.syncNow',

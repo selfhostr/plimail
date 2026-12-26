@@ -96,6 +96,7 @@ const ok: Record<string, { status: number; body: unknown }> = {
     status: 200,
     body: { ok: true, type: 'url', url: 'https://lists.example.org/unsub?u=42', mailto: null },
   },
+  'mail.unsubscribeDone': { status: 200, body: { ok: true } },
   'mail.syncNow': { status: 200, body: { ok: true } },
   'mail.syncFolders': { status: 200, body: { ok: true } },
   'mail.syncFolder': { status: 200, body: { ok: true } },

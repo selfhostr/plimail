@@ -566,6 +566,7 @@ CREATE TABLE public.messages (
     list_unsubscribe text,
     list_unsubscribe_post text,
     unsubscribed_at timestamp with time zone,
+    unsubscribe_state text,
     delivery_addresses jsonb,
     snippet_attempted_at timestamp with time zone,
     sender_email character varying(500),

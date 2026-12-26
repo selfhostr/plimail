@@ -189,7 +189,7 @@ export async function movedRowState(
   if (uids.length === 0) return [];
   const rows = await db
     .selectFrom('messages')
-    .select(['message_id', 'date', 'category', 'unsubscribed_at', 'bcc_addresses'])
+    .select(['message_id', 'date', 'category', 'unsubscribed_at', 'unsubscribe_state', 'bcc_addresses'])
     .where('account_id', '=', accountId)
     .where('folder', '=', folder)
     .where('uid', '=', sql<string>`ANY(${uids.map(String)}::bigint[])`)
@@ -200,6 +200,7 @@ export async function movedRowState(
     date: r.date === null ? null : new Date(r.date),
     category: r.category,
     unsubscribedAt: r.unsubscribed_at === null ? null : new Date(r.unsubscribed_at),
+    unsubscribeState: r.unsubscribe_state,
     bccAddresses: r.bcc_addresses,
   }));
 }
@@ -211,6 +212,7 @@ export async function applyCarried(db: Database, messageRowId: string, state: Ca
     .set({
       category: state.category,
       unsubscribed_at: state.unsubscribedAt,
+      unsubscribe_state: state.unsubscribeState,
       bcc_addresses: state.bccAddresses == null ? null : JSON.stringify(state.bccAddresses),
     })
     .where('id', '=', messageRowId)

@@ -331,6 +331,9 @@ export const ad: Shape<typeof fr> = {
       users_back: 'Kommen zurück, obwohl ihr Konto hier nicht mehr existiert',
       passwords_back: 'Ihr Passwort vom Tag der Sicherung gilt wieder, das aktuelle nicht mehr',
       two_factor_off: 'Haben keine Zwei-Faktor-Authentifizierung mehr',
+      accounts_renamed: 'Konten ändern ihren Namen und erhalten jenen des Backups',
+      accounts_renamed_apart:
+        'Konten ändern ihren Namen, erhalten jenen des Backups und verlieren ihre privaten Nachrichten auf diesem Server, ausser Sie geben ihnen hier zuerst diesen Namen',
       recovery_back: 'Ihre Wiederherstellungsadresse ist wieder die der Sicherung',
       forwards_back: 'Regeln leiten E-Mails wieder weiter',
       sensitive_settings:

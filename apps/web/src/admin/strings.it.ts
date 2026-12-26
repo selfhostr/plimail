@@ -328,6 +328,9 @@ export const ad: Shape<typeof fr> = {
       users_back: 'Tornano, anche se il loro account qui non esiste più',
       passwords_back: 'La loro password del giorno del backup funziona di nuovo, quella attuale no',
       two_factor_off: 'Non avranno più l’autenticazione a due fattori',
+      accounts_renamed: 'Alcuni account cambiano nome e prendono quello del backup',
+      accounts_renamed_apart:
+        'Alcuni account cambiano nome, prendono quello del backup e perdono i loro messaggi privati su questo server, a meno che tu non dia loro prima quel nome qui',
       recovery_back: 'Il loro indirizzo di recupero torna quello del backup',
       forwards_back: 'Alcune regole inoltreranno di nuovo la posta',
       sensitive_settings:

@@ -330,6 +330,9 @@ export const ad = defineStrings('admin.strings.ad', {
       users_back: 'Reviennent, alors que leur compte n’existe plus ici',
       passwords_back: 'Leur mot de passe du jour de la sauvegarde remarche, l’actuel ne marche plus',
       two_factor_off: 'N’auront plus la double authentification',
+      accounts_renamed: 'Des comptes changent de nom et prennent celui de la sauvegarde',
+      accounts_renamed_apart:
+        'Des comptes changent de nom, prennent celui de la sauvegarde et perdent leurs messages privés de ce serveur, sauf si vous leur donnez d’abord ce nom ici',
       recovery_back: 'Leur adresse de secours redevient celle de la sauvegarde',
       forwards_back: 'Des règles transféreront de nouveau le courrier',
       sensitive_settings:

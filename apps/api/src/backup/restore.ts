@@ -41,6 +41,7 @@ import {
 } from './export.ts';
 import {
   bringPrivateBack,
+  type PrivateChats,
   type PrivateConversation,
   privateConversations,
   putPrivateAside,
@@ -538,7 +539,7 @@ export type InstanceState = {
   /** Files of the team chat that are here with their bytes. */
   chatFiles: number;
   /** The private conversations of the team chat that are here. */
-  privateChats: PrivateConversation[];
+  privateChats: PrivateChats;
   /** Everything here: whether a backup already restored is still what the server holds. */
   fingerprint: string;
   /** What people did: whether the plan they were shown still holds. */
@@ -697,6 +698,13 @@ function signInsBack(backup: ParsedBackup, sendsMail: boolean): { admins: string
   return { admins: admins.map(nameOf), able: new Set(able.map(nameOf)) };
 }
 
+/**
+ * The same account under another name. An administrator may have renamed the person since, or the file was made to hand the
+ * account to someone else: nothing tells, so it is not taken for the same person.
+ */
+const takesAnotherName = (row: Row, now: InstanceState['users'][number]) =>
+  now.id === String(row.id) && now.username.toLowerCase() !== String(row.username).toLowerCase();
+
 /** What the restore turns back to the day of the backup, person by person: nothing of it may come as a surprise. */
 function comesBack(backup: ParsedBackup, state: InstanceState): Warning[] {
   const byId = new Map(state.users.map((u) => [u.id, u]));
@@ -707,11 +715,13 @@ function comesBack(backup: ParsedBackup, state: InstanceState): Warning[] {
   const passwords: string[] = [];
   const twoFactorOff: string[] = [];
   const recovery: string[] = [];
+  const renamed: string[] = [];
   const names = new Map<string, string>();
   for (const row of backup.records.get('user') ?? []) {
     const name = String(row.username);
     names.set(String(row.id), name);
     const now = nowOf(row);
+    if (now && takesAnotherName(row, now)) renamed.push(`${now.username} → ${name}`);
     if (row.is_admin === true && !now?.is_admin) admins.push(name);
     if (!now) {
       users.push(name);
@@ -745,6 +755,14 @@ function comesBack(backup: ParsedBackup, state: InstanceState): Warning[] {
   const add = (code: string, sentence: string, items: string[]) => {
     if (items.length) out.push({ code, message: `${sentence}: ${named(items)}.`, items });
   };
+  // First: whoever has that name in the backup gets the account of someone else, with all that is in it.
+  if (backup.chat?.private === false) {
+    add(
+      'accounts_renamed_apart',
+      'These accounts take another name, that of the backup, and lose the private conversations they have on this server, unless you give them that name here first',
+      renamed,
+    );
+  } else add('accounts_renamed', 'These accounts take another name, that of the backup', renamed);
   add('admins_back', 'Will be administrators, and are not today', admins);
   // On a server just installed everyone is missing: that is what the restore is for.
   if (state.users.length > 1) add('users_back', 'Accounts this server no longer has come back', users);
@@ -797,13 +815,27 @@ function chatWarnings(backup: ParsedBackup, state: InstanceState): Warning[] {
 
 /**
  * What becomes of the private conversations of this server in the restore of a backup that holds none: one stays while
- * somebody who can read it is still of its organisation after it, as when an account is deleted.
+ * somebody who can read it is still of its organisation after it, under the same name, as when an account is deleted.
  */
 function privateFate(backup: ParsedBackup, state: InstanceState) {
-  const people = new Set((backup.records.get('chatPerson') ?? []).map((p) => `${p.org_id} ${p.user_id}`));
+  const now = new Map(state.users.map((u) => [u.id, u]));
+  const others = new Set(
+    (backup.records.get('user') ?? [])
+      .filter((row) => {
+        const u = now.get(String(row.id));
+        return u && takesAnotherName(row, u);
+      })
+      .map((row) => String(row.id)),
+  );
+  const people = new Set(
+    (backup.records.get('chatPerson') ?? [])
+      .filter((p) => !others.has(String(p.user_id)))
+      .map((p) => `${p.org_id} ${p.user_id}`),
+  );
   const stays = (c: PrivateConversation) => c.people.some((id) => people.has(`${c.orgId} ${id}`));
-  const kept = backup.chat && !backup.chat.private ? state.privateChats.filter(stays) : [];
-  return { kept, lost: state.privateChats.length - kept.length };
+  const written = state.privateChats.conversations.filter((c) => c.written);
+  const kept = backup.chat && !backup.chat.private ? written.filter(stays) : [];
+  return { kept, lost: written.length - kept.length };
 }
 
 /** The same, for a backup that holds the channels only. How many private conversations there are is not said. */
@@ -876,16 +908,11 @@ export function planRestore(
   sendsMail = true,
 ): RestorePlan {
   const alreadyRestored = isRestored(backup, state);
-  // What it replaces: not the private conversations that stay.
-  const { kept } = privateFate(backup, state);
-  const staying: Record<string, number> = {
-    chat_conversations: kept.length,
-    chat_messages: kept.reduce((n, c) => n + c.messages, 0),
-    chat_attachments: kept.reduce((n, c) => n + c.files, 0),
-  };
+  // What it replaces. Of the private conversations a warning alone says what becomes: no figure here is of them.
+  const apart = backup.chat?.private === false ? state.privateChats.rows : {};
   const existing = Object.fromEntries(
     Object.entries(state.counts)
-      .map(([table, n]) => [table, n - (staying[table] ?? 0)] as const)
+      .map(([table, n]) => [table, n - (apart[table] ?? 0)] as const)
       .filter(([, n]) => n > 0),
   );
   const staysSignedIn = Boolean(restoredAdmin(backup, admin.username));

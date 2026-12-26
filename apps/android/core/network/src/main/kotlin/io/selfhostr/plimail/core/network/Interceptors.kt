@@ -85,21 +85,50 @@ class SameHostRedirectInterceptor : Interceptor {
 }
 
 /**
- * `accounts.create` is sent once: OkHttp sends a request again by itself when a kept connection drops before the answer,
- * even one the server already acted on, and the server takes the same address twice. The caller sees the failure instead.
+ * A `POST` is written once: OkHttp sends a request again by itself when the connection drops before the answer, even one the
+ * server already acted on, and each time makes another draft, event, contact, account. The caller sees the failure
+ * instead, and looks before it asks again where that matters. What may be sent twice for the same result still is
+ * ([repeats]). `PUT`, `PATCH` and `DELETE` say what is to be, not what to add: they are left alone.
  */
 class SentOnceInterceptor : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
         val body = request.body
-        if (request.method != "POST" || body == null || !request.url.encodedPath.endsWith("/api/accounts")) return chain.proceed(request)
-        val once = object : RequestBody() {
-            override fun contentType() = body.contentType()
-            override fun contentLength() = body.contentLength()
-            override fun writeTo(sink: BufferedSink) = body.writeTo(sink)
-            override fun isOneShot() = true
+        if (request.method != "POST" || body == null || body.isOneShot() || repeats(request)) return chain.proceed(request)
+        return chain.proceed(request.newBuilder().post(OnceBody(body)).build())
+    }
+
+    /** Sent again only to where a redirect of the server points: it did nothing with it then ([Redirected]). */
+    private class OnceBody(private val body: RequestBody) : RequestBody() {
+        @Volatile
+        var redirected = false
+
+        override fun contentType() = body.contentType()
+        override fun contentLength() = body.contentLength()
+        override fun writeTo(sink: BufferedSink) = body.writeTo(sink)
+        override fun isOneShot() = !redirected
+    }
+
+    /** The network side of [SentOnceInterceptor]: whether the last answer was a redirect. */
+    object Redirected : Interceptor {
+        override fun intercept(chain: Interceptor.Chain): Response {
+            val body = chain.request().body as? OnceBody
+            body?.redirected = false
+            return chain.proceed(chain.request()).also { body?.redirected = it.isRedirect }
         }
-        return chain.proceed(request.newBuilder().post(once).build())
+    }
+
+    private fun repeats(request: okhttp3.Request) =
+        request.header("X-Idempotency-Key") != null || REPEATED.any { request.url.encodedPath.endsWith(it) }
+
+    private companion object {
+        val REPEATED = listOf(
+            // Its body has a key of its own (`clientKey`).
+            "/api/mail/scheduled",
+            // They set a state, or only ask.
+            "/api/mail/messages/bulk-read", "/api/mail/messages/bulk-star", "/api/mail/mark-all-read",
+            "/api/accounts/autodiscover", "/api/accounts/test",
+        )
     }
 }
 

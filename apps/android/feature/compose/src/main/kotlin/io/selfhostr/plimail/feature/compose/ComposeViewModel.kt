@@ -122,6 +122,10 @@ class ComposeViewModel @Inject constructor(
     /** The server's draft holds all of it: said by the server, not only asked. */
     private var serverHas = false
 
+    /** The last save, while no answer says what became of it: the next one looks first ([settleSave]). */
+    @Volatile
+    private var unanswered: DraftTrace? = null
+
     /** Handed to the server without an answer, and nothing changed since. */
     private var maybeSent = false
 
@@ -244,7 +248,7 @@ class ComposeViewModel @Inject constructor(
                     is ComposeAttachment.Forwarded -> KeptFile(it.name, "", it.size, forwarded = it.file)
                 }
             },
-            draft = s.draft, sendKey = sendKey, scheduleKey = scheduleKey, attempt = attempt,
+            draft = s.draft, sendKey = sendKey, scheduleKey = scheduleKey, attempt = attempt, unanswered = unanswered,
         )
     }
 
@@ -282,6 +286,11 @@ class ComposeViewModel @Inject constructor(
     private suspend fun standing(copy: LocalDraft, identities: List<Identity>): Standing {
         val ref = copy.draft
         val id = copy.sourceId
+        // This phone's own save, whose answer it did not live to read.
+        copy.unanswered?.let { repo.savedCopy(it) }?.let {
+            unanswered = null
+            return Standing.Phone(it)
+        }
         if (id != null && (copy.mode == ComposeMode.Reply || copy.mode == ComposeMode.ReplyAll)) {
             val answer = repo.replyDraft(id)
             val there = resumedDraft(answer, identities)
@@ -314,6 +323,7 @@ class ComposeViewModel @Inject constructor(
         if (copy.sendKey.isNotEmpty()) sendKey = copy.sendKey
         if (copy.scheduleKey.isNotEmpty()) scheduleKey = copy.scheduleKey
         attempt = copy.attempt
+        unanswered = copy.unanswered
         var identities = listOfNotNull(copy.from)
         var standing: Standing = Standing.Phone(copy.draft)
         var quote = copy.quote
@@ -920,8 +930,15 @@ class ComposeViewModel @Inject constructor(
         _state.update { it.copy(draftStatus = DraftStatus.Saving) }
         dirty = false
         try {
-            val ref = s.draft
-            val result = withFiles(s) { repo.saveDraft(it.draftBody(from, ref)) }
+            settleSave(SETTLE_MS)
+            val ref = _state.value.draft
+            val result = withFiles(s) {
+                unanswered = it.trace(from, ref)
+                // Killed before the answer, the next start looks for it.
+                withContext(Dispatchers.IO) { keepNow() }
+                repo.saveDraft(it.draftBody(from, ref))
+            }
+            unanswered = null
             val uid = result.uid?.toLong()
             val saved = if (uid != null) DraftRef(uid, result.folder, from.accountId) else null
             val at = timings.now().format(HHMM)
@@ -932,6 +949,9 @@ class ComposeViewModel @Inject constructor(
             throw e
         } catch (e: Exception) {
             dirty = true
+            // Refused by the server's own word: nothing was saved.
+            if (e is FilesNotBack || !e.meansNoServer()) unanswered = null
+            else if (e is ApiException && !e.payload?.error.isNullOrBlank()) unanswered = unanswered?.copy(over = true)
             if (e.isDraftEncrypted()) {
                 // Never tried again, and not a lost draft: the encrypted copy stays as it is; the next save is a new copy.
                 _state.update { it.copy(draftStatus = DraftStatus.Failed, draft = null, error = ComposeError.DraftEncrypted) }
@@ -943,6 +963,36 @@ class ComposeViewModel @Inject constructor(
             false
         }
     }
+
+    private fun ComposeUiState.trace(from: Identity, ref: DraftRef?) =
+        DraftTrace(from.accountId, System.currentTimeMillis(), subject, allRecipients(RecipientField.To).filter { it.valid }.map { it.email }, lettersOf(body.text), ref)
+
+    /**
+     * A save had no answer: the draft the server holds of it, if any, is the one the next save replaces. A slow mail server may
+     * still be storing it: looked for until [patienceMs] after it was handed over. Throws without a server to ask, and
+     * nothing is saved then either. Under [saveLock].
+     */
+    private suspend fun settleSave(patienceMs: Long) {
+        val trace = unanswered ?: return
+        while (true) {
+            val found = try {
+                repo.savedCopy(trace)
+            } catch (e: ApiException) {
+                if (e.meansNoServer()) throw e
+                null // It cannot be looked for: better a second copy than none.
+            }
+            if (found != null) {
+                _state.update { it.copy(draft = found) }
+                break
+            }
+            if (trace.over || System.currentTimeMillis() - trace.at !in 0 until patienceMs) break
+            delay(LOOK_AGAIN_MS)
+        }
+        unanswered = null
+    }
+
+    /** The same before the draft goes with its message, or is deleted; without an answer it is left as it is. */
+    private suspend fun settleSaveQuietly() = quietly { saveLock.withLock { settleSave(SETTLE_SHORT_MS) } }
 
     /** "Annuler": closes at once when nothing was written, else asks whether to keep the draft. */
     fun cancel() {
@@ -993,6 +1043,7 @@ class ComposeViewModel @Inject constructor(
         // First: killed on the way, a message thrown away does not come back.
         locals.drop(localId)
         viewModelScope.launch {
+            settleSaveQuietly()
             saveLock.withLock {
                 val s = _state.value
                 s.uploadIds().forEach { id -> quietly { repo.deleteUpload(id) } }
@@ -1092,6 +1143,7 @@ class ComposeViewModel @Inject constructor(
             var before: SendAttempt? = null
             var handed = false
             try {
+                settleSaveQuietly()
                 val s = saveLock.withLock { _state.value }
                 if (s.missing.isNotEmpty()) throw FilesNotBack(ComposeError.UploadFailed(s.missing.joinToString { it.name }))
                 withFiles(s) {
@@ -1218,6 +1270,7 @@ class ComposeViewModel @Inject constructor(
                 // The draft is the copy the person can reopen if the delivery fails: the text that goes is the text it holds.
                 // A failed save does not stop the send (the screen still holds the message while it is open).
                 if (dirty || _state.value.draft == null) saveDraft()
+                settleSaveQuietly()
                 // A save in flight would replace the draft under the send: wait for it.
                 val s = saveLock.withLock { _state.value }
                 // The save just found that the server lost files the phone cannot give again.
@@ -1539,6 +1592,13 @@ class ComposeViewModel @Inject constructor(
 
         /** How long leaving waits for the uploads to be deleted; those left go by themselves within a day. */
         const val FREE_MS = 3_000L
+
+        /** How long after a save without an answer its draft may still appear on the server. */
+        const val SETTLE_MS = 8_000L
+
+        /** The same while the person waits for something else. */
+        const val SETTLE_SHORT_MS = 3_000L
+        const val LOOK_AGAIN_MS = 1_500L
 
         /** From the last change to the phone's copy. */
         const val KEEP_MS = 500L

@@ -73,6 +73,8 @@ data class LocalDraft(
     val sendKey: String = "",
     val scheduleKey: String = "",
     val attempt: SendAttempt? = null,
+    /** A save the server did not answer: it may hold this draft already. */
+    val unanswered: DraftTrace? = null,
 )
 
 /**

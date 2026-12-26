@@ -46,6 +46,7 @@ object PlimailHttp {
             .addInterceptor(BearerInterceptor(current))
             .addInterceptor(InvalidTokenInterceptor(current))
             .addInterceptor(SentOnceInterceptor())
+            .addNetworkInterceptor(SentOnceInterceptor.Redirected)
             .addNetworkInterceptor(PublicNoRedirectInterceptor())
             .addNetworkInterceptor(SameHostRedirectInterceptor())
             .connectTimeout(15, TimeUnit.SECONDS)

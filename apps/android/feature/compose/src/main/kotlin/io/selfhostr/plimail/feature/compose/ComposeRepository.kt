@@ -26,13 +26,11 @@ import io.selfhostr.plimail.core.network.ServerUrlInterceptor
 import io.selfhostr.plimail.core.network.bodyOrThrow
 import io.selfhostr.plimail.core.network.isReady
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.InputStream
-import java.time.OffsetDateTime
 import javax.inject.Inject
 
 /** Where a saved draft is, to replace it on the next save and to delete it once sent (`DraftPointer`). */
@@ -59,6 +57,8 @@ class ComposeRepository @Inject constructor(
     private val ai: AiApi,
     private val client: OkHttpClient,
 ) {
+    private val finder = DraftFinder(mail, accounts)
+
     suspend fun accounts(): List<AccountWithAliases> = accounts.accountsList().bodyOrThrow()
 
     /**
@@ -179,20 +179,12 @@ class ComposeRepository @Inject constructor(
             }
             if (waiting) return Whereabouts.Scheduled
         }
-        // The folder chosen for the account, else the server's own.
-        val chosen = accounts().firstOrNull { it.id == accountId }?.folderMappings?.get("sent") as? JsonPrimitive
-        val folder = chosen?.takeIf { it.isString }?.content?.ifBlank { null }
-            ?: mail.mailListFolders(accountId).bodyOrThrow().firstOrNull { it.specialUse.equals("\\Sent", ignoreCase = true) }?.path
-            ?: return Whereabouts.Unknown
-        val page = mail.mailListMessages(accountId = accountId, folder = folder, limit = SENT_PAGE).bodyOrThrow()
-        val rows = (page as? MessageListResponse.FlatMessageListValue)?.value?.messages.orEmpty()
-        val since = copy.at - CLOCKS_APART_MS
-        return if (rows.any { row ->
-                val date = row.date?.let { runCatching { OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() }
-                date != null && date >= since && same(row.subject, row.toAddresses.orEmpty().map { Recipient(it.email) })
-            }
-        ) Whereabouts.Sent else Whereabouts.Unknown
+        val there = finder.sent(accountId).any { row -> row.since(copy.at) && same(row.subject, row.toAddresses.orEmpty().map { Recipient(it.email) }) }
+        return if (there) Whereabouts.Sent else Whereabouts.Unknown
     }
+
+    /** The draft a save without an answer left on the server, null when it left none. */
+    suspend fun savedCopy(trace: DraftTrace): DraftRef? = finder.find(trace)
 
     suspend fun status(pendingId: String): HeldSendStatus = send.mailSendSendStatus(pendingId).bodyOrThrow()
 
@@ -200,10 +192,6 @@ class ComposeRepository @Inject constructor(
 
     companion object {
         private const val DRAFTS_PAGE = 100
-        private const val SENT_PAGE = 50
-
-        /** What may separate the server's clock from this phone's. */
-        private const val CLOCKS_APART_MS = 60_000L
 
         /** The [PickedFile.source] of a file of a saved draft: `draft:<message>/<part>`. */
         const val DRAFT_SOURCE = "draft:"

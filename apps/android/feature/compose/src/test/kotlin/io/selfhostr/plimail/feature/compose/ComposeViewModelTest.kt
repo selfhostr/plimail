@@ -1779,6 +1779,93 @@ class ComposeViewModelTest {
         assertNull(s.error)
     }
 
+    /** The server has the draft [uid] « Devis » with [text], stored now. */
+    private fun stored(uid: Int, text: String) {
+        reset("GET /api/mail/messages")
+        val row = MESSAGE.replace("\"uid\":\"7\"", "\"uid\":\"$uid\"").replace("INBOX", "Drafts").replace("Réunion de jeudi", "Devis").replace("2026-12-01T13:05:00Z", Instant.now().toString())
+            .trimEnd().dropLast(1) + ""","is_bulk":false,"reaction_emoji":null,"has_contact_photo":false}"""
+        on("GET /api/mail/messages", 200, """{"messages":[$row],"total":1,"nextCursor":null}""")
+        reset("GET /api/mail/messages/11111111-1111-4111-8111-111111111111/body")
+        on("GET /api/mail/messages/11111111-1111-4111-8111-111111111111/body", 200, BODY.replace("Bonjour,\\nOn se voit jeudi ?", text))
+    }
+
+    private fun draftsFolder() = on(
+        "GET /api/accounts/a1/folders", 200,
+        """[{"id":"f1","account_id":"a1","path":"Drafts","name":"Drafts","delimiter":"/","special_use":"\\Drafts","no_select":false,
+        "total_count":1,"unread_count":0,"cached_total_count":1,"cached_unread_count":0,"counts_known":true,"counts_stale":false}]""",
+    )
+
+    /** The server reads the whole save, acts, and the connection drops before its answer. */
+    private fun savesWithoutAnswer() {
+        routes["POST /api/mail/draft"] = ConcurrentLinkedQueue(listOf(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)))
+    }
+
+    @Test
+    fun `a save whose answer is lost is written once, and the next one replaces the draft it left`() {
+        baseRoutes()
+        draftsFolder()
+        for (killed in listOf(false, true)) {
+            savesWithoutAnswer()
+            val locals = phone()
+            var vm = composer(locals)
+            vm.written("Un", locals)
+            val before = sent("POST /api/mail/draft").size
+            vm.wait("not saved", step = 1_000) { it.draftStatus == DraftStatus.Failed }
+            assertEquals(before + 1, sent("POST /api/mail/draft").size)
+            stored(41, "Un")
+            reset("POST /api/mail/draft")
+            on("POST /api/mail/draft", 200, """{"uid":42,"folder":"Drafts"}""")
+            if (killed) {
+                vm.end()
+                vm = reopened()
+                assertEquals(41L, vm.state.value.draft?.uid)
+                assertNull(vm.state.value.error)
+            }
+            vm.onBody(TextFieldValue("Un deux", TextRange(7)))
+            vm.wait("saved", step = 1_000) { it.draft?.uid == 42L }
+            assertEquals("41", json(sent("POST /api/mail/draft").last())["existingUid"]!!.jsonPrimitive.content)
+            locals.clear()
+            vm.end()
+            reset("GET /api/mail/messages")
+        }
+    }
+
+    @Test
+    fun `another draft is not taken for the one that had no answer`() {
+        baseRoutes()
+        draftsFolder()
+        savesWithoutAnswer()
+        val locals = phone()
+        val vm = composer(locals)
+        vm.written("Un", locals)
+        vm.wait("not saved", step = 1_000) { it.draftStatus == DraftStatus.Failed }
+        stored(41, "Tout autre chose")
+        reset("POST /api/mail/draft")
+        on("POST /api/mail/draft", 200, """{"uid":42,"folder":"Drafts"}""")
+        vm.onBody(TextFieldValue("Un deux", TextRange(7)))
+        val end = System.currentTimeMillis() + 15_000
+        // Looked for as long as a slow mail server may still be storing it.
+        while (vm.state.value.draft?.uid != 42L) { check(System.currentTimeMillis() < end) { "not saved" }; advance(1_000); Thread.sleep(20) }
+        assertNull(json(sent("POST /api/mail/draft").last())["existingUid"])
+    }
+
+    @Test
+    fun `a message that goes after a save without an answer takes the draft it left with it`() {
+        baseRoutes("""{"undoSend":false}""")
+        draftsFolder()
+        savesWithoutAnswer()
+        on("POST /api/mail/send", 200, """{"ok":true,"sentFolder":"Sent"}""")
+        val locals = phone()
+        val vm = composer(locals)
+        vm.written("Un", locals)
+        vm.onRecipientInput(RecipientField.Cc, "")
+        stored(41, "Un")
+        vm.send()
+        vm.wait("sent") { it.closed }
+        assertEquals("41", json(sent("POST /api/mail/send").single())["draft"]!!.jsonObject["uid"]!!.jsonPrimitive.content)
+        assertEquals(1, sent("POST /api/mail/draft").size)
+    }
+
     @Test
     fun `the system bringing the screen back brings the message back, and going to the background writes it at once`() {
         baseRoutes()

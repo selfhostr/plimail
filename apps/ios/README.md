@@ -161,8 +161,9 @@ Le téléphone garde sa propre copie d'un message en cours, fichiers compris (`L
 qu'on sait de lui, pour qu'une app tuée ne l'envoie jamais deux fois. À l'ouverture suivante, après le déverrouillage, le message
 ouvert revient tout seul ; ceux mis de côté attendent dans la barre du haut (`DoubtBar`) ; un envoi en cours est suivi de
 nouveau. La copie est comparée au brouillon du serveur (`PlimailClient.standing(of:)`, les règles d'Android). Lisible dès le
-premier déverrouillage de l'iPhone, hors des sauvegardes, 10 messages, 100 Mo et 30 jours au plus, effacée à la déconnexion et
-quand la session est refusée.
+premier déverrouillage de l'iPhone, hors des sauvegardes, effacée à la déconnexion et quand la session est refusée. Au-delà de
+10 messages, 100 Mo ou 30 jours, seule une copie que les Brouillons du serveur ont en entier est retirée ; sinon rien n'est
+effacé : le message en cours est gardé quand même et l'app montre la liste (`KeptMessagesView`).
 
 ## Application mail par défaut
 

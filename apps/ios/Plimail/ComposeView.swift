@@ -83,6 +83,9 @@ struct ComposeView: View {
     @State private var isKept = false
     /// Said once: the phone has no room for a copy.
     @State private var saidNoRoom = false
+    /// Said once: too many messages are kept, with their list.
+    @State private var saidTooMany = false
+    @State private var showingKept = false
     /// The composer closes: what becomes of the copy is settled.
     @State private var closing = false
     @FocusState private var focus: Field?
@@ -169,6 +172,7 @@ struct ComposeView: View {
             SendLaterSheet { date in Task { await schedule(at: date) } }
         }
         .sheet(isPresented: $showingScheduled) { ScheduledMailsView() }
+        .sheet(isPresented: $showingKept) { KeptMessagesView(isCrowded: true) }
         .themedConfirmation(
             String(localized: "Fermer ce message ?"), isPresented: $confirmingDiscard,
             cancel: String(localized: "Continuer l'écriture")
@@ -824,10 +828,15 @@ struct ComposeView: View {
         let store = self.store
         if !sending {
             closing = true
-            guard await store.putAside(request) else {
+            let kept = await store.putAside(request)
+            guard kept.isWhole else {
                 closing = false
                 failure = LocalDraft.noRoom.text
                 return
+            }
+            if kept == .crowded {
+                dismiss()
+                return store.show(LocalDraft.tooMany.text, isError: true)
             }
         }
         dismiss()
@@ -875,7 +884,12 @@ struct ComposeView: View {
             return
         }
         isKept = true
-        guard await store.keep(request, isSaved: isSaved) != .whole, !saidNoRoom, !closing else { return }
+        let kept = await store.keep(request, isSaved: isSaved)
+        if kept == .crowded, !saidTooMany, !closing {
+            saidTooMany = true
+            showingKept = true
+        }
+        guard !kept.isWhole, !saidNoRoom, !closing else { return }
         saidNoRoom = true
         if failure == nil { failure = LocalDraft.noRoom.text }
     }

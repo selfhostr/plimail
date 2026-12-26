@@ -106,22 +106,83 @@ import Testing
         #expect(await store.all().first?.draft.body == "avant")
     }
 
-    /// Without room for a file, the message is kept and the file is said to be missing: it does not go without it in silence.
-    @Test func aFileWithoutRoomIsSaid() async throws {
-        let store = store { $0.totalBytes = 5_000 }
+    private func doubt(_ draft: LocalDraft) -> LocalDraft {
+        var next = draft
+        _ = next.sendKey.key(for: OutgoingMessage(from: SenderIdentity(accountId: "a", name: "", email: ""), to: [], subject: "", body: ""))
+        return next
+    }
+
+    /// In the server's drafts, whole.
+    private func saved(_ draft: LocalDraft) -> LocalDraft {
+        var next = draft
+        next.isSaved = true
+        next.draft.saved = DraftPointer(uid: 4, folder: "Drafts", accountId: "a")
+        return next
+    }
+
+    private func day(_ days: Double) -> Date { .now.addingTimeInterval(days * 86_400) }
+
+    /// Past the limit the message being written is kept all the same, and nothing else is deleted: it is said.
+    @Test func nothingIsDeletedInSilence() async throws {
+        let store = store { $0.messages = 3 }
+        _ = await put(store, doubt(saved(new("doute", at: day(-3)))))
+        _ = await put(store, new("texte", at: day(-2)))
+        #expect(await put(store, saved(new("fichier", at: day(-1))), [file("a.txt", 10)]) == .whole)
+        let written = new("nouveau")
+        #expect(await put(store, written) == .crowded)
+        #expect(await store.all().map(\.draft.body) == ["nouveau", "fichier", "texte", "doute"])
+        let taken = new("repris")
+        #expect(await withCheckedContinuation { c in store.put(taken, files: [], onlyWithRoom: true) { c.resume(returning: $0) } } == .full)
+        #expect(await store.draft(taken.id) == nil, "nobody writes it")
+        // One is thrown away: there is room again.
+        store.drop(try #require(await store.all().last).id)
+        #expect(await put(store, written) == .whole)
+    }
+
+    /// Only what the server's drafts hold whole goes, the oldest first.
+    @Test func theOldestTheServerHasWholeGoes() async throws {
+        let store = store { $0.messages = 4 }
+        _ = await put(store, doubt(new("doute", at: day(-4))))
+        _ = await put(store, saved(new("enregistré 1", at: day(-3))))
+        _ = await put(store, saved(new("enregistré 2", at: day(-2))))
+        var typing = saved(new("adresse en cours", at: day(-5)))
+        typing.typed = ["lea@", "", ""]
+        _ = await put(store, typing)
+        #expect(await put(store, new("nouveau")) == .whole)
+        #expect(await store.all().map(\.draft.body) == ["nouveau", "enregistré 2", "doute", "adresse en cours"])
+    }
+
+    @Test func theSizeIsALimitToo() async throws {
+        let store = store { $0.totalBytes = 8_000 }
+        _ = await put(store, new("gros"), [file("a.bin", 6_000)])
+        #expect(await put(store, new("nouveau"), [file("b.bin", 6_000)]) == .crowded)
+        let kept = await store.all()
+        #expect(kept.count == 2 && kept.allSatisfy { $0.files.count == 1 && $0.unkept.isEmpty })
+    }
+
+    @Test func anOldMessageStaysUnlessTheServerHasIt() async throws {
+        let store = store()
+        _ = await put(store, new("texte", at: day(-31)))
+        _ = await put(store, doubt(saved(new("doute", at: day(-40)))))
+        _ = await put(store, saved(new("enregistré", at: day(-31))))
+        #expect(await store.all().map(\.draft.body) == ["texte", "doute"])
+    }
+
+    /// A file that cannot be written is said to be missing: the message does not go without it in silence.
+    @Test func aFileThatIsNotWrittenIsSaid() async throws {
+        let store = store()
         let draft = new("a")
-        #expect(await put(store, draft, [file("petit.txt", 100), file("gros.bin", 6_000)]) == .withoutFiles(["gros.bin"]))
+        let files = [file("petit.txt", 100), file("gros.bin", 200)]
+        _ = await put(store, draft)
+        let folder = store.directory.appendingPathComponent(draft.id)
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
+        #expect(await put(store, draft, files) == .nothing, "the copy of before stays")
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+        #expect(await put(store, draft, files) == .whole)
+        try FileManager.default.removeItem(at: folder.appendingPathComponent("\(files[1].id.uuidString).bin"))
         let kept = try #require(await store.all().first)
         let back = await store.files(of: kept)
         #expect(back.files.map(\.filename) == ["petit.txt"] && !back.missed.isEmpty && back.lost?.contains("gros.bin") == true)
-    }
-
-    @Test func theNumberAndTheAgeAreBounded() async throws {
-        let store = store { $0.messages = 3 }
-        for day in 0..<5 { _ = await put(store, new("\(day)", at: .now.addingTimeInterval(Double(day - 5) * 86_400))) }
-        #expect(await store.all().map(\.draft.body) == ["4", "3", "2"])
-        _ = await put(store, new("vieux", at: .now.addingTimeInterval(-31 * 86_400)))
-        #expect(await store.all().map(\.draft.body) == ["4", "3"])
     }
 
     /// A quote too large is left out and fetched again, without the file the user had removed.

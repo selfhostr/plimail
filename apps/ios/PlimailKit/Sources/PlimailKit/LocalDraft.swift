@@ -81,6 +81,31 @@ public struct LocalDraft: Sendable, Codable, Identifiable {
         de: "Auf dem iPhone fehlt Speicherplatz: Diese Nachricht bleibt nicht erhalten, wenn die App geschlossen wird.",
         it: "Sull'iPhone manca spazio: questo messaggio non sarà conservato se l'app si chiude.")
 
+    public static let tooMany = Translated(
+        fr: "Trop de messages gardés sur ce téléphone : terminez-en ou abandonnez-en un.",
+        en: "Too many messages kept on this phone: finish or discard one.",
+        de: "Zu viele Nachrichten auf diesem Telefon aufbewahrt: Schließen Sie eine ab oder verwerfen Sie eine.",
+        it: "Troppi messaggi conservati su questo telefono: completane o abbandonane uno.")
+
+    public static let notHere = Translated(
+        fr: "Ce message n'est plus sur cet iPhone. S'il avait été enregistré, il est dans Brouillons.",
+        en: "This message is no longer on this iPhone. If it had been saved, it is in Drafts.",
+        de: "Diese Nachricht ist nicht mehr auf diesem iPhone. Falls sie gespeichert wurde, liegt sie in den Entwürfen.",
+        it: "Questo messaggio non è più su questo iPhone. Se era stato salvato, è nelle Bozze.")
+
+    /// The list of the kept messages.
+    public static let listTitle = Translated(
+        fr: "Messages gardés", en: "Kept messages", de: "Aufbewahrte Nachrichten", it: "Messaggi conservati")
+    public static func seeAll(_ count: Int) -> Translated {
+        Translated(fr: "Tout voir (\(count))", en: "See all (\(count))", de: "Alle ansehen (\(count))", it: "Vedi tutti (\(count))")
+    }
+
+    /// The server's Drafts have it whole: without this copy, nothing is lost and nothing can go twice.
+    var isExpendable: Bool {
+        isSaved && draft.saved != nil && pendingId == nil && !sendKey.mayHaveLeft && files.isEmpty && unkept.isEmpty && missed.isEmpty
+            && typed.allSatisfy(\.isEmpty) && draft.priority == .normal && !draft.readReceipt && !draft.signatureOff
+    }
+
     static func lost(_ names: [String]) -> Translated {
         let list = names.joined(separator: ", ")
         return Translated(
@@ -97,7 +122,8 @@ public struct LocalDraft: Sendable, Codable, Identifiable {
 ///
 /// Written whole or not at all: a kill or a full disk leaves the copy of before. Out of the backups. Readable from the first
 /// unlock of the phone on, not only while it is unlocked: the answer to a send can come once it is locked again, and what it
-/// says must not be lost. A sign-out or a refused session erases everything (`purge`), and a store opened before writes
+/// says must not be lost. Nothing is deleted in silence: past the limits, or the age, only a copy the server's Drafts hold whole
+/// goes; otherwise the message being written is kept all the same, and the app says that there are too many. A sign-out or a refused session erases everything (`purge`), and a store opened before writes
 /// nothing after it; neither does a message that is over (`drop`) come back by a late write.
 ///
 /// The calls are carried out in the order they are made.
@@ -115,8 +141,14 @@ public final class LocalDraftStore: @unchecked Sendable {
 
     public enum Kept: Sendable, Equatable {
         case whole
+        /// Whole, but past the limits, and no other could go.
+        case crowded
+        /// Not kept: past the limits, and it is not the one being written (`onlyWithRoom`).
+        case full
         case withoutFiles([String])
         case nothing
+
+        public var isWhole: Bool { self == .whole || self == .crowded }
     }
 
     let directory: URL
@@ -137,13 +169,15 @@ public final class LocalDraftStore: @unchecked Sendable {
     // MARK: Writing
 
     /// Keeps `draft` with `files` in place of its copy of before. `mustReplace`: that copy must not outlive this moment (the
-    /// message is about to be sent under another key), so without room it goes first.
+    /// message is about to be sent under another key), so without room it goes first. `onlyWithRoom`: nobody is writing it, past
+    /// the limits it is not kept.
     public func put(
-        _ draft: LocalDraft, files: [OutgoingMessage.File], mustReplace: Bool = false, then: @escaping @Sendable (Kept) -> Void = { _ in }
+        _ draft: LocalDraft, files: [OutgoingMessage.File], mustReplace: Bool = false, onlyWithRoom: Bool = false,
+        then: @escaping @Sendable (Kept) -> Void = { _ in }
     ) {
         queue.async { [self] in
             var kept = Kept.nothing
-            if !over.contains(draft.id) { alone { kept = write(draft, files, mustReplace) } }
+            if !over.contains(draft.id) { alone { kept = write(draft, files, mustReplace, onlyWithRoom) } }
             then(kept)
         }
     }
@@ -170,9 +204,36 @@ public final class LocalDraftStore: @unchecked Sendable {
         }
     }
 
+    // MARK: Scheduled mails taken back
+
+    private var takenURL: URL { directory.appendingPathComponent("taken-back.json", isDirectory: false) }
+
+    /// Those turned back into a draft on this phone lately: « Rétablir » would send both versions. The server restores for ten
+    /// minutes; an hour covers a clock that is wrong.
+    public func takenBack() async -> Set<String> {
+        await withCheckedContinuation { continuation in queue.async { [self] in continuation.resume(returning: Set(taken().keys)) } }
+    }
+
+    /// `isTaken` false: the server refused, it is as it was.
+    public func setTakenBack(_ id: String, _ isTaken: Bool) {
+        queue.async { [self] in
+            alone {
+                var all = taken()
+                all[id] = isTaken ? .now : nil
+                guard makeFolder(nil), let data = try? JSONEncoder().encode(all) else { return }
+                _ = Self.write(data, to: takenURL)
+            }
+        }
+    }
+
+    private func taken() -> [String: Date] {
+        guard let data = try? Data(contentsOf: takenURL), let all = try? JSONDecoder().decode([String: Date].self, from: data) else { return [:] }
+        return all.filter { abs($0.value.timeIntervalSinceNow) < 3_600 }
+    }
+
     // MARK: Reading
 
-    /// The newest first. Those older than the limit go.
+    /// The newest first. Those older than the limit go when the server has them whole.
     public func all() async -> [LocalDraft] {
         await withCheckedContinuation { continuation in
             queue.async { [self] in
@@ -180,9 +241,9 @@ public final class LocalDraftStore: @unchecked Sendable {
                 var kept: [LocalDraft] = []
                 for id in ids() {
                     if let draft = read(id) {
-                        if draft.at < limit { alone { remove(folder(id)) } } else { kept.append(draft) }
-                    } else if (changed(folder(id)) ?? .now) < limit {
-                        // Not readable, and for as long: a kill before its first writing, or another version's.
+                        if draft.at < limit, draft.isExpendable { alone { remove(folder(id)) } } else { kept.append(draft) }
+                    } else if (changed(folder(id)) ?? .now) < limit, !FileManager.default.fileExists(atPath: text(id).path) {
+                        // Files alone, and for as long: a kill before its first writing.
                         alone { remove(folder(id)) }
                     }
                 }
@@ -253,16 +314,17 @@ public final class LocalDraftStore: @unchecked Sendable {
         return try? JSONDecoder().decode(LocalDraft.self, from: filled)
     }
 
-    private func write(_ draft: LocalDraft, _ files: [OutgoingMessage.File], _ mustReplace: Bool) -> Kept {
-        guard UUID(uuidString: draft.id) != nil, makeFolder(draft.id) else { return .nothing }
+    private func write(_ draft: LocalDraft, _ files: [OutgoingMessage.File], _ mustReplace: Bool, _ onlyWithRoom: Bool) -> Kept {
+        guard UUID(uuidString: draft.id) != nil else { return .nothing }
+        let hasRoom = makeRoom(for: draft.id, bytes: files.reduce(0) { $0 + $1.data.count })
+        if !hasRoom, onlyWithRoom { return .full }
+        guard makeFolder(draft.id) else { return .nothing }
         var next = draft
         next.files = []
         next.unkept = []
-        var room = limits.totalBytes - ids().filter { $0 != draft.id }.reduce(0) { $0 + bytes(folder($1)) }
         for file in files {
-            room -= file.data.count
             let url = self.file(file.id, of: draft.id)
-            if room >= 0, FileManager.default.fileExists(atPath: url.path) || Self.write(file.data, to: url) {
+            if FileManager.default.fileExists(atPath: url.path) || Self.write(file.data, to: url) {
                 next.files.append(LocalDraft.File(id: file.id, name: file.filename, type: file.contentType))
             } else {
                 next.unkept.append(file.filename)
@@ -275,8 +337,8 @@ public final class LocalDraftStore: @unchecked Sendable {
         }
         sweep(draft.id)
         guard isWritten else { return .nothing }
-        trim(sparing: draft.id)
-        return next.unkept.isEmpty ? .whole : .withoutFiles(next.unkept)
+        guard next.unkept.isEmpty else { return .withoutFiles(next.unkept) }
+        return hasRoom ? .whole : .crowded
     }
 
     /// The text of `draft`; its files are there already. A quote too large is left out: it is fetched again.
@@ -304,12 +366,20 @@ public final class LocalDraftStore: @unchecked Sendable {
         }
     }
 
-    /// Past the limit, the message written longest ago goes.
-    private func trim(sparing id: String) {
-        let others = ids().filter { $0 != id }
-        guard others.count >= limits.messages else { return }
-        let old = others.map { ($0, read($0)?.at ?? .distantPast) }.sorted { $0.1 < $1.1 }
-        for (id, _) in old.prefix(others.count - limits.messages + 1) { remove(folder(id)) }
+    /// Whether `id`, with `bytes` of files, is within the limits, once the oldest copies the server has whole are gone.
+    private func makeRoom(for id: String, bytes size: Int) -> Bool {
+        var others = ids().filter { $0 != id }
+        var total = size + others.reduce(0) { $0 + bytes(folder($1)) }
+        let fits = { others.count < self.limits.messages && total <= self.limits.totalBytes }
+        if fits() { return true }
+        let expendable = others.compactMap { read($0) }.filter(\.isExpendable).sorted { $0.at < $1.at }
+        for old in expendable {
+            total -= bytes(folder(old.id))
+            remove(folder(old.id))
+            others.removeAll { $0 == old.id }
+            if fits() { return true }
+        }
+        return false
     }
 
     private func bytes(_ folder: URL) -> Int {
@@ -336,7 +406,8 @@ public final class LocalDraftStore: @unchecked Sendable {
         }
     }
 
-    private func makeFolder(_ id: String) -> Bool {
+    /// The folder of a message, or that of the user.
+    private func makeFolder(_ id: String?) -> Bool {
         let manager = FileManager.default
         #if os(iOS)
         let attributes: [FileAttributeKey: Any]? = [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]
@@ -357,7 +428,7 @@ public final class LocalDraftStore: @unchecked Sendable {
                 try excluded.setResourceValues(values)
             }
             #endif
-            try manager.createDirectory(at: folder(id), withIntermediateDirectories: true, attributes: attributes)
+            try manager.createDirectory(at: id.map(folder) ?? directory, withIntermediateDirectories: true, attributes: attributes)
             return true
         } catch {
             return false

@@ -20,6 +20,7 @@ struct ScheduledMailsView: View {
     @State private var confirming: Confirmation?
     @State private var plain: TakingBack?
     @State private var notice: Notice?
+    @State private var showingKept = false
 
     /// It may have left already: `date` for a new date, nil to send it now.
     private struct Confirmation {
@@ -56,6 +57,7 @@ struct ScheduledMailsView: View {
         .presentationBackground(Color.canvas)
         .safeAreaInset(edge: .bottom) { noticeBar }
         .task { await follow() }
+        .sheet(isPresented: $showingKept) { KeptMessagesView(isCrowded: true) }
         .sheet(item: $picking) { mail in
             SendLaterSheet { date in Task { await reschedule(mail, at: date) } }
         }
@@ -285,8 +287,8 @@ struct ScheduledMailsView: View {
     private func say(_ error: any Error) {
         if let refusal = error as? ScheduledFailure {
             notice = Notice(text: refusal.text, isError: true)
-        } else if error is MailStore.TakeBackFailure {
-            notice = Notice(text: LocalDraft.noRoom.text, isError: true)
+        } else if let failed = error as? MailStore.TakeBackFailure {
+            if failed == .tooMany { showingKept = true } else { notice = Notice(text: LocalDraft.noRoom.text, isError: true) }
         } else if let text = model.failure(error) {
             notice = Notice(text: text, isError: true)
         }

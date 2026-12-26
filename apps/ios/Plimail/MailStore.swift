@@ -500,17 +500,18 @@ final class MailStore {
     /// Keeps `message` as it stands. `mustReplace`: it is about to be sent, and the copy of before must not come back.
     @discardableResult
     func keep(
-        _ message: ComposeRequest, isSaved: Bool = false, isAside: Bool = false, pendingId: String? = nil, mustReplace: Bool = false
+        _ message: ComposeRequest, isSaved: Bool = false, isAside: Bool = false, pendingId: String? = nil, mustReplace: Bool = false,
+        onlyWithRoom: Bool = false
     ) async -> LocalDraftStore.Kept {
         guard let drafts else { return .whole }
         let copy = LocalDraft(
             id: message.keptId, draft: message.draft, typed: message.typed, missed: message.missed, sendKey: message.sendKey ?? SendKey(),
             isSaved: isSaved, isAside: isAside, pendingId: pendingId)
         let kept = await withCheckedContinuation { (continuation: CheckedContinuation<LocalDraftStore.Kept, Never>) in
-            drafts.put(copy, files: message.files, mustReplace: mustReplace) { continuation.resume(returning: $0) }
+            drafts.put(copy, files: message.files, mustReplace: mustReplace, onlyWithRoom: onlyWithRoom) { continuation.resume(returning: $0) }
         }
         // What was shared from another app is in this copy now: it must not open a second time from there.
-        if kept == .whole, compose?.keptId == message.keptId { ShareInbox.shared.composerKept() }
+        if kept.isWhole, compose?.keptId == message.keptId { ShareInbox.shared.composerKept() }
         return kept
     }
 
@@ -523,13 +524,14 @@ final class MailStore {
     /// Nothing is left to keep, but its composer goes on.
     func eraseKept(_ id: String) { drafts?.erase(id) }
 
-    /// The composer closes and the message stays on the phone, offered in `DoubtBar`. False without room for all of it.
-    func putAside(_ message: ComposeRequest) async -> Bool {
-        guard await keep(message, isAside: true) == .whole else { return false }
+    /// The composer closes and the message stays on the phone, offered in `DoubtBar`; not when it could not be kept whole.
+    func putAside(_ message: ComposeRequest) async -> LocalDraftStore.Kept {
+        let kept = await keep(message, isAside: true)
+        guard kept.isWhole else { return kept }
         var aside = message
         aside.failure = (message.sendKey?.mayHaveLeft ?? false) ? message.failure : LocalDraft.notSent.text
         setAside(aside)
-        return true
+        return kept
     }
 
     private func setAside(_ message: ComposeRequest) {
@@ -584,10 +586,12 @@ final class MailStore {
         let mayHaveLeft = mail.mayHaveLeft || content.mayHaveLeft
         request.sendKey = content.sendKey(mayHaveLeft: mayHaveLeft, stillScheduled: mail.sendAt)
         request.failure = HeldSend.unknownScheduled.text
-        guard await putAside(request) else {
+        let kept = await keep(request, isAside: true, onlyWithRoom: true)
+        guard kept.isWhole else {
             forgetKept(request.keptId)
-            throw TakeBackFailure.noRoom
+            throw kept == .full ? TakeBackFailure.tooMany : TakeBackFailure.noRoom
         }
+        setAside(request)
         do {
             try await client.cancelScheduled(id: mail.id)
         } catch let refusal as ScheduledFailure where refusal != .other {
@@ -604,7 +608,7 @@ final class MailStore {
         return request
     }
 
-    enum TakeBackFailure: Error { case noRoom }
+    enum TakeBackFailure: Error { case noRoom, tooMany }
 
     /// Opens a message set aside once the screens that cover the app are gone; it stays offered when the composer is taken.
     func openTakenBack(_ message: ComposeRequest) {
@@ -634,7 +638,11 @@ final class MailStore {
 
     /// Opens a message from the phone's copy. `failure`: what a send that is over ended in.
     private func open(_ message: ComposeRequest, failure: String? = nil) async {
-        guard let drafts, let kept = await drafts.draft(message.keptId) else { return }
+        guard let drafts else { return }
+        guard let kept = await drafts.draft(message.keptId) else {
+            if client.hasCredential { show(LocalDraft.notHere.text, isError: true) }
+            return
+        }
         var standing = LocalDraftStanding.phone(kept.draft.saved, isElsewhere: false)
         if !isOffline {
             let client = self.client

@@ -360,6 +360,7 @@ struct DoubtBar: View {
     @Environment(MailStore.self) private var store
     /// Asked first: the message is kept nowhere else.
     @State private var discarding = false
+    @State private var showingAll = false
 
     var body: some View {
         if let message = store.doubtful.first {
@@ -369,6 +370,13 @@ struct DoubtBar: View {
                         .plimailFont(14, weight: .semibold).foregroundStyle(Color.ink).lineLimit(1)
                     Text(message.failure ?? HeldSend.unknown.text)
                         .plimailFont(13).foregroundStyle(Color.ink2).lineLimit(3)
+                    if store.doubtful.count > 1 {
+                        Button(LocalDraft.seeAll(store.doubtful.count).text) { showingAll = true }
+                            .plimailFont(13, weight: .medium)
+                            .foregroundStyle(Color.info)
+                            .frame(minHeight: 44)
+                            .accessibilityIdentifier("doubtBarAll")
+                    }
                 }
                 Spacer(minLength: 0)
                 Button(HeldSend.reopen.text) { store.reopenDoubtful(message) }
@@ -392,6 +400,7 @@ struct DoubtBar: View {
             .background(Color.warning.opacity(0.18))
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("doubtBar")
+            .sheet(isPresented: $showingAll) { KeptMessagesView(canReopen: true) }
             .themedConfirmation(
                 String(localized: "Abandonner ce message ?"), isPresented: $discarding, cancel: String(localized: "Garder")
             ) {

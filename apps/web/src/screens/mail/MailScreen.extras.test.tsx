@@ -856,17 +856,17 @@ describe('reading', () => {
     await renderApp(`/mail?m=${bank}`);
     const user = userEvent.setup();
     await user.click(await within(reading()).findByRole('button', { name: "Plus d'actions" }));
-    expect(screen.queryByRole('menuitem', { name: 'Se désinscrire' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: 'Se désabonner' })).toBeNull();
     await user.keyboard('{Escape}');
 
     await user.click(await link(recraftRow));
     await within(reading()).findByRole('heading', { name: 'Get to know Recraft Studio' });
     await user.click(within(reading()).getByRole('button', { name: "Plus d'actions" }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Se désinscrire' }));
-    const confirm = await screen.findByRole('alertdialog', { name: 'Se désinscrire de cette liste ?' });
-    await user.click(within(confirm).getByRole('button', { name: 'Se désinscrire' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Se désabonner' }));
+    const confirm = await screen.findByRole('alertdialog', { name: 'Se désabonner de cette liste ?' });
+    await user.click(within(confirm).getByRole('button', { name: 'Se désabonner' }));
     await waitFor(() => expect(calls).toContain(`POST /api/mail/messages/${recraft}/unsubscribe`));
-    expect(await screen.findByText('Désinscription acceptée par l’expéditeur.')).toBeTruthy();
+    expect(await screen.findByText('Désabonnement accepté par l’expéditeur.')).toBeTruthy();
   });
 
   const openUnsubscribe = async (answer: Record<string, unknown>, state: 'page' | 'mail' | 'failed') => {
@@ -882,35 +882,35 @@ describe('reading', () => {
     await user.click(await link(recraftRow));
     await within(reading()).findByRole('heading', { name: 'Get to know Recraft Studio' });
     await user.click(within(reading()).getByRole('button', { name: "Plus d'actions" }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Se désinscrire' }));
-    const confirm = await screen.findByRole('alertdialog', { name: 'Se désinscrire de cette liste ?' });
-    await user.click(within(confirm).getByRole('button', { name: 'Se désinscrire' }));
-    const band = await within(reading()).findByRole('region', { name: 'Désinscription' });
+    await user.click(await screen.findByRole('menuitem', { name: 'Se désabonner' }));
+    const confirm = await screen.findByRole('alertdialog', { name: 'Se désabonner de cette liste ?' });
+    await user.click(within(confirm).getByRole('button', { name: 'Se désabonner' }));
+    const band = await within(reading()).findByRole('region', { name: 'Désabonnement' });
     return { user, band, open };
   };
   const PAGE = { ok: true, type: 'url', url: 'https://list.example/u', mailto: null };
 
   it("a page opened is not done: the way again, and « C'est fait »", async () => {
     const { user, band, open } = await openUnsubscribe(PAGE, 'page');
-    expect(band.textContent).toContain('Page de désinscription ouverte, à terminer.');
+    expect(band.textContent).toContain('Page de désabonnement ouverte, à terminer.');
     expect(open).toHaveBeenCalledWith('https://list.example/u', '_blank', 'noopener,noreferrer');
     await user.click(within(band).getByRole('button', { name: 'Rouvrir la page' }));
     await waitFor(() => expect(open).toHaveBeenCalledTimes(2));
     await user.click(within(reading()).getByRole('button', { name: "Plus d'actions" }));
     expect(
-      (await screen.findByRole('menuitem', { name: 'Se désinscrire' })).getAttribute('aria-disabled'),
+      (await screen.findByRole('menuitem', { name: 'Se désabonner' })).getAttribute('aria-disabled'),
     ).toBeNull();
     await user.keyboard('{Escape}');
     await user.click(within(band).getByRole('button', { name: "C'est fait" }));
     await waitFor(() => expect(calls).toContain(`POST /api/mail/messages/${recraft}/unsubscribe/done`));
     await waitFor(() =>
-      expect(within(reading()).queryByRole('region', { name: 'Désinscription' })).toBeNull(),
+      expect(within(reading()).queryByRole('region', { name: 'Désabonnement' })).toBeNull(),
     );
   });
 
   it('a one-click request that failed is said, and opens nothing by itself', async () => {
     const { user, band, open } = await openUnsubscribe({ ...PAGE, oneClickFailed: true }, 'failed');
-    expect(band.textContent).toContain("La désinscription n'a pas marché.");
+    expect(band.textContent).toContain("Le désabonnement n'a pas marché.");
     expect(open).not.toHaveBeenCalled();
     server.use(http.post('*/api/mail/messages/:id/unsubscribe', () => HttpResponse.json(PAGE)));
     await user.click(within(band).getByRole('button', { name: 'Le faire moi-même' }));

@@ -118,7 +118,7 @@ test('remote images bar, original and unsubscribe', async ({ page }) => {
   ).toBeVisible();
 
   await reading.getByRole('button', { name: "Plus d'actions" }).click();
-  await expect(page.getByRole('menuitem', { name: 'Se désinscrire' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Se désabonner' })).toBeVisible();
   await axe(page);
   await shot(page, 'more-menu');
   await page.getByRole('menuitem', { name: "Afficher l'original" }).click();

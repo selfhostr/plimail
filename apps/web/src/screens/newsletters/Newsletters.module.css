@@ -1,4 +1,4 @@
-/* The Newsletters page: a centred column in the full width, one framed list per section. */
+/* The Newsletters page: the full width, one framed list per section. */
 
 .screen {
   flex: 1;
@@ -11,9 +11,7 @@
 
 .page {
   box-sizing: border-box;
-  max-width: 932px;
-  margin: 0 auto;
-  padding: var(--space-8) var(--space-8) var(--space-16);
+  padding: var(--space-8) var(--space-12) var(--space-16);
 }
 
 .head {

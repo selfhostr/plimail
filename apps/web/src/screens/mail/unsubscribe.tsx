@@ -1,4 +1,4 @@
-// « Se désinscrire » of an open mail: the request, what is known of it afterwards, and the ways to finish it by hand.
+// « Se désabonner » of an open mail: the request, what is known of it afterwards, and the ways to finish it by hand.
 // Done only when the sender's server accepted the one-click request, or when the person says so.
 import { ApiError, route } from '@plimail/client';
 import { type QueryClient, useQueryClient } from '@tanstack/react-query';

@@ -112,6 +112,8 @@
     <string name="compose_error_schedule_far">Choisissez une date dans l\'année qui vient.</string>
     <string name="compose_error_schedule_many">Vous avez déjà 100 envois programmés. Annulez-en avant d\'en programmer un autre.</string>
     <string name="compose_error_unknown">Peut-être envoyé : regardez dans Envoyés avant de le renvoyer.</string>
+    <!-- Handed over by an app that was closed before the answer; its draft is gone, and it was not found in Envoyés. -->
+    <string name="compose_probably_sent">Ce message n\'est plus dans Brouillons : il est sans doute parti. Regardez dans Envoyés.</string>
     <string name="compose_reopen">Rouvrir</string>
     <string name="compose_error_undo_late">Trop tard : le message est parti.</string>
     <string name="compose_error_undo_failed">L\'annulation a échoué : vérifiez Envoyés.</string>

@@ -12,6 +12,7 @@ import io.selfhostr.plimail.api.models.AiRunBody
 import io.selfhostr.plimail.api.models.CancelSendResult
 import io.selfhostr.plimail.api.models.CreateScheduledBody
 import io.selfhostr.plimail.api.models.ScheduledAccepted
+import io.selfhostr.plimail.api.models.ScheduledSendStatus
 import io.selfhostr.plimail.api.models.HeldSendStatus
 import io.selfhostr.plimail.api.models.MailSendGetReplyDraft200Response
 import io.selfhostr.plimail.api.models.MessageBody
@@ -25,11 +26,13 @@ import io.selfhostr.plimail.core.network.ServerUrlInterceptor
 import io.selfhostr.plimail.core.network.bodyOrThrow
 import io.selfhostr.plimail.core.network.isReady
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.InputStream
+import java.time.OffsetDateTime
 import javax.inject.Inject
 
 /** Where a saved draft is, to replace it on the next save and to delete it once sent (`DraftPointer`). */
@@ -162,12 +165,45 @@ class ComposeRepository @Inject constructor(
     /** One write action of the assistant on [AiRunBody.text] (`ai.run`: fix, improve, shorten), answered whole. */
     suspend fun aiRun(body: AiRunBody): AiResult = ai.aiRun(body).bodyOrThrow()
 
+    /**
+     * Whether [copy], handed over after [LocalDraft.at], is in the Sent folder or among the scheduled mails: the same
+     * object and the same addresses, since then.
+     */
+    suspend fun whereabouts(copy: LocalDraft): Whereabouts {
+        val accountId = copy.from?.accountId ?: return Whereabouts.Unknown
+        val to = copy.to.evenAddresses()
+        fun same(subject: String?, addresses: List<Recipient>) = subject.orEmpty().evenSpaces() == copy.subject.evenSpaces() && addresses.evenAddresses() == to
+        if (copy.attempt?.kind == SendKind.Schedule) {
+            val waiting = send.mailSendListScheduled().bodyOrThrow().messages.any { m ->
+                m.accountId == accountId && m.status == ScheduledSendStatus.SCHEDULED && same(m.summary?.subject, m.summary?.to.orEmpty().flatMap(::parseRecipients))
+            }
+            if (waiting) return Whereabouts.Scheduled
+        }
+        // The folder chosen for the account, else the server's own.
+        val chosen = accounts().firstOrNull { it.id == accountId }?.folderMappings?.get("sent") as? JsonPrimitive
+        val folder = chosen?.takeIf { it.isString }?.content?.ifBlank { null }
+            ?: mail.mailListFolders(accountId).bodyOrThrow().firstOrNull { it.specialUse.equals("\\Sent", ignoreCase = true) }?.path
+            ?: return Whereabouts.Unknown
+        val page = mail.mailListMessages(accountId = accountId, folder = folder, limit = SENT_PAGE).bodyOrThrow()
+        val rows = (page as? MessageListResponse.FlatMessageListValue)?.value?.messages.orEmpty()
+        val since = copy.at - CLOCKS_APART_MS
+        return if (rows.any { row ->
+                val date = row.date?.let { runCatching { OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() }
+                date != null && date >= since && same(row.subject, row.toAddresses.orEmpty().map { Recipient(it.email) })
+            }
+        ) Whereabouts.Sent else Whereabouts.Unknown
+    }
+
     suspend fun status(pendingId: String): HeldSendStatus = send.mailSendSendStatus(pendingId).bodyOrThrow()
 
     suspend fun cancel(pendingId: String): CancelSendResult = send.mailSendCancelSend(pendingId).bodyOrThrow()
 
     companion object {
         private const val DRAFTS_PAGE = 100
+        private const val SENT_PAGE = 50
+
+        /** What may separate the server's clock from this phone's. */
+        private const val CLOCKS_APART_MS = 60_000L
 
         /** The [PickedFile.source] of a file of a saved draft: `draft:<message>/<part>`. */
         const val DRAFT_SOURCE = "draft:"

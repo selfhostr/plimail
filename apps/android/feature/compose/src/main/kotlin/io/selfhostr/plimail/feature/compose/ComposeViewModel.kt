@@ -331,6 +331,7 @@ class ComposeViewModel @Inject constructor(
         }
         when (val now = standing) {
             Standing.Over -> {
+                if (copy.sending) watcher?.wentWithoutAnswer(copy)
                 over()
                 leave()
             }

@@ -1836,6 +1836,40 @@ class ComposeViewModelTest {
     }
 
     @Test
+    fun `sent just before the kill, the next opening says that it went`() {
+        baseRoutes("""{"undoSend":false}""")
+        on("POST /api/mail/draft", 200, """{"uid":41,"folder":"Drafts"}""")
+        on("GET /api/accounts/a1/folders", 200, """[{"id":"f1","account_id":"a1","path":"Envoyes","name":"Envoyes","delimiter":"/","special_use":"\\Sent","no_select":false,
+            "total_count":1,"unread_count":0,"cached_total_count":1,"cached_unread_count":0,"counts_known":true,"counts_stale":false}]""")
+        routes["POST /api/mail/send"] = ConcurrentLinkedQueue(listOf(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE)))
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Job() + kotlinx.coroutines.Dispatchers.IO)
+        val repo = ComposeRepository(mock.api(), mock.api(), mock.api(), mock.api(), mock.api(), mock.api(), client)
+        val inSent = MESSAGE.replace("Réunion de jeudi", "Devis").replace("""{"name":"","email":"support@exemple.ch"},{"name":"Luc","email":"luc@exemple.ch"}""", """{"name":"Luc","email":"Luc@exemple.ch"}""")
+            .trimEnd().dropLast(1) + ""","is_bulk":false,"reaction_emoji":null,"has_contact_photo":false}"""
+        val now = Instant.now().toString()
+        // Found in Sent; another of that name, older: the draft may have been deleted by hand.
+        for ((row, said) in listOf(inSent.replace("2026-12-01T13:05:00Z", now) to R.string.compose_sent, inSent.replace("2026-12-01T13:05:00Z", "2020-01-01T00:00:00Z") to R.string.compose_probably_sent)) {
+            val locals = phone()
+            val vm = composer(locals)
+            vm.written("Parti", locals)
+            vm.onRecipientInput(RecipientField.Cc, "")
+            val before = sent("POST /api/mail/send").size
+            vm.send()
+            vm.wait("on its way") { sent("POST /api/mail/send").size > before }
+            reset("GET /api/mail/messages")
+            on("GET /api/mail/messages", 200, """{"messages":[$row],"total":1,"nextCursor":null}""")
+            val undo = io.selfhostr.plimail.core.ui.UndoCenter()
+            val next = phone()
+            assertTrue(reopened(next, SendWatcher({ error("not asked") }, undo, scope, 1, 1, NoHeldSends, next, repo::whereabouts)).state.value.closed)
+            val end = System.currentTimeMillis() + 5_000
+            while (undo.toast.value == null) { check(System.currentTimeMillis() < end) { "nothing said" }; Thread.sleep(10) }
+            assertEquals(said, undo.toast.value!!.text.res)
+            assertEquals("Devis", undo.toast.value!!.text.subject)
+        }
+        scope.cancel()
+    }
+
+    @Test
     fun `killed while the send had no answer and its draft is still there, it says so and keeps the same key`() {
         baseRoutes("""{"undoSend":false}""")
         on("POST /api/mail/draft", 200, """{"uid":41,"folder":"Drafts"}""")

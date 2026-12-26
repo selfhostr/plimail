@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -47,6 +48,9 @@ internal fun waitingLevel(elapsedMs: Long, said: Int): Int = when {
     elapsedMs >= 20_000 -> maxOf(said, 1)
     else -> said
 }
+
+/** Where a message handed over without an answer was found. */
+enum class Whereabouts { Sent, Scheduled, Unknown }
 
 /** How a held send ended, as far as the app could find out. */
 internal sealed interface HeldEnd {
@@ -121,10 +125,12 @@ class SendWatcher(
     private val store: HeldSendStore = NoHeldSends,
     /** Has the message itself when the server has no draft of it ([DraftRef.keptId]). */
     private val locals: LocalDraftStore = NoLocalDrafts,
+    /** Where a message is found that was handed over without an answer. */
+    private val whereabouts: suspend (LocalDraft) -> Whereabouts = { Whereabouts.Unknown },
 ) {
     @Inject
     constructor(repo: ComposeRepository, undo: UndoCenter, store: HeldSendStore, locals: LocalDraftStore) :
-        this(repo::status, undo, CoroutineScope(SupervisorJob() + Dispatchers.IO), POLL_BASE_MS, POLL_FOR_MS, store, locals)
+        this(repo::status, undo, CoroutineScope(SupervisorJob() + Dispatchers.IO), POLL_BASE_MS, POLL_FOR_MS, store, locals, repo::whereabouts)
 
     private val watched = ConcurrentHashMap<String, Job>()
 
@@ -132,6 +138,35 @@ class SendWatcher(
 
     /** The draft a tap on « Rouvrir » asks to open: the navigation of the app collects it. */
     val reopens: SharedFlow<HeldReopen> = _reopens.asSharedFlow()
+
+    /**
+     * [copy] was handed over by a process that ended before the answer, and the server has its draft no more, which it
+     * deletes once the message is accepted: it does not come back, and the person is told that it went. A draft can also
+     * be deleted by hand: « envoyé » is only said of a message found.
+     */
+    fun wentWithoutAnswer(copy: LocalDraft) {
+        watched.computeIfAbsent("$GONE${copy.id}") { key ->
+            scope.launch {
+                try {
+                    val found = try {
+                        withTimeoutOrNull(WHERE_MS) { whereabouts(copy) }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        null
+                    }
+                    val said = when (found) {
+                        Whereabouts.Sent -> R.string.compose_sent
+                        Whereabouts.Scheduled -> R.string.scheduled_done_time
+                        Whereabouts.Unknown, null -> R.string.compose_probably_sent
+                    }
+                    undo.tellLater(ToastText(said, subject = copy.subject.forToast()))
+                } finally {
+                    watched.remove(key)
+                }
+            }
+        }
+    }
 
     /** Asks for the composer with [reopen], from a toast that outlives its screen. */
     fun open(reopen: HeldReopen) {
@@ -236,5 +271,7 @@ class SendWatcher(
 
     private companion object {
         const val POLL_BASE_MS = 2_000L
+        const val WHERE_MS = 15_000L
+        const val GONE = "gone:"
     }
 }

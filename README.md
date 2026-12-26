@@ -156,7 +156,7 @@ them out: the messages then only give their names.
 
 While a backup is made or restored, its file waits in the database. Keep free disk space there of up to three times the
 size of the backup: the file, what is restored from it, and what it replaces, which goes only at the end; and, for a backup without passwords and keys, twice the size of the private files that
-stay. During the
+stay. PostgreSQL's own journal takes up to about 1 GB more during a restore (`max_wal_size`). During the
 restore plimail answers slowly or not at all: from half a minute to several minutes for 400 MB, more for 2 GB. A restore of 200 MB of data other than the chat needs about 1 GB of free memory.
 
 ## Outgoing connections

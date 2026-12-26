@@ -97,6 +97,11 @@ Prefix taken by another bot of the organisation: `409 chat_bot_prefix_taken`. Mo
 
 `GET /api/bot/me`. Who the bot is, its channel, and `lastSeq`.
 
+After a [restore](admin.md#backup-team-chat) a bot has to start again from `lastSeq` of this answer and forget the number it
+had: restored from a backup without secrets the messages of the channel have new numbers, so an old one gives it its past
+commands again (that restore turns it off anyway, until it is given a new token), and on another server its old number may be
+above every message there, so that it hears nothing.
+
 ## botApi.setCommands
 
 `PUT /api/bot/commands`. Replaces the list shown in the help and in the completion of the bot channel.

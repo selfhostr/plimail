@@ -494,6 +494,8 @@ Two calls, the same file each time:
    backup is named: `goes_back` or `goes_back_no_secrets` (always, unless `alreadyRestored`), `admins_back`
    (administrators in the backup, not today), `users_back` (accounts deleted since; not on a server with one user),
    `passwords_back`, `two_factor_off`, `recovery_back` (a password, two-factor or recovery address that differs),
+   `accounts_renamed` (`now → then`: the same account has another name in the backup; `accounts_renamed_apart` when the backup has no
+   secrets, as it then loses its private conversations of this server),
    `forwards_back` (`user: address` of the mail rules that forward again). Other codes: `no_secrets` (it also says
    that five minutes are left after the restore to set the passwords), `passkeys_excluded`, `signed_out` (no admin of the same username in the
    backup: the restoring admin is signed out after), `sensitive_settings` (the restore changes a sign-in or
@@ -715,13 +717,18 @@ numbered outside 1 to 10^15, a link preview whose page or picture is not at an `
 none is in it without its conversation or its author.
 
 **Restoring a backup without secrets over private conversations.** They stay: one that somebody can still read after the
-restore, that is of whose members one at least is in the same organisation in the backup, by id. They are copied to tables of the transaction before the chat is emptied, and written
+restore, that is of whose members one at least is in the same organisation in the backup, by id and under the same username
+(whatever its case). An account that has another name in the backup counts as gone: a person renamed since cannot be told from
+a file made to hand the account, and what was written to it, to someone else. The other person keeps the conversation. To
+keep it for a person really renamed, give the account its name of the backup before the restore. A recovery address that differs is
+only said (`recovery_back`): people change it themselves. They are copied to tables of the transaction before the chat is emptied, and written
 back after everything of the backup, so that nothing in the file can enter them. What pointed at an account the backup does not have
 follows the foreign keys, as when an account is deleted: the message stays without its author, the reaction goes, and the
 other person keeps the conversation, closed. A conversation of which nobody is left is deleted, and the plan says so in red (`chat_private_lost`,
-`chat_private_some_lost`), else `chat_private_kept`, or `chat_private_absent` when there is none here; never how many, nor whose.
+`chat_private_some_lost`), else `chat_private_kept`, or `chat_private_absent` when there is none here; never how many, nor whose: `existing` counts nothing of any of them.
 The messages of the backup are numbered after every number given here. An older backup, from before the chat was in them, still
-deletes everything (`chat_deleted`). The database needs room for two more copies of the files that stay.
+deletes everything (`chat_deleted`). An address `/chat?c=...&m=...` of a message of a channel from before the restore opens the
+channel at its start, as `m` is a number: it is left so. The database needs room for two more copies of the files that stay.
 
 **Restore.** In the same transaction as the rest, after the users: all or nothing. The numbering of messages goes on from
 the highest `seq` seen here or in the backup. Nothing is notified. Search reads the messages themselves: there is no index

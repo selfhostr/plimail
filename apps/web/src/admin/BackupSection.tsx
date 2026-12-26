@@ -285,8 +285,10 @@ function Counts({ counts, empty }: { counts: Record<string, number>; empty: stri
   );
 }
 
-/** What this server loses of its conversations for good. */
-const CHAT_LOST = [
+/** Said in red, and again where the restore is confirmed: what is lost for good, and an account that becomes another's. */
+const GRAVE = [
+  'accounts_renamed',
+  'accounts_renamed_apart',
   'chat_deleted',
   'chat_goes_back',
   'chat_files_lost',
@@ -298,7 +300,7 @@ const CHAT_LOST = [
 /** What becomes of the private messages when nothing is lost: said at the same places, without alarm. */
 const CHAT_PRIVATE = ['chat_private_kept', 'chat_private_absent'];
 /** The warnings shown apart from the list. */
-const ALONE = [...CHAT_LOST, ...CHAT_PRIVATE, 'only_you'];
+const ALONE = [...GRAVE, ...CHAT_PRIVATE, 'only_you'];
 
 type Attempt = { file: File; pass: string; error: string };
 /** The restore the server refused: the page comes back with its file, its passphrase and why. */
@@ -374,8 +376,8 @@ function Restore({ last }: { last: Attempt | null }) {
   };
 
   // Nothing brings it back: apart from the other warnings, and said again where the restore is confirmed.
-  const chatLost = (plan?.warnings ?? [])
-    .filter((w) => CHAT_LOST.includes(w.code))
+  const grave = (plan?.warnings ?? [])
+    .filter((w) => GRAVE.includes(w.code))
     .map((w) => <ErrorText key={w.code}>{warningText(w)}</ErrorText>);
   const chatPrivate = (plan?.warnings ?? [])
     .filter((w) => CHAT_PRIVATE.includes(w.code))
@@ -428,7 +430,7 @@ function Restore({ last }: { last: Attempt | null }) {
         <div className={s.rows}>
           <h3 className={s.sub}>{b.previewTitle}</h3>
           <Note>{b.previewHint}</Note>
-          {chatLost}
+          {grave}
           {chatPrivate}
           {onlyYou && <ErrorText>{warningText(onlyYou)}</ErrorText>}
           <Row
@@ -471,7 +473,7 @@ function Restore({ last }: { last: Attempt | null }) {
         }}
         onConfirm={run}
       >
-        {chatLost}
+        {grave}
         {chatPrivate}
         <Field label={c.typeLabel} value={typed} onChange={setTyped} autoComplete="off" />
       </ConfirmDialog>

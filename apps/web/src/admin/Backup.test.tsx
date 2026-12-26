@@ -226,6 +226,31 @@ describe('admin: backup, the team conversations', () => {
     },
   );
 
+  it.each(['accounts_renamed', 'accounts_renamed_apart'])(
+    'says in red, and again before the restore, that an account becomes another: %s',
+    async (code) => {
+      adminMock.confirmedUntil = inFiveMinutes();
+      const { warnings, ...plan } = mockPlan();
+      server.use(
+        http.post('*/api/admin/backup/restore', () =>
+          HttpResponse.json({
+            ...plan,
+            warnings: [...warnings, { code, message: 'x', items: ['alice → mallory'] }],
+          }),
+        ),
+      );
+      const user = await open();
+      await user.upload(screen.getByLabelText('Fichier de sauvegarde'), archive());
+      await user.type(screen.getByLabelText('Phrase secrète de la sauvegarde'), 'a long passphrase');
+      await user.click(screen.getByRole('button', { name: 'Analyser' }));
+      const words = /Des comptes changent de nom.* : alice → mallory\./;
+      expect((await screen.findByText(words)).closest('[role="alert"]')).toBeTruthy();
+      await user.click(screen.getByRole('button', { name: 'Restaurer…' }));
+      const d = await screen.findByRole('alertdialog', { name: "Remplacer toute l'instance ?" });
+      expect(within(d).getByText(words)).toBeTruthy();
+    },
+  );
+
   it('says apart, and again before the restore, that the files of this server will be lost', async () => {
     adminMock.confirmedUntil = inFiveMinutes();
     const { warnings, ...plan } = mockPlan();

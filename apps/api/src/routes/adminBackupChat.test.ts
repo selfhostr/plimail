@@ -852,6 +852,12 @@ describe('the private conversations, without secrets', () => {
       `INSERT INTO chat_messages (org_id, conversation_id, author_name, body) VALUES ($1, $2, 'x', 'depuis')`,
       [org, ids.id.team],
     );
+    // One only opened, where nothing was written.
+    await a.pool.query(
+      `INSERT INTO chat_conversations (org_id, kind, direct_key) VALUES ($1, 'direct', 'opened')`,
+      [org],
+    );
+    const channels = await shared(a);
     const before = await secret(a);
     for (const [table, rows] of Object.entries(before))
       if (!/posts|post_meta|webhooks|bot_/.test(table)) expect(rows.length, table).toBeGreaterThan(0);
@@ -869,6 +875,14 @@ describe('the private conversations, without secrets', () => {
       expect(plan.codes).not.toContain(code);
     // What it says it replaces is not theirs.
     expect(plan.existing).toMatchObject({ chat_conversations: 3, chat_messages: 9, chat_attachments: 1 });
+    // In no table: the figures are those of a server where nobody ever wrote in private.
+    for (const [table, rows] of Object.entries(channels)) {
+      if (ofConversation(table)) expect(plan.existing[table] ?? 0, table).toBe(rows.length);
+    }
+    // The empty one had nobody.
+    before.chat_conversations = (before.chat_conversations as { direct_key: string }[]).filter(
+      (c) => c.direct_key !== 'opened',
+    );
     expect(await secret(a)).toEqual(before);
     expect((await a.pool.query(`SELECT 1 FROM chat_messages WHERE body = 'depuis'`)).rows).toHaveLength(0);
     // The channels are numbered after everything, with the same things left to read but for what is gone.
@@ -909,7 +923,7 @@ describe('the private conversations, without secrets', () => {
     const none = await talk(a, org, dave, erin);
     const plan = await planOf(br, file);
     expect(plan.codes).toContain('chat_private_some_lost');
-    expect(plan.existing).toMatchObject({ chat_conversations: 4, chat_messages: 10 });
+    expect(plan.existing).toMatchObject({ chat_conversations: 3, chat_messages: 8 });
     // Never how many, nor whose.
     const said = plan.warnings.find((w: { code: string }) => w.code === 'chat_private_some_lost');
     expect(said.message).not.toMatch(/\d|dave|erin/);
@@ -957,6 +971,55 @@ describe('the private conversations, without secrets', () => {
       0,
     );
     expect((await b.pool.query('SELECT id FROM chat_orgs')).rows).toEqual([{ id: ids.id.org }]);
+  });
+
+  it('do not go to the account of a person under another name, and the plan names it', async () => {
+    const ids = await seed(a);
+    const org = ids.id.org as string;
+    const br = await admin(instance(a, KEY_A), ids.rox);
+    const [plain, full] = [await backupOf(br, without), await backupOf(br)];
+    const mine = await fill(a, org, ids.id.direct as string, ids.alice, ids.carol);
+    const rename = (name: string) =>
+      a.pool.query('UPDATE users SET username = $1 WHERE id = $2', [name, ids.alice]);
+    // Another case is the same name.
+    await rename('Alice');
+    expect((await planOf(br, plain.file)).codes.filter((c: string) => c.startsWith('accounts'))).toEqual([]);
+    await rename('alicia');
+    const whole = await planOf(br, full.file);
+    expect(whole.warnings).toContainEqual(
+      expect.objectContaining({ code: 'accounts_renamed', items: ['alicia → alice'] }),
+    );
+    expect((await planOf(br, plain.file)).warnings).toContainEqual(
+      expect.objectContaining({ code: 'accounts_renamed_apart', items: ['alicia → alice'] }),
+    );
+    await restored(br, plain.file);
+    const q = async (text: string, id: string) => (await a.pool.query(text, [id])).rows;
+    // Carol keeps what she had, as if the other account had been deleted.
+    expect(
+      await q(
+        'SELECT user_id FROM chat_conversation_members WHERE conversation_id = $1',
+        ids.id.direct as string,
+      ),
+    ).toEqual([{ user_id: ids.carol }]);
+    expect(await q('SELECT author_id FROM chat_messages WHERE id = $1', mine.one)).toEqual([
+      { author_id: null },
+    ]);
+    expect(await q('SELECT user_id FROM chat_reactions WHERE message_id = $1', mine.one)).toEqual([
+      { user_id: ids.carol },
+    ]);
+    const alice = await browser(instance(a, KEY_A), ids.alice, 'alice', false);
+    const page = await alice.call('GET', `/api/chat/conversations/${ids.id.direct}/messages`);
+    expect(page.status).toBe(404);
+
+    // Nobody of it under the same name: it goes, and that is said.
+    const again = await admin(instance(a, KEY_A), ids.rox).catch(() => null);
+    expect(again).toBeNull();
+    await a.pool.query('UPDATE users SET password_hash = $1 WHERE id = $2', [hash, ids.rox]);
+    await a.pool.query('UPDATE users SET username = $1 WHERE id = $2', ['caroline', ids.carol]);
+    const br2 = await admin(instance(a, KEY_A), ids.rox);
+    expect((await planOf(br2, plain.file)).codes).toContain('chat_private_lost');
+    await restored(br2, plain.file);
+    expect(await q('SELECT 1 FROM chat_conversations WHERE id = $1', ids.id.direct as string)).toEqual([]);
   });
 
   it('are replaced by those of a full backup, as before', async () => {

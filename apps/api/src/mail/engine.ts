@@ -21,6 +21,7 @@ import type {
   MoveGuard,
 } from '@plimail/contract';
 import type { Logger } from '@plimail/core';
+import type { FileReason, PromotionEvidence } from '@plimail/imap';
 import { parseMessage } from '@plimail/mime';
 import type { BodyIndexProgress, StatusFreshness } from '../health.ts';
 import type { PartWindow, ReadWindow } from './partStream.ts';
@@ -69,6 +70,11 @@ export type EngineExtras = {
   setKeywords?(refs: MessageRef[], keywords: string[], mode: 'add' | 'remove'): Promise<KeywordReport>;
   /** Whether the server expunges chosen UIDs only (UIDPLUS); a plain EXPUNGE takes the whole folder's `\Deleted`. */
   supportsUidExpunge?(accountId: string): Promise<boolean>;
+  /** The last look at inbox mail before it goes to the Promotions folder; with no mail, what the server can do. */
+  promotionEvidence?(
+    accountId: string,
+    mails: ReadonlyArray<{ uid: number; reason: FileReason }>,
+  ): Promise<PromotionEvidence>;
   /** The "sync now" button: wakes the account's own sync cycle, never opens a connection of its own. */
   syncNow?(accountId: string): Promise<void>;
   /** Progress of the background body indexer of the account (/api/health); undefined or null when none. */
@@ -341,6 +347,15 @@ export class MailOps {
       this.log?.warn({ err, accountId }, 'could not read the server capabilities; assuming no UIDPLUS');
       return false;
     }
+  }
+
+  /** Throws when the engine cannot look (the server is not reached): nothing is filed then. */
+  async promotionEvidence(
+    accountId: string,
+    mails: ReadonlyArray<{ uid: number; reason: FileReason }>,
+  ): Promise<PromotionEvidence> {
+    if (!this.engine.promotionEvidence) throw new EngineUnsupportedError('promotionEvidence');
+    return this.engine.promotionEvidence(accountId, mails);
   }
 
   /** COPY to `target`; the new UID, or null when the server did not say. Throws on failure. */

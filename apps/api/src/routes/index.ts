@@ -48,6 +48,7 @@ import { registerOAuthRoutes } from './oauth.ts';
 import { registerOidcRoutes } from './oidc.ts';
 import { registerPasskeyRoutes } from './passkeys.ts';
 import { registerPgpRoutes } from './pgp.ts';
+import { registerPromotionRoutes } from './promotions.ts';
 import { registerPushRoutes } from './push.ts';
 import { registerRulesRoutes } from './rules.ts';
 import { senderFaviconRoutes } from './senderFavicons.ts';
@@ -117,6 +118,7 @@ export const routeModules: RouteModule[] = [
   registerOidcRoutes,
   registerPasskeyRoutes,
   registerPgpRoutes,
+  registerPromotionRoutes(mailRuntime),
   registerPushRoutes,
   registerRulesRoutes,
   registerSieveRoutes,

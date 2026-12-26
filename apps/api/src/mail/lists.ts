@@ -8,6 +8,8 @@ import { hasKeyword, LABEL_IDS } from '../labels/sql.ts';
 import { enabledAccounts, IS_DRAFT, NOT_PLACEHOLDER, resolveScope, SPAM_RULE, TRASH_RULE } from './store.ts';
 
 export const SNOOZED_FOLDER = 'Snoozed';
+/** Asked without an account: the Promotions folders of every account that has one, whatever their path. */
+export const PROMOTIONS_FOLDER = 'Promotions';
 
 /** Columns every message row carries (aliases `m` messages, `a` email_accounts). */
 export const ROW_COLUMNS = sql`m.id, m.uid, m.folder, m.message_id, m.subject, m.from_name, m.from_email,
@@ -212,6 +214,11 @@ const snoozedRows = (ids: string[]) => sql`m.id IN (
                  AND e.folder = own.snoozed_folder
   WHERE own.account_id = ANY(${ids}::uuid[]))`;
 
+const promotionFolders = (
+  ids: readonly string[],
+) => sql`SELECT p.account_id, p.folder FROM account_promotions p
+  WHERE p.mode = 'on' AND p.folder IS NOT NULL AND p.account_id = ANY(${[...ids]}::uuid[])`;
+
 /** Rows of one category tab: Primary also holds the rows nobody categorized (NULL). */
 export const categoryIs = (category: MessageCategory) =>
   category === 'primary'
@@ -269,7 +276,13 @@ export async function listMessages(db: Database, o: ListOptions): Promise<ListRe
     conds.push(sql`m.account_id = ${scope.accountId}`, sql`m.folder = ${o.folder}`);
   } else {
     conds.push(sql`m.account_id = ANY(${ids}::uuid[])`);
-    conds.push(snoozedView ? snoozedRows(ids) : sql`m.folder = 'INBOX'`);
+    conds.push(
+      snoozedView
+        ? snoozedRows(ids)
+        : o.folder === PROMOTIONS_FOLDER
+          ? sql`(m.account_id, m.folder) IN (${promotionFolders(ids)})`
+          : sql`m.folder = 'INBOX'`,
+    );
   }
   // `is_read = false`, as the old backend and the engine's `folders.unread_count` (the list's `total`) count
   // unread: a NULL is not unread. Written this way the partial index `idx_messages_list_unread` (WHERE
@@ -378,6 +391,11 @@ async function countTotal(
   if (accountId !== null) {
     const { rows } = await sql<{ n: number | null }>`
       SELECT ${col} AS n FROM folders WHERE account_id = ${accountId} AND path = ${o.folder}`.execute(db);
+    return rows[0]?.n ?? 0;
+  }
+  if (o.folder === PROMOTIONS_FOLDER) {
+    const { rows } = await sql<{ n: number }>`SELECT coalesce(sum(${col}), 0)::int AS n FROM folders
+      WHERE (account_id, path) IN (${promotionFolders(ids)})`.execute(db);
     return rows[0]?.n ?? 0;
   }
   const path = snoozedView ? SNOOZED_FOLDER : 'INBOX';

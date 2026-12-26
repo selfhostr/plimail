@@ -2,7 +2,7 @@ import type { Server } from 'node:http';
 import { serve } from '@hono/node-server';
 import { WsCloseCode, WsCloseReason } from '@plimail/contract';
 import { createDb, EventBus, mailServerMemory, netMeter, usableMemory } from '@plimail/core';
-import { createMailEngine, senderStats } from '@plimail/imap';
+import { createMailEngine, pruneMoves, senderStats } from '@plimail/imap';
 import { guardedTransport, JmapMailEngine } from '@plimail/jmap';
 import {
   changesMailState,
@@ -633,6 +633,11 @@ const housekeeping = [
       for (const { accountId, counts } of senderStats.take())
         log.info({ accountId, ...counts }, 'sender check, last day');
     },
+    24 * 60 * 60 * 1000,
+  ),
+  // specs/api/promotions.md#storage: the memory of mail that has been in no folder for months.
+  setInterval(
+    () => pruneMoves(db).catch((err) => log.error({ err }, 'promotions: memory not pruned')),
     24 * 60 * 60 * 1000,
   ),
   setInterval(

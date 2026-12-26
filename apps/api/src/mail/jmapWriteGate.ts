@@ -20,6 +20,7 @@ const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : v === undefined 
 
 const byMessageParam = (i: Input): Targets => ({ messages: [field(i.params, 'id')] });
 const byMessageIds = (i: Input): Targets => ({ messages: list(field(i.body, 'ids')) });
+const byAccountParam = (i: Input): Targets => ({ accounts: [field(i.params, 'accountId')] });
 const byAccountBody = (i: Input): Targets => ({ accounts: [field(i.body, 'accountId')] });
 const byThreads = (i: Input): Targets => ({ threads: list(field(i.body, 'threads')) });
 
@@ -56,6 +57,11 @@ export const JMAP_WRITE_ROUTES: Readonly<Record<string, (i: Input) => Targets>> 
   'mail.unsubscribe': byMessageParam,
   'mail.unsubscribeDone': byMessageParam,
   'labels.apply': byMessageIds,
+  'promotions.setMode': byAccountParam,
+  'promotions.fileRecent': byAccountParam,
+  'promotions.putBack': byAccountParam,
+  'promotions.notPromotion': byMessageParam,
+  'promotions.undoNotPromotion': byMessageParam,
   'mailSend.send': byAccountBody,
   'mailSend.sendReaction': (i) => ({ messages: [field(i.body, 'messageId')] }),
   'mailSend.answerReadReceipt': byMessageParam,

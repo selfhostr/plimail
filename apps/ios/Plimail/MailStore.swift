@@ -670,6 +670,8 @@ final class MailStore {
             let said = failure == LocalDraft.notSent.text ? nil : failure
             next.failure = [said ?? kept.doubt, found.lost, isElsewhere ? LocalDraft.changedElsewhere.text : nil].compactMap { $0 }
                 .joined(separator: " ").nilIfBlank
+            // Offered, not opened, at the next launch should showing it end the app; the composer's first copy says otherwise.
+            drafts.update(kept.id) { $0.isAside = true }
             compose = next
         }
     }

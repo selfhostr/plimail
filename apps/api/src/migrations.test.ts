@@ -842,6 +842,7 @@ describe('applying to a database in each state', () => {
       messages: [
         ['sender_verified', 'boolean'],
         ['sender_failed', 'boolean'],
+        ['unsubscribe_state', 'text'],
       ],
       scheduled_messages: [['content', 'jsonb']],
     };

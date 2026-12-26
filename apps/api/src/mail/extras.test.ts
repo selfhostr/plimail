@@ -283,7 +283,7 @@ describe('one-click unsubscribe (RFC 8058)', () => {
     for (const path of ['500', 'hop', 'down']) {
       expect(
         await unsubscribe(net.outbound, `<https://list.example/${path}>`, 'List-Unsubscribe=One-Click'),
-      ).toEqual({ kind: 'fallback', url: `https://list.example/${path}`, mailto: null });
+      ).toEqual({ kind: 'fallback', url: `https://list.example/${path}`, mailto: null, failed: true });
     }
     expect(net.requests.some((r) => r.url.hostname === 'intranet.example')).toBe(false);
   });
@@ -294,11 +294,13 @@ describe('one-click unsubscribe (RFC 8058)', () => {
       kind: 'fallback',
       url: 'https://list.example/u',
       mailto: null,
+      failed: false,
     });
     expect(await unsubscribe(net.outbound, '<mailto:x@list.example>', 'List-Unsubscribe=One-Click')).toEqual({
       kind: 'fallback',
       url: null,
       mailto: 'mailto:x@list.example',
+      failed: false,
     });
     expect(net.requests).toEqual([]);
   });

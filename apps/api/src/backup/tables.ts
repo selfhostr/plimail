@@ -56,6 +56,11 @@ export type RecordSpec = {
   streamed?: true;
   /** The column numbered by an identity: written as it was, then its sequence goes on from the highest. */
   identity?: string;
+  /**
+   * For a row of a conversation of the team chat: the id of that conversation (SQL expression, constants only). Those of a
+   * private one are left out of a backup without secrets.
+   */
+  conversation?: string;
   /** Additional data of the `sealed` columns. */
   aad?: Record<string, SealedAad>;
   /** Changes a row on its way out (`withSecrets` false: the secret columns are already blanked). */
@@ -64,6 +69,12 @@ export type RecordSpec = {
 
 const AI_REMOVED = 'AI is removed (the V1 plan)';
 const NONE = 'false';
+/**
+ * The conversations that are not private: the teams (channels, posts and bot channels), which the administrators of the
+ * organisation are always in. Any other kind, one still to come included, is private until it is named here.
+ */
+export const SHARED_CONVERSATIONS = `SELECT id FROM chat_conversations WHERE kind = 'team'`;
+export const SHARED_KIND = 'team';
 const SCHEDULED_ACTIVE = `status IN ('scheduled', 'paused', 'editing')`;
 
 /** In insert order: a row only references rows of earlier kinds. */
@@ -693,8 +704,7 @@ export const RECORDS: readonly RecordSpec[] = [
     },
   },
   {
-    // The team chat (specs/api/admin.md#backup-team-chat). Its conversations are private: they are in the file, encrypted
-    // with the rest of it. The small tables first, then what hangs from a message, streamed.
+    // The team chat (specs/api/admin.md#backup-team-chat). Its private conversations are only in a backup with secrets. The small tables first, then what hangs from a message, streamed.
     table: 'chat_orgs',
     kind: 'chatOrg',
     entity: 'chat',
@@ -798,6 +808,7 @@ export const RECORDS: readonly RecordSpec[] = [
   },
   {
     table: 'chat_conversations',
+    conversation: 'id',
     kind: 'chatConversation',
     entity: 'chat',
     v: 1,
@@ -815,6 +826,7 @@ export const RECORDS: readonly RecordSpec[] = [
   },
   {
     table: 'chat_conversation_members',
+    conversation: 'conversation_id',
     kind: 'chatConversationMember',
     entity: 'chat',
     v: 1,
@@ -829,6 +841,7 @@ export const RECORDS: readonly RecordSpec[] = [
   },
   {
     table: 'chat_conversation_settings',
+    conversation: 'conversation_id',
     kind: 'chatConversationSettings',
     entity: 'chat',
     v: 1,
@@ -843,6 +856,7 @@ export const RECORDS: readonly RecordSpec[] = [
   },
   {
     table: 'chat_posts_channels',
+    conversation: 'conversation_id',
     kind: 'chatPostsChannel',
     entity: 'chat',
     v: 1,
@@ -856,6 +870,7 @@ export const RECORDS: readonly RecordSpec[] = [
   {
     // Without its token an address is worth nothing, and none can be given again: another webhook is made.
     table: 'chat_webhooks',
+    conversation: 'conversation_id',
     kind: 'chatWebhook',
     entity: 'chat',
     v: 1,
@@ -911,6 +926,7 @@ export const RECORDS: readonly RecordSpec[] = [
   },
   {
     table: 'chat_bot_channels',
+    conversation: 'conversation_id',
     kind: 'chatBotChannel',
     entity: 'chat',
     v: 1,
@@ -963,6 +979,7 @@ export const RECORDS: readonly RecordSpec[] = [
   },
   {
     table: 'chat_messages',
+    conversation: 'conversation_id',
     kind: 'chatMessage',
     entity: 'chat',
     v: 1,
@@ -992,6 +1009,7 @@ export const RECORDS: readonly RecordSpec[] = [
   },
   {
     table: 'chat_message_edits',
+    conversation: 'conversation_id',
     kind: 'chatMessageEdit',
     entity: 'chat',
     v: 1,
@@ -1009,6 +1027,7 @@ export const RECORDS: readonly RecordSpec[] = [
   },
   {
     table: 'chat_message_replies',
+    conversation: 'conversation_id',
     kind: 'chatReply',
     entity: 'chat',
     v: 1,
@@ -1024,6 +1043,7 @@ export const RECORDS: readonly RecordSpec[] = [
   },
   {
     table: 'chat_post_meta',
+    conversation: 'conversation_id',
     kind: 'chatPost',
     entity: 'chat',
     v: 1,
@@ -1040,6 +1060,7 @@ export const RECORDS: readonly RecordSpec[] = [
   },
   {
     table: 'chat_bot_messages',
+    conversation: '(SELECT m.conversation_id FROM chat_messages m WHERE m.id = message_id)',
     kind: 'chatBotMessage',
     entity: 'chat',
     v: 1,
@@ -1053,6 +1074,7 @@ export const RECORDS: readonly RecordSpec[] = [
   },
   {
     table: 'chat_reactions',
+    conversation: 'conversation_id',
     kind: 'chatReaction',
     entity: 'chat',
     v: 1,
@@ -1070,6 +1092,7 @@ export const RECORDS: readonly RecordSpec[] = [
   },
   {
     table: 'chat_link_previews',
+    conversation: 'conversation_id',
     kind: 'chatLinkPreview',
     entity: 'chat',
     v: 1,
@@ -1096,6 +1119,7 @@ export const RECORDS: readonly RecordSpec[] = [
   },
   {
     table: 'chat_attachments',
+    conversation: 'conversation_id',
     kind: 'chatFile',
     entity: 'chat',
     v: 1,
@@ -1121,6 +1145,7 @@ export const RECORDS: readonly RecordSpec[] = [
   },
   {
     table: 'chat_voice_notes',
+    conversation: 'conversation_id',
     kind: 'chatVoiceNote',
     entity: 'chat',
     v: 1,
@@ -1370,6 +1395,13 @@ export const STREAMED_RECORDS: readonly RecordSpec[] = RECORDS.filter((r) => r.s
 
 /** Every entity file name, in order. */
 export const ENTITIES: readonly string[] = [...new Set(SETUP_RECORDS.map((r) => r.entity))];
+
+/** The SQL condition on the rows of a backup, with or without the private conversations. */
+export const carried = (r: RecordSpec, withPrivate: boolean): string =>
+  [r.where, !withPrivate && r.conversation && `${r.conversation} IN (${SHARED_CONVERSATIONS})`]
+    .filter(Boolean)
+    .map((c) => `(${c})`)
+    .join(' AND ') || 'true';
 
 export type ColumnTypes = Map<string, Map<string, string>>;
 

@@ -22,6 +22,7 @@ import { ArchiveWriter } from './stream.ts';
 import {
   type ColumnSpec,
   type ColumnTypes,
+  carried,
   columnTypes,
   DROP_ROW,
   ENTITIES,
@@ -30,6 +31,7 @@ import {
   type RecordSpec,
   type Row,
   SETUP_RECORDS,
+  SHARED_CONVERSATIONS,
 } from './tables.ts';
 
 /** The longest JSONL line, and the largest file, a backup writes or reads. */
@@ -131,8 +133,9 @@ export async function collect(
   const quiet = { error: () => {} };
 
   const types = await columnTypes(db);
+  if (!opts.includeSecrets) await numberShared(db);
   for (const r of SETUP_RECORDS) {
-    const rows = await selectRows(db, r, types);
+    const rows = await selectRows(db, r, types, opts.includeSecrets);
     const lines: string[] = out.lines.get(r.entity) ?? [];
     out.lines.set(r.entity, lines);
     let count = 0;
@@ -249,11 +252,32 @@ function systemEmailOut(
   return obj;
 }
 
-async function selectRows(db: Database, r: RecordSpec, types: ColumnTypes): Promise<Row[]> {
+/**
+ * The numbers the messages have in a backup without the private conversations: one after the other, in their order
+ * (backup/chat.ts gives the same). A read mark points at one of them.
+ */
+async function numberShared(db: Database): Promise<void> {
+  await sql`CREATE TEMPORARY TABLE backup_numbers ON COMMIT DROP AS
+    SELECT seq, row_number() OVER (ORDER BY seq) AS n FROM chat_messages
+    WHERE conversation_id IN (${sql.raw(SHARED_CONVERSATIONS)})`.execute(db);
+  await sql`CREATE INDEX ON backup_numbers (seq, n)`.execute(db);
+}
+const READ_MARK = sql`coalesce((SELECT b.n FROM backup_numbers b
+  WHERE b.seq <= chat_conversation_members.last_read_seq ORDER BY b.seq DESC LIMIT 1), 0) AS last_read_seq`;
+
+async function selectRows(
+  db: Database,
+  r: RecordSpec,
+  types: ColumnTypes,
+  withPrivate: boolean,
+): Promise<Row[]> {
   const cols = sql.join(
-    Object.keys(r.columns).map((c) => (r.table.startsWith('chat_') ? exactColumn(r, c, types) : sql.ref(c))),
+    Object.keys(r.columns).map((c) => {
+      if (c === 'last_read_seq' && !withPrivate) return READ_MARK;
+      return r.table.startsWith('chat_') ? exactColumn(r, c, types) : sql.ref(c);
+    }),
   );
-  const where = r.where ? sql` WHERE ${sql.raw(r.where)}` : sql``;
+  const where = sql` WHERE ${sql.raw(carried(r, withPrivate))}`;
   const order = sql.join(r.key.map((c) => sql.ref(c)));
   const { rows } =
     await sql<Row>`SELECT ${cols} FROM ${sql.table(r.table)}${where} ORDER BY ${order}`.execute(db);
@@ -286,7 +310,8 @@ export async function buildBackup(db: Database, opts: ExportOptions): Promise<Bu
       await sql`SET LOCAL statement_timeout = 0`.execute(trx);
       const maxFileBytes = opts.maxFileBytes ?? BACKUP_FILE_MAX_BYTES;
       const withFiles = opts.includeChatFiles !== false;
-      if (withFiles && (await chatFilesSize(trx)).bytes > maxFileBytes) throw new ChatFilesTooLarge();
+      if (withFiles && (await chatFilesSize(trx, opts.includeSecrets)).bytes > maxFileBytes)
+        throw new ChatFilesTooLarge();
 
       const backupId = randomUUID();
       const createdAt = new Date(now()).toISOString();
@@ -326,11 +351,19 @@ export async function buildBackup(db: Database, opts: ExportOptions): Promise<Bu
               message: `The files of the team chat are not in this backup (${chat.missingFiles}): after a restore their messages only say their names.`,
             });
           }
-          warnings.unshift({
-            code: 'chat_included',
-            message:
-              'The team chat is in this backup, private conversations included: whoever has the file and its passphrase can read all of it.',
-          });
+          warnings.unshift(
+            opts.includeSecrets
+              ? {
+                  code: 'chat_included',
+                  message:
+                    'The team chat is in this backup, private conversations included: whoever has the file and its passphrase can read all of it.',
+                }
+              : {
+                  code: 'chat_private_left_out',
+                  message:
+                    'The channels of the team chat are in this backup, not the private conversations: only a backup with secrets holds them.',
+                },
+          );
         }
         return {
           file: await stage.end(),
@@ -392,7 +425,7 @@ async function setupArchive(
     secrets: null,
     excluded: Object.keys(EXCLUDED).sort(),
     // The streamed part beside this archive: a file without it is not whole.
-    chat: { files: file.withFiles },
+    chat: { files: file.withFiles, private: opts.includeSecrets },
   };
   // The archive is signed with the passphrase, with or without secrets: a file nobody can re-sign
   // cannot be edited, nor stripped of its secrets block to slip edited records through.

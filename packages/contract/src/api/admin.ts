@@ -137,6 +137,8 @@ export const BackupReauthRefusal = ErrorBody.extend({
 export const BackupChecked = z.object({
   ok: z.literal(true),
   chatFiles: z.object({ count: Count, bytes: Count }).optional(),
+  /** The ones of a backup without secrets: not those of the private conversations. */
+  channelFiles: z.object({ count: Count, bytes: Count }).optional(),
   maxBytes: Count.optional(),
 });
 
@@ -270,8 +272,11 @@ export const BackupManifest = z.object({
   files: z.array(z.object({ path: z.string(), size: Count, sha256: Sha256 })),
   /** False: the secret fields were left out on export (see the spec); the block below still signs the file. */
   includesSecrets: z.boolean(),
-  /** Format 3: the team chat is beside this archive, with the bytes of its files or not. */
-  chat: z.object({ files: z.boolean() }).optional(),
+  /**
+   * Format 3: the team chat is beside this archive, with the bytes of its files or not, with its private conversations
+   * (a backup with secrets) or without. Always said; a file of a test version that does not say it held them.
+   */
+  chat: z.object({ files: z.boolean(), private: z.boolean().optional() }).optional(),
   /** Always present: the passphrase authenticates every backup, with or without secrets. */
   secrets: z.object({
     kdf: BackupKdf,

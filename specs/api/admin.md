@@ -423,7 +423,8 @@ Source: `backend/src/routes/backup.js:39-51`, `backend/src/services/backupConfir
 `GET /api/admin/backup/check?scope=`, admin. Asked before a download or a restore so a problem shows on the
 page. `scope` is read and ignored: there is only one scope, the setup (no mail: it syncs again from IMAP).
 
-- `200 { "ok": true, "chatFiles": { "count", "bytes" }, "maxBytes" }`: the files of the team chat there are now, and the
+- `200 { "ok": true, "chatFiles": { "count", "bytes" }, "channelFiles": { "count", "bytes" }, "maxBytes" }`: the files of the
+  team chat there are now, those of the channels alone (what a backup without secrets holds), and the
   largest file this server restores (`BACKUP_MAX_BYTES`). The page shows both next to the choice of the files.
 - `403 { "error": "Confirm it is you before a backup or a restore.", "code": "reauth_required" }`.
 - `409 { "error", "code": "job_running" }`: an export or a restore is running.
@@ -447,7 +448,8 @@ they are included. It is never stored or logged.
   "warnings": [{ "code", "message" }] }`. The front then navigates to `GET /api/admin/backup?token=<token>`
   within 10 minutes. Warning codes: `no_secrets`, `undecryptable_secrets` (stored values that do not decrypt
   with `ENCRYPTION_KEY` were left out, the backup is still made), `passkeys_excluded` (always),
-  `chat_included` (the server has a team chat: its private conversations are in the file), `chat_no_files` (they are,
+  `chat_included` (the server has a team chat: its private conversations are in the file) or, without secrets,
+  `chat_private_left_out` (its channels are, not its private conversations), `chat_no_files` (they are,
   without their files, and there are some), `over_restore_limit` (first; this server would refuse the file at a restore, see `BACKUP_MAX_BYTES` below: the backup
   is still made), with `over: { "what": "file" | "content", "size", "max", "setting" }` in bytes, `setting` being the
   smallest `BACKUP_MAX_BYTES` that takes it.
@@ -502,7 +504,10 @@ Two calls, the same file each time:
    deletes it and brings none back), `chat_absent` (same backup, on a server without a chat: it holds no conversation),
    `chat_goes_back` (this server has a team chat and so has the backup: what was written since is deleted),
    `chat_files_lost` (it was made without the files, and this server has some: all of them are deleted for good),
-   `chat_no_files` (the backup was made without the files of the chat), `other_version`.
+   `chat_no_files` (the backup was made without the files of the chat), for a backup without secrets
+   `chat_teams_go_back` and `chat_team_files_lost` in place of `chat_goes_back` and `chat_files_lost` (the channels only), and one of
+   `chat_private_kept`, `chat_private_absent`, `chat_private_lost`, `chat_private_some_lost`
+   ([Team chat](#backup-team-chat)), `other_version`.
 2. **Execution** (`planHash` of the dry run): `200` `application/x-ndjson`, one progress line per record kind
    `{ "kind", "rows" }` (rows so far), then the result line `{ "ok": true, "mode": "replace", "backupId",
    "rows", "counts", "alreadyRestored", "signedOut" }`. The whole restore is done when the answer is sent.
@@ -590,12 +595,12 @@ contacts, calendars, users and settings can be read by whoever has the file. It 
 
 The archive (its own manifest keeps `"format": 1`):
 
-| Entry                 | Content                                                                                                                                                                                                                                                                                                                                                |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `manifest.json`       | `{ "kind": "plimail-backup", "format": 1, "backupId", "createdAt", "app": { "name", "version" }, "scope": "setup", "entities": { <entity>: { "file", "count", "sha256" } }, "files": [{ "path", "size", "sha256" }], "includesSecrets", "secrets": { ... }, "excluded": [<table>], "chat"?: { "files": boolean } }` (`BackupManifest` in the contract) |
-| `data/<entity>.jsonl` | one record per line, `{ "kind", "v": 1, "data": { <field>: value } }` (`BackupRecord`); entities `users`, `system`, `signatures`, `accounts`, `rules`, `calendars`, `contacts`, `chat`, `pgp`, `scheduled`, `snoozed`                                                                                                                                  |
-| `secrets.jsonl.enc`   | one sealed secret per line, `{ "id", "iv", "ct", "tag" }`                                                                                                                                                                                                                                                                                              |
-| `files/<kind>/<id>`   | bytes moved out of the records (signature images, chat profile photos)                                                                                                                                                                                                                                                                                 |
+| Entry                 | Content                                                                                                                                                                                                                                                                                                                                                                     |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `manifest.json`       | `{ "kind": "plimail-backup", "format": 1, "backupId", "createdAt", "app": { "name", "version" }, "scope": "setup", "entities": { <entity>: { "file", "count", "sha256" } }, "files": [{ "path", "size", "sha256" }], "includesSecrets", "secrets": { ... }, "excluded": [<table>], "chat"?: { "files": boolean, "private"?: boolean } }` (`BackupManifest` in the contract) |
+| `data/<entity>.jsonl` | one record per line, `{ "kind", "v": 1, "data": { <field>: value } }` (`BackupRecord`); entities `users`, `system`, `signatures`, `accounts`, `rules`, `calendars`, `contacts`, `chat`, `pgp`, `scheduled`, `snoozed`                                                                                                                                                       |
+| `secrets.jsonl.enc`   | one sealed secret per line, `{ "id", "iv", "ct", "tag" }`                                                                                                                                                                                                                                                                                                                   |
+| `files/<kind>/<id>`   | bytes moved out of the records (signature images, chat profile photos)                                                                                                                                                                                                                                                                                                      |
 
 In `data`: dates are ISO text, a secret field is `{ "$secret": "<id>" }`, a file field `{ "$file": "<path>" }`,
 other bytes `{ "$bytes": base64 }`. A reader accepts `format` and record versions up to its own and refuses
@@ -624,7 +629,7 @@ private PGP key, scheduled message), and the system email setting must be an obj
 
 Secret fields: `users.password_hash`, `totp_secret`, `lock_pin_hash`; mail account passwords and OAuth
 tokens; CalDAV and CardDAV passwords; OIDC client secrets; the system email password; `instance_keys`; private
-PGP keys; TOTP recovery code hashes; the sealed parts of scheduled messages; the token hashes of the chat's bots and incoming webhooks. Without secrets: users have no
+PGP keys; TOTP recovery code hashes; the sealed parts of scheduled messages; the token hashes of the chat's bots and incoming webhooks. Without secrets: the private conversations of the chat are left out ([Team chat](#backup-team-chat)), users have no
 password (reset link) and no two-factor, accounts are restored with `sync_error_code: "auth_failed"`, OIDC
 providers disabled, private PGP keys, recovery codes, scheduled messages and the chat's incoming webhooks are left out,
 and its bots come back disabled, with no token that works (a new one is made for each).
@@ -651,10 +656,21 @@ neither carried nor excluded.
 
 ## Backup team chat
 
-The conversations of the team chat, direct messages included, are in every backup made since format 3 (decided with
-Noé): before, a restore deleted them for good.
+The channels of the team chat are in every backup made since format 3; before, a restore deleted them for good. Its
+**private conversations are only in a backup with secrets** (decided by Noé, 2026-12-26).
 
-**Who can read them.** Whoever has the file and its passphrase reads every private conversation of the instance. This is
+**What is private.** A conversation is shared when the administrators of the organisation are always in it: the teams
+(`kind: team`), whoever their members are, posts channels and bot channels included. Everything else is private: a direct
+message, with an [external person](chat.md#external-people) or once closed too, and any kind of conversation still to
+come until it is named in `SHARED_CONVERSATIONS` (apps/api/src/backup/tables.ts). A reply, a reaction, a file follows its
+conversation. A voice room holds no message and its administrators are in it: all are in every backup, `hidden` ones too.
+
+**Without secrets**, nothing of a private conversation is in the file: no row of any table (the conversation, who is in it,
+read marks, mute and hide choices, messages, edits, replies, reactions, previews, files, voice notes), no count, and no
+trace: the messages of the channels are numbered again from 1, and the read marks with them, as holes would tell how much
+was written elsewhere and when. The manifest says `"private": false`.
+
+**Who can read them.** Whoever has a file with secrets and its passphrase reads every private conversation of the instance. This is
 the protection backups already have, and no more: an administrator makes one after confirming who they are, the event
 `backup_export` is written, the whole file is encrypted with the passphrase, and the same file (with its secrets) already
 opens every mailbox. The page says it before the backup is made, and again when it is ready.
@@ -697,6 +713,15 @@ numbered outside 1 to 10^15, a link preview whose page or picture is not at an `
 
 **One moment.** Everything is read in the snapshot of the rest of the backup: a message written meanwhile is not in it, and
 none is in it without its conversation or its author.
+
+**Restoring a backup without secrets over private conversations.** They stay: one that somebody can still read after the
+restore, that is of whose members one at least is in the same organisation in the backup, by id. They are copied to tables of the transaction before the chat is emptied, and written
+back after everything of the backup, so that nothing in the file can enter them. What pointed at an account the backup does not have
+follows the foreign keys, as when an account is deleted: the message stays without its author, the reaction goes, and the
+other person keeps the conversation, closed. A conversation of which nobody is left is deleted, and the plan says so in red (`chat_private_lost`,
+`chat_private_some_lost`), else `chat_private_kept`, or `chat_private_absent` when there is none here; never how many, nor whose.
+The messages of the backup are numbered after every number given here. An older backup, from before the chat was in them, still
+deletes everything (`chat_deleted`). The database needs room for two more copies of the files that stay.
 
 **Restore.** In the same transaction as the rest, after the users: all or nothing. The numbering of messages goes on from
 the highest `seq` seen here or in the backup. Nothing is notified. Search reads the messages themselves: there is no index

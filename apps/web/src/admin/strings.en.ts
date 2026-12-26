@@ -206,9 +206,12 @@ export const ad: Shape<typeof fr> = {
     exportTitle: 'Download',
     exportRow: 'Backup of the settings',
     exportStart: 'Download',
-    exportInfo: 'With the Chat conversations, private messages included. Mail is not in it.',
+    exportInfo:
+      'With the Chat channels. Private messages are in it only if you include passwords and keys. Mail is not in it.',
     chatInside:
       'The Chat conversations are in the backup, private messages included: whoever has the file and the passphrase can read all of it. Keep them apart.',
+    chatChannelsInside:
+      'Private Chat messages will not be in this backup, only the channels: only the full backup, with passwords and keys, contains them.',
     chatFiles: 'Include the Chat files',
     chatFilesHint:
       'Without them the backup is smaller. After the restore, each message will say which files are missing.',
@@ -340,6 +343,18 @@ export const ad: Shape<typeof fr> = {
         'All Chat files on this server will be deleted for good: this backup was made without the files, and none will come back.',
       chat_no_files:
         'The Chat files are not in this backup: after the restore, messages will only give their names.',
+      chat_teams_go_back:
+        'The Chat channels go back to the day of the backup: messages and files sent in them since then will be deleted for good.',
+      chat_team_files_lost:
+        'All files of the Chat channels on this server will be deleted for good: this backup was made without the files, and none will come back.',
+      chat_private_lost:
+        'The private messages on this server will be deleted for good: this backup does not know the people in them. Only a full backup contains them.',
+      chat_private_some_lost:
+        'Some of the private messages on this server will be deleted for good: those where this backup knows none of the people. The others stay. Only a full backup contains them all.',
+      chat_private_kept: 'Private messages are not in this backup: those on this server stay in place.',
+      chat_private_absent: 'Private messages are not in this backup: only a full backup contains them.',
+      chat_private_left_out:
+        'The Chat channels are in this file, not the private messages: only the full backup, with passwords and keys, contains them.',
       chat_included:
         'The Chat conversations are in this file, private messages included: whoever has the file and the passphrase can read all of it.',
       other_version: 'This backup comes from another version of Plimail.',

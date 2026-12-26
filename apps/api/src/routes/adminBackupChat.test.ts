@@ -1,6 +1,7 @@
 // The team chat in backups (specs/api/admin.md#backup-team-chat): every kind of row comes back as it was, nothing of it can
 // be read or changed without the passphrase, and what is not in the file is said. Runs on PGlite and on a real PostgreSQL.
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import { createLogger } from '@plimail/core';
 import { sql } from 'kysely';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -8,9 +9,9 @@ import { hashPassword } from '../auth/password.ts';
 import { backgroundIdle } from '../background.ts';
 import { packArchive, unpackArchive } from '../backup/archive.ts';
 import { chatEntryPath, readChat } from '../backup/chat.ts';
-import { deriveKeys, newKdf, openArchive, sealArchive } from '../backup/crypto.ts';
+import { deriveKeys, manifestMac, newKdf, openArchive, sealArchive } from '../backup/crypto.ts';
 import { dropStaged, keepStaged, pruneStaged, StageWriter } from '../backup/stage.ts';
-import { STREAMED_RECORDS } from '../backup/tables.ts';
+import { columnTypes, RECORDS, STREAMED_RECORDS } from '../backup/tables.ts';
 import { UploadStalledError } from '../chat/fileTransfer.ts';
 import { PgSessionStore } from '../pgSessionStore.ts';
 import { createTestDb, type TestDb } from '../testing/db.ts';
@@ -385,6 +386,156 @@ async function chatOf(t: TestDb) {
   return out;
 }
 
+/** The ids of the private conversations of the seed and of the tests, by table: how a row says which one it is of. */
+const ofConversation = (table: string) =>
+  table === 'chat_conversations'
+    ? 'x.id'
+    : table === 'chat_bot_messages'
+      ? '(SELECT m.conversation_id FROM chat_messages m WHERE m.id = x.message_id)'
+      : RECORDS.find((r) => r.table === table)?.conversation
+        ? 'x.conversation_id'
+        : null;
+
+/** `chatOf` without the private conversations, or of them alone. */
+async function part(t: TestDb, direct: boolean) {
+  const all = await chatOf(t);
+  const out: typeof all = {};
+  for (const [table, key] of Object.entries(CHAT_TABLES)) {
+    const conv = ofConversation(table);
+    if (!conv) {
+      if (!direct) out[table] = all[table] as unknown[];
+      continue;
+    }
+    const { rows } = await t.pool.query(
+      `SELECT to_jsonb(x)::text AS r FROM ${table} x JOIN chat_conversations c ON c.id = ${conv}
+       WHERE (c.kind = 'direct') = ${direct} ORDER BY ${key
+         .split(', ')
+         .map((k) => `x.${k}`)
+         .join(', ')}`,
+    );
+    out[table] = rows
+      .map((row) => JSON.parse(row.r))
+      .filter((x) => !(table === 'chat_attachments' && x.message_id === null))
+      .filter(
+        (x) =>
+          table !== 'chat_voice_notes' ||
+          (all.chat_voice_notes as { attachment_id: string }[]).some(
+            (v) => v.attachment_id === x.attachment_id,
+          ),
+      );
+  }
+  return out;
+}
+const shared = (t: TestDb) => part(t, false);
+const secret = (t: TestDb) => part(t, true);
+
+/** What each person has not read in each channel, in order. */
+const unread = async (t: TestDb) =>
+  (
+    await t.pool.query(`SELECT p.conversation_id, p.user_id, array_agg(m.id::text ORDER BY m.seq) AS ids
+      FROM chat_conversation_members p JOIN chat_messages m ON m.conversation_id = p.conversation_id AND m.seq > p.last_read_seq
+      JOIN chat_conversations c ON c.id = p.conversation_id AND c.kind = 'team'
+      GROUP BY 1, 2 ORDER BY 1, 2`)
+  ).rows;
+
+/** Something of every table in a direct message. */
+async function fill(t: TestDb, org: string, conv: string, me: string, other: string) {
+  const q = (text: string, values: unknown[] = []) => t.pool.query(text, values);
+  const [one, two, note] = [randomUUID(), randomUUID(), randomUUID()];
+  const at = [org, conv];
+  await q(
+    `INSERT INTO chat_messages (org_id, conversation_id, id, author_id, author_name, body) VALUES ($1, $2, $3, $5, 'moi', 'CONFIDENCE'), ($1, $2, $4, $6, 'autre', 'REPONSE')`,
+    [...at, one, two, me, other],
+  );
+  await q(
+    `INSERT INTO chat_message_replies (message_id, org_id, conversation_id, reply_to) VALUES ($4, $1, $2, $3)`,
+    [...at, one, two],
+  );
+  await q(
+    `INSERT INTO chat_message_edits (message_id, org_id, conversation_id, edited_at, edited_by) VALUES ($3, $1, $2, now(), $4)`,
+    [...at, two, other],
+  );
+  await q(
+    `INSERT INTO chat_reactions (org_id, conversation_id, message_id, user_id, emoji) VALUES ($1, $2, $3, $4, '🤫'), ($1, $2, $3, $5, '👀')`,
+    [...at, one, me, other],
+  );
+  await q(
+    `INSERT INTO chat_link_previews (message_id, org_id, conversation_id, position, url, site_name, title) VALUES ($3, $1, $2, 0, 'https://prive.example/', 'PRIVE', 'PRIVE')`,
+    [...at, one],
+  );
+  await q(
+    `INSERT INTO chat_attachments (id, org_id, conversation_id, message_id, uploaded_by, filename, content_type, size, data) VALUES ($3, $1, $2, $4, $5, 'vocal-prive.webm', 'audio/webm', 3000, $6)`,
+    [...at, note, two, other, VOICE],
+  );
+  await q(
+    `INSERT INTO chat_voice_notes (attachment_id, org_id, conversation_id, duration_ms, waveform, transcript) VALUES ($3, $1, $2, 1, '{1}', 'CHUCHOTE')`,
+    [...at, note],
+  );
+  await q(
+    `INSERT INTO chat_conversation_settings (conversation_id, user_id, notifications) VALUES ($1, $2, 'phone')`,
+    [conv, me],
+  );
+  return { one, two, note };
+}
+
+/** A direct message between two people of the organisation, with `fill`. */
+async function talk(t: TestDb, org: string, me: string, other: string) {
+  const conv = randomUUID();
+  await t.pool.query(
+    `INSERT INTO chat_conversations (id, org_id, kind, direct_key, created_by) VALUES ($1, $2, 'direct', $3, $4)`,
+    [conv, org, [me, other].sort().join(':'), other],
+  );
+  await t.pool.query(
+    `INSERT INTO chat_conversation_members (org_id, conversation_id, user_id) VALUES ($1, $2, $3), ($1, $2, $4)`,
+    [org, conv, me, other],
+  );
+  return { conv, ...(await fill(t, org, conv, me, other)) };
+}
+
+type Line = { kind: string; data: Record<string, any> };
+
+/** All there is in a file for whoever has its passphrase. */
+async function insideOf(file: Buffer) {
+  const outer = [...(await unpackArchive(file))];
+  const envelope = JSON.parse((outer[0] as [string, Buffer])[1].toString());
+  const keys = await deriveKeys(PASSPHRASE, envelope.encryption.kdf);
+  const setup = await unpackArchive(
+    openArchive(keys, envelope.backupId, (outer[1] as [string, Buffer])[1]) as Buffer,
+  );
+  const streamed: Buffer[] = outer.slice(2).map(([, data], i) => {
+    const clear = openArchive(keys, envelope.backupId, data, `chat:${i + 1}`) as Buffer;
+    return clear[0] === 1 ? inflateRawSync(clear.subarray(1)) : clear.subarray(1);
+  });
+  return { outer, envelope, keys, setup, streamed };
+}
+
+/** Changes the manifest and the small records of a file, and signs it again: what only its holder can do. */
+async function remade(file: Buffer, edit: (manifest: any, chat: Line[]) => void): Promise<Buffer> {
+  const { outer, envelope, keys, setup } = await insideOf(file);
+  const manifest = JSON.parse((setup.get('manifest.json') as Buffer).toString());
+  const lines: Line[] = (setup.get('data/chat.jsonl') as Buffer)
+    .toString()
+    .trim()
+    .split('\n')
+    .map((l) => JSON.parse(l));
+  edit(manifest, lines);
+  const text = lines.map((l) => `${JSON.stringify(l)}\n`).join('');
+  setup.set('data/chat.jsonl', Buffer.from(text));
+  manifest.entities.chat = { ...manifest.entities.chat, count: lines.length, sha256: sha(text) };
+  manifest.secrets.mac = '';
+  manifest.secrets.mac = manifestMac(keys, Buffer.from(JSON.stringify(manifest)));
+  setup.set('manifest.json', Buffer.from(JSON.stringify(manifest)));
+  const packed = await packArchive([...setup].map(([path, data]) => ({ path, data })));
+  return packArchive(
+    outer.map(([path, data], i) => ({
+      path,
+      data: i === 1 ? sealArchive(keys, envelope.backupId, packed) : data,
+    })),
+    Date.now(),
+    0,
+  );
+}
+
 const count = async (t: TestDb, table: string) =>
   Number((await t.pool.query(`SELECT count(*)::int AS n FROM ${table}`)).rows[0].n);
 
@@ -493,24 +644,38 @@ describe('the team chat in a backup', () => {
     for (const token of [sha(WEBHOOK_TOKEN), sha(BOT_TOKEN)]) expect(setup.includes(token)).toBe(false);
   });
 
-  it('without secrets: the conversations are there, no webhook, and the bots are off', async () => {
+  it('without secrets: the channels are there, no webhook, and the bots are off', async () => {
     const ids = await seed(a);
-    const before = await chatOf(a);
-    const { file, codes } = await backupOf(await admin(instance(a, KEY_A), ids.rox), {
+    const before = await shared(a);
+    const { file, codes, made } = await backupOf(await admin(instance(a, KEY_A), ids.rox), {
       includeSecrets: false,
     });
-    expect(codes).toContain('chat_included');
+    expect(codes).toContain('chat_private_left_out');
+    expect(codes).not.toContain('chat_included');
+    // Eight messages of ten, one file of three.
+    expect(made.counts).toMatchObject({ chatConversation: 3, chatMessage: 8, chatFile: 1 });
     const br = await admin(instance(b, KEY_B), await addUser(b, 'rox', true));
-    await restored(br, file);
-    const after = await chatOf(b);
+    const plan = await restored(br, file);
+    expect(plan.codes).toContain('chat_private_absent');
+    const after = await shared(b);
     expect(after.chat_webhooks).toEqual([]);
-    expect(after.chat_messages).toEqual(
-      (before.chat_messages as { webhook_id: unknown }[]).map((m) => ({ ...m, webhook_id: null })),
-    );
     expect(after.chat_bots).toMatchObject([
       { id: ids.id.bot, enabled: false, token_hash: `none:${ids.id.bot}` },
     ]);
-    expect(after.chat_attachments).toEqual(before.chat_attachments);
+    const plain = (rows: unknown[] = []) =>
+      (rows as Record<string, unknown>[]).map((x) => ({
+        ...x,
+        webhook_id: null,
+        seq: null,
+        last_read_seq: null,
+      }));
+    for (const table of Object.keys(CHAT_TABLES)) {
+      if (['chat_webhooks', 'chat_bots'].includes(table)) continue;
+      expect(plain(after[table]), table).toEqual(plain(before[table]));
+    }
+    // The same order, and the same things left to read.
+    expect(await unread(b)).toEqual(await unread(a));
+    expect((await planOf(br, file)).alreadyRestored).toBe(true);
   });
 
   it('without the files: the messages say which are missing, and go on saying it from backup to backup', async () => {
@@ -615,6 +780,248 @@ describe('the team chat in a backup', () => {
   });
 });
 
+describe('the private conversations, without secrets', () => {
+  const without = { includeSecrets: false };
+
+  it('leave no trace in the file: no word, no name, no id, no number', async () => {
+    const ids = await seed(a);
+    const org = ids.id.org as string;
+    const more = await fill(a, org, ids.id.direct as string, ids.alice, ids.carol);
+    await a.pool.query(
+      `INSERT INTO chat_messages (org_id, conversation_id, author_name, body) VALUES ($1, $2, 'x', 'après')`,
+      [org, ids.id.team],
+    );
+    const { file, made } = await backupOf(await admin(instance(a, KEY_A), ids.rox), without);
+    const { setup, streamed } = await insideOf(file);
+    const all = Buffer.concat([...setup.values(), ...streamed]).toString('latin1');
+    const said = (s: string) => all.includes(Buffer.from(s).toString('latin1'));
+    // It is there to be read: the channels are.
+    for (const word of ['Bonjour @rox', 'de quelqu’un parti', String(ids.id.team)])
+      expect(said(word), word).toBe(true);
+    const hidden = [
+      'secret entre nous',
+      'CONFIDENCE',
+      'REPONSE',
+      'PRIVE',
+      'prive.example',
+      'CHUCHOTE',
+      'vocal-prive',
+      'été.png',
+      'b.bin',
+      '🤫',
+      '"phone"',
+      '"kind":"direct"',
+      String(ids.id.direct),
+      [ids.alice, ids.carol].sort().join(':'),
+      ...Object.values(more),
+      ...ids.files.slice(0, 2),
+      String(ids.id.card),
+      String(ids.id.image),
+    ];
+    for (const word of hidden) expect(said(word), word).toBe(false);
+    expect(all.includes(LARGE.subarray(0, 40).toString('latin1'))).toBe(false);
+    const lines: Line[] = Buffer.concat(streamed.filter((s) => s.toString().startsWith('{"kind"')))
+      .toString()
+      .trim()
+      .split('\n')
+      .map((l) => JSON.parse(l));
+    const numbers = lines.filter((l) => l.kind === 'chatMessage').map((l) => l.data.seq);
+    expect(numbers).toEqual(numbers.map((_, i) => String(i + 1)));
+    expect(numbers).toHaveLength(9);
+    expect(made.counts).toMatchObject({ chatConversation: 3, chatMessage: 9, chatFile: 1, chatReaction: 3 });
+    expect(JSON.stringify(made.warnings)).not.toMatch(/\d/);
+    // The size told beforehand is the one of each choice.
+    const check = await jsonOf(
+      await (await admin(instance(a, KEY_A), ids.rox)).call('GET', '/api/admin/backup/check'),
+    );
+    expect([check.chatFiles.count, check.channelFiles]).toEqual([4, { count: 1, bytes: VOICE.length }]);
+    // A full backup has them, and says so.
+    const full = await insideOf((await backupOf(await admin(instance(a, KEY_A), ids.rox))).file);
+    expect(Buffer.concat(full.streamed).toString()).toContain('CONFIDENCE');
+  });
+
+  it('stay as they are on a server where such a backup is restored', async () => {
+    const ids = await seed(a);
+    const A = instance(a, KEY_A);
+    const org = ids.id.org as string;
+    const br = await admin(A, ids.rox);
+    const { file } = await backupOf(br, without);
+    // Written since the backup, in private and in a channel.
+    await fill(a, org, ids.id.direct as string, ids.alice, ids.carol);
+    await a.pool.query(
+      `INSERT INTO chat_messages (org_id, conversation_id, author_name, body) VALUES ($1, $2, 'x', 'depuis')`,
+      [org, ids.id.team],
+    );
+    const before = await secret(a);
+    for (const [table, rows] of Object.entries(before))
+      if (!/posts|post_meta|webhooks|bot_/.test(table)) expect(rows.length, table).toBeGreaterThan(0);
+    const last = (await a.pool.query('SELECT max(seq)::int AS n FROM chat_messages')).rows[0].n;
+    const reads = await unread(a);
+
+    const plan = await restored(br, file);
+    expect(plan.codes).toEqual(expect.arrayContaining(['chat_teams_go_back', 'chat_private_kept']));
+    for (const code of [
+      'chat_goes_back',
+      'chat_private_lost',
+      'chat_private_some_lost',
+      'chat_team_files_lost',
+    ])
+      expect(plan.codes).not.toContain(code);
+    // What it says it replaces is not theirs.
+    expect(plan.existing).toMatchObject({ chat_conversations: 3, chat_messages: 9, chat_attachments: 1 });
+    expect(await secret(a)).toEqual(before);
+    expect((await a.pool.query(`SELECT 1 FROM chat_messages WHERE body = 'depuis'`)).rows).toHaveLength(0);
+    // The channels are numbered after everything, with the same things left to read but for what is gone.
+    const { rows } = await a.pool.query(
+      `SELECT min(m.seq)::int AS n FROM chat_messages m JOIN chat_conversations c ON c.id = m.conversation_id WHERE c.kind = 'team'`,
+    );
+    expect(rows[0].n).toBeGreaterThan(last);
+    expect((await unread(a)).map((x) => x.ids.length)).toEqual(
+      reads.map((x) => x.ids.length - (x.conversation_id === ids.id.team ? 1 : 0)),
+    );
+
+    // They read it and write on.
+    const carol = await browser(A, ids.carol, 'carol', false);
+    const page = await jsonOf(await carol.call('GET', `/api/chat/conversations/${ids.id.direct}/messages`));
+    expect(page.messages.map((m: { text: string }) => m.text)).toContain('secret entre nous');
+    const file2 = page.messages.find((m: { id: string }) => m.id === ids.id.image).attachments[1];
+    const got = await carol.call('GET', file2.url);
+    expect(Buffer.from(await got.arrayBuffer()).equals(LARGE)).toBe(true);
+    const sent = await carol.json('POST', `/api/chat/conversations/${ids.id.direct}/messages`, {
+      text: 'suite',
+    });
+    expect(sent.status).toBe(201);
+  });
+
+  it('stay for who is left, go when nobody is, and the plan says so', async () => {
+    const ids = await seed(a);
+    const org = ids.id.org as string;
+    const br = await admin(instance(a, KEY_A), ids.rox);
+    const { file } = await backupOf(br, without);
+    const join = async (name: string) => {
+      const id = await addUser(a, name);
+      await a.pool.query(`INSERT INTO chat_org_members (org_id, user_id) VALUES ($1, $2)`, [org, id]);
+      return id;
+    };
+    const [dave, erin] = [await join('dave'), await join('erin')];
+    const half = await talk(a, org, ids.alice, dave);
+    expect((await planOf(br, file)).codes).toContain('chat_private_kept');
+    const none = await talk(a, org, dave, erin);
+    const plan = await planOf(br, file);
+    expect(plan.codes).toContain('chat_private_some_lost');
+    expect(plan.existing).toMatchObject({ chat_conversations: 4, chat_messages: 10 });
+    // Never how many, nor whose.
+    const said = plan.warnings.find((w: { code: string }) => w.code === 'chat_private_some_lost');
+    expect(said.message).not.toMatch(/\d|dave|erin/);
+    expect(said.items).toBeUndefined();
+    await restored(br, file);
+
+    const q = async (text: string, id: string) => (await a.pool.query(text, [id])).rows;
+    expect(await q('SELECT 1 FROM chat_conversations WHERE id = $1', none.conv)).toHaveLength(0);
+    expect(await q('SELECT 1 FROM chat_messages WHERE id = $1', none.one)).toHaveLength(0);
+    // As after the deletion of an account.
+    expect(
+      await q('SELECT user_id FROM chat_conversation_members WHERE conversation_id = $1', half.conv),
+    ).toEqual([{ user_id: ids.alice }]);
+    expect(await q('SELECT created_by FROM chat_conversations WHERE id = $1', half.conv)).toEqual([
+      { created_by: null },
+    ]);
+    expect(
+      await q('SELECT body, author_id FROM chat_messages WHERE conversation_id = $1 ORDER BY seq', half.conv),
+    ).toEqual([
+      { body: 'CONFIDENCE', author_id: ids.alice },
+      { body: 'REPONSE', author_id: null },
+    ]);
+    expect(await q('SELECT user_id FROM chat_reactions WHERE message_id = $1', half.one)).toEqual([
+      { user_id: ids.alice },
+    ]);
+    expect(await q('SELECT uploaded_by FROM chat_attachments WHERE id = $1', half.note)).toEqual([
+      { uploaded_by: null },
+    ]);
+    expect(await q('SELECT edited_by FROM chat_message_edits WHERE message_id = $1', half.two)).toEqual([
+      { edited_by: null },
+    ]);
+  });
+
+  it('all go where the backup knows nobody of them, said in the plan, never put with other people', async () => {
+    const ids = await seed(a);
+    const { file } = await backupOf(await admin(instance(a, KEY_A), ids.rox), {
+      ...without,
+      includeChatFiles: false,
+    });
+    const there = await seed(b);
+    const br = await admin(instance(b, KEY_B), there.rox);
+    const plan = await restored(br, file);
+    expect(plan.codes).toEqual(expect.arrayContaining(['chat_private_lost', 'chat_team_files_lost']));
+    expect((await b.pool.query(`SELECT 1 FROM chat_conversations WHERE kind = 'direct'`)).rows).toHaveLength(
+      0,
+    );
+    expect((await b.pool.query('SELECT id FROM chat_orgs')).rows).toEqual([{ id: ids.id.org }]);
+  });
+
+  it('are replaced by those of a full backup, as before', async () => {
+    const ids = await seed(a);
+    const before = await secret(a);
+    const br = await admin(instance(a, KEY_A), ids.rox);
+    const { file } = await backupOf(br);
+    await fill(a, ids.id.org as string, ids.id.direct as string, ids.alice, ids.carol);
+    const plan = await restored(br, file);
+    expect(plan.codes).toContain('chat_goes_back');
+    expect(plan.codes.filter((c: string) => c.startsWith('chat_private'))).toEqual([]);
+    expect(await secret(a)).toEqual(before);
+  });
+
+  it('cannot be written in, nor slipped in, by a backup that says it holds none', async () => {
+    const ids = await seed(a);
+    const br = await admin(instance(a, KEY_A), ids.rox);
+    const { file } = await backupOf(br, without);
+    const refused = async (f: Buffer) => {
+      const res = await restore(br, f, 'dryRun=1');
+      expect([res.status, (await jsonOf(res)).code]).toEqual([400, 'invalid_backup']);
+    };
+    const direct = (chat: Line[]) => {
+      const c = chat.find((l) => l.kind === 'chatConversation') as Line;
+      Object.assign(c.data, { kind: 'direct', name: null, direct_key: 'x:y' });
+    };
+    await refused(await remade(file, (_, chat) => direct(chat)));
+    await refused(
+      await remade(file, (m) => {
+        m.chat.private = true;
+      }),
+    );
+    // A person of the backup put in a private conversation of this server: only the database can tell.
+    const before = await chatOf(a);
+    const intruder = await remade(file, (_, chat) => {
+      const m = chat.find((l) => l.kind === 'chatConversationMember') as Line;
+      m.data.conversation_id = ids.id.direct;
+    });
+    const plan = await planOf(br, intruder);
+    const res = await restore(br, intruder, `planHash=${plan.planHash}&confirm=wipe`);
+    expect(res.status).toBe(400);
+    expect(await chatOf(a)).toEqual(before);
+  });
+
+  it('are read from a file of the test version, which held them all and did not say so', async () => {
+    const ids = await seed(a);
+    const before = await chatOf(a);
+    const { file } = await backupOf(await admin(instance(a, KEY_A), ids.rox));
+    const old = await remade(file, (m) => {
+      delete m.chat.private;
+    });
+    await restored(await admin(instance(b, KEY_B), await addUser(b, 'rox', true)), old);
+    expect((await chatOf(b)).chat_messages).toEqual(before.chat_messages);
+  });
+
+  it('are told apart in every table that has something of a conversation', async () => {
+    const types = await columnTypes(a.db);
+    for (const r of RECORDS.filter((x) => x.table.startsWith('chat_'))) {
+      const cols = types.get(r.table);
+      const of = cols?.has('conversation_id') || cols?.has('message_id') || r.table === 'chat_conversations';
+      expect(Boolean(r.conversation), r.table).toBe(of);
+    }
+  });
+});
+
 describe('a damaged team chat', () => {
   let file: Buffer;
   let br: Browser;
@@ -683,10 +1090,8 @@ describe('a damaged team chat', () => {
     await nothingChanged();
   });
 
-  type Line = { kind: string; data: Record<string, unknown> };
   /** Changes the records of the chat and seals them again with the passphrase: what only its holder can do. */
   async function resealed(edit: (line: Line) => Line): Promise<Buffer> {
-    const { deflateRawSync, inflateRawSync } = await import('node:zlib');
     const entries = [...(await unpackArchive(file))];
     const manifest = JSON.parse((entries[0] as [string, Buffer])[1].toString());
     const keys = await deriveKeys(PASSPHRASE, manifest.encryption.kdf);
@@ -862,7 +1267,6 @@ describe('the streamed records', () => {
   it('open to a bounded size, all together', async () => {
     const keys = await deriveKeys(PASSPHRASE, newKdf(10));
     const id = randomUUID();
-    const { deflateRawSync } = await import('node:zlib');
     const row = { kind: 'chatMessage', v: 1, data: { seq: '1', body: 'a'.repeat(1_000_000) } };
     const parts = [1, 2, 3].map((n) => ({
       path: chatEntryPath(n),

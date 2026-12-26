@@ -415,8 +415,8 @@ final class MailStore {
     /// Follows a held send once its time of « Annuler » is over, while the app runs: says when the mail server takes its time,
     /// and brings the message back if it did not leave.
     /// `held`: the time of « Annuler », counted from now on this phone: the server's clock may say another hour. `key`: the
-    /// send's. `isResumed`: by another run of the app than the one that sent it.
-    func watchSend(_ pendingId: String, held: Duration, reopen: ComposeRequest, key: SendKey, isResumed: Bool = false) async {
+    /// send's.
+    func watchSend(_ pendingId: String, held: Duration, reopen: ComposeRequest, key: SendKey) async {
         var said = 0
         let until = ContinuousClock.now + held
         try? await Task.sleep(until: until + .seconds(1), clock: .continuous)
@@ -429,8 +429,10 @@ final class MailStore {
                     // « Le serveur vérifie » must not stay the last word.
                     if said > 0 { show(HeldSend.sent.text) }
                     if !status.isCancelled { forgetKept(reopen.keptId) }
-                    // « Annuler », then the app ended before the message was back.
-                    if status.isCancelled, isResumed {
+                    // « Annuler », and the message did not come back: the app ended, or the server's answer was lost.
+                    if status.isCancelled, let kept = await drafts?.draft(reopen.keptId), kept.pendingId == pendingId,
+                        compose?.keptId != reopen.keptId
+                    {
                         var again = reopen
                         again.failure = nil
                         settle(again, key: SendKey(), isAside: false)
@@ -564,7 +566,7 @@ final class MailStore {
         for kept in all {
             let request = Self.request(kept)
             if let pendingId = kept.pendingId {
-                Task { await watchSend(pendingId, held: .zero, reopen: request, key: kept.sendKey, isResumed: true) }
+                Task { await watchSend(pendingId, held: .zero, reopen: request, key: kept.sendKey) }
             } else if first == nil, !kept.isAside {
                 first = request
             } else {
@@ -621,7 +623,10 @@ final class MailStore {
     /// Opens it, or offers it when something else is on screen.
     private func bringBack(_ message: ComposeRequest) async {
         if message.isOnDisk { return await open(message, failure: message.failure) }
-        if compose == nil { compose = message } else { setAside(message) }
+        guard compose != nil else { return compose = message }
+        var aside = message
+        aside.failure = message.failure ?? LocalDraft.notSent.text
+        setAside(aside)
     }
 
     /// How long the server is asked what became of the draft before the phone's copy opens as it is.

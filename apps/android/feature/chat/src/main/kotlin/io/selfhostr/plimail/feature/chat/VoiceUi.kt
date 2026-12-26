@@ -110,6 +110,14 @@ internal fun VoiceNote(
     val progress = if (total > 0) (position.toFloat() / total).coerceIn(0f, 1f) else 0f
     Column(Modifier.widthIn(min = 250.dp, max = MAX_VOICE_WIDTH).padding(horizontal = 10.dp, vertical = 8.dp).testTag("voice-${attachment.id}")) {
         val description = stringResource(R.string.voice_from, author, voiceClock(total))
+        if (attachment.missing) {
+            // Nothing to play; what was said may be left, if it was written down before.
+            Text(description, style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium), color = ink)
+            Text(stringResource(R.string.chat_file_missing), style = TextStyle(fontSize = 12.sp), color = ink.copy(alpha = 0.75f))
+            val said = voice.transcript.view()
+            if (said is TranscriptView.Text) TranscriptBlock(messageId, attachment.id, said, voice.transcript?.language, ink, summary, actions)
+            return@Column
+        }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             PlayButton(playing = playing, loading = phase == PlayPhase.Loading, tint = ink, tag = "voicePlay-${attachment.id}", context = description) { actions.toggleVoice(attachment) }
             Column(Modifier.weight(1f)) {

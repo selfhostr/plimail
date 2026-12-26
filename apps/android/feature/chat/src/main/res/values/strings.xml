@@ -61,6 +61,7 @@
     <string name="chat_error_too_large">Ce fichier dépasse la taille maximale.</string>
     <string name="chat_error_too_many">10 fichiers au plus par message.</string>
     <string name="chat_error_open">Impossible d’ouvrir ce fichier.</string>
+    <string name="chat_file_missing">Fichier absent de la sauvegarde restaurée</string>
     <string name="chat_error_gifs">Impossible de charger les GIF.</string>
     <string name="chat_error_profile">La modification n’a pas été enregistrée.</string>
     <string name="chat_error_photo">Cette photo n’a pas pu être envoyée.</string>

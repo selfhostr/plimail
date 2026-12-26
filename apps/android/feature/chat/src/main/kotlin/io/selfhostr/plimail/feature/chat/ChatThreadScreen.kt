@@ -800,7 +800,7 @@ private fun BubbleRow(
 }
 
 /** Shown in the thread; a picture too heavy for it is a file like any other. */
-internal val ChatAttachment.inlinePicture: Boolean get() = inline && size <= MAX_PICTURE_BYTES
+internal val ChatAttachment.inlinePicture: Boolean get() = inline && !missing && size <= MAX_PICTURE_BYTES
 
 /** A PNG, JPEG, GIF or WebP of a message, at its own proportions; a tap opens it full screen. */
 @Composable
@@ -840,11 +840,14 @@ internal fun GifPicture(gif: ChatGifLink, onView: (String) -> Unit) {
     )
 }
 
-/** Any other file: its name and size on a card; a tap downloads it and offers it to the apps that can open it. */
+/**
+ * Any other file: its name and size on a card; a tap downloads it and offers it to the apps that can open it. Of one the
+ * server lost in a restore, only the name is left, and the card says so.
+ */
 @Composable
 internal fun FileCard(attachment: ChatAttachment, ink: androidx.compose.ui.graphics.Color, opening: Boolean, onClick: () -> Unit) {
     Row(
-        Modifier.width(MEDIA_WIDTH).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp).testTag("file-${attachment.id}"),
+        Modifier.width(MEDIA_WIDTH).then(if (attachment.missing) Modifier else Modifier.clickable(role = Role.Button, onClick = onClick)).padding(horizontal = 14.dp, vertical = 10.dp).testTag("file-${attachment.id}"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -857,7 +860,7 @@ internal fun FileCard(attachment: ChatAttachment, ink: androidx.compose.ui.graph
         }
         Column(Modifier.weight(1f)) {
             Text(attachment.filename, style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium), color = ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(sizeText(attachment.size), style = TextStyle(fontSize = 12.sp), color = ink.copy(alpha = 0.7f))
+            Text(if (attachment.missing) stringResource(R.string.chat_file_missing) else sizeText(attachment.size), style = TextStyle(fontSize = 12.sp), color = ink.copy(alpha = 0.7f))
         }
     }
 }

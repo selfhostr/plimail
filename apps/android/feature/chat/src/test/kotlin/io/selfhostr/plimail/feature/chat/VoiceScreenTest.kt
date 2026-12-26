@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onFirst
@@ -236,6 +237,21 @@ class VoiceScreenTest {
         ui { ChatThreadScreen(thread(msg(1, lea, 5, plain)), Calls()) }
         n("file-a1").assertIsDisplayed()
         n("voicePlay-a1").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a file or a note the restored server has no more says so, and nothing downloads it`() {
+        val calls = Calls()
+        var opened = 0
+        val actions = object : ChatThreadActions by calls { override fun open(attachment: ChatAttachment) { opened++ } }
+        val lost = json.decodeFromString<ChatAttachment>("""{"id":"a1","filename":"plan.png","contentType":"image/png","size":340000,"width":10,"height":10,"inline":false,"url":"/u","voice":null,"missing":true}""")
+        ui { ChatThreadScreen(thread(msg(1, lea, 5, lost), msg(2, omar, 3, note("v1").copy(missing = true)), msg(3, omar, 2, note("v2", status = "pending", text = null).copy(missing = true))), actions) }
+        assertEquals(3, compose.onAllNodesWithText("Fichier absent de la sauvegarde restaurée", useUnmergedTree = true).fetchSemanticsNodes().size)
+        n("file-a1").performClick()
+        assertEquals(0, opened)
+        n("voicePlay-v1").assertDoesNotExist()
+        t("Bonjour, je passe demain matin.").assertIsDisplayed()
+        t("Transcription…").assertDoesNotExist()
     }
 
     // --- The composer ---

@@ -166,6 +166,13 @@ class ChatDecodingTest {
     }
 
     @Test
+    fun `a file lost in a restore is said as that, an older server has none`() {
+        val gone = io.selfhostr.plimail.core.network.ApiException(404, io.selfhostr.plimail.core.network.ErrorPayload("Gone", "chat_file_missing"))
+        assertEquals(ChatError.FileMissing, gone.toChatError(ChatError.Open))
+        assertFalse(json.decodeFromString<ChatAttachment>("""{"id":"a","filename":"b","url":"/u"}""").missing)
+    }
+
+    @Test
     fun `an organisation with no room left for files is said so and never retried`() {
         val full = io.selfhostr.plimail.core.network.ApiException(413, io.selfhostr.plimail.core.network.ErrorPayload("No room left", "chat_files_full"))
         assertEquals(ChatError.FilesFull, full.toChatError(ChatError.Attach))

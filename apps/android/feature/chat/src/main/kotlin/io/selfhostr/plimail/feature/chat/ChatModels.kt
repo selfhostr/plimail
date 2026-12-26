@@ -186,6 +186,8 @@ data class ChatAttachment(
     val url: String,
     /** v2.2: set for a voice note, null for every other file and from an older server. */
     val voice: ChatVoice? = null,
+    /** The server was restored from a backup made without the files: nothing to download. False from an older server. */
+    val missing: Boolean = false,
 )
 
 /**

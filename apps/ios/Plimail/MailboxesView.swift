@@ -18,6 +18,7 @@ struct MailboxesSheet: View {
     @State private var deleting: Mailbox?
     @State private var moving: Mailbox?
     @State private var markingRead: Mailbox?
+    @State private var showingScheduled = false
     /// What the last folder change says: the toast of the app is behind this sheet.
     @State private var notice: Notice?
 
@@ -58,6 +59,9 @@ struct MailboxesSheet: View {
                             title: String(localized: "Toutes les boîtes"), symbol: "tray", count: allUnread,
                             selected: scope == .all, identifier: "allMailboxes"
                         ) { choose(.all) }
+                        MenuRow(
+                            title: ScheduledText.title.text, symbol: "clock", count: nil, selected: false, identifier: "scheduledMails"
+                        ) { showingScheduled = true }
                         ForEach(store.accounts) { account in
                             accountSection(account)
                         }
@@ -122,6 +126,10 @@ struct MailboxesSheet: View {
                     if let folder { Task { await confirmMarkAllRead(folder) } }
                 }
             ]
+        }
+        .sheet(isPresented: $showingScheduled) {
+            // A mail taken back opens in the composer, which these screens would cover.
+            ScheduledMailsView { dismiss() }
         }
         .sheet(item: $moving) { folder in
             MoveFolderSheet(folder: folder, list: mailboxes[folder.accountId] ?? [], email: store.account(folder.accountId)?.email ?? "") {

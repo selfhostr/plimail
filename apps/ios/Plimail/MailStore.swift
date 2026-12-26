@@ -574,6 +574,40 @@ final class MailStore {
         if let first { await bringBack(first) }
     }
 
+    /// « Remettre en brouillon » a scheduled mail: on the phone first, then cancelled on the server, so that it is never nowhere.
+    /// Without an answer to the cancelling it may still leave: the phone's copy says so and asks before it goes again.
+    func takeBack(_ mail: ScheduledMail, _ content: ScheduledContent) async throws -> ComposeRequest {
+        var request = ComposeRequest(draft: content.draft, files: content.files, reopened: true)
+        request.sendKey = content.sendKey(mayHaveLeft: mail.mayHaveLeft)
+        guard await putAside(request) else {
+            forgetKept(request.keptId)
+            throw TakeBackFailure.noRoom
+        }
+        do {
+            try await client.cancelScheduled(id: mail.id)
+            return request
+        } catch let refusal as ScheduledFailure {
+            forgetKept(request.keptId)
+            throw refusal
+        } catch {
+            request.sendKey = content.sendKey(mayHaveLeft: mail.mayHaveLeft, stillScheduled: mail.sendAt)
+            request.failure = HeldSend.unknownScheduled.text
+            settle(request, key: request.sendKey ?? SendKey(), isAside: true)
+            setAside(request)
+            throw error
+        }
+    }
+
+    enum TakeBackFailure: Error { case noRoom }
+
+    /// Opens a message set aside once the screens that cover the app are gone; it stays offered when the composer is taken.
+    func openTakenBack(_ message: ComposeRequest) {
+        Task {
+            try? await Task.sleep(for: .seconds(1))
+            reopenDoubtful(message)
+        }
+    }
+
     private static func request(_ kept: LocalDraft) -> ComposeRequest {
         ComposeRequest(
             draft: kept.draft, missed: kept.missed, reopened: true, failure: kept.doubt ?? LocalDraft.notSent.text, sendKey: kept.sendKey,

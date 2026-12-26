@@ -239,7 +239,7 @@ extension PlimailClient {
         try await rawGet("/api/mail/messages/\(Self.queryEscape(id))/raw.eml", operation: "mail_getRawMessage", maxBytes: maxBytes)
     }
 
-    private func rawGet(_ path: String, operation: String, maxBytes: Int) async throws -> Data {
+    func rawGet(_ path: String, operation: String, maxBytes: Int) async throws -> Data {
         try await signedIn {
             let request = HTTPRequest(method: .get, scheme: nil, authority: nil, path: path)
             let (response, body) = try await AuthMiddleware(store: store).intercept(

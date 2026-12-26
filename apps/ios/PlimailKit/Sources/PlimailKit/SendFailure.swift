@@ -285,9 +285,6 @@ public struct SendQuestion: Sendable, Equatable {
     /// An earlier version is in the scheduled mails: the way there is offered first.
     public var showsScheduled = false
 
-    /// Where the scheduled mails are, on the web: the app has no screen for them.
-    public static func scheduledMails(of server: URL) -> URL { server.appending(path: "mail/scheduled") }
-
     public static let seeScheduled = Translated(
         fr: "Voir les envois programmés", en: "See scheduled messages", de: "Geplante Nachrichten ansehen", it: "Vedi i messaggi programmati")
 
@@ -341,9 +338,9 @@ public struct SendQuestion: Sendable, Equatable {
             fr: "Une version précédente est déjà programmée ou partie", en: "An earlier version is already scheduled or sent",
             de: "Eine frühere Version ist bereits geplant oder gesendet", it: "Una versione precedente è già programmata o inviata"),
         detail: Translated(
-            fr: "Elle n'a pas vos derniers changements. Si elle est encore programmée, vous pouvez la modifier, la déplacer ou la supprimer dans les envois programmés, sur le web.",
-            en: "It does not have your latest changes. If it is still scheduled, you can change, move or delete it in the scheduled messages, on the web.",
-            de: "Ihre letzten Änderungen fehlen darin. Ist sie noch geplant, können Sie sie im Web unter den geplanten Nachrichten ändern, verschieben oder löschen.",
-            it: "Non contiene le ultime modifiche. Se è ancora programmata, puoi modificarla, spostarla o eliminarla nei messaggi programmati, sul web."),
+            fr: "Elle n'a pas vos derniers changements. Si elle est encore programmée, vous pouvez la reprendre, changer sa date ou l'annuler dans les envois programmés.",
+            en: "It does not have your latest changes. If it is still scheduled, you can take it back, change its date or cancel it in the scheduled messages.",
+            de: "Ihre letzten Änderungen fehlen darin. Ist sie noch geplant, können Sie sie unter den geplanten Nachrichten zurückholen, verschieben oder abbrechen.",
+            it: "Non contiene le ultime modifiche. Se è ancora programmata, puoi riprenderla, cambiarne la data o annullarla nei messaggi programmati."),
         action: schedule, showsScheduled: true)
 }

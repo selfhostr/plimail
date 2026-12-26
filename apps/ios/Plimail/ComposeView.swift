@@ -21,7 +21,6 @@ struct ComposeView: View {
     @Environment(AppModel.self) private var model
     @Environment(MailStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
     let draft: Draft
     /// The name of its copy on the phone.
@@ -55,6 +54,7 @@ struct ComposeView: View {
     @State private var readReceipt: Bool
     @State private var sending = false
     @State private var choosingTime = false
+    @State private var showingScheduled = false
     /// The same for the send and for « Envoyer plus tard »: what is known of the last message handed to the server.
     @State private var sendKey: SendKey
     /// Asked when another version may have left already; `againAt` for « Envoyer plus tard ».
@@ -168,6 +168,7 @@ struct ComposeView: View {
         .sheet(isPresented: $choosingTime) {
             SendLaterSheet { date in Task { await schedule(at: date) } }
         }
+        .sheet(isPresented: $showingScheduled) { ScheduledMailsView() }
         .themedConfirmation(
             String(localized: "Fermer ce message ?"), isPresented: $confirmingDiscard,
             cancel: String(localized: "Continuer l'écriture")
@@ -206,8 +207,7 @@ struct ComposeView: View {
             Task { if let againAt { await schedule(at: againAt, again: true) } else { await send(again: true) } }
         }
         guard question.showsScheduled else { return [send] }
-        let page = SendQuestion.scheduledMails(of: store.client.serverURL)
-        return [MenuAction(title: SendQuestion.seeScheduled.text, symbol: "clock", identifier: "seeScheduled") { openURL(page) }, send]
+        return [MenuAction(title: SendQuestion.seeScheduled.text, symbol: "clock", identifier: "seeScheduled") { showingScheduled = true }, send]
     }
 
     private var form: some View {

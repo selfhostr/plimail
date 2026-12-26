@@ -133,7 +133,6 @@ import Testing
         let question = try #require(key.question(before: message("a"), at: date))
         #expect(question == .alreadyScheduled && question.showsScheduled && question.detail != nil)
         #expect(key.key(for: message("a"), at: date) != first)
-        #expect(SendQuestion.scheduledMails(of: URL(string: "https://mail.example.org")!).absoluteString == "https://mail.example.org/mail/scheduled")
     }
 
     /// Told that it may have left, the same message goes again only once that was read.

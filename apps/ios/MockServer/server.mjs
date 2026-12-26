@@ -874,6 +874,18 @@ var recovery = freshRecovery();
 var heldSend = { status: 'sent' };
 // The bodies the composer posted, oldest first: `GET /__mock/compose`.
 const composed = { sent: [], drafts: [], scheduled: [] };
+// The scheduled mails (`mailSend.listScheduled`), one of each kind the screen shows; `/__mock/compose` tells what was asked of them.
+const freshScheduled = () => {
+  const mail = (n, subject, more = {}) => ({
+    id: `5f0f4b2a-1b7e-4c3d-8a55-0c9d6a1e7b0${n}`, accountId: accounts[0].id, status: 'scheduled', sendAt: later(86_400 * n), dueAt: later(86_400 * n),
+    timeZone: null, version: 1, attempts: 0, restoreUntil: null, sendingNow: false, sentAt: null, sentLate: null, pauseReason: null,
+    failureCode: null, failureDetail: null, summary: { subject, to: ['lea@example.org'], ccCount: 0, bccCount: 0, snippet: 'Bonjour', attachmentCount: 1 },
+    result: null, ...more,
+  });
+  return [mail(1, 'Compte rendu'), mail(2, 'Facture', { status: 'uncertain' }), mail(3, 'Invitation', { status: 'paused', pauseReason: 'user' })];
+};
+let scheduledMails = [];
+const scheduledAsked = [];
 var aiMode = false;
 var aiContexts = [];
 const portalLog = { hits: 0, withCredentials: 0, hosts: [] };
@@ -993,7 +1005,7 @@ const mockServer = createServer(async (req, res) => {
       changed: url.searchParams.get('changed') === '1' };
     return send(res, 200, heldSend);
   }
-  if (route === 'GET /__mock/compose') return send(res, 200, composed);
+  if (route === 'GET /__mock/compose') return send(res, 200, { ...composed, scheduledAsked });
   if (route === 'GET /__mock/ai') {
     if (url.searchParams.get('on') === '1') aiMode = true;
     return send(res, 200, { contexts: aiContexts });
@@ -1044,6 +1056,8 @@ const mockServer = createServer(async (req, res) => {
     composed.sent = [];
     composed.drafts = [];
     composed.scheduled = [];
+    scheduledMails = freshScheduled();
+    scheduledAsked.length = 0;
     aiMode = false;
     aiContexts = [];
     portalLog.hits = 0;
@@ -1540,6 +1554,34 @@ const mockServer = createServer(async (req, res) => {
     composed.scheduled.push(body);
     if (heldSend.changed) { heldSend.changed = false; return send(res, 409, { error: 'An earlier version is already scheduled', code: 'send_changed' }); }
     return send(res, 201, { id: '5f0f4b2a-1b7e-4c3d-8a55-0c9d6a1e7b10', sendAt: body.sendAt, status: 'scheduled' });
+  }
+  if (route === 'GET /api/mail/scheduled') return send(res, 200, { messages: scheduledMails, moreSent: false });
+  const oneLater = /^(GET|POST|PATCH) \/api\/mail\/scheduled\/([0-9a-f-]{36})(\/[a-z0-9/-]+)?$/.exec(route);
+  if (oneLater) {
+    const m = scheduledMails.find((x) => x.id === oneLater[2]);
+    if (!m) return send(res, 404, { error: 'Scheduled message not found' });
+    const action = oneLater[3] ?? '';
+    if (oneLater[1] === 'GET' && action) {
+      res.writeHead(200, { 'Content-Type': 'text/plain', 'Content-Disposition': 'attachment; filename="note.txt"' });
+      return res.end('note');
+    }
+    if (oneLater[1] === 'GET') {
+      return send(res, 200, {
+        ...m, attachments: [{ index: 0, filename: 'note.txt', contentType: 'text/plain', size: 4, kind: 'upload' }],
+        spec: { v: 1, messageId: '<s@example.org>', aliasId: null, to: m.summary.to, cc: [], bcc: [], subject: m.summary.subject, body: 'Bonjour Léa',
+          bodyIsHtml: false, quotedBody: null, quotedBodyHtml: null, signature: null, plaintextEmail: false, inReplyTo: null, references: null, priority: 'normal' },
+      });
+    }
+    const body = await readJson(req);
+    scheduledAsked.push({ id: m.id, action: oneLater[1] === 'PATCH' ? 'date' : action.slice(1), ...body });
+    if (m.status === 'uncertain' && ['', '/send-now'].includes(action) && !body.confirm)
+      return send(res, 409, { error: 'This message may already have been sent.', code: 'confirm_uncertain' });
+    if (action === '/cancel') Object.assign(m, { was: m.status, status: 'cancelled', restoreUntil: later(600) });
+    if (action === '/restore') Object.assign(m, { status: m.was, restoreUntil: null });
+    if (action === '/send-now') Object.assign(m, { was: m.status, status: 'scheduled', sendingNow: true, sendAt: later(10) });
+    if (action === '/send-now/undo') Object.assign(m, { status: m.was, sendingNow: false, sendAt: later(86_400) });
+    if (action === '') Object.assign(m, { status: 'scheduled', pauseReason: null, sendAt: body.sendAt });
+    return send(res, 200, { status: m.status, sendAt: m.sendAt, undoToken: 'undo', undoUntil: later(10) });
   }
   // Where the held send is: `GET /__mock/send?status=sending|failed|sent`, `awaiting=1`: the mail server has not answered yet.
   if (route === 'GET /api/mail/send/held-1')

@@ -346,13 +346,17 @@ public final class LocalDraftStore: @unchecked Sendable {
         do {
             if !manager.fileExists(atPath: root.path) {
                 try manager.createDirectory(at: root, withIntermediateDirectories: true, attributes: attributes)
-                #if os(iOS)
-                var root = root
+            }
+            #if os(iOS)
+            // Looked at each time: a first attempt cut short must not leave the folder in the backups.
+            var excluded = root
+            excluded.removeAllCachedResourceValues()
+            if try excluded.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup != true {
                 var values = URLResourceValues()
                 values.isExcludedFromBackup = true
-                try root.setResourceValues(values)
-                #endif
+                try excluded.setResourceValues(values)
             }
+            #endif
             try manager.createDirectory(at: folder(id), withIntermediateDirectories: true, attributes: attributes)
             return true
         } catch {

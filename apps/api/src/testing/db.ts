@@ -125,6 +125,11 @@ async function buildTemplate(): Promise<Blob> {
   }
 }
 
+/** Builds the template ahead of the workers (globalSetup.ts); nothing to do on a Postgres server. */
+export async function prepareTestDbTemplate(): Promise<void> {
+  if (!testDatabaseUrl()) await buildTemplate();
+}
+
 async function createPglite(): Promise<TestDb> {
   template ??= buildTemplate();
   const client = new PGlite({ ...pgliteOptions(), loadDataDir: await template });

@@ -7,6 +7,8 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   test: {
     include: ['src/**/*.test.ts'],
+    // The migrated test database is built once before any worker starts, outside the time of the tests.
+    globalSetup: ['src/testing/globalSetup.ts'],
     testTimeout: 20_000,
     hookTimeout: 60_000,
     coverage: {

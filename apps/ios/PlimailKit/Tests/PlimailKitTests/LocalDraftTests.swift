@@ -217,6 +217,19 @@ import Testing
         #expect(await store.all().map(\.isAside) == [true])
     }
 
+    /// Known by the next run of the app, and forgotten with the rest.
+    @Test func theMailsTakenBackAreRemembered() async {
+        let first = store()
+        first.setTakenBack("s1", true)
+        first.setTakenBack("s2", true)
+        first.setTakenBack("s2", false)
+        #expect(await first.takenBack() == ["s1"])
+        #expect(await store().takenBack() == ["s1"])
+        #expect(await store().all().isEmpty, "not a message")
+        LocalDraftStore.purge(root: root)
+        #expect(await store().takenBack().isEmpty)
+    }
+
     /// Signed out: nothing stays, and nothing is written after.
     @Test func aSignOutErasesEverything() async throws {
         let store = store()

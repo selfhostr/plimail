@@ -55,6 +55,15 @@ import Testing
         #expect(mail("cancelled", ["restoreUntil": now.addingTimeInterval(-1).formatted(iso)]).actions(now: now).isEmpty)
     }
 
+    /// Its text is a draft on the phone: restored, both versions could leave.
+    @Test func aMailTakenBackIsNotRestored() {
+        let iso = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+        let taken = mail("cancelled", ["restoreUntil": now.addingTimeInterval(60).formatted(iso)])
+        #expect(taken.actions(isTakenBack: true, now: now).isEmpty && taken.actions(now: now) == [.restore])
+        #expect(taken.statusText(isTakenBack: true) { _ in "" } == ScheduledText.takenBack.text)
+        #expect(mail("scheduled").actions(isTakenBack: true, now: now).contains(.cancel), "restored on the web")
+    }
+
     @Test func itsStateIsSaid() {
         let said = { (mail: ScheduledMail) in mail.statusText { _ in "demain" } }
         #expect(said(mail("scheduled")) == nil && said(mail("sending")) == ScheduledText.sending.text)

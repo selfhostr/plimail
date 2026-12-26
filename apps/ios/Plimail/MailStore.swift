@@ -592,9 +592,14 @@ final class MailStore {
             throw kept == .full ? TakeBackFailure.tooMany : TakeBackFailure.noRoom
         }
         setAside(request)
+        // Written before the cancelling, as the copy is: the list never offers to restore it.
+        takenBack.insert(mail.id)
+        drafts?.setTakenBack(mail.id, true)
         do {
             try await client.cancelScheduled(id: mail.id)
         } catch let refusal as ScheduledFailure where refusal != .other {
+            takenBack.remove(mail.id)
+            drafts?.setTakenBack(mail.id, false)
             forgetKept(request.keptId)
             throw refusal
         }
@@ -606,6 +611,15 @@ final class MailStore {
         setAside(request)
         if !mayHaveLeft { request.failure = nil }
         return request
+    }
+
+    /// The scheduled mails turned back into a draft on this phone lately.
+    private(set) var takenBack: Set<String> = []
+
+    /// Those of an earlier run of the app too.
+    func loadTakenBack() async {
+        guard let drafts else { return }
+        takenBack.formUnion(await drafts.takenBack())
     }
 
     enum TakeBackFailure: Error { case noRoom, tooMany }

@@ -57,10 +57,12 @@ public struct ScheduledMail: Sendable, Equatable, Identifiable {
     /// The server refuses a date closer than a minute.
     public static func isAhead(_ date: Date, now: Date = .now) -> Bool { date.timeIntervalSince(now) > 60 }
 
-    /// What can be done with it, in the order of the menu.
-    public func actions(now: Date = .now) -> [Action] {
+    /// What can be done with it, in the order of the menu. `isTakenBack`: it is a draft on this phone now; restored, both versions
+    /// could leave.
+    public func actions(isTakenBack: Bool = false, now: Date = .now) -> [Action] {
         switch status {
         case .sending, .sent, .other: return []
+        case .cancelled where isTakenBack: return []
         case .cancelled: return restoreUntil.map { $0 > now } == true ? [.restore] : []
         case .editing: return [.sendNow, .cancel]
         case .scheduled where isSendingNow: return [.cancel]
@@ -83,11 +85,11 @@ public struct ScheduledMail: Sendable, Equatable, Identifiable {
     public var isWarning: Bool { status == .failed || status == .uncertain }
 
     /// Its state in words, nil when it only waits for its date. `when`: a date as the app writes it.
-    public func statusText(when: (Date) -> String) -> String? {
+    public func statusText(isTakenBack: Bool = false, when: (Date) -> String) -> String? {
         typealias Words = ScheduledText
         switch status {
         case .scheduled: return isSendingNow ? Words.sendingNow.text : nil
-        case .cancelled: return Words.cancelled.text
+        case .cancelled: return isTakenBack ? Words.takenBack.text : Words.cancelled.text
         case .sent: return sentAt.map { Words.sent(when($0)).text } ?? HeldSend.sent.text
         case .paused:
             if pauseReason == "restored" { return Words.restored.text }
@@ -221,6 +223,8 @@ public enum ScheduledText {
     static let sending = Translated(fr: "En cours d'envoi", en: "Sending", de: "Wird gesendet", it: "Invio in corso")
     static let editing = Translated(fr: "En cours de modification", en: "Being edited", de: "In Bearbeitung", it: "In modifica")
     static let cancelled = Translated(fr: "Annulé", en: "Cancelled", de: "Abgebrochen", it: "Annullato")
+    static let takenBack = Translated(
+        fr: "Remis en brouillon", en: "Turned back into a draft", de: "Wieder zum Entwurf gemacht", it: "Riportato in bozza")
     static func sent(_ when: String) -> Translated {
         Translated(fr: "Envoyé \(when)", en: "Sent \(when)", de: "Gesendet \(when)", it: "Inviato \(when)")
     }

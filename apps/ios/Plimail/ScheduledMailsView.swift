@@ -131,13 +131,14 @@ struct ScheduledMailsView: View {
     }
 
     private func row(_ mail: ScheduledMail) -> some View {
-        let actions = mail.actions()
+        let isTakenBack = store.takenBack.contains(mail.id)
+        let actions = mail.actions(isTakenBack: isTakenBack)
         return ThemedMenu(actions: { actions.map { menuAction($0, mail) } }) {
             HStack(alignment: .top, spacing: 10) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(recipients(mail)).plimailFont(13).foregroundStyle(Color.ink2).lineLimit(1)
                     Text(subject(mail)).plimailFont(15, weight: .medium).foregroundStyle(Color.ink).lineLimit(2)
-                    if let status = mail.statusText(when: { timeFormat.dayAndTime($0) }) {
+                    if let status = mail.statusText(isTakenBack: isTakenBack, when: { timeFormat.dayAndTime($0) }) {
                         Text(status).plimailFont(13).foregroundStyle(mail.isWarning ? Color.warningInk : Color.ink2)
                     }
                     if mail.status != .sent {
@@ -249,6 +250,8 @@ struct ScheduledMailsView: View {
             mails = []
             return
         }
+        // Before the list, which would offer to restore them.
+        await store.loadTakenBack()
         do {
             mails = try await store.client.scheduledMails()
             failure = nil

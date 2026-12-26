@@ -164,16 +164,24 @@ export const WhatsNewWindow = lazyRouteComponent(
   'WhatsNewWindow',
 );
 
-type Lazy = { preload?: () => Promise<unknown> | undefined };
-
-const all: Lazy[] = [
-  ReadingPane,
+/**
+ * They come with the reading pane, all of them: one file, but each has to be told, and one that is not yet leaves whoever
+ * types without a field to type in.
+ */
+export const mailWindows = [
   ConfirmDialog,
   NameDialog,
   MovePopover,
   FolderMovePopover,
   LabelPopover,
   ContextMenu,
+];
+
+type Lazy = { preload?: () => Promise<unknown> | undefined };
+
+const all: Lazy[] = [
+  ReadingPane,
+  ...mailWindows,
   WhatsNewWindow,
   { preload: () => reminderNotify().then(() => undefined) },
   LockScreen,

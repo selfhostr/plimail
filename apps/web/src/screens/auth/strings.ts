@@ -42,17 +42,6 @@ export const a = defineStrings('screens.auth.strings.a', {
     sso: "La connexion unique n'est pas disponible sur ce serveur.",
   },
 
-  signOutWaiting: {
-    title: 'Déconnexion en attente',
-    body: "Le serveur n'a pas répondu : votre session y est encore ouverte. Elle sera fermée dès que le réseau revient. Gardez cette page ouverte jusque-là, surtout si l'ordinateur n'est pas le vôtre.",
-  },
-
-  leave: {
-    title: "Un message n'est pas enregistré",
-    body: "Le serveur ne l'a pas encore reçu. Si vous vous déconnectez maintenant, il est perdu.",
-    go: 'Se déconnecter quand même',
-  },
-
   second: {
     title: 'Vérification en deux étapes',
     totpHint: "Saisissez le code à 6 chiffres affiché par votre application d'authentification.",

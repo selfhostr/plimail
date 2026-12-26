@@ -5,6 +5,17 @@ export const p: Shape<typeof fr> = {
   appName: 'Plimail',
   backToMail: 'Zurück zu den Nachrichten',
   reload: 'Neu laden',
+  signOut: {
+    waiting: {
+      title: 'Abmeldung noch nicht abgeschlossen',
+      body: 'Der Server hat nicht geantwortet: Die Sitzung ist dort noch offen. Sie wird beendet, sobald das Netzwerk wieder da ist. Diese Seite bis dahin geöffnet lassen, vor allem an einem fremden Computer.',
+    },
+    lost: {
+      title: 'Eine Nachricht ist nicht gespeichert',
+      body: 'Der Server hat sie noch nicht erhalten. Beim Abmelden geht sie jetzt verloren.',
+      go: 'Trotzdem abmelden',
+    },
+  },
   notFound: {
     title: 'Seite nicht gefunden',
     description:

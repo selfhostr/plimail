@@ -4,6 +4,8 @@
 // before rendering (`loader`), and `preloadLazy` fetches all of it once the app is idle, so that no screen
 // waits on its code after the first seconds.
 import { lazyRouteComponent } from '@tanstack/react-router';
+import { PlainLeaveDialog, PlainSignOutWaiting } from './SignOutPlain.tsx';
+import { surely } from './surely.tsx';
 
 // The sign-in pages: a signed-in user's first load does not need them.
 export const LoginPage = lazyRouteComponent(() => import('../screens/auth/LoginPage.tsx'), 'LoginPage');
@@ -13,13 +15,17 @@ export const RegisterPage = lazyRouteComponent(
 );
 export const ForgotPage = lazyRouteComponent(() => import('../screens/auth/RecoveryPages.tsx'), 'ForgotPage');
 export const ResetPage = lazyRouteComponent(() => import('../screens/auth/RecoveryPages.tsx'), 'ResetPage');
-export const SignOutWaiting = lazyRouteComponent(
-  () => import('../screens/auth/SignOutWaiting.tsx'),
-  'SignOutWaiting',
+/** Never missing, whatever becomes of their files (surely.tsx). */
+export const SignOutWaiting = surely(
+  () => import('../screens/auth/SignOutWaiting.tsx').then((m) => m.SignOutWaiting),
+  PlainSignOutWaiting,
 );
 export const RestoreScreen = lazyRouteComponent(() => import('../admin/RestoreScreen.tsx'), 'RestoreScreen');
 export const LockScreen = lazyRouteComponent(() => import('../screens/auth/LockScreen.tsx'), 'LockScreen');
-export const LeaveDialog = lazyRouteComponent(() => import('../screens/auth/LeaveDialog.tsx'), 'LeaveDialog');
+export const LeaveDialog = surely(
+  () => import('../screens/auth/LeaveDialog.tsx').then((m) => m.LeaveDialog),
+  PlainLeaveDialog,
+);
 export const CalendarScreen = lazyRouteComponent(
   () => import('../screens/calendar/Calendar.tsx'),
   'CalendarScreen',
@@ -116,6 +122,8 @@ export const ComposePopup = lazyRouteComponent(
 
 // A module the first screen reaches only on an event: the agenda's reminder notification.
 export const reminderNotify = () => import('../screens/calendar/reminderNotify.ts');
+/** What the browser's push of the user who signs out must forget. */
+export const leavePush = () => import('../settings/notifications/leavePush.ts');
 /** The notifications of a browser whose Web Push does not work, and what looks after its subscription. */
 export const desktopPush = () => import('./desktopPush.ts');
 
@@ -209,6 +217,12 @@ const all: Lazy[] = [
 /** Loads a screen and its left column, for a route's `loader`. */
 export function load(...parts: Lazy[]): Promise<unknown> {
   return Promise.all(parts.map((p) => p.preload?.()));
+}
+
+/** The files a sign-out may need, asked for as the menu that offers it opens. */
+export function preloadSignOut(): void {
+  void load(LeaveDialog, SignOutWaiting, LoginPage);
+  void leavePush().catch(() => undefined);
 }
 
 /** Fetches every chunk above, once the first screen is up. */

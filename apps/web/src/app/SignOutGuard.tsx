@@ -3,7 +3,7 @@
 import { route } from '@plimail/client';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
-import { type ReactNode, Suspense, useCallback, useEffect, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import { NOTICES, type Notice, sessionIsOver } from '../screens/auth/session.ts';
 import { api } from './api.ts';
 import { SignOutWaiting } from './lazy.ts';
@@ -56,9 +56,5 @@ export function SignOutGuard({ children }: { children: ReactNode }) {
   useRetry(waiting, attempt);
 
   if (!waiting && held === null) return children;
-  return (
-    <Suspense fallback={null}>
-      <SignOutWaiting />
-    </Suspense>
-  );
+  return <SignOutWaiting />;
 }

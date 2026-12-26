@@ -43,17 +43,6 @@ export const a: Shape<typeof fr> = {
     sso: 'Single sign-on is not available on this server.',
   },
 
-  signOutWaiting: {
-    title: 'Sign-out not finished',
-    body: 'The server did not answer: your session is still open there. It will be closed as soon as the network is back. Keep this page open until then, above all if this is not your computer.',
-  },
-
-  leave: {
-    title: 'A message is not saved',
-    body: 'The server has not received it yet. If you sign out now, it is lost.',
-    go: 'Sign out anyway',
-  },
-
   second: {
     title: 'Two-step verification',
     totpHint: 'Enter the 6-digit code shown by your authenticator app.',

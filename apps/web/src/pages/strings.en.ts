@@ -5,6 +5,17 @@ export const p: Shape<typeof fr> = {
   appName: 'Plimail',
   backToMail: 'Back to mail',
   reload: 'Reload',
+  signOut: {
+    waiting: {
+      title: 'Sign-out not finished',
+      body: 'The server did not answer: your session is still open there. It will be closed as soon as the network is back. Keep this page open until then, above all if this is not your computer.',
+    },
+    lost: {
+      title: 'A message is not saved',
+      body: 'The server has not received it yet. If you sign out now, it is lost.',
+      go: 'Sign out anyway',
+    },
+  },
   notFound: {
     title: 'Page not found',
     description: 'This address leads nowhere. The page may have moved, or the address is misspelled.',

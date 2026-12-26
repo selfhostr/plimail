@@ -1,7 +1,7 @@
 import { useLayoutEffect } from 'react';
+import { p } from '../../pages/strings.ts';
 import { showSignedOutTheme } from '../../theme.ts';
 import { AuthPage, Notice } from './AuthLayout.tsx';
-import { a } from './strings.ts';
 
 /**
  * Shown alone while a sign-out has not reached the server (app/SignOutGuard.tsx, which sends it again). It is a
@@ -11,8 +11,8 @@ import { a } from './strings.ts';
 export function SignOutWaiting() {
   useLayoutEffect(showSignedOutTheme, []);
   return (
-    <AuthPage title={a.signOutWaiting.title}>
-      <Notice>{a.signOutWaiting.body}</Notice>
+    <AuthPage title={p.signOut.waiting.title}>
+      <Notice>{p.signOut.waiting.body}</Notice>
     </AuthPage>
   );
 }

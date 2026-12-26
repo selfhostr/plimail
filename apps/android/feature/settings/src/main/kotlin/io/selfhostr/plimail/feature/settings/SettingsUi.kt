@@ -28,6 +28,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -36,6 +37,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.selfhostr.plimail.core.designsystem.FontSize
@@ -109,26 +111,57 @@ internal fun SettingsSubScreen(
     val colors = PlimailTheme.colors
     Surface(modifier = Modifier.fillMaxSize(), color = colors.canvas) {
         Column(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
-            Box(modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(horizontal = 4.dp)) {
-                Box(Modifier.align(Alignment.CenterStart)) { BackButton(onBack) }
-                Text(
-                    title,
-                    modifier = Modifier.align(Alignment.Center).padding(horizontal = 56.dp).semantics { heading() },
-                    style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold),
-                    color = colors.ink,
-                    // Two lines, centred: a title is never cut at a large text size.
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (action != null) Box(Modifier.align(Alignment.CenterEnd).padding(end = 4.dp)) { action() }
-            }
+            TitleBar(title, onBack, action)
             Column(
                 modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 content()
                 Spacer(Modifier.navigationBarsPadding())
+            }
+        }
+    }
+}
+
+/**
+ * Back, the title and the action of a page. The title is in the middle when there is room beside a wide action (« Enregistrer »
+ * at a large text size), else between the two, else on a line of its own under them: never under a button, never cut.
+ */
+@Composable
+private fun TitleBar(title: String, onBack: () -> Unit, action: (@Composable () -> Unit)?) {
+    Layout(
+        content = {
+            Box { BackButton(onBack) }
+            Text(
+                title,
+                modifier = Modifier.semantics { heading() },
+                style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold),
+                color = PlimailTheme.colors.ink,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+            Box { action?.invoke() }
+        },
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+    ) { (backBox, titleText, actionBox), constraints ->
+        val width = constraints.maxWidth
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val back = backBox.measure(loose)
+        val end = actionBox.measure(loose)
+        val gap = 8.dp.roundToPx()
+        val left = back.width + gap
+        val between = width - left - end.width - gap
+        val wanted = titleText.maxIntrinsicWidth(Constraints.Infinity)
+        // Two lines at most between them, and no word cut in two.
+        val beside = between > 0 && titleText.minIntrinsicWidth(Constraints.Infinity) <= between && wanted <= between * 17 / 10
+        val text = titleText.measure(loose.copy(maxWidth = if (beside) between else width - gap * 2))
+        val bar = maxOf(44.dp.roundToPx(), back.height, end.height, if (beside) text.height else 0)
+        layout(width, if (beside) bar else bar + text.height + gap) {
+            back.place(0, (bar - back.height) / 2)
+            end.place(width - end.width, (bar - end.height) / 2)
+            if (beside) {
+                text.place(((width - text.width) / 2).coerceIn(left, left + between - text.width), (bar - text.height) / 2)
+            } else {
+                text.place((width - text.width) / 2, bar)
             }
         }
     }

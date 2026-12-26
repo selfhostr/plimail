@@ -83,7 +83,8 @@
     <string name="compose_schedule_changed_text">La version précédente de ce message est peut-être déjà partie ou programmée. Vos destinataires pourraient recevoir les deux.</string>
     <string name="compose_schedule_exists_title">Une version précédente est déjà programmée</string>
     <string name="compose_schedule_exists_text">Elle partira sans vos derniers changements. Vous pouvez la modifier ou la supprimer dans les envois programmés.</string>
-    <string name="compose_see_scheduled">Voir les envois programmés</string>
+    <!-- One line at the largest text: Material lays buttons of different heights over one another. -->
+    <string name="compose_see_scheduled">Voir les envois</string>
     <string name="compose_schedule_too">Programmer aussi celle-ci</string>
     <string name="compose_again_title">Envoyer encore une fois ?</string>
     <string name="compose_again_text">Ce message est peut-être déjà parti : regardez dans Envoyés. Vos destinataires pourraient le recevoir deux fois.</string>

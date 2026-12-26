@@ -1,5 +1,11 @@
 package io.selfhostr.plimail.feature.compose
 
+import org.junit.Assert.assertTrue
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -52,6 +58,33 @@ class ComposeA11yTest {
             ),
         ),
     )
+
+    @Test
+    fun threeAnswers() {
+        // The system's own setting: a dialog is a window, which does not follow [AtFontScale].
+        org.robolectric.RuntimeEnvironment.setFontScale(2f)
+        try {
+            for (dialog in listOf(ComposeDialog.ScheduleExists, ComposeDialog.Discard)) dialogs(dialog)
+        } finally {
+            org.robolectric.RuntimeEnvironment.setFontScale(1f)
+        }
+    }
+
+    private var dialog by mutableStateOf<ComposeDialog?>(null)
+    private var set = false
+
+    /** Every answer whole and inside the screen, one under the other (their touch areas may meet, not their words). */
+    private fun dialogs(asked: ComposeDialog) {
+        dialog = asked
+        if (!set) compose.setContent { PlimailTheme { ComposeScreen(reply.copy(dialog = dialog), object : ComposeActions {}) } }
+        set = true
+        compose.waitForIdle()
+        val answers = if (asked == ComposeDialog.Discard) listOf("Enregistrer le brouillon", "Supprimer le brouillon", "Continuer la rédaction")
+        else listOf("Voir les envois", "Programmer aussi celle-ci", "Revenir au message")
+        val places = answers.map { compose.onNodeWithText(it).assertIsDisplayed().getUnclippedBoundsInRoot() }.sortedBy { it.top }
+        places.zipWithNext { a, b -> assertTrue("$asked: $a over $b", b.top >= a.bottom - 9.dp) }
+        assertTrue("$asked: $places", places.all { it.right - it.left > 120.dp && it.right <= 390.dp })
+    }
 
     @Test
     fun replyElsewhere() {

@@ -22,6 +22,8 @@ import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.designsystem.ShellChrome
 import io.selfhostr.plimail.core.designsystem.ToastSpace
 import io.selfhostr.plimail.core.ui.ActionToastHost
+import io.selfhostr.plimail.core.testing.AtFontScale
+import io.selfhostr.plimail.core.ui.ToastAction
 import io.selfhostr.plimail.core.ui.ToastText
 import io.selfhostr.plimail.core.ui.UndoCenter
 import kotlinx.coroutines.CoroutineScope
@@ -143,5 +145,23 @@ class ActionToastTest {
         assertEquals(1, reverted)
         assertEquals(0, committed)
         assertTrue(undo.hidden.value.isEmpty())
+    }
+
+    @Test
+    fun atTheLargestTextTheOutcomeIsWholeAndOnlyTheSubjectIsCut() {
+        compose.mainClock.autoAdvance = false
+        undo.tellLater(
+            ToastText(R.string.mail_error_changed, subject = "Un objet bien trop long pour tenir sur la ligne du toast"),
+            action = ToastAction(R.string.mail_cancel) {},
+        )
+        compose.setContent { PlimailTheme { AtFontScale { Box(Modifier.fillMaxSize()) { ActionToastHost(undo) } } } }
+        compose.mainClock.advanceTimeBy(500)
+        val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        compose.onNodeWithTag("toastText", useUnmergedTree = true).fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action!!(layouts)
+        val l = layouts.single()
+        assertTrue("${l.lineCount} lines, ${l.size} for ${l.multiParagraph.width} x ${l.multiParagraph.height}", l.lineCount < 8 && !l.didOverflowHeight)
+        val said = compose.onNodeWithTag("toastText", useUnmergedTree = true).getBoundsInRoot()
+        assertTrue(said.bottom <= compose.onNodeWithTag("toastAbout", useUnmergedTree = true).getBoundsInRoot().top)
+        assertTrue(said.bottom <= compose.onNodeWithTag("toastAction", useUnmergedTree = true).getBoundsInRoot().top)
     }
 }

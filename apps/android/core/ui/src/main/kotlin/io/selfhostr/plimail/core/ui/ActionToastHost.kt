@@ -15,6 +15,7 @@ import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -62,6 +63,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -75,12 +77,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-/** The text of a [ToastText], from the strings of the module that posted it. */
+/** What happened, from the strings of the module that posted it; the mail it is about is said apart ([ToastCard]). */
 @Composable
-fun ToastText.resolve(): String {
-    val text = if (count > 1 && many != 0) stringResource(many, count) else stringResource(res)
-    return subject?.let { stringResource(R.string.toast_about, it, text) } ?: text
-}
+fun ToastText.resolve(): String = if (count > 1 && many != 0) stringResource(many, count) else stringResource(res)
 
 /** Space between the toast and the bar under it (or the bottom of the screen): the floating button's own margin. */
 private val ToastLift = 16.dp
@@ -162,6 +161,7 @@ fun ActionToastView(
     }
     ToastCard(
         text = toast.text.resolve(),
+        about = toast.text.subject?.let { stringResource(R.string.toast_about, it) },
         onDismiss = onDismiss,
         modifier = modifier,
         onUndo = if (toast.undoable) onUndo else null,
@@ -172,8 +172,9 @@ fun ActionToastView(
 
 /**
  * The look of every toast of the app (iOS `ToastView`): a 56 dp pill in the primary colour (dark on the light
- * theme, light on the dark one, so it reads apart from the list under it), the text on up to two lines and, with
- * [onUndo], « Annuler » behind a ring that empties over the time left ([remaining], 1 to 0). A swipe down runs
+ * theme, light on the dark one, so it reads apart from the list under it), the text, whole at any text size, and, with
+ * [onUndo], « Annuler » behind a ring that empties over the time left ([remaining], 1 to 0). [about]: the mail it is
+ * about, on one line under the text, which alone may be cut. With a large text the button goes under them. A swipe down runs
  * [onDismiss]; screen readers get it as the « Fermer » action.
  */
 @Composable
@@ -184,6 +185,7 @@ fun ToastCard(
     onUndo: (() -> Unit)? = null,
     remaining: () -> Float = { 1f },
     action: Pair<String, () -> Unit>? = null,
+    about: String? = null,
 ) {
     val colors = PlimailTheme.colors
     val density = LocalDensity.current
@@ -219,23 +221,31 @@ fun ToastCard(
             }
             .testTag("toast"),
     ) {
-        Row(
-            Modifier.heightIn(min = 56.dp).padding(start = 18.dp, end = if (onUndo != null || action != null) 6.dp else 18.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text,
-                style = TextStyle(fontSize = 15.sp, lineHeight = 20.sp),
-                color = colors.onPrimary,
-                maxLines = 2,
-                modifier = Modifier.weight(1f).padding(vertical = 8.dp).testTag("toastText"),
-            )
-            if (onUndo != null) {
-                Spacer(Modifier.width(12.dp))
-                UndoButton(onUndo, remaining)
+        val hasButton = onUndo != null || action != null
+        val said: @Composable (Modifier) -> Unit = { place ->
+            Column(place.padding(vertical = 8.dp)) {
+                Text(
+                    text,
+                    style = TextStyle(fontSize = 15.sp, lineHeight = 20.sp),
+                    color = colors.onPrimary,
+                    maxLines = 8,
+                    modifier = Modifier.testTag("toastText"),
+                )
+                if (about != null) {
+                    Text(
+                        about,
+                        style = TextStyle(fontSize = 13.sp, lineHeight = 18.sp),
+                        color = colors.onPrimary.copy(alpha = 0.8f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("toastAbout"),
+                    )
+                }
             }
+        }
+        val button: @Composable () -> Unit = {
+            if (onUndo != null) UndoButton(onUndo, remaining)
             if (action != null) {
-                Spacer(Modifier.width(12.dp))
                 Text(
                     action.first,
                     modifier = Modifier.heightIn(min = 46.dp).clip(RoundedCornerShape(23.dp)).clickable(role = Role.Button, onClick = action.second)
@@ -245,8 +255,25 @@ fun ToastCard(
                 )
             }
         }
+        if (hasButton && density.fontScale >= LARGE_TEXT) {
+            Column(Modifier.padding(start = 18.dp, end = 18.dp)) {
+                said(Modifier)
+                Box(Modifier.align(Alignment.End).padding(bottom = 6.dp)) { button() }
+            }
+        } else {
+            Row(Modifier.heightIn(min = 56.dp).padding(start = 18.dp, end = if (hasButton) 6.dp else 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                said(Modifier.weight(1f))
+                if (hasButton) {
+                    Spacer(Modifier.width(12.dp))
+                    button()
+                }
+            }
+        }
     }
 }
+
+/** From here on, a button beside the text would leave it a word a line. */
+private const val LARGE_TEXT = 1.5f
 
 /** « Annuler » with its ring: the time left shows where the tap is. */
 @Composable

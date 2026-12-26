@@ -252,12 +252,8 @@ fun ComposeScreen(state: ComposeUiState, actions: ComposeActions) {
             text = { Text(stringResource(R.string.compose_discard_hint)) },
             confirmButton = { TextButton(onClick = actions::saveAndClose) { Text(stringResource(R.string.compose_keep_draft)) } },
             dismissButton = {
-                Row {
-                    TextButton(onClick = actions::discard) {
-                        Text(stringResource(R.string.compose_delete_draft), color = colors.warning)
-                    }
-                    TextButton(onClick = actions::dismissDialog) { Text(stringResource(R.string.compose_keep_writing)) }
-                }
+                TextButton(onClick = actions::discard) { Text(stringResource(R.string.compose_delete_draft), color = colors.warning) }
+                TextButton(onClick = actions::dismissDialog) { Text(stringResource(R.string.compose_keep_writing)) }
             },
         )
         ComposeDialog.Schedule -> ScheduleDialog(
@@ -273,11 +269,10 @@ fun ComposeScreen(state: ComposeUiState, actions: ComposeActions) {
             title = { Text(stringResource(R.string.compose_schedule_exists_title)) },
             text = { Text(stringResource(R.string.compose_schedule_exists_text)) },
             confirmButton = { TextButton(onClick = actions::seeScheduled) { Text(stringResource(R.string.compose_see_scheduled)) } },
+            // Not in a Row: the dialog puts them one under the other when the text is large.
             dismissButton = {
-                Row {
-                    TextButton(onClick = actions::sendAnyway) { Text(stringResource(R.string.compose_schedule_too)) }
-                    TextButton(onClick = actions::dismissDialog) { Text(stringResource(R.string.compose_back_to_message)) }
-                }
+                TextButton(onClick = actions::sendAnyway) { Text(stringResource(R.string.compose_schedule_too)) }
+                TextButton(onClick = actions::dismissDialog) { Text(stringResource(R.string.compose_back_to_message)) }
             },
         )
         ComposeDialog.SaveWithoutFiles -> WithoutFiles(R.plurals.compose_save_without, state, actions)

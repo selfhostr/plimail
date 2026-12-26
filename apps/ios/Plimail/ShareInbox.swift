@@ -257,6 +257,13 @@ final class ShareInbox {
         outbox?.finish(open.job.id)
     }
 
+    /// The message the composer opened on a share is kept on the phone by itself now, files included.
+    func composerKept() {
+        guard let open = composing, store?.compose?.id == open.request else { return }
+        composing = nil
+        outbox?.finish(open.job.id)
+    }
+
     // MARK: What the extension may show
 
     /// Writes the channels and the people for the share sheet; with a code on the account, or while that is not known, that

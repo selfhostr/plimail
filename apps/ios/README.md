@@ -154,6 +154,16 @@ entitlements, comme la build non signée de la CI. Une fois l'abonnement Apple D
    notifications, puis envoyez-vous un mail depuis une autre adresse. Une build Debug parle au sandbox APNs, une
    build Release ou TestFlight à la production : le relais choisit d'après ce que l'app lui a dit à l'inscription.
 
+## Messages en cours d'écriture
+
+Le téléphone garde sa propre copie d'un message en cours, fichiers compris (`LocalDraftStore`, dossier
+`Application Support/LocalDrafts`) : une demi-seconde après chaque changement, puis avant chaque envoi avec la clé d'envoi et ce
+qu'on sait de lui, pour qu'une app tuée ne l'envoie jamais deux fois. À l'ouverture suivante, après le déverrouillage, le message
+ouvert revient tout seul ; ceux mis de côté attendent dans la barre du haut (`DoubtBar`) ; un envoi en cours est suivi de
+nouveau. La copie est comparée au brouillon du serveur (`PlimailClient.standing(of:)`, les règles d'Android). Lisible dès le
+premier déverrouillage de l'iPhone, hors des sauvegardes, 10 messages, 100 Mo et 30 jours au plus, effacée à la déconnexion et
+quand la session est refusée.
+
 ## Application mail par défaut
 
 Plimail déclare le schéma `mailto:` (`CFBundleURLTypes` dans `Plimail/Info.plist`) et sait l'ouvrir : un lien `mailto:` ouvre

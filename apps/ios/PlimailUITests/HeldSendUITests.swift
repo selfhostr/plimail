@@ -118,6 +118,49 @@ final class HeldSendUITests: XCTestCase {
         XCTAssertEqual(Set(keys).count, 2, "\(keys)")
     }
 
+    @MainActor
+    private func relaunch(_ app: XCUIApplication) -> XCUIApplication {
+        app.terminate()
+        let next = XCUIApplication()
+        next.launchArguments += ["-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR", "-toastSeconds", "6"]
+        next.launch()
+        return next
+    }
+
+    /// The app is killed while a message is being written: it is open again at the next launch, and thrown away, it is gone.
+    @MainActor
+    func testAMessageBeingWrittenSurvivesAKilledApp() throws {
+        let app = sendAReply(send: false)
+        sleep(2)
+        let next = relaunch(app)
+        XCTAssertTrue(next.textFields["subjectField"].waitForExistence(timeout: 45), "it comes back by itself")
+        XCTAssertEqual(next.textFields["subjectField"].value as? String, "Re: Dîner samedi ?")
+        XCTAssertTrue((next.descendants(matching: .any)["bodyField"].firstMatch.value as? String ?? "").contains("Avec plaisir"))
+        next.buttons["cancelComposeButton"].tap()
+        let gone = next.buttons.matching(NSPredicate(format: "identifier IN %@", ["discardAndClose", "deleteDraftAndClose"])).firstMatch
+        XCTAssertTrue(gone.waitForExistence(timeout: 10))
+        gone.tap()
+        XCTAssertTrue(next.textFields["subjectField"].waitForNonExistence(timeout: 10))
+        let last = relaunch(next)
+        XCTAssertTrue(last.staticTexts["Dîner samedi ?"].firstMatch.waitForExistence(timeout: 45))
+        sleep(6)
+        XCTAssertFalse(last.textFields["subjectField"].exists)
+    }
+
+    /// Killed after a send whose answer was lost: the doubt is still there, and the same message goes under the same key.
+    @MainActor
+    func testTheKeyOfAMessageInDoubtSurvivesAKilledApp() throws {
+        XCTAssertTrue(MockServerControl.loseTheNextAnswer())
+        let app = sendAReply(answered: false)
+        XCTAssertTrue(app.staticTexts["errorMessage"].waitForExistence(timeout: 20))
+        let next = relaunch(app)
+        XCTAssertTrue(next.textFields["subjectField"].waitForExistence(timeout: 45))
+        XCTAssertTrue(next.staticTexts["errorMessage"].waitForLabel("Le message est peut-être parti : vérifiez Envoyés."))
+        next.buttons["sendButton"].tap()
+        XCTAssertTrue(next.staticTexts["toastText"].waitForLabel("Message envoyé"))
+        XCTAssertEqual(Set(MockServerControl.composed("sent").compactMap { $0["key"] as? String }).count, 1)
+    }
+
     /// The server itself says that the key is known with another content: the same question, not a failure.
     @MainActor
     func testTheServerSayingAnotherMessageIsAskedAbout() throws {

@@ -109,12 +109,17 @@ struct MainView: View {
         .environment(\.timeFormat, store.preferences.timeFormat)
     }
 
-    var body: some View {
+    /// What waits for the composer or for the app to be unlocked: links, kept messages, shares.
+    private var routed: some View {
         wired
         // A mailto: link opens the composer once the app is unlocked and no other draft is open (never replacing one).
         .onChange(of: MailtoRoute.shared.pending, initial: true) { deliverMailto() }
         .onChange(of: model.locked) { deliverMailto() }
         .onChange(of: store.compose == nil) { deliverMailto() }
+        // What was being written when the app ended, once it is unlocked: nothing of it is read before.
+        .onChange(of: model.locked, initial: true) { _, locked in
+            if !locked { Task { await store.bringBackKept() } }
+        }
         // What other apps shared: sent, or opened in the composer, once the app is in front and unlocked.
         .task(id: scenePhase) { await followShares() }
         .onChange(of: model.locked) { ShareInbox.shared.pump() }
@@ -122,6 +127,10 @@ struct MainView: View {
         .onChange(of: chrome.showingProfile) { ShareInbox.shared.sheetClosed() }
         .onChange(of: model.lockSettings) { Task { await ShareInbox.shared.feed() } }
         .sheet(item: $shares.choosing) { job in ShareChoiceSheet(job: job).environment(store) }
+    }
+
+    var body: some View {
+        routed
         #if DEBUG
         // `-openAssistant`: the conversation with the assistant, which no button leads to for now.
         .sheet(isPresented: .constant(ProcessInfo.processInfo.arguments.contains("-openAssistant"))) {
@@ -150,7 +159,7 @@ struct MainView: View {
         .sheet(item: $store.compose) { request in
             ComposeView(
                 draft: request.draft, files: request.files, missed: request.missed, reopened: request.reopened, failure: request.failure,
-                sendKey: request.sendKey ?? SendKey())
+                sendKey: request.sendKey ?? SendKey(), keptId: request.keptId, typed: request.typed)
                 .environment(store)
                 .environment(\.timeFormat, store.preferences.timeFormat)
         }

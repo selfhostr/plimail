@@ -20,6 +20,8 @@ public struct HeldSendStatus: Sendable, Equatable {
     /// `check_sent`: the server refuses the key of the send from now on. Otherwise the same message under the same key gets the
     /// answer of the first time.
     public var checkSent = false
+    /// `.done` because « Annuler » stopped it: nothing left.
+    public var isCancelled = false
 
     public init(outcome: Outcome?, awaitingServer: Bool = false) {
         self.outcome = outcome
@@ -36,6 +38,7 @@ public struct HeldSendStatus: Sendable, Equatable {
         default: outcome = nil
         }
         awaitingServer = json["awaitingServer"] as? Bool == true
+        isCancelled = json["status"] as? String == "cancelled"
         checkSent = json["code"] as? String == SendFailure.checkSent
     }
 }

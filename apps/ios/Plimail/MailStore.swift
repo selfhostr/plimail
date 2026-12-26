@@ -21,6 +21,12 @@ final class MailStore {
         var failure: String?
         /// What is known of its last send, when it may have left: sent again, it asks or keeps its key.
         var sendKey: SendKey?
+        /// Its name in the phone's copies (`LocalDraftStore`): the same from one opening to the next.
+        var keptId = UUID().uuidString
+        /// What stands in the recipient fields and is not an address yet.
+        var typed = ["", "", ""]
+        /// Only what the phone kept of it: its files are read when it is opened.
+        var isOnDisk = false
     }
 
     struct Toast: Identifiable {
@@ -67,6 +73,9 @@ final class MailStore {
     let sample: SampleData?
     /// What this phone keeps of the mail, to show it offline; nil in the previews.
     let cache: MailCache?
+    /// The messages being written, or whose send is not over, as this phone keeps them; nil in the previews.
+    let drafts: LocalDraftStore?
+    @ObservationIgnored private var broughtBack = false
     /// The last write to the cache: each one waits for the one before, so that the newest list is the one kept.
     @ObservationIgnored private var saving: Task<Void, Never>?
 
@@ -77,6 +86,7 @@ final class MailStore {
         chat = ChatStore(client: client, sample: sample != nil)
         chat.activity = activity
         cache = sample == nil ? MailCache(root: MailCache.root, serverURL: client.serverURL, userId: user.id) : nil
+        drafts = sample == nil ? LocalDraftStore(root: LocalDraftStore.root, serverURL: client.serverURL, userId: user.id) : nil
         if let sample {
             accounts = sample.accounts
             preferencesLoaded = true
@@ -405,8 +415,8 @@ final class MailStore {
     /// Follows a held send once its time of « Annuler » is over, while the app runs: says when the mail server takes its time,
     /// and brings the message back if it did not leave.
     /// `held`: the time of « Annuler », counted from now on this phone: the server's clock may say another hour. `key`: the
-    /// send's.
-    func watchSend(_ pendingId: String, held: Duration, reopen: ComposeRequest, key: SendKey) async {
+    /// send's. `isResumed`: by another run of the app than the one that sent it.
+    func watchSend(_ pendingId: String, held: Duration, reopen: ComposeRequest, key: SendKey, isResumed: Bool = false) async {
         var said = 0
         let until = ContinuousClock.now + held
         try? await Task.sleep(until: until + .seconds(1), clock: .continuous)
@@ -418,15 +428,24 @@ final class MailStore {
                 case .done?:
                     // « Le serveur vérifie » must not stay the last word.
                     if said > 0 { show(HeldSend.sent.text) }
+                    if !status.isCancelled { forgetKept(reopen.keptId) }
+                    // « Annuler », then the app ended before the message was back.
+                    if status.isCancelled, isResumed {
+                        var again = reopen
+                        again.failure = nil
+                        settle(again, key: SendKey(), isAside: false)
+                        await bringBack(again)
+                    }
                     return
                 case .failed(let reason)?:
                     var again = reopen
                     again.failure = [HeldSend.failed.text, reason?.text].compactMap { $0 }.joined(separator: " ")
+                    settle(again, key: SendKey(), isAside: false)
                     // Never in place of a message being written.
                     if compose != nil { show(again.failure ?? "", isError: true) }
                     while compose != nil { try? await Task.sleep(for: .seconds(1)) }
                     guard client.hasCredential else { return }
-                    compose = again
+                    await bringBack(again)
                     return
                 case .unknown?:
                     var key = key
@@ -453,24 +472,180 @@ final class MailStore {
         var again = message
         again.sendKey = key
         again.failure = failure
-        doubtful.append(again)
+        settle(again, key: key, isAside: true)
+        setAside(again)
         show(failure, isError: true)
     }
 
     func reopenDoubtful(_ message: ComposeRequest) {
         guard compose == nil else { return }
-        forgetDoubtful(message)
-        compose = message
+        doubtful.removeAll { $0.id == message.id }
+        guard message.isOnDisk else {
+            compose = message
+            return
+        }
+        Task { await open(message) }
     }
 
+    /// « Abandonner » : the phone's copy goes too.
     func forgetDoubtful(_ message: ComposeRequest) {
         doubtful.removeAll { $0.id == message.id }
+        forgetKept(message.keptId)
+    }
+
+    // MARK: The phone's copies
+
+    /// Keeps `message` as it stands. `mustReplace`: it is about to be sent, and the copy of before must not come back.
+    @discardableResult
+    func keep(
+        _ message: ComposeRequest, isSaved: Bool = false, isAside: Bool = false, pendingId: String? = nil, mustReplace: Bool = false
+    ) async -> LocalDraftStore.Kept {
+        guard let drafts else { return .whole }
+        let copy = LocalDraft(
+            id: message.keptId, draft: message.draft, typed: message.typed, missed: message.missed, sendKey: message.sendKey ?? SendKey(),
+            isSaved: isSaved, isAside: isAside, pendingId: pendingId)
+        let kept = await withCheckedContinuation { (continuation: CheckedContinuation<LocalDraftStore.Kept, Never>) in
+            drafts.put(copy, files: message.files, mustReplace: mustReplace) { continuation.resume(returning: $0) }
+        }
+        // What was shared from another app is in this copy now: it must not open a second time from there.
+        if kept == .whole, compose?.keptId == message.keptId { ShareInbox.shared.composerKept() }
+        return kept
+    }
+
+    /// It is over: sent, scheduled, deleted, or in the server's drafts.
+    func forgetKept(_ id: String) {
+        drafts?.drop(id)
+        doubtful.removeAll { $0.keptId == id }
+    }
+
+    /// Nothing is left to keep, but its composer goes on.
+    func eraseKept(_ id: String) { drafts?.erase(id) }
+
+    /// The composer closes and the message stays on the phone, offered in `DoubtBar`. False without room for all of it.
+    func putAside(_ message: ComposeRequest) async -> Bool {
+        guard await keep(message, isAside: true) == .whole else { return false }
+        var aside = message
+        aside.failure = (message.sendKey?.mayHaveLeft ?? false) ? message.failure : LocalDraft.notSent.text
+        setAside(aside)
+        return true
+    }
+
+    private func setAside(_ message: ComposeRequest) {
+        doubtful.removeAll { $0.keptId == message.keptId }
+        doubtful.append(message)
+    }
+
+    /// The held send of `message` is over, or nobody will know: its copy says so.
+    private func settle(_ message: ComposeRequest, key: SendKey, isAside: Bool) {
+        if message.isOnDisk {
+            drafts?.update(message.keptId) {
+                $0.sendKey = key
+                $0.isAside = isAside
+                $0.pendingId = nil
+            }
+        } else {
+            var copy = message
+            copy.sendKey = key
+            Task { await keep(copy, isAside: isAside) }
+        }
+    }
+
+    /// Once the app is unlocked for the first time: the message that was open when it ended comes back, those that were set aside
+    /// are offered, and the sends that were not over are asked about.
+    func bringBackKept() async {
+        guard let drafts, !broughtBack else { return }
+        broughtBack = true
+        let all = await drafts.all().filter { kept in kept.id != compose?.keptId && !doubtful.contains { $0.keptId == kept.id } }
+        guard !all.isEmpty else { return }
+        // The composer names its sender from them.
+        if accounts.isEmpty { await restoreAccounts() }
+        if accounts.isEmpty { try? await loadAccounts() }
+        var first: ComposeRequest?
+        for kept in all {
+            let request = Self.request(kept)
+            if let pendingId = kept.pendingId {
+                Task { await watchSend(pendingId, held: .zero, reopen: request, key: kept.sendKey, isResumed: true) }
+            } else if first == nil, !kept.isAside {
+                first = request
+            } else {
+                setAside(request)
+            }
+        }
+        if let first { await bringBack(first) }
+    }
+
+    private static func request(_ kept: LocalDraft) -> ComposeRequest {
+        ComposeRequest(
+            draft: kept.draft, missed: kept.missed, reopened: true, failure: kept.doubt ?? LocalDraft.notSent.text, sendKey: kept.sendKey,
+            keptId: kept.id, typed: kept.typed, isOnDisk: true)
+    }
+
+    /// Opens it, or offers it when something else is on screen.
+    private func bringBack(_ message: ComposeRequest) async {
+        if message.isOnDisk { return await open(message, failure: message.failure) }
+        if compose == nil { compose = message } else { setAside(message) }
+    }
+
+    /// How long the server is asked what became of the draft before the phone's copy opens as it is.
+    private static let standingWait: Duration = .seconds(4)
+
+    /// Opens a message from the phone's copy. `failure`: what a send that is over ended in.
+    private func open(_ message: ComposeRequest, failure: String? = nil) async {
+        guard let drafts, let kept = await drafts.draft(message.keptId) else { return }
+        var standing = LocalDraftStanding.phone(kept.draft.saved, isElsewhere: false)
+        if !isOffline {
+            let client = self.client
+            let request = Task { try await client.standing(of: kept) }
+            if case .success(let found)? = await Bounded.answer(of: request, within: Self.standingWait) { standing = found }
+        }
+        guard client.hasCredential else { return }
+        // Something was opened while the server was asked, or covers the screen: offered instead.
+        guard compose == nil, ShareInbox.shared.choosing == nil, !ShareInbox.shared.isCovered() else { return setAside(message) }
+        switch standing {
+        case .over:
+            forgetKept(kept.id)
+        case .newer(let draft):
+            if kept.isSaved {
+                forgetKept(kept.id)
+            } else {
+                // Never lost: as a message of its own, that no longer replaces the server's.
+                drafts.update(kept.id) {
+                    $0.isAside = true
+                    $0.draft.saved = nil
+                }
+                setAside(message)
+            }
+            compose = ComposeRequest(draft: draft, failure: kept.isSaved ? nil : LocalDraft.newerElsewhere.text)
+        case .phone(let pointer, let isElsewhere):
+            let found = await drafts.files(of: kept)
+            guard compose == nil else { return setAside(message) }
+            var next = Self.request(kept)
+            next.isOnDisk = false
+            next.draft.saved = pointer
+            next.files = found.files
+            next.missed = found.missed
+            let said = failure == LocalDraft.notSent.text ? nil : failure
+            next.failure = [said ?? kept.doubt, found.lost, isElsewhere ? LocalDraft.changedElsewhere.text : nil].compactMap { $0 }
+                .joined(separator: " ").nilIfBlank
+            compose = next
+        }
     }
 
     func undoToast() {
         guard let current = toast else { return }
         toast = nil
         current.undo?()
+    }
+}
+
+private extension String {
+    var nilIfBlank: String? { isEmpty ? nil : self }
+}
+
+extension LocalDraftStore {
+    /// Application Support/LocalDrafts: one folder per user and server.
+    static var root: URL {
+        URL.applicationSupportDirectory.appending(path: "LocalDrafts", directoryHint: .isDirectory)
     }
 }
 

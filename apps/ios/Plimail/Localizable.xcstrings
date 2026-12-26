@@ -21936,29 +21936,6 @@
         }
       }
     },
-    "Un brouillon ne garde pas les fichiers que vous venez d'ajouter : retirez-les ou envoyez." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "A draft doesn’t keep the files you just added: remove them or send."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ein Entwurf behält die soeben hinzugefügten Dateien nicht: Entfernen Sie sie oder senden Sie."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Una bozza non conserva i file appena aggiunti: rimuovili o invia."
-          }
-        }
-      }
-    },
     "Un compte coupé ne notifie plus, ni sur l'iPhone ni sur l'ordinateur. Un nouveau compte notifie." : {
       "extractionState" : "manual",
       "localizations" : {

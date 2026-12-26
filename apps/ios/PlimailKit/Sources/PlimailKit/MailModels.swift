@@ -248,7 +248,7 @@ extension MessageBody {
 
 /// What the composer sends (`SendBody`), the body as plain text.
 public struct OutgoingMessage: Sendable, Hashable {
-    public enum Priority: String, Sendable, Hashable, CaseIterable {
+    public enum Priority: String, Sendable, Hashable, CaseIterable, Codable {
         case high, normal, low
     }
 
@@ -314,7 +314,7 @@ public struct OutgoingMessage: Sendable, Hashable {
 }
 
 /// Where a saved draft is: what the next save replaces and what a send deletes.
-public struct DraftPointer: Sendable, Hashable {
+public struct DraftPointer: Sendable, Hashable, Codable {
     public var uid: Int
     public var folder: String
     public var accountId: String
@@ -335,7 +335,7 @@ public enum SendOutcome: Sendable, Equatable {
 
 /// A part of another message that the server attaches to the one sent (`forwardedAttachments`): a file of a
 /// forward, or an inline image of the quote when `contentId` is set (no chip: it cannot be removed alone).
-public struct ForwardedPart: Sendable, Hashable, Identifiable {
+public struct ForwardedPart: Sendable, Hashable, Identifiable, Codable {
     public var messageId: String
     public var part: String
     public var filename: String?
@@ -354,7 +354,7 @@ public struct ForwardedPart: Sendable, Hashable, Identifiable {
 }
 
 /// The files the user chose that could not be attached: the message does not go without them before they are asked.
-public struct MissedFiles: Sendable, Hashable {
+public struct MissedFiles: Sendable, Hashable, Codable {
     private var names: [String]
     /// Those the phone gives no name for: a photo that did not download.
     private var unnamed = 0
@@ -383,8 +383,8 @@ public struct MissedFiles: Sendable, Hashable {
 }
 
 /// What a reply or a forward starts with.
-public struct Draft: Sendable, Hashable {
-    public enum Kind: Sendable, Hashable {
+public struct Draft: Sendable, Hashable, Codable {
+    public enum Kind: String, Sendable, Hashable, Codable {
         case new, reply, replyAll, forward
     }
 
@@ -420,6 +420,9 @@ public struct Draft: Sendable, Hashable {
     public var readReceipt = false
     /// The signature was removed from it.
     public var signatureOff = false
+    /// The files of the original that go with it (`ForwardedPart.id`), when its quote was too large for the phone to keep and is
+    /// fetched again: one the user removed must not come back.
+    public var onlyParts: [String]?
 
     public init(
         to: [String] = [], cc: [String] = [], bcc: [String] = [], subject: String = "", body: String = "",

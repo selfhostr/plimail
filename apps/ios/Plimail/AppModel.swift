@@ -147,12 +147,13 @@ final class AppModel {
         Task { await resume(client) }
     }
 
-    /// What this phone keeps of a session that is over: the PIN's verifier, the mail kept and opened, the copies of files made
+    /// What this phone keeps of a session that is over: the PIN's verifier, the mail kept and opened, the messages being written, the copies of files made
     /// to open them. Not the credential (the caller knows whether it is gone).
     nonisolated static func forgetLocalMail() {
         pinVerifier.forget()
         biometryGuard.forget()
         MailCache.purge(root: MailCache.root)
+        LocalDraftStore.purge(root: LocalDraftStore.root)
         AttachmentFile.removeCopies(in: FileManager.default.temporaryDirectory)
     }
 
@@ -531,6 +532,7 @@ final class AppModel {
         // Someone else's kept mail, or another server's, goes before this user's is kept.
         if let kept = MailCache.session(root: MailCache.root), kept.user.id != user.id || kept.serverURL != client?.serverURL {
             MailCache.purge(root: MailCache.root)
+            LocalDraftStore.purge(root: LocalDraftStore.root)
         }
         // The lock of the account before is not this one's.
         lockSettings = nil

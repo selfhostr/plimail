@@ -8,7 +8,8 @@ import UniformTypeIdentifiers
 /// (attach a file, a photo, the options). Addresses become chips when a separator or Return is typed, with the
 /// contacts suggested as you type. The body is sent as plain text, the original of a reply quoted after it.
 /// The message is saved as a draft a few seconds after each change (not while files are attached, as on the
-/// web), each save replacing the previous copy; sending deletes the saved copy once delivered.
+/// web), each save replacing the previous copy; sending deletes the saved copy once delivered. The phone keeps its own copy a
+/// moment after each change, files included, and before each send (`LocalDraftStore`): it outlives the app and the network.
 struct ComposeView: View {
     enum Field: Hashable {
         case to, cc, bcc, subject, body
@@ -21,7 +22,10 @@ struct ComposeView: View {
     @Environment(MailStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
     let draft: Draft
+    /// The name of its copy on the phone.
+    let keptId: String
     /// Back from a send: closing it asks, though nothing was typed since.
     let reopened: Bool
     @State private var fromId: String?
@@ -30,9 +34,9 @@ struct ComposeView: View {
     @State private var to: [String]
     @State private var cc: [String]
     @State private var bcc: [String]
-    @State private var toText = ""
-    @State private var ccText = ""
-    @State private var bccText = ""
+    @State private var toText: String
+    @State private var ccText: String
+    @State private var bccText: String
     @State private var showsCopies: Bool
     @State private var subject: String
     @State private var text: String
@@ -73,12 +77,24 @@ struct ComposeView: View {
     /// What `saved` holds, to know whether there is anything new to save.
     @State private var savedContent: String?
     @State private var saving = false
+    /// The last save failed because the server was not reached.
+    @State private var unreached = false
+    /// The phone has a copy.
+    @State private var isKept = false
+    /// Said once: the phone has no room for a copy.
+    @State private var saidNoRoom = false
+    /// The composer closes: what becomes of the copy is settled.
+    @State private var closing = false
     @FocusState private var focus: Field?
 
     init(
         draft: Draft, files: [OutgoingMessage.File] = [], missed: MissedFiles = MissedFiles(), reopened: Bool = false,
-        failure: String? = nil, sendKey: SendKey = SendKey()
+        failure: String? = nil, sendKey: SendKey = SendKey(), keptId: String = UUID().uuidString, typed: [String] = ["", "", ""]
     ) {
+        self.keptId = keptId
+        _toText = State(initialValue: typed.first ?? "")
+        _ccText = State(initialValue: typed.dropFirst().first ?? "")
+        _bccText = State(initialValue: typed.dropFirst(2).first ?? "")
         self.draft = draft
         self.reopened = reopened
         _missed = State(initialValue: missed)
@@ -91,7 +107,7 @@ struct ComposeView: View {
         _to = State(initialValue: draft.to)
         _cc = State(initialValue: draft.cc)
         _bcc = State(initialValue: draft.bcc)
-        _showsCopies = State(initialValue: !draft.cc.isEmpty || !draft.bcc.isEmpty)
+        _showsCopies = State(initialValue: !draft.cc.isEmpty || !draft.bcc.isEmpty || typed.dropFirst().contains { !$0.isEmpty })
         _subject = State(initialValue: draft.subject)
         _text = State(initialValue: draft.body)
         _files = State(initialValue: files)
@@ -104,7 +120,8 @@ struct ComposeView: View {
     /// Seconds without a change before the draft is saved.
     static let autosaveDelay = 3.0
 
-    var body: some View {
+    /// The screen and what follows it. Apart from `body`, whose chain of modifiers would be too long for the compiler.
+    private var page: some View {
         VStack(spacing: 0) {
             header
             if let failure {
@@ -123,8 +140,18 @@ struct ComposeView: View {
         .onAppear(perform: chooseSender)
         .task(id: suggestionQuery) { await suggest() }
         .task(id: content) { await autosave() }
+        .task(id: keptState) { await keepSoon() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active, !sending { Task { await keepNow() } }
+        }
+        // The accounts can come after the composer, at a launch.
+        .onChange(of: store.identities) { chooseSender() }
         .task { await resolveQuote() }
         .task { await loadTemplates() }
+    }
+
+    var body: some View {
+        page
         .onChange(of: focus) { previous, _ in
             // Leaving a recipient field turns what was typed into chips.
             if let previous { commit(previous) }
@@ -153,7 +180,7 @@ struct ComposeView: View {
                     ? MenuAction(title: String(localized: "Supprimer le brouillon"), role: .destructive, identifier: "deleteDraftAndClose") {
                         Task { await deleteAndClose() }
                     }
-                    : MenuAction(title: String(localized: "Abandonner"), role: .destructive, identifier: "discardAndClose") { dismiss() },
+                    : MenuAction(title: String(localized: "Abandonner"), role: .destructive, identifier: "discardAndClose") { abandon() },
             ]
         }
         .themedConfirmation(
@@ -520,8 +547,8 @@ struct ComposeView: View {
 
     /// The account the draft names (a reply leaves from the account it arrived in), else the first.
     private func chooseSender() {
-        guard fromId == nil else { return }
         let identities = store.identities
+        guard fromId == nil, !identities.isEmpty else { return }
         if let account = draft.accountId {
             fromId = identities.first { $0.accountId == account && $0.aliasId == draft.aliasId }?.id
                 ?? identities.first { $0.accountId == account }?.id
@@ -668,6 +695,8 @@ struct ComposeView: View {
                     ForwardedPart(messageId: id, part: $0.part, filename: $0.filename, size: $0.size)
                 }
             }
+            // Those the user had removed before the phone left the quote out of its copy.
+            if let only = draft.onlyParts { parts.removeAll { $0.contentId == nil && !only.contains($0.id) } }
             forwarded = parts
             startingFiles = forwardedChips
             quoteResolved = true
@@ -704,8 +733,10 @@ struct ComposeView: View {
         next.bcc = bcc
         next.subject = subject
         next.body = text
-        next.accountId = sender?.accountId
-        next.aliasId = sender?.aliasId
+        if let sender {
+            next.accountId = sender.accountId
+            next.aliasId = sender.aliasId
+        }
         next.saved = saved
         next.forwarded = forwarded
         next.quotedBodyHtml = quoteHtml
@@ -755,6 +786,7 @@ struct ComposeView: View {
         let snapshot = content
         guard savedContent != snapshot || saved == nil else { return true }
         saving = true
+        unreached = false
         defer { saving = false }
         do {
             var message = outgoing(sender)
@@ -764,6 +796,7 @@ struct ComposeView: View {
             store.mailChanged()
             return true
         } catch {
+            unreached = PlimailClient.networkError(error) != nil
             failure = model.failure(error).map { String(localized: "Brouillon non enregistré : \($0)") }
             return false
         }
@@ -772,18 +805,78 @@ struct ComposeView: View {
     private func saveAndClose() async {
         let store = self.store
         if store.sample == nil {
-            guard files.isEmpty else {
-                failure = String(localized: "Un brouillon ne garde pas les fichiers que vous venez d'ajouter : retirez-les ou envoyez.")
+            // The app saves no file in the server's drafts: the phone keeps the message whole.
+            guard files.isEmpty, !lacksFiles else { return await putAside() }
+            guard await saveDraft() else {
+                if unreached { await putAside() }
                 return
             }
-            guard !lacksFiles else {
-                failure = Self.filesNotLoaded
-                return
-            }
-            guard await saveDraft() else { return }
+            if !sending { store.forgetKept(keptId) }
         }
+        closing = true
         dismiss()
         store.show(String(localized: "Brouillon enregistré"))
+    }
+
+    /// Closes and leaves the message on the phone, offered at the top of the app. Under way, it is the send that says what it became.
+    private func putAside() async {
+        let store = self.store
+        if !sending {
+            closing = true
+            guard await store.putAside(request) else {
+                closing = false
+                failure = LocalDraft.noRoom.text
+                return
+            }
+        }
+        dismiss()
+        store.show(LocalDraft.putAside.text)
+    }
+
+    private func abandon() {
+        if !sending { store.forgetKept(keptId) }
+        closing = true
+        dismiss()
+    }
+
+    // MARK: The phone's copy
+
+    /// The message as it stands, to be opened again.
+    private var request: MailStore.ComposeRequest {
+        MailStore.ComposeRequest(
+            draft: currentDraft, files: files, missed: missed, reopened: true, failure: failure, sendKey: sendKey, keptId: keptId,
+            typed: [toText, ccText, bccText])
+    }
+
+    /// The server's draft holds all of it.
+    private var isSaved: Bool { saved != nil && savedContent == content && files.isEmpty }
+
+    /// Everything the phone's copy holds, to tell when it changed.
+    private var keptState: String {
+        [content, toText, ccText, bccText, files.map(\.id.uuidString).joined(separator: ","), String(missed.hashValue),
+         "\(highPriority) \(readReceipt) \(signatureOff) \(quoteResolved) \(isSaved) \(saved?.uid ?? 0)"]
+            .joined(separator: "\u{1E}")
+    }
+
+    private func keepSoon() async {
+        guard store.sample == nil else { return }
+        do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+        // A send writes its own.
+        if !sending { await keepNow() }
+    }
+
+    private func keepNow() async {
+        let store = self.store
+        guard !closing, store.sample == nil else { return }
+        guard hasContent else {
+            if isKept { store.eraseKept(keptId) }
+            isKept = false
+            return
+        }
+        isKept = true
+        guard await store.keep(request, isSaved: isSaved) != .whole, !saidNoRoom, !closing else { return }
+        saidNoRoom = true
+        if failure == nil { failure = LocalDraft.noRoom.text }
     }
 
     private func deleteAndClose() async {
@@ -799,6 +892,8 @@ struct ComposeView: View {
                 return
             }
         }
+        if !sending { store.forgetKept(keptId) }
+        closing = true
         dismiss()
         store.show(String(localized: "Brouillon supprimé"))
     }
@@ -875,12 +970,24 @@ struct ComposeView: View {
         if !again, asksFirst(message, at: nil) { return }
         // The composer can be closed while the files are still on their way.
         let opened = store.compose?.id
-        let reopen = MailStore.ComposeRequest(draft: currentDraft, files: files, reopened: true)
+        var reopen = MailStore.ComposeRequest(draft: currentDraft, files: files, reopened: true, keptId: keptId)
         let offline = store.isOffline
         let value = sendKey.key(for: message)
         let sent = sendKey
+        // On the phone before it leaves, with its key and the doubt: an app killed from here on cannot send it twice.
+        reopen.sendKey = sent
+        await store.keep(reopen, mustReplace: true)
         do {
             let outcome = try await store.client.send(message, key: value, offline: offline)
+            if case .held(let pendingId, _) = outcome {
+                await store.keep(reopen, pendingId: pendingId)
+            } else {
+                store.forgetKept(keptId)
+            }
+            // Cancelled or refused for certain, it goes under a new key.
+            reopen.sendKey = nil
+            let again = reopen
+            closing = true
             dismiss()
             store.mailChanged()
             switch outcome {
@@ -894,9 +1001,9 @@ struct ComposeView: View {
                 store.show(
                     String(localized: "Message envoyé"),
                     undo: {
-                        Task { await Self.cancel(pendingId, store: store, reopen: reopen) }
+                        Task { await Self.cancel(pendingId, store: store, reopen: again) }
                     })
-                Task { await store.watchSend(pendingId, held: .seconds(message.undoSeconds ?? 0), reopen: reopen, key: sent) }
+                Task { await store.watchSend(pendingId, held: .seconds(message.undoSeconds ?? 0), reopen: again, key: sent) }
             }
         } catch let refusal as SendFailure {
             guard store.compose?.id == opened else {
@@ -905,6 +1012,7 @@ struct ComposeView: View {
                 return store.doubt(reopen, key: key, failure: refusal.textAfterClosing(later: false))
             }
             sendKey.failed(refusal)
+            await keepNow()
             if !refusal.isAnotherMessage || !asksFirst(message, at: nil) { failure = refusal.text }
         } catch {
             failure = model.failure(error)
@@ -939,13 +1047,17 @@ struct ComposeView: View {
         if !again, asksFirst(message, at: date) { return }
         // As in `send`: the composer can be closed before the answer.
         let opened = store.compose?.id
-        let reopen = MailStore.ComposeRequest(draft: currentDraft, files: files, reopened: true)
+        var reopen = MailStore.ComposeRequest(draft: currentDraft, files: files, reopened: true, keptId: keptId)
         let offline = store.isOffline
         let value = sendKey.key(for: message, at: date)
         let sent = sendKey
+        reopen.sendKey = sent
+        await store.keep(reopen, mustReplace: true)
         do {
             try await store.client.schedule(
                 message, at: date, timeZone: TimeZone.current.identifier, clientKey: value, offline: offline)
+            store.forgetKept(keptId)
+            closing = true
             dismiss()
             store.mailChanged()
             store.show(String(localized: "Envoi programmé \(SendLaterLabel.text(for: date, format: store.preferences.timeFormat))"))
@@ -956,6 +1068,7 @@ struct ComposeView: View {
                 return store.doubt(reopen, key: key, failure: refusal.textAfterClosing(later: true))
             }
             sendKey.failed(refusal)
+            await keepNow()
             // An earlier version is there already: said as such, not as a failure to try again.
             if refusal.isAnotherMessage, asksFirst(message, at: date) { return }
             switch refusal.code {
@@ -974,6 +1087,7 @@ struct ComposeView: View {
         do {
             if try await store.client.cancelSend(pendingId: pendingId) {
                 store.show(String(localized: "Envoi annulé"))
+                await store.keep(reopen)
                 store.compose = reopen
             } else {
                 store.show(String(localized: "Le message était déjà parti."), isError: true)

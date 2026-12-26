@@ -139,17 +139,21 @@ public struct SendFailure: Error, Sendable, Equatable {
 /// lost answer never sends it twice. The server answers a key it knows with what it did the first time, whatever the message
 /// holds now: another content takes another key, and so does a message sent later that was first sent now. The same rules as
 /// Android's (`SendAttempt.kt`).
-public struct SendKey: Sendable {
+///
+/// Codable: kept with the message (`LocalDraft`), so that an app killed after a send still knows what may have left. The files
+/// count by their hash there, never by their bytes.
+public struct SendKey: Sendable, Codable {
     public private(set) var value = UUID().uuidString
 
     /// What the user can change of what the reader receives, as the server compares it (packages/smtp/src/content.ts): a retry
     /// of the same message never reads as another one. Left out: the order, the letter case and the names of the addresses,
     /// spaces and line ends, the sender's name, the words and the pictures of the quote, `references`, the type of a file and
     /// what it was attached as, the saved draft, the time of « Annuler ». A date counts to the minute.
-    private struct Content: Sendable, Equatable {
-        private struct File: Sendable, Hashable {
+    private struct Content: Sendable, Equatable, Codable {
+        private struct File: Sendable, Hashable, Codable {
             var name: String
-            var data: Data
+            /// The SHA-256 of its bytes.
+            var print: String
         }
 
         private var from: [String?]
@@ -176,7 +180,7 @@ public struct SendKey: Sendable {
             bodyHasSignature = message.bodyHasSignature
             priority = message.priority
             readReceipt = message.readReceipt
-            files = Set(message.files.map { File(name: Self.even($0.filename), data: $0.data) })
+            files = Set(message.files.map { File(name: Self.even($0.filename), print: Fingerprint.of($0.data)) })
             forwarded = Set(message.forwarded.filter { $0.contentId == nil }.map { $0.id.lowercased() })
             minute = date.map { Int(($0.timeIntervalSince1970 / 60).rounded(.down)) }
         }
@@ -198,8 +202,8 @@ public struct SendKey: Sendable {
     }
 
     /// The last message handed to the server under the key, and what is known of it.
-    private struct Attempt: Sendable {
-        enum Known: Sendable { case nothingLeft, unsure, checkSent, changed }
+    private struct Attempt: Sendable, Codable {
+        enum Known: String, Sendable, Codable { case nothingLeft, unsure, checkSent, changed }
 
         var content: Content
         /// Until an answer comes, it may have left.
@@ -213,6 +217,11 @@ public struct SendKey: Sendable {
     private var before: Attempt.Known?
 
     public init() {}
+
+    /// A message handed to the server under this key, or under one before it, may have left.
+    public var mayHaveLeft: Bool { attempt.map { $0.known != .nothingLeft } ?? false }
+    /// The last one was to leave later.
+    public var isForLater: Bool { attempt?.content.isLater ?? false }
 
     /// What to ask before `message` goes, `date` for « Envoyer plus tard »: nil when nothing else can have left, or when it is
     /// the same message once more, that its key keeps from leaving twice.

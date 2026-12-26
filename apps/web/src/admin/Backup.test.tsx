@@ -5,7 +5,7 @@ import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { leave, resetRestoring } from '../app/restoring.ts';
-import { adminHandlers, adminMock, resetAdminMocks } from '../mocks/admin.ts';
+import { adminHandlers, adminMock, mockPlan, resetAdminMocks } from '../mocks/admin.ts';
 import { server } from '../mocks/server.ts';
 import { offlineStore } from '../offline/store.ts';
 import { reportCallError } from '../screens/auth/session.ts';
@@ -103,7 +103,11 @@ describe('admin: backup, download', () => {
     await user.click(screen.getByRole('button', { name: 'Préparer la sauvegarde' }));
     const link = await screen.findByRole('link', { name: 'Télécharger la sauvegarde' });
     expect(link.getAttribute('href')).toBe(`/api/admin/backup?token=${'f'.repeat(64)}`);
-    expect(adminMock.prepareBodies[0]).toEqual({ includeSecrets: true, passphrase: 'a long passphrase' });
+    expect(adminMock.prepareBodies[0]).toEqual({
+      includeSecrets: true,
+      includeChatFiles: true,
+      passphrase: 'a long passphrase',
+    });
     expect(screen.getByText(/Les clés d'accès ne sont jamais sauvegardées/)).toBeTruthy();
   });
 
@@ -117,6 +121,99 @@ describe('admin: backup, download', () => {
     await user.click(screen.getByRole('button', { name: 'Préparer la sauvegarde' }));
     await screen.findByRole('link', { name: 'Télécharger la sauvegarde' });
     expect(adminMock.prepareBodies[0]).toMatchObject({ includeSecrets: false });
+  });
+});
+
+describe('admin: backup, the team conversations', () => {
+  it('says before the backup that private messages are in it, and can leave the files out', async () => {
+    adminMock.reauthSecret = SECRET;
+    const user = await open();
+    expect(screen.getByText(/Avec les conversations de la Messagerie, messages privés compris/)).toBeTruthy();
+    const who = await askWho(user);
+    await user.type(who.getByLabelText('Mot de passe'), SECRET);
+    await user.click(who.getByRole('button', { name: 'Confirmer' }));
+    expect(await screen.findByText(/qui a le fichier et la phrase secrète peut tout lire/)).toBeTruthy();
+    await user.click(screen.getByRole('switch', { name: 'Inclure les fichiers de la Messagerie' }));
+    expect(screen.getByText(/chaque message dira quels fichiers manquent/)).toBeTruthy();
+    await user.type(screen.getByLabelText('Phrase secrète'), 'a long passphrase');
+    await user.type(screen.getByLabelText('Confirmer la phrase secrète'), 'a long passphrase');
+    await user.click(screen.getByRole('button', { name: 'Préparer la sauvegarde' }));
+    await screen.findByRole('link', { name: 'Télécharger la sauvegarde' });
+    expect(adminMock.prepareBodies[0]).toMatchObject({ includeChatFiles: false });
+  });
+
+  it('shows the size of the files against the limit before the backup is made', async () => {
+    adminMock.confirmedUntil = inFiveMinutes();
+    adminMock.backupCheck = { chatFiles: { count: 3, bytes: 30_000_000 }, maxBytes: 52_428_800 };
+    await open();
+    expect(
+      await screen.findByText(/Ces fichiers font .*30.*, et ce serveur restaure .*52.* au plus\./),
+    ).toBeTruthy();
+  });
+
+  it('says it when they are over the limit, and offers to go without them, before and after', async () => {
+    adminMock.confirmedUntil = inFiveMinutes();
+    adminMock.backupCheck = { chatFiles: { count: 3, bytes: 90_000_000 }, maxBytes: 52_428_800 };
+    adminMock.prepareWarnings = [
+      {
+        code: 'over_restore_limit',
+        message: 'over',
+        over: { what: 'file', size: 91_000_000, max: 52_428_800, setting: 91_226_112 },
+      },
+    ];
+    const user = await open();
+    expect(
+      await screen.findByText(/ne pourrait pas restaurer cette sauvegarde. Faites-la sans eux/),
+    ).toBeTruthy();
+    await user.type(screen.getByLabelText('Phrase secrète'), 'a long passphrase');
+    await user.type(screen.getByLabelText('Confirmer la phrase secrète'), 'a long passphrase');
+    await user.click(screen.getByRole('button', { name: 'Préparer la sauvegarde' }));
+    expect(await screen.findByText(/aussi la refaire sans les fichiers de la Messagerie/)).toBeTruthy();
+    expect(screen.getByText(/pendant 10 minutes/)).toBeTruthy();
+    await user.click(screen.getByRole('switch', { name: 'Inclure les fichiers de la Messagerie' }));
+    expect(screen.queryByText(/Faites-la sans eux/)).toBeNull();
+  });
+
+  it('says apart, and again before the restore, that the files of this server will be lost', async () => {
+    adminMock.confirmedUntil = inFiveMinutes();
+    const { warnings, ...plan } = mockPlan();
+    server.use(
+      http.post('*/api/admin/backup/restore', () =>
+        HttpResponse.json({
+          ...plan,
+          warnings: [
+            ...warnings.filter((w) => w.code !== 'chat_deleted'),
+            { code: 'chat_goes_back', message: 'back' },
+            { code: 'chat_files_lost', message: 'lost' },
+          ],
+        }),
+      ),
+    );
+    const user = await open();
+    await user.upload(screen.getByLabelText('Fichier de sauvegarde'), archive());
+    await user.type(screen.getByLabelText('Phrase secrète de la sauvegarde'), 'a long passphrase');
+    await user.click(screen.getByRole('button', { name: 'Analyser' }));
+    const lost = /Tous les fichiers de la Messagerie qui sont sur ce serveur seront supprimés définitivement/;
+    expect((await screen.findByText(lost)).closest('ul')).toBeNull();
+    expect(screen.getByText(/La Messagerie revient au jour de la sauvegarde/).closest('ul')).toBeNull();
+    expect(screen.getByText(/peut prendre plusieurs minutes/)).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Restaurer…' }));
+    const d = await screen.findByRole('alertdialog', { name: "Remplacer toute l'instance ?" });
+    expect(within(d).getByText(lost)).toBeTruthy();
+  });
+
+  it('says what to do when the files are too large for any server', async () => {
+    adminMock.confirmedUntil = inFiveMinutes();
+    server.use(
+      http.post('*/api/admin/backup/prepare', () =>
+        HttpResponse.json({ error: 'too large', code: 'chat_files_too_large' }, { status: 400 }),
+      ),
+    );
+    const user = await open();
+    await user.type(screen.getByLabelText('Phrase secrète'), 'a long passphrase');
+    await user.type(screen.getByLabelText('Confirmer la phrase secrète'), 'a long passphrase');
+    await user.click(screen.getByRole('button', { name: 'Préparer la sauvegarde' }));
+    expect(await screen.findByText(/Faites-la sans ces fichiers/)).toBeTruthy();
   });
 });
 
@@ -184,7 +281,11 @@ describe('admin: backup, restore', () => {
     expect(adminMock.restoreCalls[0]?.bytes).toBe(4);
     expect(screen.getByText('Vous restez connecté.')).toBeTruthy();
     // Alone above the lists, and not one more line among the warnings.
-    expect(screen.getByText(/conversations de la Messagerie seront supprimées/).closest('ul')).toBeNull();
+    expect(
+      screen
+        .getByText(/toutes les conversations de ce serveur seront supprimées définitivement/)
+        .closest('ul'),
+    ).toBeNull();
     // Who gets a right back, by name; the data in words, its inner parts left out.
     expect(screen.getByText('Seront administrateurs, et ne le sont pas aujourd’hui : bob.')).toBeTruthy();
     expect(screen.getAllByText('Comptes mail')).toHaveLength(2);
@@ -208,7 +309,9 @@ describe('admin: backup, restore', () => {
     await user.click(screen.getByRole('button', { name: 'Restaurer…' }));
     const d = await screen.findByRole('alertdialog', { name: "Remplacer toute l'instance ?" });
     expect(within(d).getByText(/dont 6 autres utilisateurs/)).toBeTruthy();
-    expect(within(d).getByText(/conversations de la Messagerie seront supprimées/)).toBeTruthy();
+    expect(
+      within(d).getByText(/toutes les conversations de ce serveur seront supprimées définitivement/),
+    ).toBeTruthy();
     const go = within(d).getByRole('button', { name: 'Remplacer et restaurer' });
     expect(go.hasAttribute('disabled') || go.getAttribute('aria-disabled') === 'true').toBe(true);
     await user.type(within(d).getByLabelText('Tapez « RESTAURER » pour confirmer'), 'restaurer');

@@ -313,10 +313,21 @@ export function useBackupConfirm() {
   });
 }
 
+/** What a backup made now would meet: the files of the chat, and the most this server restores. */
+export function useBackupCheck() {
+  return useQuery({
+    queryKey: ['admin.backupCheck'],
+    queryFn: () => api.call(route('admin.backupCheck')),
+    // Nothing depends on it: without an answer the page only says less.
+    retry: false,
+    staleTime: 0,
+  });
+}
+
 export function useBackupPrepare() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: { includeSecrets: boolean; passphrase: string }) =>
+    mutationFn: (body: { includeSecrets: boolean; includeChatFiles: boolean; passphrase: string }) =>
       api.call(route('admin.backupPrepare'), { body }),
     // A refusal for a lapsed confirmation sends the page back to the confirmation.
     onError: () => qc.invalidateQueries({ queryKey: ['admin.backupReauth'] }),

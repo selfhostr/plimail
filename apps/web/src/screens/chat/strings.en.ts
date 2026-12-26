@@ -150,6 +150,7 @@ export const tc: Shape<Omit<typeof fr, 'app' | 'unreadTotal' | 'rooms'>> = {
     conversation: (name: string) => `${name}: this conversation is no longer available.`,
     other: (name: string) => `${name} could not be uploaded.`,
   },
+  fileMissing: 'File missing from the restored backup',
   download: (name: string) => `Download ${name}`,
   openImage: (name: string) => `Enlarge ${name}`,
   closeImage: 'Close the image',

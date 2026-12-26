@@ -99,10 +99,25 @@ async function backupOf(
   return Buffer.from(await dl.arrayBuffer());
 }
 
-/** The archive of the records inside a backup file: what a file of format 1 is by itself. */
-async function contentOf(file: Buffer): Promise<Buffer> {
+/** The first two entries of a backup file: what a file of format 2 is, the team chat aside. */
+async function envelopeOf(file: Buffer): Promise<Map<string, Buffer>> {
   const entries = await unpackArchive(file);
-  return (await openEnvelope(entries, readManifest(entries), PASSPHRASE)).archive;
+  return new Map([...entries].filter(([path]) => !path.startsWith('chat/')));
+}
+
+/** The archive of the records inside a backup file, signed again as a file of format 1: without a team chat beside it. */
+async function contentOf(file: Buffer): Promise<Buffer> {
+  const envelope = await envelopeOf(file);
+  const entries = await unpackArchive(
+    (await openEnvelope(envelope, readManifest(envelope), PASSPHRASE)).archive,
+  );
+  const manifest = JSON.parse((entries.get('manifest.json') as Buffer).toString('utf8'));
+  delete manifest.chat;
+  manifest.secrets.mac = '';
+  const keys = await deriveKeys(PASSPHRASE, manifest.secrets.kdf);
+  manifest.secrets.mac = manifestMac(keys, Buffer.from(JSON.stringify(manifest), 'utf8'));
+  entries.set('manifest.json', Buffer.from(JSON.stringify(manifest)));
+  return packArchive([...entries].map(([path, data]) => ({ path, data })));
 }
 
 const restore = (
@@ -406,10 +421,10 @@ describe('admin backup round trip', () => {
     for (const includeSecrets of [true, false]) {
       const file = await backupOf(br, { includeSecrets, passphrase: PASSPHRASE });
       const entries = await unpackArchive(file);
-      expect([...entries.keys()]).toEqual(['manifest.json', 'backup.enc']);
+      expect([...entries.keys()]).toEqual(['manifest.json', 'backup.enc', 'chat/00000001.enc']);
       const manifest = JSON.parse((entries.get('manifest.json') as Buffer).toString('utf8'));
       expect(Object.keys(manifest).sort()).toEqual(['backupId', 'encryption', 'format', 'kind']);
-      expect(manifest.format).toBe(2);
+      expect(manifest.format).toBe(3);
       // The words are in the archive inside, and nowhere in the file, compressed or not.
       const inner = [...(await unpackArchive(await contentOf(file))).values()]
         .map((v) => v.toString('latin1'))
@@ -422,41 +437,51 @@ describe('admin backup round trip', () => {
     }
   });
 
-  it('restores a backup file of format 1, made before the whole file was encrypted', async () => {
-    // Written by the version before, from the data of `seed`: never made again, or it proves nothing.
-    const old = readFileSync(new URL('../backup/fixtures/format-1.tar.gz', import.meta.url));
-    const B = instance(b, KEY_B);
-    const br = await confirmed(B, await addUser(b, 'rox', true), 'rox');
-    const plan = await jsonOf(await restore(br, old, 'dryRun=1'));
-    expect(plan.warnings.map((w: { code: string }) => w.code)).toContain('not_encrypted');
-    const run = await restore(br, old, `planHash=${plan.planHash}`);
-    expect(run.status).toBe(200);
-    await run.text();
-    const got = await logical(b, KEY_B);
-    expect(got.counts).toMatchObject(plan.counts);
+  // Each written by the version before the format changed, from the data of `seed`: never made again, or it proves
+  // nothing. 1: before the whole file was encrypted. 2: before the team chat was in backups.
+  it.each([1, 2])(
+    'restores a backup file of format %i, and says it holds no conversation',
+    async (format) => {
+      const old = readFileSync(new URL(`../backup/fixtures/format-${format}.tar.gz`, import.meta.url));
+      const B = instance(b, KEY_B);
+      const br = await confirmed(B, await addUser(b, 'rox', true), 'rox');
+      const plan = await jsonOf(await restore(br, old, 'dryRun=1'));
+      const codes = plan.warnings.map((w: { code: string }) => w.code);
+      expect(codes.includes('not_encrypted')).toBe(format === 1);
+      expect(codes).toContain('chat_absent');
+      const run = await restore(br, old, `planHash=${plan.planHash}`);
+      expect(run.status).toBe(200);
+      await run.text();
+      const got = await logical(b, KEY_B);
+      expect(got.counts).toMatchObject(plan.counts);
 
-    // What the file holds, read without the code under test, is what the server holds now.
-    const entries = await unpackArchive(old);
-    const recordsOf = (text: string) =>
-      text
-        .split('\n')
-        .filter(Boolean)
-        .map((l) => JSON.parse(pausedByRestore(l)));
-    for (const [entity, lines] of Object.entries(got.lines)) {
-      const held = recordsOf((entries.get(`data/${entity}.jsonl`) as Buffer).toString('utf8'));
-      const now = recordsOf(lines.join('\n'));
-      expect(now.length, entity).toBe(held.length);
-      // A later version may carry more columns than this file has.
-      held.forEach((rec, i) => {
-        expect(now[i], entity).toMatchObject(rec);
-      });
-    }
-    const acc = (await b.pool.query('SELECT auth_pass FROM email_accounts')).rows[0];
-    expect(decrypt(acc.auth_pass, KEY_B)).toBe('imap-secret');
-    const s = (await b.pool.query('SELECT id, user_id, version, payload_enc FROM scheduled_messages'))
-      .rows[0];
-    expect(open(s.payload_enc, KEY_B, aad.payload(s))).toEqual(SCHEDULED);
-  });
+      // What the file holds, read without the code under test, is what the server holds now.
+      const outer = await unpackArchive(old);
+      const entries =
+        format === 1
+          ? outer
+          : await unpackArchive((await openEnvelope(outer, readManifest(outer), PASSPHRASE)).archive);
+      const recordsOf = (text: string) =>
+        text
+          .split('\n')
+          .filter(Boolean)
+          .map((l) => JSON.parse(pausedByRestore(l)));
+      for (const [entity, lines] of Object.entries(got.lines)) {
+        const held = recordsOf((entries.get(`data/${entity}.jsonl`) ?? '').toString('utf8'));
+        const now = recordsOf(lines.join('\n'));
+        expect(now.length, entity).toBe(held.length);
+        // A later version may carry more columns than this file has.
+        held.forEach((rec, i) => {
+          expect(now[i], entity).toMatchObject(rec);
+        });
+      }
+      const acc = (await b.pool.query('SELECT auth_pass FROM email_accounts')).rows[0];
+      expect(decrypt(acc.auth_pass, KEY_B)).toBe('imap-secret');
+      const s = (await b.pool.query('SELECT id, user_id, version, payload_enc FROM scheduled_messages'))
+        .rows[0];
+      expect(open(s.payload_enc, KEY_B, aad.payload(s))).toEqual(SCHEDULED);
+    },
+  );
 
   it('says before the restore what an older backup brings back, by name', async () => {
     const ids = await seed(a, KEY_A);
@@ -563,9 +588,8 @@ describe('admin backup round trip', () => {
     expect((await q('SELECT user_id FROM sessions')).rows).toEqual([{ user_id: ids.admin }]);
   });
 
-  it('deletes the team chat of the instance it replaces, and says so first', async () => {
-    const A = instance(a, KEY_A);
-    const file = await backupOf(await confirmed(A, await addUser(a, 'rox', true), 'rox'));
+  it('deletes the team chat of the instance an older backup replaces, and says so first', async () => {
+    const file = readFileSync(new URL('../backup/fixtures/format-2.tar.gz', import.meta.url));
     const B = instance(b, KEY_B);
     const old = await addUser(b, 'rox', true);
     const q = (text: string, values: unknown[] = []) => b.pool.query(text, values);

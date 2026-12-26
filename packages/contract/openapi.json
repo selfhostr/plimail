@@ -10513,7 +10513,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/OkBody"
+                  "$ref": "#/components/schemas/BackupChecked"
                 }
               }
             }
@@ -10889,6 +10889,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "Request Timeout",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedErrorBody"
                 }
               }
             }
@@ -58936,6 +58946,42 @@
         "minimum": -9007199254740991,
         "maximum": 9007199254740991
       },
+      "BackupChecked": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "description": "Always `true`."
+          },
+          "chatFiles": {
+            "type": "object",
+            "properties": {
+              "count": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "bytes": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "count",
+              "bytes"
+            ]
+          },
+          "maxBytes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "ok"
+        ]
+      },
       "BackupConfirmBody": {
         "type": "object",
         "properties": {
@@ -58993,6 +59039,9 @@
         "type": "object",
         "properties": {
           "includeSecrets": {
+            "type": "boolean"
+          },
+          "includeChatFiles": {
             "type": "boolean"
           },
           "passphrase": {
@@ -60083,6 +60132,10 @@
               "waveform",
               "transcript"
             ]
+          },
+          "missing": {
+            "type": "boolean",
+            "description": "Always `true`."
           }
         },
         "required": [

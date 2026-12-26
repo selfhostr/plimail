@@ -94,7 +94,8 @@ test('a message: label it from the menu, see the chip, filter and search by it',
 
   // The reading pane shows it too.
   await bank.click();
-  await expect(page.getByRole('list', { name: 'Étiquettes' }).getByText('Factures')).toBeVisible();
+  const reading = page.getByRole('region', { name: 'Lecture' });
+  await expect(reading.getByRole('list', { name: 'Étiquettes' }).getByText('Factures')).toBeVisible();
 
   // Its own list, from the left column.
   await nav(page).getByRole('link', { name: 'Factures' }).click();

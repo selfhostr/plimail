@@ -16,7 +16,8 @@ function Card({ preview, onRemove }: { preview: ChatLinkPreview; onRemove: (() =
     <div className={s.item}>
       <a
         className={cx(s.card, image && !image.large && s.withThumb)}
-        href={preview.url}
+        // A page of the web and nothing else, whatever the server kept.
+        href={/^https?:\/\//i.test(preview.url) ? preview.url : undefined}
         target="_blank"
         rel="noopener noreferrer"
       >

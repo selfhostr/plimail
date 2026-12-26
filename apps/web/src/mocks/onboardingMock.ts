@@ -49,19 +49,20 @@ export function listAccounts() {
     : fx.accounts;
   const all = [...(flags.__mockNoAccounts ? [] : base), ...createdMailAccounts()];
   const unverified = flags.__mockUnverified ?? [];
-  return all.map((a) =>
-    unverified.includes(a.email_address) && !verifiedNow.has(a.id)
-      ? {
-          ...a,
-          verified: false,
-          verification: checking.has(a.id)
-            ? ('checking' as const)
-            : pendingCode.has(a.id)
-              ? ('code' as const)
-              : null,
-        }
-      : a,
-  );
+  return all.map((a) => {
+    if (!unverified.includes(a.email_address)) return a;
+    // The server says `verified: true` once the address is proved: the page shows « Vérifié » on that change.
+    if (verifiedNow.has(a.id)) return { ...a, verified: true };
+    return {
+      ...a,
+      verified: false,
+      verification: checking.has(a.id)
+        ? ('checking' as const)
+        : pendingCode.has(a.id)
+          ? ('code' as const)
+          : null,
+    };
+  });
 }
 
 const errorOf = (status: number, code: string) => HttpResponse.json({ error: code, code }, { status });
@@ -127,7 +128,8 @@ export const onboardingHandlers = [
       if (!checking.delete(acc.id)) return;
       if (acc.email_address === TYPED_CODE) pendingCode.add(acc.id);
       else verifiedNow.add(acc.id);
-      pushEvent({ type: 'account_connected', accountId: acc.id });
+      // What the server's hub sends: never `account_connected`, which takes a shown error away (autoVerify.ts).
+      pushEvent({ type: 'accounts_changed', kind: 'mail' });
     }, CHECK_MS);
     return HttpResponse.json({ sent: true, expires_at: new Date(Date.now() + 30 * 60_000).toISOString() });
   }),

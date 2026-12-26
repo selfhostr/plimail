@@ -151,6 +151,7 @@ export const tc: Shape<Omit<typeof fr, 'app' | 'unreadTotal' | 'rooms'>> = {
     conversation: (name: string) => `${name}: questa conversazione non è più disponibile.`,
     other: (name: string) => `Non è stato possibile inviare ${name}.`,
   },
+  fileMissing: 'File assente dal backup ripristinato',
   download: (name: string) => `Scarica ${name}`,
   openImage: (name: string) => `Ingrandisci ${name}`,
   closeImage: 'Chiudi l’immagine',

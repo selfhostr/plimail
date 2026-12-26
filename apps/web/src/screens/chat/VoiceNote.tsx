@@ -183,7 +183,7 @@ export function VoiceNote({
   );
 }
 
-function Transcript({
+export function Transcript({
   id,
   voice,
   attachmentId,

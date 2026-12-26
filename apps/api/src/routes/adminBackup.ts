@@ -3,8 +3,10 @@
 // this process answers at once, and the PostgreSQL advisory lock taken in each job's transaction holds
 // across processes. Nothing here logs or stores a passphrase or a secret.
 import { randomBytes } from 'node:crypto';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import { adminRoutes, BACKUP_PASSPHRASE_MIN } from '@plimail/contract';
 import { smtpDisabled } from '@plimail/smtp';
+import { sql } from 'kysely';
 import { ADMIN_CONFIRMATION_MS, adminConfirmedUntil, confirmIdentity } from '../auth/adminConfirmation.ts';
 import { logAuthEvent } from '../auth/events.ts';
 import { clientIp, reauthAttempt, tooMany } from '../auth/http.ts';
@@ -15,20 +17,35 @@ import { verifyPassword } from '../auth/password.ts';
 import { markReauthenticated } from '../auth/sessionEpoch.ts';
 import { readSettings } from '../auth/settings.ts';
 import { decryptTotpSecret, normalizeCode, useTotpCode } from '../auth/totp.ts';
+import { background } from '../background.ts';
 import { BackupFileError, overLimitText, overRestoreLimit, restoreLimits } from '../backup/archive.ts';
+import { chatFilesSize } from '../backup/chat.ts';
 import { DEFAULT_KDF_LOG_N } from '../backup/crypto.ts';
-import { BackupJobBusy, backupFilename, buildBackup } from '../backup/export.ts';
+import { BackupJobBusy, backupFilename, buildBackup, ChatFilesTooLarge } from '../backup/export.ts';
 import {
   executeRestore,
   instanceState,
+  openBackup,
   PlanChanged,
   planRestore,
-  readBackup,
   restoredAdmin,
 } from '../backup/restore.ts';
+import {
+  dropStaged,
+  isDiskFull,
+  keepStaged,
+  pruneStaged,
+  readStaged,
+  type StagedFile,
+  StageWriter,
+} from '../backup/stage.ts';
 import { columnTypes, unclassified } from '../backup/tables.ts';
+import { STALL_MS, UploadStalledError } from '../chat/fileTransfer.ts';
 import { BACKUP_MAX_BYTES_DEFAULT } from '../config.ts';
+import { pullStream } from '../mail/partStream.ts';
+import { liftRequestTime } from '../requestTime.ts';
 import type { Api, RouteOptions } from '../route.ts';
+import { cutBot } from './chatBots.ts';
 import { byId, type Ctx } from './helpers.ts';
 
 const ADMIN: RouteOptions = { guard: 'admin' };
@@ -36,7 +53,7 @@ const ADMIN: RouteOptions = { guard: 'admin' };
 /** How long a confirmation of the admin's identity opens backups and restores. */
 export const BACKUP_CONFIRMATION_MS = ADMIN_CONFIRMATION_MS;
 /** How long the download link of a prepared backup works (once). */
-export const BACKUP_TOKEN_MS = 60 * 1000;
+export const BACKUP_TOKEN_MS = 10 * 60 * 1000;
 
 const MEANS_TOO_NEW =
   'This was changed less than an hour ago and cannot confirm your identity yet. Use an older passkey, or wait.';
@@ -49,7 +66,13 @@ const JOB_RUNNING = {
   code: 'job_running',
 };
 
-type Prepared = { token: string; userId: string; expiresAt: number; archive: Buffer; filename: string };
+const DISK_FULL = {
+  error:
+    'The disk of the database is full; nothing was changed. A backup needs free room there while it is made or restored, up to three times its size: free some, or make it without the files of the team chat.',
+  code: 'disk_full',
+};
+
+type Prepared = { token: string; userId: string; expiresAt: number; file: StagedFile; filename: string };
 type ReauthKind = 'password' | 'totp' | 'totpSetup' | 'oidc';
 type ReauthUser = {
   id: string;
@@ -66,6 +89,21 @@ export function registerAdminBackupRoutes(api: Api): void {
   let job: 'export' | 'restore' | null = null;
   // One prepared archive at a time: a new prepare drops the one before.
   let prepared: Prepared | null = null;
+  /** The files of this process, each with what stops saying it is wanted. */
+  const kept = new Map<string, () => void>();
+  const keep = (id: string) => kept.set(id, keepStaged(deps.db, id));
+  const drop = (id: string) => {
+    kept.get(id)?.();
+    kept.delete(id);
+    return background(
+      dropStaged(deps.db, id).catch((err) => deps.log.warn({ err }, 'a backup file was not deleted')),
+    );
+  };
+  const forget = (p: Prepared | null) => {
+    if (!p || prepared !== p) return;
+    prepared = null;
+    void drop(p.file.id);
+  };
 
   const confirmedUntil = (c: Ctx): number | null => adminConfirmedUntil(c, now());
 
@@ -186,7 +224,8 @@ export function registerAdminBackupRoutes(api: Api): void {
           500,
         );
       }
-      return c.json({ ok: true as const });
+      const { files, bytes } = await chatFilesSize(deps.db);
+      return c.json({ ok: true as const, chatFiles: { count: files, bytes }, maxBytes: maxRestoreBytes() });
     },
     ADMIN,
   );
@@ -216,29 +255,34 @@ export function registerAdminBackupRoutes(api: Api): void {
             500,
           );
         }
+        // The one before takes as much room in the database as the new one will.
+        if (prepared) await drop(prepared.file.id);
+        prepared = null;
+        await pruneStaged(deps.db);
         const built = await buildBackup(deps.db, {
           encryptionKey: deps.config.encryptionKey,
           includeSecrets,
+          includeChatFiles: body.includeChatFiles !== false,
           passphrase,
           appVersion: deps.system.version,
           log: deps.log,
           kdfLogN: deps.backup?.kdfLogN ?? DEFAULT_KDF_LOG_N,
+          maxFileBytes: deps.backup?.maxFileBytes,
           now,
         });
+        keep(built.file.id);
         // Said now, while the server is there to be configured, and not on the day of the restore.
-        const over = overRestoreLimit(built.archive.length, built.contentBytes, maxRestoreBytes());
+        const over = overRestoreLimit(built.file.size, built.contentBytes, maxRestoreBytes());
         const warnings = over
           ? [{ code: 'over_restore_limit', message: overLimitText(over), over }, ...built.warnings]
           : built.warnings;
         const token = randomBytes(32).toString('base64url');
         const expiresAt = now() + BACKUP_TOKEN_MS;
         const filename = backupFilename(built.createdAt);
-        prepared = { token, userId: c.get('userId'), expiresAt, archive: built.archive, filename };
-        // Out of memory once the link expires, downloaded or not.
+        prepared = { token, userId: c.get('userId'), expiresAt, file: built.file, filename };
+        // Deleted once the link expires, unless it is on its way.
         const held = prepared;
-        setTimeout(() => {
-          if (prepared === held) prepared = null;
-        }, BACKUP_TOKEN_MS).unref();
+        setTimeout(() => forget(held), BACKUP_TOKEN_MS).unref();
         const admin = c.get('session').data.username ?? null;
         void logAuthEvent(deps.db, deps.log, 'backup_export', {
           username: admin,
@@ -252,7 +296,8 @@ export function registerAdminBackupRoutes(api: Api): void {
             backupId: built.backupId,
             includeSecrets,
             counts: built.counts,
-            bytes: built.archive.length,
+            chatFiles: body.includeChatFiles !== false,
+            bytes: built.file.size,
           },
           'admin prepared a backup',
         );
@@ -261,14 +306,25 @@ export function registerAdminBackupRoutes(api: Api): void {
           expiresAt: new Date(expiresAt).toISOString(),
           filename,
           backupId: built.backupId,
-          size: built.archive.length,
+          size: built.file.size,
           includesSecrets: includeSecrets,
           counts: built.counts,
           warnings,
         });
       } catch (err) {
         if (err instanceof BackupJobBusy) return c.json(JOB_RUNNING, 409);
+        if (err instanceof ChatFilesTooLarge) {
+          return c.json(
+            {
+              error:
+                'With the files of the team chat this backup would be larger than a server can restore (2 GiB). Make it without them.',
+              code: 'chat_files_too_large',
+            },
+            400,
+          );
+        }
         deps.log.error({ err }, 'backup failed');
+        if (isDiskFull(err)) return c.json(DISK_FULL, 500);
         return c.json({ error: `The backup failed: ${(err as Error).message}`, code: 'backup_failed' }, 500);
       } finally {
         job = null;
@@ -300,9 +356,22 @@ export function registerAdminBackupRoutes(api: Api): void {
           404,
         );
       }
+      // On its way: the link is used, and nothing but the end of this answer deletes the file.
       prepared = null;
-      return c.body(new Uint8Array(p.archive), 200, {
+      const outgoing = (c.env as { outgoing?: ServerResponse } | undefined)?.outgoing;
+      async function* slices() {
+        try {
+          yield* readStaged(deps.db, (p as Prepared).file);
+        } finally {
+          void drop((p as Prepared).file.id);
+        }
+      }
+      // A client that takes nothing is cut off, as for a file of the chat. Its answer may never have been read at all.
+      outgoing?.setTimeout(STALL_MS.download, () => outgoing.destroy());
+      outgoing?.once('close', () => void drop(p.file.id));
+      return c.body(pullStream(slices()), 200, {
         'Content-Type': 'application/gzip',
+        'Content-Length': String(p.file.size),
         'Content-Disposition': `attachment; filename="${p.filename}"`,
         'Cache-Control': 'no-store',
       });
@@ -336,10 +405,16 @@ export function registerAdminBackupRoutes(api: Api): void {
       }
       if (job) return c.json(JOB_RUNNING, 409);
       job = 'restore';
+      let staged: string | null = null;
       try {
         const max = maxRestoreBytes();
-        const upload = await readUpload(c.req.raw, max);
-        if (!upload) {
+        await pruneStaged(deps.db);
+        const stage = new StageWriter(deps.db);
+        staged = stage.id;
+        keep(stage.id);
+        // From here on it is an administrator who said who they are: their file may take the time it needs.
+        liftRequestTime((c.env as { incoming?: IncomingMessage } | undefined)?.incoming);
+        if (!(await receiveUpload(c.req.raw, max, stage))) {
           // A browser declares the size; an upload in pieces does not, and its size stays unknown.
           const over = overRestoreLimit(Number(c.req.header('content-length')) || 0, 0, max);
           return c.json(
@@ -354,7 +429,7 @@ export function registerAdminBackupRoutes(api: Api): void {
             413,
           );
         }
-        const backup = await readBackup(upload, passphrase, restoreLimits(max));
+        const backup = await openBackup(deps.db, await stage.end(), passphrase, restoreLimits(max));
         const admin = { id: c.get('userId'), username: String(c.get('session').data.username ?? '') };
         const state = await instanceState(deps.db);
         const plan = planRestore(backup, state, admin, deps.system.version, !smtpDisabled());
@@ -386,6 +461,7 @@ export function registerAdminBackupRoutes(api: Api): void {
 
         const lines: unknown[] = [];
         const previousUsers = state.users.map((u) => u.id);
+        const { rows: previousBots } = await sql<{ id: string }>`SELECT id FROM chat_bots`.execute(deps.db);
         // The scheduled sender first (its sends in flight finish), then the mail connections.
         const quiet = !plan.alreadyRestored;
         if (quiet) {
@@ -413,6 +489,8 @@ export function registerAdminBackupRoutes(api: Api): void {
           // The sockets of every previous user close with their sessions, the restoring admin's included: the browser
           // that restores shows nothing but the restore until it has its new session (apps/web/src/app/restoring.ts).
           for (const id of previousUsers) deps.hub.closeUser(id);
+          // Their long polls end: one that is still a bot here starts again by itself, with the token it has.
+          for (const { id } of previousBots) await cutBot(deps, id);
           // The restored tables decide who may be in a voice room.
           void deps.rooms?.recheck().catch((err) => deps.log.warn({ err }, 'voice rooms not checked'));
           deps.mailAccounts.policy.invalidate();
@@ -485,6 +563,16 @@ export function registerAdminBackupRoutes(api: Api): void {
           );
         }
         if (err instanceof BackupJobBusy) return c.json(JOB_RUNNING, 409);
+        if (err instanceof UploadStalledError) {
+          c.header('Connection', 'close');
+          return c.json(
+            {
+              error: 'The file stopped arriving, or took too long; nothing was changed.',
+              code: 'upload_stalled',
+            },
+            408,
+          );
+        }
         if (err instanceof PlanChanged) {
           return c.json(
             { error: 'This server changed since the dry run. Run it again.', code: 'plan_changed' },
@@ -492,8 +580,10 @@ export function registerAdminBackupRoutes(api: Api): void {
           );
         }
         deps.log.error({ err }, 'restore failed');
+        if (isDiskFull(err)) return c.json(DISK_FULL, 500);
         return c.json({ error: 'The restore failed; nothing was changed.' }, 500);
       } finally {
+        if (staged) await drop(staged);
         job = null;
       }
     },
@@ -501,26 +591,49 @@ export function registerAdminBackupRoutes(api: Api): void {
   );
 }
 
-/** The request body, or null past `max` bytes (refused on a declared length before reading). */
-async function readUpload(req: Request, max: number): Promise<Buffer | null> {
+/** The most an upload may take in all: 2 GB at 100 kB/s. It holds the one job there is, however little it sends. */
+const UPLOAD_MAX_MS = 6 * 3_600_000;
+
+/**
+ * Writes the request body to `stage`; false past `max` bytes (refused on a declared length before reading). Throws
+ * UploadStalledError when nothing comes for `stallMs`, or when all of it takes more than `totalMs`: the server's own limit is lifted for this request.
+ */
+export async function receiveUpload(
+  req: Request,
+  max: number,
+  stage: Pick<StageWriter, 'size' | 'write'>,
+  stallMs = STALL_MS.download,
+  totalMs = UPLOAD_MAX_MS,
+): Promise<boolean> {
   const declared = Number(req.headers.get('content-length'));
   if (Number.isFinite(declared) && declared > max) {
     await req.body?.cancel().catch(() => {});
-    return null;
+    return false;
   }
-  if (!req.body) return Buffer.alloc(0);
+  if (!req.body) return true;
   const reader = req.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
+  const until = performance.now() + totalMs;
   for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > max) {
+    const left = until - performance.now();
+    if (left <= 0) throw new UploadStalledError('too long');
+    const { done, value } = await unlessStalled(reader.read(), Math.min(stallMs, left));
+    if (done) return true;
+    if (stage.size + value.byteLength > max) {
       await reader.cancel().catch(() => {});
-      return null;
+      return false;
     }
-    chunks.push(value);
+    await stage.write(value);
   }
-  return Buffer.concat(chunks);
+}
+
+async function unlessStalled<T>(next: Promise<T>, ms: number): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const silence = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new UploadStalledError('nothing received')), ms);
+  });
+  try {
+    return await Promise.race([next, silence]);
+  } finally {
+    clearTimeout(timer);
+  }
 }

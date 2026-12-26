@@ -6,15 +6,30 @@ import { type Database, decrypt, decryptBytes, type Logger } from '@plimail/core
 import { PURPOSE as SCHEDULED_PURPOSE } from '@plimail/smtp';
 import { sql } from 'kysely';
 import { type OverLimit, packArchive, sha256Hex, unpackedSize } from './archive.ts';
-import { deriveKeys, manifestMac, newKdf, seal, sealArchive, sealCheck } from './crypto.ts';
+import { chatFilesSize, writeChat } from './chat.ts';
+import {
+  type BackupKeys,
+  deriveKeys,
+  type Kdf,
+  manifestMac,
+  newKdf,
+  seal,
+  sealArchive,
+  sealCheck,
+} from './crypto.ts';
+import { type StagedFile, StageWriter } from './stage.ts';
+import { ArchiveWriter } from './stream.ts';
 import {
   type ColumnSpec,
+  type ColumnTypes,
+  columnTypes,
   DROP_ROW,
   ENTITIES,
   EXCLUDED,
-  RECORDS,
+  exactColumn,
   type RecordSpec,
   type Row,
+  SETUP_RECORDS,
 } from './tables.ts';
 
 /** The longest JSONL line, and the largest file, a backup writes or reads. */
@@ -33,6 +48,12 @@ export const BACKUP_LOCK_KEY = 0x706c696d;
 /** Another export or restore holds the backup lock. */
 export class BackupJobBusy extends Error {}
 
+/** No server can be set to restore a larger file (`BACKUP_MAX_BYTES`, config.ts). */
+export const BACKUP_FILE_MAX_BYTES = 2 * 1024 * 1024 * 1024;
+
+/** With the files of the team chat the backup would be larger than any server restores. */
+export class ChatFilesTooLarge extends Error {}
+
 /** `items`: the people or addresses the message names, for a client that words it itself. */
 export type Warning = { code: string; message: string; items?: string[]; over?: OverLimit };
 
@@ -42,15 +63,20 @@ export type SecretValue = { s: string } | { b: string };
 export type ExportOptions = {
   encryptionKey: string;
   includeSecrets: boolean;
+  /** Without them, the messages of the team chat only name their files. Default true. */
+  includeChatFiles?: boolean;
   passphrase?: string;
   appVersion: string;
   log: Logger;
   kdfLogN?: number;
+  /** The largest file made; tests lower it. */
+  maxFileBytes?: number;
   now?: () => number;
 };
 
 export type BuiltBackup = {
-  archive: Buffer;
+  /** The finished file, in the database until it is downloaded: the caller deletes it. */
+  file: StagedFile;
   /** What the archive inside unpacks to: a restore limits it too. */
   contentBytes: number;
   backupId: string;
@@ -104,8 +130,9 @@ export async function collect(
   // A secret that does not decrypt under ENCRYPTION_KEY: never a reason to fail the whole backup.
   const quiet = { error: () => {} };
 
-  for (const r of RECORDS) {
-    const rows = await selectRows(db, r);
+  const types = await columnTypes(db);
+  for (const r of SETUP_RECORDS) {
+    const rows = await selectRows(db, r, types);
     const lines: string[] = out.lines.get(r.entity) ?? [];
     out.lines.set(r.entity, lines);
     let count = 0;
@@ -120,7 +147,7 @@ export async function collect(
             data[col] = null;
             continue;
           }
-          const path = `files/${r.kind.toLowerCase()}/${String(row.id)}`;
+          const path = `files/${r.kind.toLowerCase()}/${String(row[r.key[0] as string])}`;
           out.files.push({ path, data: Buffer.from(v as Uint8Array) });
           data[col] = { $file: path };
           continue;
@@ -178,7 +205,7 @@ export async function collect(
     out.warnings.push({
       code: 'no_secrets',
       message:
-        'Without secrets: passwords, two-factor, mail and calendar passwords, private PGP keys and scheduled messages are not in the backup.',
+        'Without secrets: passwords, two-factor, mail and calendar passwords, private PGP keys, scheduled messages and the webhooks of the team chat are not in the backup; its bots come back off.',
     });
   }
   if (undecryptable.size) {
@@ -222,8 +249,10 @@ function systemEmailOut(
   return obj;
 }
 
-async function selectRows(db: Database, r: RecordSpec): Promise<Row[]> {
-  const cols = sql.join(Object.keys(r.columns).map((c) => sql.ref(c)));
+async function selectRows(db: Database, r: RecordSpec, types: ColumnTypes): Promise<Row[]> {
+  const cols = sql.join(
+    Object.keys(r.columns).map((c) => (r.table.startsWith('chat_') ? exactColumn(r, c, types) : sql.ref(c))),
+  );
   const where = r.where ? sql` WHERE ${sql.raw(r.where)}` : sql``;
   const order = sql.join(r.key.map((c) => sql.ref(c)));
   const { rows } =
@@ -235,8 +264,8 @@ export const backupFilename = (createdAt: string) =>
   `plimail-backup-${createdAt.slice(0, 19).replace(/:/g, '-')}.tar.gz`;
 
 /**
- * Reads the database and returns the backup file: the archive of the records, signed, inside an envelope that
- * encrypts all of it. Whoever finds the file learns nothing from it without the passphrase, which is why there
+ * Reads the database and writes the backup file: the archive of the records, signed, inside an envelope that
+ * encrypts all of it, then the team chat in encrypted parts. Whoever finds the file learns nothing from it without the passphrase, which is why there
  * is no backup without one, even without secrets.
  */
 export async function buildBackup(db: Database, opts: ExportOptions): Promise<BuiltBackup> {
@@ -244,7 +273,7 @@ export async function buildBackup(db: Database, opts: ExportOptions): Promise<Bu
   if (!opts.passphrase) throw new Error('a backup needs a passphrase');
   const kdf = newKdf(opts.kdfLogN);
   const keys = await deriveKeys(opts.passphrase, kdf);
-  const collected = await db
+  return db
     .transaction()
     .setIsolationLevel('repeatable read')
     .execute(async (trx) => {
@@ -253,11 +282,86 @@ export async function buildBackup(db: Database, opts: ExportOptions): Promise<Bu
         ok: boolean;
       }>`SELECT pg_try_advisory_xact_lock(${BACKUP_LOCK_KEY}) AS ok`.execute(trx);
       if (!rows[0]?.ok) throw new BackupJobBusy();
-      return collect(trx, opts);
-    });
-  const backupId = randomUUID();
-  const createdAt = new Date(now()).toISOString();
+      // The pool's limit is for the queries of a request (@plimail/core, db.ts).
+      await sql`SET LOCAL statement_timeout = 0`.execute(trx);
+      const maxFileBytes = opts.maxFileBytes ?? BACKUP_FILE_MAX_BYTES;
+      const withFiles = opts.includeChatFiles !== false;
+      if (withFiles && (await chatFilesSize(trx)).bytes > maxFileBytes) throw new ChatFilesTooLarge();
 
+      const backupId = randomUUID();
+      const createdAt = new Date(now()).toISOString();
+      const setup = await setupArchive(trx, opts, { kdf, keys, backupId, createdAt, withFiles });
+      // Written in the same transaction: a backup that fails leaves nothing.
+      const stage = new StageWriter(trx);
+      const out = new ArchiveWriter((data) => stage.write(data), now());
+      try {
+        const envelope = {
+          kind: 'plimail-backup',
+          format: BACKUP_FORMAT,
+          backupId,
+          encryption: { kdf, aead: 'aes-256-gcm', file: ARCHIVE_FILE, check: sealCheck(keys, backupId) },
+        };
+        await out.add('manifest.json', Buffer.from(JSON.stringify(envelope), 'utf8'));
+        await out.add(ARCHIVE_FILE, setup.sealed);
+        setup.sealed = Buffer.alloc(0);
+        const chat = await writeChat(
+          trx,
+          out,
+          { keys, backupId },
+          {
+            files: withFiles,
+            includeSecrets: opts.includeSecrets,
+            types: await columnTypes(trx),
+            onPart: () => {
+              if (stage.size > maxFileBytes) throw new ChatFilesTooLarge();
+            },
+          },
+        );
+        await out.end();
+        const warnings = [...setup.warnings];
+        if (setup.counts.chatOrg) {
+          if (!withFiles && chat.missingFiles > 0) {
+            warnings.unshift({
+              code: 'chat_no_files',
+              message: `The files of the team chat are not in this backup (${chat.missingFiles}): after a restore their messages only say their names.`,
+            });
+          }
+          warnings.unshift({
+            code: 'chat_included',
+            message:
+              'The team chat is in this backup, private conversations included: whoever has the file and its passphrase can read all of it.',
+          });
+        }
+        return {
+          file: await stage.end(),
+          contentBytes: setup.contentBytes,
+          backupId,
+          createdAt,
+          counts: { ...setup.counts, ...chat.counts },
+          warnings,
+        };
+      } finally {
+        out.close();
+      }
+    });
+}
+
+type SetupArchive = {
+  /** The archive of the records but the streamed ones, encrypted. */
+  sealed: Buffer;
+  contentBytes: number;
+  counts: Record<string, number>;
+  warnings: Warning[];
+};
+
+/** The archive of everything but the streamed part, held in memory: signed, packed, encrypted. */
+async function setupArchive(
+  trx: Database,
+  opts: ExportOptions,
+  file: { kdf: Kdf; keys: BackupKeys; backupId: string; createdAt: string; withFiles: boolean },
+): Promise<SetupArchive> {
+  const { kdf, keys, backupId, createdAt } = file;
+  const collected = await collect(trx, opts);
   const entries: Array<{ path: string; data: Buffer }> = [];
   const entities: Record<string, { file: string; count: number; sha256: string }> = {};
   for (const entity of ENTITIES) {
@@ -287,6 +391,8 @@ export async function buildBackup(db: Database, opts: ExportOptions): Promise<Bu
     includesSecrets: opts.includeSecrets,
     secrets: null,
     excluded: Object.keys(EXCLUDED).sort(),
+    // The streamed part beside this archive: a file without it is not whole.
+    chat: { files: file.withFiles },
   };
   // The archive is signed with the passphrase, with or without secrets: a file nobody can re-sign
   // cannot be edited, nor stripped of its secrets block to slip edited records through.
@@ -310,28 +416,12 @@ export async function buildBackup(db: Database, opts: ExportOptions): Promise<Bu
   }
   entries.unshift({ path: 'manifest.json', data: Buffer.from(JSON.stringify(manifest), 'utf8') });
   entries.push(...collected.files);
-  const envelope = {
-    kind: 'plimail-backup',
-    format: BACKUP_FORMAT,
-    backupId,
-    encryption: { kdf, aead: 'aes-256-gcm', file: ARCHIVE_FILE, check: sealCheck(keys, backupId) },
-  };
   const contentBytes = unpackedSize(entries);
-  const packed = await packArchive(entries, now());
+  const packed = await packArchive(entries, Date.parse(createdAt));
   entries.length = 0;
-  const sealed = sealArchive(keys, backupId, packed);
   return {
-    archive: await packArchive(
-      [
-        { path: 'manifest.json', data: Buffer.from(JSON.stringify(envelope), 'utf8') },
-        { path: ARCHIVE_FILE, data: sealed },
-      ],
-      now(),
-      0,
-    ),
+    sealed: sealArchive(keys, backupId, packed),
     contentBytes,
-    backupId,
-    createdAt,
     counts: collected.counts,
     warnings: collected.warnings,
   };

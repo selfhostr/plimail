@@ -13,7 +13,7 @@ import s from './Chat.module.css';
 import t from './FileTiles.module.css';
 import { IconFile } from './icons.tsx';
 import { tc } from './strings.ts';
-import { VoiceNote } from './VoiceNote.tsx';
+import { Transcript, VoiceNote } from './VoiceNote.tsx';
 
 /** The longest side a picture is shown at in the thread, in CSS pixels; the file itself is untouched. */
 const THUMB_MAX = 320;
@@ -218,6 +218,21 @@ export function FileCard({
   );
 }
 
+/** A file whose bytes were not in the backup this server was restored from: what is left of it, and why it does not open. */
+function MissingFile({ attachment }: { attachment: ChatAttachment }) {
+  return (
+    <div className={cx(s.fileCard, s.fileGone)}>
+      <span className={s.fileIcon}>
+        <IconFile />
+      </span>
+      <span className={s.fileText}>
+        <span className={s.fileName}>{attachment.filename}</span>
+        <span className={s.fileSize}>{tc.fileMissing}</span>
+      </span>
+    </div>
+  );
+}
+
 export function MessageAttachments({
   attachments,
   conversationId,
@@ -230,9 +245,10 @@ export function MessageAttachments({
   const [open, setOpen] = useState<ChatAttachment | null>(null);
   const [viewing, setViewing] = useState<ChatAttachment | null>(null);
   if (attachments.length === 0) return null;
-  const pictures = attachments.filter((a) => a.inline);
-  const voices = attachments.filter((a) => a.voice);
-  const files = attachments.filter((a) => !a.inline && !a.voice);
+  const pictures = attachments.filter((a) => a.inline && !a.missing);
+  const missing = attachments.filter((a) => a.missing);
+  const voices = attachments.filter((a) => a.voice && !a.missing);
+  const files = attachments.filter((a) => !a.inline && !a.voice && !a.missing);
   return (
     <div className={s.attachments}>
       {pictures.length > 0 && (
@@ -253,6 +269,19 @@ export function MessageAttachments({
           />
         ) : null,
       )}
+      {missing.map((a) => (
+        <div key={a.id}>
+          <MissingFile attachment={a} />
+          {a.voice && (
+            <Transcript
+              id={`missing-${a.id}`}
+              voice={a.voice}
+              attachmentId={a.id}
+              conversationId={conversationId}
+            />
+          )}
+        </div>
+      ))}
       {files.length > 0 && (
         <div className={t.tiles}>
           {files.map((a) =>

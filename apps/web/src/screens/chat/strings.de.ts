@@ -152,6 +152,7 @@ export const tc: Shape<Omit<typeof fr, 'app' | 'unreadTotal' | 'rooms'>> = {
     conversation: (name: string) => `${name}: Diese Unterhaltung ist nicht mehr verfügbar.`,
     other: (name: string) => `${name} konnte nicht hochgeladen werden.`,
   },
+  fileMissing: 'Datei fehlt im wiederhergestellten Backup',
   download: (name: string) => `${name} herunterladen`,
   openImage: (name: string) => `${name} vergrößern`,
   closeImage: 'Bild schließen',

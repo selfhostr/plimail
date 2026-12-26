@@ -264,6 +264,8 @@ export const adminMock = {
   reauthSecret: 'correct-horse',
   /** The bodies `backupPrepare` and the restore calls received, to check what leaves the browser. */
   prepareBodies: [] as Record<string, unknown>[],
+  /** What `backupCheck` says of the files of the chat and of the limit. */
+  backupCheck: {} as { chatFiles?: { count: number; bytes: number }; maxBytes?: number },
   /** Warnings `backupPrepare` gives before its usual one. */
   prepareWarnings: [] as Record<string, unknown>[],
   restoreCalls: [] as { query: Record<string, string>; passphrase: string | null; bytes: number }[],
@@ -330,6 +332,7 @@ export function resetAdminMocks() {
   adminMock.askIdentity = false;
   adminMock.prepareBodies = [];
   adminMock.prepareWarnings = [];
+  adminMock.backupCheck = {};
   adminMock.restoreCalls = [];
 }
 
@@ -582,6 +585,7 @@ export const adminHandlers: RequestHandler[] = [
     adminMock.confirmedUntil = new Date(Date.now() + 5 * 60_000).toISOString();
     return { confirmedUntil: adminMock.confirmedUntil };
   }),
+  mockRoute(route('admin.backupCheck'), () => ({ ok: true as const, ...adminMock.backupCheck })),
   mockRoute(route('admin.backupPrepare'), async ({ request }) => {
     const b = await body<Record<string, unknown>>(request);
     adminMock.prepareBodies.push(b);
@@ -595,7 +599,12 @@ export const adminHandlers: RequestHandler[] = [
       backupId: BACKUP_ID,
       size: 48_213,
       includesSecrets: b.includeSecrets !== false,
-      counts: { user: 7, account: 14, accountAlias: 4 },
+      counts: {
+        user: 7,
+        account: 14,
+        accountAlias: 4,
+        ...(adminMock.backupCheck.chatFiles && { chatFile: 3 }),
+      },
       warnings: [
         ...adminMock.prepareWarnings,
         { code: 'passkeys_excluded', message: 'Passkeys are never part of a backup.' },

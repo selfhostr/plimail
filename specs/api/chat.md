@@ -486,6 +486,9 @@ file stays with its message (deleting the team deletes it; its uploader leaving 
   octet-stream` when it is not a plain `type/subtype`) and is served as a download only; a type a browser would
   run or apply (HTML, XML, SVG, JavaScript, CSS, ...) is served as `application/octet-stream`.
 - Files are stored in Postgres (`chat_attachments`), like the compose uploads (`mail_attachment_uploads`).
+- After a restore from a [backup](admin.md#backup-team-chat) made without the files, a file is `missing: true` in
+  `ChatAttachment` (absent otherwise): its name, type and size are known, its bytes are not here. It is never `inline`,
+  its download answers `404 { "error", "code": "chat_file_missing" }`, and it does not count in what the organisation keeps.
 
 - An organisation keeps at most a number of gigabytes of files, sent and unsent ones together: 20, or what the
   instance admin sets with [chatAdmin.setFiles](#chatadminsetfiles). Past it a new file is refused; the ones already
@@ -930,7 +933,7 @@ On a reconnect the web reads `chat.conversations` and the open conversation's la
 ## Later
 
 Not in v1, v2 nor v2.1: mobile apps, an edit history, deleting someone else's message (moderation), threads, several organisations
-per user, backup of the chat (files and reactions included), push notifications to phones, outgoing webhooks,
+per user, push notifications to phones, outgoing webhooks,
 GIF search through another provider than Giphy.
 
 Source: none in the old backend (new feature, asked by Noé, 2026-12-17; v2 the same day; v2.1 the same day:

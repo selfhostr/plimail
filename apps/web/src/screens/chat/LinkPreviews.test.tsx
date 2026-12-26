@@ -1,10 +1,12 @@
 // The cards of the links in a message (specs/api/chat.md#link-previews), against the mock server (mocks/chat.ts).
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { addPersonPost } from '../../mocks/chat.ts';
 import * as fx from '../../mocks/fixtures.ts';
 import { renderApp } from '../../test/renderApp.tsx';
+import { LinkPreviews } from './LinkPreviews.tsx';
 
 const GENERAL = '00000000-0000-4000-8000-000000007102';
 const VIDEO = 'https://www.youtube.com/watch?v=aqz-KE-bpKQ';
@@ -132,4 +134,19 @@ describe('link previews in a posts channel', () => {
     await card(/Rabot/);
     expect(screen.queryByRole('button', { name: /Retirer/ })).toBeNull();
   });
+});
+
+it('never makes a script of the address of a card, whatever the server kept', () => {
+  const preview = { id: 'p', siteName: 'Site', title: 'Titre', description: null, video: false, image: null };
+  const hrefs = ['javascript:alert(1)', 'data:text/html,x', 'https://example.com/'].map((url) => {
+    const { container, unmount } = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <LinkPreviews previews={[{ ...preview, url }]} conversationId="c" messageId="m" own={false} />
+      </QueryClientProvider>,
+    );
+    const href = container.querySelector('a')?.getAttribute('href');
+    unmount();
+    return href;
+  });
+  expect(hrefs).toEqual([null, null, 'https://example.com/']);
 });

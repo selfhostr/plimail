@@ -1,6 +1,9 @@
+import { join } from 'node:path';
 import { defineConfig } from 'vitest/config';
+import { texts } from './build/texts.ts';
 
 export default defineConfig({
+  plugins: [texts(join(import.meta.dirname, 'src'))],
   test: {
     environment: 'jsdom',
     include: [

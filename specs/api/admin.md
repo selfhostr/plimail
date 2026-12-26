@@ -423,7 +423,8 @@ Source: `backend/src/routes/backup.js:39-51`, `backend/src/services/backupConfir
 `GET /api/admin/backup/check?scope=`, admin. Asked before a download or a restore so a problem shows on the
 page. `scope` is read and ignored: there is only one scope, the setup (no mail: it syncs again from IMAP).
 
-- `200 { "ok": true }`.
+- `200 { "ok": true, "chatFiles": { "count", "bytes" }, "maxBytes" }`: the files of the team chat there are now, and the
+  largest file this server restores (`BACKUP_MAX_BYTES`). The page shows both next to the choice of the files.
 - `403 { "error": "Confirm it is you before a backup or a restore.", "code": "reauth_required" }`.
 - `409 { "error", "code": "job_running" }`: an export or a restore is running.
 - `500 { "error": "Tables not classified for backup: <names>", "code": "unclassified" }`: a migration added a
@@ -436,22 +437,27 @@ Source: `backend/src/routes/backup.js:53-59`
 `POST /api/admin/backup/prepare`, admin, confirmed. New: the download is a browser navigation, which cannot
 carry a passphrase, so the archive is built here and handed out by a one-time link.
 
-Body `{ "includeSecrets"?: boolean (default true), "passphrase": string }`. The passphrase is always
+Body `{ "includeSecrets"?: boolean (default true), "includeChatFiles"?: boolean (default true), "passphrase":
+string }`. `includeChatFiles: false` leaves out the bytes of the files of the team chat ([Team chat](#backup-team-chat)).
+The passphrase is always
 required, 12 to 1024 characters (counted in code points): it encrypts and signs every backup, and seals its secrets when
 they are included. It is never stored or logged.
 
 - `200 { "token", "expiresAt", "filename", "backupId", "size", "includesSecrets", "counts": { <kind>: n },
   "warnings": [{ "code", "message" }] }`. The front then navigates to `GET /api/admin/backup?token=<token>`
-  within 60 seconds. Warning codes: `no_secrets`, `undecryptable_secrets` (stored values that do not decrypt
+  within 10 minutes. Warning codes: `no_secrets`, `undecryptable_secrets` (stored values that do not decrypt
   with `ENCRYPTION_KEY` were left out, the backup is still made), `passkeys_excluded` (always),
-  `over_restore_limit` (first; this server would refuse the file at a restore, see `BACKUP_MAX_BYTES` below: the backup
+  `chat_included` (the server has a team chat: its private conversations are in the file), `chat_no_files` (they are,
+  without their files, and there are some), `over_restore_limit` (first; this server would refuse the file at a restore, see `BACKUP_MAX_BYTES` below: the backup
   is still made), with `over: { "what": "file" | "content", "size", "max", "setting" }` in bytes, `setting` being the
   smallest `BACKUP_MAX_BYTES` that takes it.
-- `400 { "code": "weak_passphrase" }`, `403 reauth_required`, `409 job_running`, `500 unclassified` or
-  `500 { "code": "backup_failed" }`.
+- `400 { "code": "weak_passphrase" }`, `400 { "code": "chat_files_too_large" }` (with its files the backup would be over
+  2 GiB, the most `BACKUP_MAX_BYTES` can allow: no server could restore it; without them it can be made), `403 reauth_required`, `409 job_running`, `500 unclassified` or
+  `500 { "code": "backup_failed" }`, `500 { "code": "disk_full" }` (the disk of the database; also from a restore).
 
-Effects: one snapshot in a `REPEATABLE READ` transaction holding the backup advisory lock; the archive stays
-in memory until downloaded or replaced by the next prepare (one at a time); `auth_events` row
+Effects: one snapshot in a `REPEATABLE READ` transaction holding the backup advisory lock; the finished file, encrypted,
+waits in the database (`backup_chunks`, 1 MiB a row) until downloaded, replaced by the next prepare (one at a time) or
+expired; `auth_events` row
 `backup_export`; an info log line with `backupId`, `includeSecrets` and the counts (never a secret).
 
 ## admin.backupDownload
@@ -459,8 +465,9 @@ in memory until downloaded or replaced by the next prepare (one at a time); `aut
 `GET /api/admin/backup?token=`, admin. Replaces the V1.1-empty `backup.download`.
 
 - `200` `application/gzip`, `Content-Disposition: attachment; filename="plimail-backup-<time>.tar.gz"`,
-  `Cache-Control: no-store`. The token works once, for the admin who prepared it, for 60 seconds; the
-  archive is dropped from memory when it expires. The token travels in the query string, so a reverse proxy
+  `Cache-Control: no-store`. The token works once, for the admin who prepared it, for 10 minutes; the
+  file is deleted when it expires or once it has left. It is read a slice at a time, each once the one before has left;
+  a client that takes nothing for 180 s is cut off. The token travels in the query string, so a reverse proxy
   may log it: it is 256 random bits, single use, bound to the admin's session and short-lived.
 - `403 { "error": "Start a backup from Plimail settings." }` when `Sec-Fetch-Site` is `cross-site` or
   `same-site` (a navigation the CSRF header cannot guard).
@@ -491,8 +498,11 @@ Two calls, the same file each time:
    connection setting, the custom CSS, the system email or the assistant's account, or brings single sign-on providers or instance
    keys; the message names them), `scheduled_paused` (the backup holds scheduled messages: they come back
    paused), `not_encrypted` (a file of format 1: all but its secrets can be read without the passphrase),
-   `chat_deleted` (this server has a team chat: the restore deletes it),
-   `other_version`.
+   `chat_deleted` (this server has a team chat and the backup is from before the chat was in backups: the restore
+   deletes it and brings none back), `chat_absent` (same backup, on a server without a chat: it holds no conversation),
+   `chat_goes_back` (this server has a team chat and so has the backup: what was written since is deleted),
+   `chat_files_lost` (it was made without the files, and this server has some: all of them are deleted for good),
+   `chat_no_files` (the backup was made without the files of the chat), `other_version`.
 2. **Execution** (`planHash` of the dry run): `200` `application/x-ndjson`, one progress line per record kind
    `{ "kind", "rows" }` (rows so far), then the result line `{ "ok": true, "mode": "replace", "backupId",
    "rows", "counts", "alreadyRestored", "signedOut" }`. The whole restore is done when the answer is sent.
@@ -509,6 +519,8 @@ Refusals, all before any write (`{ "error", "code" }`):
   without it who has a recovery address also needs the system email of the backup. When the restoring admin stays
   signed in the plan says it instead: `no_secrets`, `only_you` (no administrator could sign in again),
   `admins_no_way` (some could not). `internal_auth_disabled` is restored as `false`: there is no single sign-on.
+- `408 upload_stalled`: nothing came for 180 s, or the whole upload took more than 6 hours. The 300 s a request has to arrive whole, on every other route, do not
+  hold for this one once the administrator is known (`apps/api/src/requestTime.ts`).
 - `403 reauth_required` (body not read), `409 job_running`, `409 plan_changed` (the file or the instance is
   not what the dry run saw), `409 wipe_required` (users other than the restoring admin exist and `confirm=wipe`
   is missing), `413 { "code": "too_large", "maxBytes", "over"? }` (`over` as in the warning of `admin.backupPrepare`, also on a
@@ -520,8 +532,8 @@ Execution, `replace`:
 - One transaction holding the backup advisory lock (`pg_try_advisory_xact_lock`, also taken by an export) and
   `lock_timeout` 30 s. The plan hash is checked again inside it.
 - The mail cache tables are truncated, then every user is deleted (cascading to everything that hangs from
-  a user: accounts, calendars, contacts, sessions...), then the organisations of the team chat with everything in
-  them (they do not hang from a user, and no backup holds them), the OIDC providers, the system settings, and the
+  a user: accounts, calendars, contacts, sessions...), the organisations of the team chat with everything in
+  them (they do not hang from a user: left there, whoever administers the restored server could read them), the OIDC providers, the system settings, and the
   instance keys when the backup has secrets. `auth_events` stays (its `user_id` becomes null).
 - Records are inserted with their **original ids** (the instance was emptied, and ids are referenced from
   preferences, signature HTML and the sealed scheduled messages). Secrets are re-encrypted with this
@@ -533,9 +545,13 @@ Execution, `replace`:
 - **Scheduled messages come back paused** (`status: "paused"`, `pauseReason: "restored"`), whatever their status
   was: one may have been sent or deleted since the backup, or still leave from the server the backup comes from.
   Nothing is sent until its owner says so, with a confirmation (`409 confirm_restored`, mail-send.md).
+- The upload is first written to the database as it came (`backup_chunks`, deleted at the end of the request, whatever
+  its end), then read as many times as needed: once in full for every check, once more to write the team chat.
 - The plan is refused as changed for what a person changed, never for what the server writes by itself: the progress
   of its walk over the old mails (`inline_images_backfill`), the contacts made from incoming mail, what the calendar
-  and address book accounts bring, the scheduled and snoozed mails whose time comes, the signature images cleaned up
+  and address book accounts bring, the scheduled and snoozed mails whose time comes, the signature images cleaned up,
+  the messages, reactions and files of the team chat (people write there all day; its organisations, members, teams,
+  rooms, bots and webhooks do count)
   (`byPeople` in apps/api/src/backup/tables.ts). The transaction replaces those as the rest.
 - Idempotent: the setting `backup_restored` keeps `{ backupId, fingerprint, at }`. The same backup sent again
   while nothing changed answers `alreadyRestored: true` and writes nothing. What counts as a change: the number of
@@ -558,26 +574,28 @@ Source: `backend/src/routes/backup.js:98-200`, `backend/src/services/backup.js`
 
 ## Backup format
 
-`plimail-backup-<time>.tar.gz`: a gzip-compressed ustar archive of regular files. Since format 2 it holds two,
-and tells nothing of the instance without the passphrase, with or without secrets:
+`plimail-backup-<time>.tar.gz`: a gzip-compressed ustar archive of regular files. Since format 2 it tells nothing of the
+instance without the passphrase, with or without secrets. In format 3 it holds, in this order:
 
-- `manifest.json`: `{ "kind": "plimail-backup", "format": 2, "backupId", "encryption": { "kdf", "aead":
+- `manifest.json`: `{ "kind": "plimail-backup", "format": 3, "backupId", "encryption": { "kdf", "aead":
   "aes-256-gcm", "file": "backup.enc", "check" } }` (`BackupEnvelope` in the contract);
 - `backup.enc`: the whole archive below, encrypted: nonce (12 bytes), tag (16), ciphertext, under the key of
-  [Backup secrets](#backup-secrets), additional data `plimail-backup:1:<backupId>:archive`.
+  [Backup secrets](#backup-secrets), additional data `plimail-backup:1:<backupId>:archive`;
+- `chat/<n>.enc` (`n` on 8 digits, from `00000001`): the streamed part of the team chat ([below](#backup-team-chat)).
 
+A **format 2** file has only the first two: it was made before the team chat was in backups. It restores as before.
 A **format 1** file, made by an older Plimail, is the archive below by itself: only its secrets are encrypted, so
 contacts, calendars, users and settings can be read by whoever has the file. It still restores, and its plan says so
-(`not_encrypted`). An older server refuses a format 2 file with `unsupported_format`.
+(`not_encrypted`). An older server refuses a newer format with `unsupported_format`, before anything is written.
 
 The archive (its own manifest keeps `"format": 1`):
 
-| Entry                 | Content                                                                                                                                                                                                                                                                                                                 |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `manifest.json`       | `{ "kind": "plimail-backup", "format": 1, "backupId", "createdAt", "app": { "name", "version" }, "scope": "setup", "entities": { <entity>: { "file", "count", "sha256" } }, "files": [{ "path", "size", "sha256" }], "includesSecrets", "secrets": { ... }, "excluded": [<table>] }` (`BackupManifest` in the contract) |
-| `data/<entity>.jsonl` | one record per line, `{ "kind", "v": 1, "data": { <field>: value } }` (`BackupRecord`); entities `users`, `system`, `signatures`, `accounts`, `rules`, `calendars`, `contacts`, `pgp`, `scheduled`, `snoozed`                                                                                                           |
-| `secrets.jsonl.enc`   | one sealed secret per line, `{ "id", "iv", "ct", "tag" }`                                                                                                                                                                                                                                                               |
-| `files/<kind>/<id>`   | bytes moved out of the records (signature images)                                                                                                                                                                                                                                                                       |
+| Entry                 | Content                                                                                                                                                                                                                                                                                                                                                |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `manifest.json`       | `{ "kind": "plimail-backup", "format": 1, "backupId", "createdAt", "app": { "name", "version" }, "scope": "setup", "entities": { <entity>: { "file", "count", "sha256" } }, "files": [{ "path", "size", "sha256" }], "includesSecrets", "secrets": { ... }, "excluded": [<table>], "chat"?: { "files": boolean } }` (`BackupManifest` in the contract) |
+| `data/<entity>.jsonl` | one record per line, `{ "kind", "v": 1, "data": { <field>: value } }` (`BackupRecord`); entities `users`, `system`, `signatures`, `accounts`, `rules`, `calendars`, `contacts`, `chat`, `pgp`, `scheduled`, `snoozed`                                                                                                                                  |
+| `secrets.jsonl.enc`   | one sealed secret per line, `{ "id", "iv", "ct", "tag" }`                                                                                                                                                                                                                                                                                              |
+| `files/<kind>/<id>`   | bytes moved out of the records (signature images, chat profile photos)                                                                                                                                                                                                                                                                                 |
 
 In `data`: dates are ISO text, a secret field is `{ "$secret": "<id>" }`, a file field `{ "$file": "<path>" }`,
 other bytes `{ "$bytes": base64 }`. A reader accepts `format` and record versions up to its own and refuses
@@ -606,9 +624,10 @@ private PGP key, scheduled message), and the system email setting must be an obj
 
 Secret fields: `users.password_hash`, `totp_secret`, `lock_pin_hash`; mail account passwords and OAuth
 tokens; CalDAV and CardDAV passwords; OIDC client secrets; the system email password; `instance_keys`; private
-PGP keys; TOTP recovery code hashes; the sealed parts of scheduled messages. Without secrets: users have no
+PGP keys; TOTP recovery code hashes; the sealed parts of scheduled messages; the token hashes of the chat's bots and incoming webhooks. Without secrets: users have no
 password (reset link) and no two-factor, accounts are restored with `sync_error_code: "auth_failed"`, OIDC
-providers disabled, and private PGP keys, recovery codes and scheduled messages are left out.
+providers disabled, private PGP keys, recovery codes, scheduled messages and the chat's incoming webhooks are left out,
+and its bots come back disabled, with no token that works (a new one is made for each).
 
 ## Backup content
 
@@ -617,7 +636,7 @@ codes, instance keys, system settings, signatures and their images, mail account
 and account id; the epoch moves on by one so the resynced mail never matches an older ref), aliases, notification
 folders, folder sync exclusions, address proofs already made, inbox rules, block list, CalDAV accounts, calendars, events, invitation
 replies, shares and their recipients, address books, contacts, groups and members, CardDAV accounts and books (sync state reset),
-PGP keys, scheduled messages still waiting (`scheduled`, `paused`, `editing`; restored paused) with their
+the [team chat](#backup-team-chat), PGP keys, scheduled messages still waiting (`scheduled`, `paused`, `editing`; restored paused) with their
 attachment chunks, snoozed messages. Left out of carried tables: last activity, AI columns, sync bookkeeping,
 send claims and edit leases.
 
@@ -629,6 +648,60 @@ features (secure messages, AI), the OAuth clients of the admin page (entered aga
 mobile change feed (its triggers write it again). The `.env` is never
 included. A test fails, and `admin.backupCheck` answers 500, when a table or a column of the schema is
 neither carried nor excluded.
+
+## Backup team chat
+
+The conversations of the team chat, direct messages included, are in every backup made since format 3 (decided with
+Noé): before, a restore deleted them for good.
+
+**Who can read them.** Whoever has the file and its passphrase reads every private conversation of the instance. This is
+the protection backups already have, and no more: an administrator makes one after confirming who they are, the event
+`backup_export` is written, the whole file is encrypted with the passphrase, and the same file (with its secrets) already
+opens every mailbox. The page says it before the backup is made, and again when it is ready.
+
+**In it**, small tables, as records of the entity `chat`: organisations, people and members, conversations, who is in
+them with their read marks, mute and hide choices, posts channels, incoming webhooks, bots, their commands and channel,
+voice rooms, their members and who hid them, profile (photo, status, title, presence settings) and member addresses.
+**Streamed**, in `chat/<n>.enc`: messages (their `seq` kept: read marks and links point at it), edits and deletions,
+replies, posts, reactions, link previews, authorship of the bots, files and voice notes with their transcription.
+
+**Not in it**: files not sent yet (deleted after a day), when a bot was last seen, who is online or in a call, and
+the push subscriptions, sign-ins and thumbnails, as for the rest.
+
+**Without the files** (`includeChatFiles: false`): the messages keep the name, type and size of theirs, without the bytes.
+After the restore such a file is `missing: true` ([chat.md#files](chat.md#files)); a voice note keeps its transcription.
+
+**Tokens.** Only hashes exist. They follow [Backup secrets](#backup-secrets): sealed, never in the clear. With secrets,
+webhook addresses and bots work again after a restore; without, webhooks are gone and bots are off until given a new token.
+
+**Size.** Nothing of the streamed part is held whole in memory, on either side: rows are read 200 at a time, a file in
+slices of 1 MiB, and what is made or received waits, encrypted, in `backup_chunks` (migration 0107, an unlogged table: the
+container has no disk of its own). A restored file is put together by the database, from a temporary table.
+`BACKUP_MAX_BYTES` bounds the upload as for the rest. The database needs free room of up to three times the file: the file,
+what is restored from it, and what it replaces until the transaction ends. The table is emptied with TRUNCATE when no
+other file is in it, which gives its room back at once. Its process says every 20 s that a file is wanted; one nobody
+spoke for in 2 minutes was left by a process that died, and is deleted (looked for at the start and every 2 minutes). A process never deletes the ones it holds itself.
+
+**Time.** The chat's tables are locked for the whole write: from half a minute to several minutes for
+400 MB, more for 2 GB, and the page says so. Meanwhile `/api/health` answers `ok` without the database, so that nothing
+starts the server again and cuts the restore.
+The answer comes at the end, its status and the new session's cookie with it: a proxy has to wait that long.
+
+**Parts.** Each `chat/<n>.enc` is nonce (12 bytes), tag (16), ciphertext under the key of the backup, additional data
+`plimail-backup:1:<backupId>:chat:<n>`: none can be changed, moved, repeated or taken from another backup. Its first byte
+once open says what it is: `1` records, raw deflate of lines as in `data/<entity>.jsonl`; `2` a slice of the file announced by the
+last record before it (`"data": { "$stream": <bytes> }`); `3` the end, `{ "counts": { <kind>: n } }`: a file cut
+short, or whose counts differ, is refused. A part opens to at most 8 MiB, and all the records together to at most 200 times
+their size in the file once over 1 GiB. Refused too: a file whose record gives another size than its bytes, a message
+numbered outside 1 to 10^15, a link preview whose page or picture is not at an `http` or `https` address.
+
+**One moment.** Everything is read in the snapshot of the rest of the backup: a message written meanwhile is not in it, and
+none is in it without its conversation or its author.
+
+**Restore.** In the same transaction as the rest, after the users: all or nothing. The numbering of messages goes on from
+the highest `seq` seen here or in the backup. Nothing is notified. Search reads the messages themselves: there is no index
+to make again. Calls whose people or room are gone end, and the connections of the bots are cut (theirs start again by
+themselves).
 
 ## admin-user-accounts
 

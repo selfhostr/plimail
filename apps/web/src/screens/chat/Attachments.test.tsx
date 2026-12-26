@@ -33,3 +33,16 @@ it('falls back on the file when the small picture does not come', () => {
   fireEvent.error(img);
   expect(img.getAttribute('src')).toBe(photo.url);
 });
+
+it('says that a file was not in the restored backup, and offers neither the file nor a picture of it', () => {
+  const { container, getByText } = render(
+    <MessageAttachments
+      attachments={[{ ...photo, inline: false, missing: true }]}
+      conversationId="c"
+      author="Claire"
+    />,
+  );
+  expect(getByText('plage.jpg')).toBeTruthy();
+  expect(getByText('Fichier absent de la sauvegarde restaurée')).toBeTruthy();
+  expect(container.querySelector('a, img, button')).toBeNull();
+});

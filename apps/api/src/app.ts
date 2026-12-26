@@ -43,6 +43,11 @@ export function createApp(deps: AppDeps, opts: CreateAppOptions = {}): Hono<AppE
   app.use('*', securityHeaders(config.trustProxy, config.appUrl, config.livekit?.publicUrl ?? null));
   // `/oauth/*` is outside `/api` but is a session route like the rest (oauth.result, the provider sign-ins).
   deps.sessionsReplacing ??= new SessionsReplacing();
+  // While a restore writes, the check answers without the database, which may keep it waiting: whoever watches it would
+  // take the server for dead, and starting it again would cut the restore.
+  app.get('/api/health', (c, next) =>
+    deps.sessionsReplacing?.running ? c.json({ status: 'ok' as const }) : next(),
+  );
   deps.httpsWatch ??= new HttpsWatch(deps.log, opts.now);
   app.use('/api/*', watchHttps(deps.httpsWatch, config));
   const sessionMw = sessionMiddleware({

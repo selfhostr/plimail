@@ -228,8 +228,12 @@ const whenIdle = (fn: () => void) =>
     ? requestIdleCallback(fn, { timeout: 30_000 })
     : setTimeout(fn, 1);
 
-/** Starts saving the kept queries as they arrive, and restoring them when a query starts offline. */
-export function startPersistence(qc: QueryClient, kv: KV, userId: string): () => void {
+/**
+ * Starts saving the kept queries as they arrive, and restoring them when a query starts offline. What came before it
+ * starts is saved too: the session itself always did, and without it an app opened offline shows nothing. Not when
+ * someone else was here until now (`changed`): then only the session is known to be this user's.
+ */
+export function startPersistence(qc: QueryClient, kv: KV, userId: string, changed = false): () => void {
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
   const warmed = new Set<string>();
   let writes = 0;
@@ -301,6 +305,14 @@ export function startPersistence(qc: QueryClient, kv: KV, userId: string): () =>
     );
   };
 
+  if (!offline()) {
+    for (const query of qc.getQueryCache().getAll()) {
+      if (!isKept(query.queryKey) || query.state.data === undefined) continue;
+      const session = query.queryKey[0] === 'auth.me';
+      if (session && (query.state.data as { user?: { id?: string } }).user?.id !== userId) continue;
+      if (session || !changed) save(query);
+    }
+  }
   const unsubscribe = qc.getQueryCache().subscribe((event) => {
     const { query } = event;
     if (!isKept(query.queryKey)) return;

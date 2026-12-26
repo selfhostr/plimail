@@ -171,7 +171,7 @@ export type AppDeps = {
    */
   botPolls?: BotPolls;
   /** Backup settings for tests: a cheaper passphrase derivation (scrypt N = 2^kdfLogN). Default 2^17. */
-  backup?: { kdfLogN?: number };
+  backup?: { kdfLogN?: number; maxFileBytes?: number };
 };
 
 export type AppEnv = {

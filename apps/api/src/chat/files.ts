@@ -30,7 +30,11 @@ type FileRow = {
   size: string | number;
   width: number | null;
   height: number | null;
+  missing: boolean;
 };
+
+/** The code of a download whose bytes were not in the backup this server was restored from. */
+export const FILE_MISSING = 'chat_file_missing';
 
 export const attachmentUrl = (conversationId: string, id: string): string =>
   `/api/chat/conversations/${conversationId}/attachments/${id}`;
@@ -42,12 +46,16 @@ const view = (r: FileRow): ChatAttachment => ({
   size: Number(r.size),
   width: r.width,
   height: r.height,
-  inline: INLINE_TYPES.has(r.content_type),
+  inline: INLINE_TYPES.has(r.content_type) && !r.missing,
   url: attachmentUrl(r.conversation_id, r.id),
   voice: null,
+  ...(r.missing && { missing: true as const }),
 });
 
-const COLUMNS = sql`id, conversation_id, message_id, filename, content_type, size, width, height`;
+// No file is stored empty: one without a byte came back from a backup made without the files
+// (specs/api/admin.md#backup-team-chat). The length is read from the row, not from the file.
+const COLUMNS = sql`id, conversation_id, message_id, filename, content_type, size, width, height,
+  octet_length(data) = 0 AS missing`;
 
 /** What the bytes are: a sniffed image with its size, or the declared type as a download. */
 export function describeFile(
@@ -101,9 +109,8 @@ export async function setFilesLimitGb(db: Database, gb: number): Promise<void> {
  */
 async function hasRoom(db: Database, orgId: string, bytes: number): Promise<boolean> {
   const { rows } = await sql<{ bytes: string }>`
-    SELECT COALESCE(SUM(size), 0)::text AS bytes FROM chat_attachments WHERE org_id = ${orgId}::uuid`.execute(
-    db,
-  );
+    SELECT COALESCE(SUM(size), 0)::text AS bytes FROM chat_attachments
+    WHERE org_id = ${orgId}::uuid AND octet_length(data) > 0`.execute(db);
   return Number(rows[0]?.bytes ?? 0) + bytes <= (await filesLimitGb(db)) * GB;
 }
 

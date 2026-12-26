@@ -28,8 +28,13 @@ afterEach(() => {
 
 const nav = () => screen.getByRole('navigation', { name: 'Boîtes aux lettres' });
 const lastPatch = (key: string) => [...preferencePatches].reverse().find((p) => key in p)?.[key];
-const row = (path: string) => {
-  const el = [...nav().querySelectorAll<HTMLElement>('[data-folder-drop]')].find(
+// The first account is open by default and its folders arrive when they arrive: a path like INBOX is in its list too,
+// so a row is looked up inside the account's own block, or the test would act on the other account's row whenever
+// that list is loaded first (a busy machine).
+const row = (path: string, accountId = asso) => {
+  const block = nav().querySelector(`[data-account-row="${accountId}"]`);
+  if (!block) throw new Error(`no account ${accountId}`);
+  const el = [...block.querySelectorAll<HTMLElement>('[data-folder-drop]')].find(
     (r) => r.getAttribute('data-folder-drop') === path,
   );
   if (!el) throw new Error(`no row ${path}`);

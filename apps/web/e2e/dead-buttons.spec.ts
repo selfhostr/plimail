@@ -24,6 +24,10 @@ for (const screen of screens) {
   test(`aucun bouton mort : ${screen.name}`, async ({ page, baseURL }) => {
     test.setTimeout(180_000);
     await page.addInitScript(spies);
+    // The server has the bots' routes; the mock answers 404 for them unless asked (botsData.ts), and the administration's
+    // « Bots » entry would be a dead end.
+    if (screen.name.startsWith('Réglages › Administration'))
+      await page.addInitScript(() => localStorage.setItem('plimail.mock.bots', '1'));
     const probes = await probeScreen(page, { sample: 2, ...screen }, baseURL ?? '', {
       placeholderText: /arrive à l'étape suivante/,
     });

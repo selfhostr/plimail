@@ -117,7 +117,8 @@ services:
 # plimail alone (its webhook, and the calls plimail makes to it).
 # If you add to this file: a port published on postgres does not work on an internal network, and a container that
 # backs the database up must be on it (`networks: [database]`, plus `default` if it sends the copy elsewhere).
-# `docker compose exec postgres pg_dump ...` works as it is.
+# `docker compose exec postgres pg_dump ...` works as it is. Add `--exclude-table-data=backup_chunks`: a backup made from the
+# settings waits there, encrypted, until it is downloaded.
 networks:
   database:
     internal: true

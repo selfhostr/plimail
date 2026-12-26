@@ -29,7 +29,7 @@ export const safeToReload = (): boolean => guard() && !typing();
 let checkers: (() => void)[] = [];
 
 /** Runs `go` now if it is safe, else as soon as it becomes so (re-checked on focus changes, tab hiding, and every 15 s). */
-function whenSafe(go: () => void): void {
+export function whenSafe(go: () => void): void {
   if (safeToReload()) {
     go();
     return;

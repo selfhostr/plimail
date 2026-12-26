@@ -419,7 +419,8 @@ struct AIMailSheet: View {
 
     /// The answer is the content of the sheet: never half hidden.
     private func growIfNeeded(_ height: CGFloat) {
-        guard !hasGrown, pageHeight > 0, height > pageHeight else { return }
+        // The bar of buttons, once the answer is there, covers the bottom of the page.
+        guard !hasGrown, pageHeight > 0, height > pageHeight - 64 else { return }
         hasGrown = true
         detent = .large
     }

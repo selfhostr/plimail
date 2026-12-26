@@ -25,6 +25,7 @@ export default defineConfig({
         'pwa.spec.ts',
         'offline-shell.spec.ts',
         'texts.spec.ts',
+        'sign-out-files.spec.ts',
         'insecure.spec.ts',
         'demo-smoke.spec.ts',
       ],
@@ -32,7 +33,7 @@ export default defineConfig({
     },
     {
       name: 'pwa',
-      testMatch: ['pwa.spec.ts', 'offline-shell.spec.ts', 'texts.spec.ts'],
+      testMatch: ['pwa.spec.ts', 'offline-shell.spec.ts', 'texts.spec.ts', 'sign-out-files.spec.ts'],
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 1440, height: 900 },

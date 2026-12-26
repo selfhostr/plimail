@@ -8,6 +8,7 @@ import { tcs as tc } from '../screens/chat/shellStrings.ts';
 import { t } from '../strings.ts';
 import { NotificationBell } from '../syncstatus/NotificationBell.tsx';
 import { AssistantButton } from './AssistantButton.tsx';
+import { useChatProfileMenu } from './profileMenus.ts';
 import s from './Rail.module.css';
 import { RailTip } from './RailTip.tsx';
 
@@ -26,7 +27,6 @@ function Count({ of, n }: { of: 'mail' | 'chat'; n: number }) {
   );
 }
 
-const ChatProfileMenu = lazy(() => import('../screens/chat/ChatProfileMenu.tsx'));
 // Counts the day of use and tells of a new decoration; a chunk of its own, loaded once the user is known to be in an
 // organisation.
 const DecorationDirectory = lazy(() => import('../screens/chat/decorations/DecorationDirectory.tsx'));
@@ -46,9 +46,10 @@ export function Rail({ app }: { app: AppId }) {
   // The unread mail of the inboxes: the same number as on the app's icon in the system's task bar (pwa/badge.ts).
   const mailUnread = useUnreadCounts().data?.total ?? 0;
   const user = me.data?.user;
-  // Kept here, above the swaps between the plain menu and the chat's: a click on the profile before the chat's
-  // menu has loaded opens the menu that stands in, and the one that follows must come up open too.
+  // Kept here, above the swap between the plain menu and the chat's (profileMenus.ts).
   const [menuOpen, setMenuOpen] = useState(false);
+  const [pressed, setPressed] = useState(false);
+  const ChatProfileMenu = useChatProfileMenu(chatOn && app === 'chat', menuOpen || pressed);
   const name = user ? (user.displayName ?? user.username) : '';
   const profile = {
     name,
@@ -58,6 +59,7 @@ export function Rail({ app }: { app: AppId }) {
     userId: user?.id,
     open: menuOpen,
     onOpenChange: setMenuOpen,
+    onPressChange: setPressed,
   };
   const labelled = (app: string, n: number) => (n > 0 ? `${app}, ${tc.unreadTotal(n)}` : app);
   return (
@@ -114,13 +116,7 @@ export function Rail({ app }: { app: AppId }) {
       <div className={s.who}>
         {/* On the Messagerie only, a user in an organisation sets their chat photo and presence here: the menu with
             them is loaded apart from the shell, the plain menu stands in until it is. No status anywhere else. */}
-        {chatOn && app === 'chat' ? (
-          <Suspense fallback={<ProfileMenu {...profile} />}>
-            <ChatProfileMenu {...profile} />
-          </Suspense>
-        ) : (
-          <ProfileMenu {...profile} />
-        )}
+        {ChatProfileMenu ? <ChatProfileMenu {...profile} /> : <ProfileMenu {...profile} />}
       </div>
       {chatOn && decorationsOn && (
         <Suspense fallback={null}>

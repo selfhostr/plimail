@@ -4,6 +4,18 @@ export const p = defineStrings('pages.strings.p', {
   appName: 'Plimail',
   backToMail: 'Retour au courrier',
   reload: 'Recharger',
+  /** What a sign-out may say: in the first load, since it must not wait for anything (app/surely.tsx). */
+  signOut: {
+    waiting: {
+      title: 'Déconnexion en attente',
+      body: "Le serveur n'a pas répondu : votre session y est encore ouverte. Elle sera fermée dès que le réseau revient. Gardez cette page ouverte jusque-là, surtout si l'ordinateur n'est pas le vôtre.",
+    },
+    lost: {
+      title: "Un message n'est pas enregistré",
+      body: "Le serveur ne l'a pas encore reçu. Si vous vous déconnectez maintenant, il est perdu.",
+      go: 'Se déconnecter quand même',
+    },
+  },
   notFound: {
     title: 'Page introuvable',
     description: "Cette adresse ne mène à rien. La page a pu être déplacée, ou l'adresse est mal écrite.",

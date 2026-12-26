@@ -6,7 +6,7 @@ import { installInputModality } from './a11y/inputModality.ts';
 import { createQueryClient } from './app/api.ts';
 import { startEarlyQueries } from './app/earlyStart.ts';
 import { startFirstScreenClock, whenFirstScreenReady } from './app/firstScreen.ts';
-import { ContextMenu, load, ReadingPane } from './app/lazy.ts';
+import { load, mailWindows, ReadingPane } from './app/lazy.ts';
 import { installPageErrors } from './app/pageErrors.ts';
 import { restoring } from './app/restoring.ts';
 import { makeRouter, preloadScreens } from './app/router.tsx';
@@ -67,7 +67,7 @@ async function main() {
   // page has nothing else to do. The reading pane comes first: a mail is opened within seconds.
   startFirstScreenClock(6_000);
   void whenFirstScreenReady().then(() => {
-    void load(ReadingPane, ContextMenu);
+    void load(ReadingPane, ...mailWindows);
     const idle = window.requestIdleCallback ?? ((fn: () => void) => setTimeout(fn, 1));
     setTimeout(() => idle(() => void preloadScreens(), { timeout: 4_000 }), 1_000);
   });

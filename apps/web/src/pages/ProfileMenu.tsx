@@ -14,6 +14,7 @@ import {
   MenuTrigger,
   Popover,
 } from 'react-aria-components';
+import { preloadSignOut } from '../app/lazy.ts';
 import { useSignOut } from '../screens/auth/queries.ts';
 import { Frame } from '../screens/chat/decorations/Decoration.tsx';
 import p from '../screens/mail/Popover.module.css';
@@ -47,7 +48,8 @@ export function ProfileMenu({
   panel,
   panelClass,
   open,
-  onOpenChange: setOpen,
+  onOpenChange,
+  onPressChange,
 }: {
   name: string;
   label: string;
@@ -66,14 +68,20 @@ export function ProfileMenu({
    */
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** The avatar is held down, or let go. */
+  onPressChange?: ((pressed: boolean) => void) | undefined;
 }) {
   const navigate = useNavigate();
   const signOut = useSignOut();
+  const setOpen = (next: boolean) => {
+    if (next) preloadSignOut();
+    onOpenChange(next);
+  };
   const go = (to: string) => void navigate({ to } as never);
   const trigger = (
     <>
       {/* The round avatar alone: the name is said by the button, not drawn. */}
-      <Button className={className}>
+      <Button className={className} onPressChange={onPressChange}>
         {/* The name comes from this text, not from an aria-label: the label would have to contain the visible
             initial (axe label-content-name-mismatch). */}
         <span style={VISUALLY_HIDDEN}>{name ? `${name} ${label}` : label}</span>

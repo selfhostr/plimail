@@ -43,17 +43,6 @@ export const a: Shape<typeof fr> = {
     sso: 'Single Sign-on ist auf diesem Server nicht verfügbar.',
   },
 
-  signOutWaiting: {
-    title: 'Abmeldung noch nicht abgeschlossen',
-    body: 'Der Server hat nicht geantwortet: Die Sitzung ist dort noch offen. Sie wird beendet, sobald das Netzwerk wieder da ist. Diese Seite bis dahin geöffnet lassen, vor allem an einem fremden Computer.',
-  },
-
-  leave: {
-    title: 'Eine Nachricht ist nicht gespeichert',
-    body: 'Der Server hat sie noch nicht erhalten. Beim Abmelden geht sie jetzt verloren.',
-    go: 'Trotzdem abmelden',
-  },
-
   second: {
     title: 'Bestätigung in zwei Schritten',
     totpHint: 'Den 6-stelligen Code aus der Authenticator-App eingeben.',

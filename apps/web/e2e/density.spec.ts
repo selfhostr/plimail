@@ -1,6 +1,6 @@
 // Réglages > Général > Espacement spaces the whole app, not only the mail list: the sidebar, the mail list, the
-// settings rows, the contacts and the agenda's controls each get tighter in Compact and looser in
-// Aéré. The density is picked in Réglages like a user does, then the router moves without a reload (the mock
+// settings rows and the contacts each get tighter in Compact and looser in Aéré. (The bar of the agenda has one height,
+// 38 px, as its mockup.) The density is picked in Réglages like a user does, then the router moves without a reload (the mock
 // server keeps the preference only while the page lives).
 import { expect, type Page, test } from '@playwright/test';
 
@@ -46,10 +46,7 @@ async function measure(page: Page, density: Density) {
   await go(page, '/contacts');
   const contact = await height(page, 'Léa Dubois', 'a');
 
-  await go(page, '/calendar?week=2026-11-30');
-  const today = await height(page, "Aujourd'hui", 'button');
-
-  return { settingsRow, settingsNav, folder, mailRow, contact, today };
+  return { settingsRow, settingsNav, folder, mailRow, contact };
 }
 
 test('the density spaces every screen, not only the mail list', async ({ page }) => {

@@ -1,11 +1,13 @@
 import { route } from '@plimail/client';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
 import { useEffect } from 'react';
 import { api, type Me, meQuery, preferencesQuery } from '../../app/api.ts';
+import { leavePush } from '../../app/lazy.ts';
 import {
   allSaved,
   askLeave,
+  endAsk,
   forgetUser,
   isLeaving,
   leave,
@@ -17,6 +19,7 @@ import {
 import { noteHow } from '../../app/storedKeys.ts';
 import { TRY_MS, unfinishedLock, unfinishedSignOut } from '../../app/unfinished.ts';
 import { lastUser } from '../../offline/offline.ts';
+import { pushChoice, pushWanted, setPushChoice } from '../../settings/notifications/pushChoice.ts';
 import { rememberTheme, toTheme } from '../../theme.ts';
 import { type Notice, safeRedirect, sessionIsOver } from './session.ts';
 
@@ -92,6 +95,44 @@ export function useDeadSession() {
 
 let signingOut = false;
 
+/** Past this a sign-out no longer waits in silence for the texts to reach the server: it asks. */
+const SAVING_MS = 1_500;
+/** The longest it waits for the file that ends the browser's push. */
+const PUSH_FILE_MS = 1_000;
+
+const after = <T>(ms: number, value: T) => new Promise<T>((resolve) => setTimeout(() => resolve(value), ms));
+
+/** Whether to go on: everything is on the server, or the user says so. Saved while it is asked, the question goes. */
+async function mayLeave(user: string | null): Promise<boolean> {
+  const saving = allSaved(user);
+  const saved = await Promise.race([saving, after(SAVING_MS, null)]);
+  if (saved) return true;
+  let open = true;
+  const asked = askLeave().finally(() => {
+    open = false;
+  });
+  void saving.then((all) => {
+    if (all && open) endAsk();
+  });
+  return asked;
+}
+
+/**
+ * The endpoint the server must forget. Its file is not waited for long; without it the browser's own subscription ends
+ * all the same, or the notifications of whoever left would go on showing here.
+ */
+async function endPush(queryClient: QueryClient): Promise<string | undefined> {
+  const file = await Promise.race([leavePush().catch(() => null), after(PUSH_FILE_MS, null)]);
+  if (file) return file.leavePush(queryClient);
+  const user = queryClient.getQueryData<{ user: Me }>(['auth.me'])?.user.id;
+  if (!user || pushChoice(user) !== 'on') return undefined;
+  setPushChoice(user, null);
+  const reg = await navigator.serviceWorker?.getRegistration('/');
+  const sub = await reg?.pushManager?.getSubscription();
+  if (sub && !pushWanted()) await sub.unsubscribe();
+  return sub?.endpoint;
+}
+
 /**
  * Ends the session on the server, forgets the user in this browser and goes to the sign-in page. A text the server
  * does not have is asked about first.
@@ -101,15 +142,13 @@ export function useSignOut() {
   const router = useRouter();
   const run = async (notice: Notice) => {
     const user = queryClient.getQueryData<{ user: Me }>(['auth.me'])?.user.id ?? lastUser();
-    if (!(await allSaved(user)) && !(await askLeave())) return;
+    if (!(await mayLeave(user))) return;
     setSigningOut(true);
     // Before the server closes the other tabs' connections: they leave the same way.
     noteHow('drop');
     let endSessionUrl: string | null = null;
-    // The browser's push of this user stops with the sign-in (loaded here only: not part of the first screen).
-    const pushEndpoint = await import('../../settings/notifications/leavePush.ts')
-      .then((m) => m.leavePush(queryClient))
-      .catch(() => undefined);
+    // The browser's push of this user stops with the sign-in.
+    const pushEndpoint = await endPush(queryClient).catch(() => undefined);
     const ctl = new AbortController();
     const limit = setTimeout(() => ctl.abort(), TRY_MS);
     try {

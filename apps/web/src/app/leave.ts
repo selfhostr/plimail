@@ -10,6 +10,7 @@ import { useSyncExternalStore } from 'react';
 import { forgetOffline, lastUser } from '../offline/offline.ts';
 import { forgetUnlockedKeys } from '../pgp/session.ts';
 import type { Notice } from '../screens/auth/session.ts';
+import { LoginPage, load } from './lazy.ts';
 import { forgetKeys, type How, howLeft, LAST_USER, noteHow, unsavedKeys } from './storedKeys.ts';
 import { unfinishedLock } from './unfinished.ts';
 import { atRiskHere, keepUnsaved, lookAgain, saveUnsaved, somethingUnsaved } from './unsaved.ts';
@@ -106,13 +107,26 @@ function hideAll(on: boolean) {
   else delete document.documentElement.dataset.leaving;
 }
 
-/** Takes the whole app away, then shows the sign-in page in its place. */
-async function goToLogin(router: Nav, search: object = {}) {
+/** The longest the sign-in page's own file is waited for, with nothing drawn. */
+const LOGIN_MS = 1_500;
+
+/**
+ * Takes the whole app away, then shows the sign-in page in its place. False when its file does not come: the app stays,
+ * hidden, and the caller opens the sign-in page as a page of its own, once nothing of the user is left.
+ */
+async function goToLogin(router: Nav, search: Record<string, string> = {}): Promise<boolean> {
+  // It has no `preload` left once its file is there.
+  const missing = () => (LoginPage as { preload?: unknown }).preload !== undefined;
+  if (missing()) {
+    await Promise.race([load(LoginPage), new Promise((resolve) => setTimeout(resolve, LOGIN_MS))]);
+    if (missing()) return false;
+  }
   try {
     await router.navigate({ to: '/login', search, replace: true });
   } finally {
     hideAll(false);
   }
+  return true;
 }
 
 export type Leaving = {
@@ -145,20 +159,22 @@ export async function leave(router: Nav, cache: Cache, how: Leaving): Promise<vo
   else if (unsaved === 'keep' && user && unsavedKeys(user).length > 0) notice = 'expiredDraft';
   const search = { ...(how.redirect ? { redirect: how.redirect } : {}), ...(notice ? { notice } : {}) };
   if (user === null || lastUser() === null || lastUser() === user) noteHow(unsaved);
+  let there = true;
   try {
     // Leave first, then forget: the page behind must not ask again and get a storm of 401.
-    await goToLogin(router, search);
+    there = await goToLogin(router, search);
     unfinishedLock.clear();
     cache.clear();
     await forgetUser(user, unsaved);
   } finally {
     // Nothing was drawn: this page holds nothing of anyone.
-    if (shown === null && !how.next) leaving = false;
+    if (shown === null && !how.next && there) leaving = false;
     else {
       sweepAtTheEnd(user, unsaved);
       document.body.style.display = 'none';
       if (how.next) page.open(how.next);
-      else page.reload();
+      else if (there) page.reload();
+      else page.open(`/login?${new URLSearchParams(search)}`);
     }
   }
 }
@@ -228,9 +244,11 @@ const OTHER_TABS_MS = 3_000;
 
 /** Every text being written is on the server, in this tab and in the others. */
 export async function allSaved(user: string | null): Promise<boolean> {
-  if (!(await saveUnsaved())) return false;
+  // Without a network nothing more reaches the server: the question comes at once.
+  const offline = navigator.onLine === false;
+  if (!(await saveUnsaved(offline ? 0 : undefined))) return false;
   if (!user) return true;
-  const until = Date.now() + OTHER_TABS_MS;
+  const until = offline ? 0 : Date.now() + OTHER_TABS_MS;
   for (;;) {
     heardRisk = false;
     channel?.postMessage({ user, ask: true } satisfies TabMessage);
@@ -254,6 +272,11 @@ function ask(next: typeof asking) {
 export function askLeave(): Promise<boolean> {
   asking?.(false);
   return new Promise((resolve) => ask(resolve));
+}
+
+/** What was asked about is safe now: the question goes, as if answered yes. */
+export function endAsk(): void {
+  answer(true);
 }
 
 export function answer(go: boolean) {

@@ -155,7 +155,8 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
   };
 
   // On the period that holds today, going to it would change nothing: today is brought into view instead,
-  // the current-time line in the week and the list, today's cell (focused) in the month.
+  // the current-time line in the week and the list, today's cell (focused) in the month. The list leaves the free days
+  // out: with nothing today it has no line, and starts from today instead.
   const goToday = () => {
     const today = wall(now, zone).day;
     if (today.getTime() < first.getTime() || today.getTime() > addDays(first, count - 1).getTime()) {
@@ -163,7 +164,11 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
       return;
     }
     if (view === 'month') document.querySelector<HTMLElement>('main [aria-current="date"]')?.focus();
-    else document.getElementById(NOW_LINE)?.scrollIntoView({ block: 'center' });
+    else {
+      const line = document.getElementById(NOW_LINE);
+      if (line) line.scrollIntoView({ block: 'center' });
+      else go(view, null);
+    }
   };
 
   // A calendar the user hid shows no events; before the list loads, everything shows.

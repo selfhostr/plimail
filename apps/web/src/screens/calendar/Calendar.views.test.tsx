@@ -87,6 +87,15 @@ describe('list view, as in the mockup', () => {
     vi.restoreAllMocks();
   });
 
+  it("starts from today when « Aujourd'hui » is pressed on a list that holds it, but nothing on it", async () => {
+    vi.setSystemTime(new Date('2026-12-20T14:20:00+01:00'));
+    eventsAre([allDay('Bilan', '2026-12-30', '2026-12-31')]);
+    const { router } = await renderApp('/calendar?week=2026-12-01&view=list');
+    await within(await list()).findByRole('button', { name: /Bilan/ });
+    await userEvent.click(screen.getByRole('button', { name: "Aujourd'hui" }));
+    await waitFor(() => expect(router.state.location.search).toEqual({ view: 'list' }));
+  });
+
   it('has the days that hold something, today and tomorrow named, the date under the others', async () => {
     eventsAre([allDay('Bilan', '2026-12-30', '2026-12-31'), allDay('Reprise', '2027-01-04', '2027-01-05')]);
     await renderApp('/calendar?week=2026-12-01&view=list');

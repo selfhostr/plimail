@@ -246,6 +246,7 @@ export default function ChatProfileMenu(props: {
   avatarClass?: string | undefined;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onPressChange?: ((pressed: boolean) => void) | undefined;
 }) {
   const me = useChatMe().data;
   const self = useMember(me?.userId);

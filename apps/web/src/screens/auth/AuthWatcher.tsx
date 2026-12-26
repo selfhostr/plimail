@@ -3,7 +3,7 @@
 import { route } from '@plimail/client';
 import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
-import { Suspense, useEffect } from 'react';
+import { useEffect } from 'react';
 import { api, type Me } from '../../app/api.ts';
 import { LeaveDialog } from '../../app/lazy.ts';
 import { answer, leave, useLeaveAsk } from '../../app/leave.ts';
@@ -61,9 +61,5 @@ export function AuthWatcher() {
   const queryClient = useQueryClient();
   useEffect(() => onAuthEvent(authHandler(router as unknown as Nav, queryClient)), [router, queryClient]);
   const asking = useLeaveAsk();
-  return asking ? (
-    <Suspense fallback={null}>
-      <LeaveDialog onAnswer={answer} />
-    </Suspense>
-  ) : null;
+  return asking ? <LeaveDialog onAnswer={answer} /> : null;
 }

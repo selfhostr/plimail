@@ -4,14 +4,14 @@ import { route } from '@plimail/client';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { resetMockSession } from '../mocks/authHandlers.ts';
 import { composeState, resetComposeMock } from '../mocks/compose.ts';
 import * as fx from '../mocks/fixtures.ts';
 import { mock } from '../mocks/handlers.ts';
 import { server } from '../mocks/server.ts';
 import { type KV, memoryStore, setOfflineStore } from '../offline/store.ts';
-import { drafts as chat, holdFiles, takeKept } from '../screens/chat/drafts.ts';
+import { drafts as chat, holdFiles, takeKept, titleDrafts } from '../screens/chat/drafts.ts';
 import { LOCAL_MS } from '../screens/compose/ComposePane.tsx';
 import { emptyDraft } from '../screens/compose/draft.ts';
 import { useCompose } from '../screens/compose/store.ts';
@@ -39,6 +39,9 @@ beforeEach(async () => {
   window.dispatchEvent(new Event('pageshow'));
   resetMockSession();
   resetComposeMock();
+  // A page load would have emptied these: they outlive the test before, all the more one that failed half way.
+  chat.clear();
+  titleDrafts.clear();
   (globalThis as { __mockNoChat?: boolean }).__mockNoChat = true;
   kv = memoryStore();
   setOfflineStore(kv);
@@ -52,6 +55,22 @@ beforeEach(async () => {
     resetPage();
   };
 });
+
+/** Something the page holds, let go when the test ends, however it ends. */
+function hold(off: () => void): () => void {
+  onTestFinished(off);
+  return off;
+}
+
+/**
+ * Leaves the field that was typed in. userEvent answers its blur with a `change` inside `act`, and when the blur comes
+ * from the page that takes over (the sign-in page and the lock screen focus their first field as React draws them),
+ * React is interrupted at work: « Should not already be working ». On a slow machine only, where the page comes late.
+ */
+const letGo = () =>
+  act(() => {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  });
 
 /** Things a user leaves here by using the app, and two choices about the device. */
 async function leaveTraces(user = fx.me.id) {
@@ -100,6 +119,7 @@ async function writeDraft(subject: string) {
   await findFromPicker(document.body);
   const pane = screen.getByRole('region', { name: 'Nouveau message' });
   await userEvent.type(within(pane).getByRole('textbox', { name: 'Objet' }), subject);
+  letGo();
 }
 
 const signIn = async () => {
@@ -110,6 +130,7 @@ const signIn = async () => {
 const refuseDrafts = () => server.use(http.post(SAVE, () => HttpResponse.json({}, { status: 500 })));
 /** The session is over: every call says so, `auth.me` too. */
 const dead = () => {
+  letGo();
   resetMockSession('signedOut');
   server.use(mock('accounts.list', () => ({ error: 'Not authenticated' }), 401));
 };
@@ -142,6 +163,7 @@ describe('nothing stays', () => {
     await act(() => queryClient.invalidateQueries({ queryKey: ['auth.me'] }));
     server.use(mock('auth.unlock', () => ({ error: 'Too many attempts', signedOut: true }), 401));
     await userEvent.type(await screen.findByLabelText('Code PIN'), '999999');
+    letGo();
     await waitFor(() => expect(loads).toEqual(['reload']));
     expect(router.state.location.search).toEqual({ notice: 'lockedOut', redirect: '/mail' });
     await expectNothingLeft();
@@ -267,13 +289,15 @@ describe('the other tabs', () => {
 
   it('keep what they hold when the session died, whatever the last sign-out left behind', async () => {
     localStorage.setItem('plimail-left', 'drop'); // yesterday's
-    const off = registerUnsaved({
-      atRisk: () => true,
-      keep: (user) => {
-        localStorage.setItem(chatDraftsKey(user, 'b'), JSON.stringify({ at: Date.now(), left: true }));
-        return true;
-      },
-    });
+    const off = hold(
+      registerUnsaved({
+        atRisk: () => true,
+        keep: (user) => {
+          localStorage.setItem(chatDraftsKey(user, 'b'), JSON.stringify({ at: Date.now(), left: true }));
+          return true;
+        },
+      }),
+    );
     await renderApp('/mail');
     await leaveTraces();
     expect(localStorage.getItem('plimail-left')).toBeNull();
@@ -453,12 +477,10 @@ describe('a message being written', () => {
     await renderApp(chat);
     await waitFor(async () => expect(((await box()) as HTMLTextAreaElement).value).toBe('Je passe à 14 h'));
     expect(localStorage.getItem(key)).toBeNull();
-    // The module outlives the test, not a page load.
-    await userEvent.clear(await box());
   });
 
   it('that can be neither saved nor kept (to be encrypted) is said to be lost', async () => {
-    const off = registerUnsaved({ atRisk: () => true, keep: () => false });
+    const off = hold(registerUnsaved({ atRisk: () => true, keep: () => false }));
     const { queryClient, router } = await renderApp('/mail');
     await leaveTraces();
     dead();
@@ -499,7 +521,7 @@ describe('a message being written', () => {
   it('that was saved after the user left the tab asks nothing: its word goes with it', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     let risk = true;
-    const off = registerUnsaved({ atRisk: () => risk, keep: () => true });
+    const off = hold(registerUnsaved({ atRisk: () => risk, keep: () => true }));
     const stop = watchAway('u');
     const word = () => localStorage.getItem(unsentKey('u', TAB));
     try {
@@ -561,11 +583,10 @@ describe('a message being written', () => {
     act(() => void window.dispatchEvent(new Event('focus')));
     expect(localStorage.getItem(key)).toBeNull();
     expect(localStorage.getItem(unsentKey(fx.me.id, TAB))).toBeNull();
-    chat.clear();
   });
 
   it('with files not sent in the chat is asked about, and said to be lost when the session dies', async () => {
-    const off = holdFiles(() => 1);
+    const off = hold(holdFiles(() => 1));
     const { queryClient, router } = await renderApp('/mail');
     await leaveTraces();
     await signOut();
@@ -581,6 +602,7 @@ describe('a message being written', () => {
 
   it('in another tab is asked about too', async () => {
     const tab = new BroadcastChannel('plimail-unsaved');
+    hold(() => tab.close());
     tab.addEventListener('message', ({ data }) => {
       if (data.ask) tab.postMessage({ user: data.user, risk: true });
     });
@@ -588,7 +610,6 @@ describe('a message being written', () => {
     await leaveTraces();
     await signOut();
     await screen.findByRole('alertdialog', { name: "Un message n'est pas enregistré" });
-    tab.close();
     expect(loads).toEqual([]);
   });
 
@@ -611,6 +632,7 @@ describe('a message being written', () => {
     await act(() => queryClient.invalidateQueries({ queryKey: ['auth.me'] }));
     server.use(mock('auth.unlock', () => ({ error: 'Too many attempts', signedOut: true }), 401));
     await userEvent.type(await screen.findByLabelText('Code PIN'), '999999');
+    letGo();
     await waitFor(() => expect(loads).toEqual(['reload']));
     expect(router.state.location.search).toEqual({ notice: 'lockedOutDraft', redirect: '/mail' });
     await expectNothingLeft();

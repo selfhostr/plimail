@@ -120,7 +120,7 @@ import { scanText } from './safety/strings.ts';
 import { SnoozePopover } from './snooze.tsx';
 import { TrackersBlocked } from './trackers/TrackersBlocked.tsx';
 import { useHiddenIds } from './undo.ts';
-import { UnsubscribeBand, unsubscribe } from './unsubscribe.tsx';
+import { received, UnsubscribeBand, unsubscribe } from './unsubscribe.tsx';
 
 type Props = {
   id: string | undefined;
@@ -543,7 +543,7 @@ function Toolbar({
         onCancel={() => setConfirmUnsubscribe(false)}
         onConfirm={() => {
           setConfirmUnsubscribe(false);
-          void unsubscribe(queryClient, detail.id);
+          void unsubscribe(queryClient, received(detail));
         }}
       />
     </>

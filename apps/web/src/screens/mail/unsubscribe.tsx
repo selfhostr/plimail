@@ -3,7 +3,8 @@
 import { ApiError, route } from '@plimail/client';
 import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { Button } from 'react-aria-components';
-import { api } from '../../app/api.ts';
+import { type ReceivedMail, replyIdentity } from '../../accounts/reply.ts';
+import { accountsQuery, api } from '../../app/api.ts';
 import { t } from '../../strings.ts';
 import { parseMailto, textToParagraphs } from '../compose/mailto.ts';
 import { openCompose } from '../compose/store.ts';
@@ -16,23 +17,37 @@ const refresh = (qc: QueryClient, id: string) =>
   Promise.all([
     qc.invalidateQueries({ queryKey: keys.message(id) }),
     qc.invalidateQueries({ queryKey: keys.threads }),
+    qc.invalidateQueries({ queryKey: ['mail.newsletters'] }),
   ]);
 
-/** Écrire on the sender's address, with its subject and text: copies and anything else of the link are left out. */
-function prepareMail(mailto: string): boolean {
+/** The mail an unsubscription is asked about, with what tells which address received it. */
+export type Unsubscribed = ReceivedMail & { id: string };
+
+/**
+ * Écrire on the sender's address, with its subject and text: copies and anything else of the link are left out. It
+ * leaves from the address that receives the mail, whatever mailbox is on screen.
+ */
+function prepareMail(mailto: string, from: string | undefined): boolean {
   const fields = parseMailto(mailto);
   const to = fields?.to.slice(0, 1) ?? [];
   if (!fields || to.length === 0) return false;
   openCompose({
     mode: 'new',
-    prefill: { to, subject: fields.subject, text: fields.body, html: textToParagraphs(fields.body) },
+    prefill: {
+      ...(from ? { from } : {}),
+      to,
+      subject: fields.subject,
+      text: fields.body,
+      html: textToParagraphs(fields.body),
+    },
   });
   return true;
 }
 
-/** `manual`: no one-click request, the sender's page or a prepared mail. */
-export async function unsubscribe(qc: QueryClient, id: string, manual = false) {
+/** `manual`: no one-click request, the sender's page or a prepared mail. False when nothing could be done. */
+export async function unsubscribe(qc: QueryClient, mail: Unsubscribed, manual = false): Promise<boolean> {
   const u = t.unsubscribe;
+  const { id } = mail;
   try {
     const res = await api.call(route('mail.unsubscribe'), {
       params: { id },
@@ -44,15 +59,21 @@ export async function unsubscribe(qc: QueryClient, id: string, manual = false) {
     else if (res.url) {
       window.open(res.url, '_blank', 'noopener,noreferrer');
       notify(u.opened, 'info');
-    } else if (res.mailto && prepareMail(res.mailto)) notify(u.mailReady, 'info');
-    else notify(u.none);
+    } else if (res.mailto && prepareMail(res.mailto, replyIdentity(mail, await qc.ensureQueryData(accountsQuery())))) {
+      notify(u.mailReady, 'info');
+    } else {
+      notify(u.none);
+      return false;
+    }
     await refresh(qc, id);
+    return true;
   } catch (err) {
     notify(err instanceof ApiError && err.status === 400 ? u.none : u.error);
+    return false;
   }
 }
 
-async function done(qc: QueryClient, id: string) {
+export async function markDone(qc: QueryClient, id: string) {
   try {
     await api.call(route('mail.unsubscribeDone'), { params: { id } });
     await refresh(qc, id);
@@ -60,6 +81,17 @@ async function done(qc: QueryClient, id: string) {
     notify(t.unsubscribe.doneError);
   }
 }
+
+/** A mail as `unsubscribe` takes it: the addresses it was delivered to count as recipients. */
+export const received = (detail: Detail): Unsubscribed => ({
+  id: detail.id,
+  account_id: detail.account_id,
+  to_addresses: [
+    ...(detail.to_addresses ?? []),
+    ...(detail.delivery_addresses ?? []).map((email) => ({ email })),
+  ],
+  cc_addresses: detail.cc_addresses,
+});
 
 /** Shown while an unsubscription was started and is not known to be done. */
 export function UnsubscribeBand({ detail }: { detail: Detail }) {
@@ -74,11 +106,11 @@ export function UnsubscribeBand({ detail }: { detail: Detail }) {
       <span className={s.imagesActions}>
         <Button
           className={s.imagesAction}
-          onPress={() => requireNetwork() && void unsubscribe(qc, detail.id, true)}
+          onPress={() => requireNetwork() && void unsubscribe(qc, received(detail), true)}
         >
           {again}
         </Button>
-        <Button className={s.imagesAction} onPress={() => requireNetwork() && void done(qc, detail.id)}>
+        <Button className={s.imagesAction} onPress={() => requireNetwork() && void markDone(qc, detail.id)}>
           {u.confirmDone}
         </Button>
       </span>

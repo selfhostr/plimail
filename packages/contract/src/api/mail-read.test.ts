@@ -177,6 +177,39 @@ const examples: Record<string, Array<{ status: number; body: unknown }>> = {
     },
     { status: 404, body: { error: 'Account not found' } },
   ],
+  'mail.newsletters': [
+    {
+      status: 200,
+      body: {
+        senders: [
+          {
+            accountId: ACCOUNT,
+            address: 'news@shop.example',
+            name: 'Shop',
+            count: 6,
+            read: 2,
+            lastAt: '2026-12-01T08:00:00.000Z',
+            lastMessageId: OTHER_ACCOUNT,
+            method: 'page',
+            site: 'shop.example',
+            doubtful: false,
+            unchecked: true,
+            recipients: ['me@example.org'],
+            state: null,
+            stateAt: null,
+            writesAgain: null,
+            blocked: false,
+          },
+        ],
+        truncated: false,
+      },
+    },
+    { status: 429, body: { error: 'Too many requests, try again in a minute' } },
+  ],
+  'mail.newsletterMessages': [
+    { status: 200, body: { ids: [ACCOUNT] } },
+    { status: 404, body: { error: 'Account not found' } },
+  ],
   'mail.unreadCounts': [
     {
       status: 200,

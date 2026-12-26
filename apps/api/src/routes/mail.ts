@@ -87,6 +87,12 @@ import {
 } from '../mail/inlineImageUrls.ts';
 import { categoryCounts, cursorPageable, decodeCursor, listMessages, pageOf } from '../mail/lists.ts';
 import { moveToAccount } from '../mail/moveToAccount.ts';
+import {
+  listNewsletters,
+  newsletterMessageIds,
+  type SenderState,
+  setSenderState,
+} from '../mail/newsletters.ts';
 import { type Outbound, systemOutbound } from '../mail/outbound.ts';
 import { PartSizes, pullStream } from '../mail/partStream.ts';
 import { setMessagePinned, setThreadMuted } from '../mail/pinMute.ts';
@@ -148,6 +154,8 @@ export const ACTION_LIMITS = {
   // Also sent by the front on its own when a folder opens with no local mail.
   syncFolder: { max: 60, error: 'Too many sync requests, try again in a minute' },
   unsubscribe: { max: 20, error: 'Too many unsubscribe requests, try again in a minute' },
+  // The list and the ids of a sender's mails: each scans the mails of 90 days.
+  newsletters: { max: 60, error: 'Too many requests, try again in a minute' },
 } as const;
 
 /** The 429 (with Retry-After) once the user spent `kind`'s minute budget, else null. */
@@ -337,6 +345,35 @@ function registerReads(api: Api, ctx: MailContext, thumbnails: Thumbnails, scann
     const folders = await listFolders(db, c.get('userId'), params.id, Date.now(), cadence);
     return folders ? c.json(folders) : fail(c, 404, 'Account not found');
   });
+
+  api.route(readRoute('mail.newsletters'), async (c) => {
+    const over = overBudget(c, 'newsletters');
+    if (over) return over;
+    c.header('Cache-Control', 'no-store');
+    return c.json(
+      await listNewsletters(
+        {
+          db,
+          ops: ctx.ops,
+          headerTimeoutMs: BODY_FETCH_TIMEOUT_MS,
+          onWarning: (err, messageId) => ctx.log.warn({ err, messageId }, 'newsletters: headers not read'),
+        },
+        c.get('userId'),
+      ),
+    );
+  });
+
+  api.route(
+    readRoute('mail.newsletterMessages'),
+    async (c, { query }) => {
+      const over = overBudget(c, 'newsletters');
+      if (over) return over;
+      c.header('Cache-Control', 'no-store');
+      const ids = await newsletterMessageIds(db, c.get('userId'), query);
+      return ids ? c.json({ ids }) : fail(c, 404, 'Account not found');
+    },
+    { onInvalid: fixed('accountId, address and to required') },
+  );
 
   api.route(readRoute('mail.unreadCounts'), async (c) => {
     c.header('Cache-Control', 'no-store');
@@ -1367,15 +1404,20 @@ function registerActions(api: Api, ctx: MailContext) {
     },
   );
 
-  /** What Plimail knows of the unsubscription of a mail: `unsubscribed_at` only once it is done. */
-  const setUnsubscribeState = (id: string, state: 'done' | 'failed' | 'page' | 'mail') =>
-    db
+  /**
+   * What Plimail knows of the unsubscription of a mail (`unsubscribed_at` only once it is done), and of its sender
+   * for the Newsletters page.
+   */
+  const setUnsubscribeState = async (id: string, state: SenderState, method: string) => {
+    await db
       .updateTable('messages')
       .set({ unsubscribe_state: state, unsubscribed_at: state === 'done' ? new Date() : null })
       .where('id', '=', id)
       // Done stays done, whatever is tried again afterwards.
       .where(sql<boolean>`unsubscribe_state IS DISTINCT FROM 'done'`)
       .execute();
+    await setSenderState(db, id, state, method);
+  };
 
   api.route(
     actionRoute('mail.unsubscribe'),
@@ -1412,11 +1454,14 @@ function registerActions(api: Api, ctx: MailContext) {
       );
       if (outcome.kind === 'error') return fail(c, 400, outcome.error);
       if (outcome.kind === 'one-click') {
-        await setUnsubscribeState(row.id, 'done');
+        await setUnsubscribeState(row.id, 'done', 'one-click');
         return c.json({ ok: true as const, type: 'one-click' as const });
       }
       const { url, mailto, failed } = outcome;
-      if (url || mailto) await setUnsubscribeState(row.id, failed ? 'failed' : url ? 'page' : 'mail');
+      if (url || mailto) {
+        const way = url ? 'page' : 'mail';
+        await setUnsubscribeState(row.id, failed ? 'failed' : way, failed ? 'one-click' : way);
+      }
       return c.json({
         ok: true as const,
         type: url ? ('url' as const) : ('mailto' as const),
@@ -1435,7 +1480,7 @@ function registerActions(api: Api, ctx: MailContext) {
       if (over) return over;
       const row = await ownedMessage(db, c.get('userId'), params.id);
       if (!row) return fail(c, 404, 'Message not found');
-      await setUnsubscribeState(row.id, 'done');
+      await setUnsubscribeState(row.id, 'done', 'manual');
       return c.json({ ok: true as const });
     },
     { onInvalid: badId },

@@ -47,6 +47,9 @@ export type MessageRow = {
   hasAttachments: boolean;
   isBulk: boolean;
   listUnsubscribe: string | null;
+  /** `List-Id` and `List-Post` of a mail with `listUnsubscribe` ('' when absent); else null or left out. */
+  listId?: string | null;
+  listPost?: string | null;
   listUnsubscribePost: string | null;
   /** What the header block says about the category (applied only where categorization is on). */
   headerCategory?: HeaderCategory | null;
@@ -117,6 +120,17 @@ export function detectBulk(headerBytes: Uint8Array): boolean {
   return /^precedence[ \t]*:[ \t]*(bulk|list)\b/im.test(block);
 }
 
+/** What tells a discussion list from a newsletter, kept for the mail that offers to unsubscribe. */
+export function listHeaders(
+  block: Uint8Array,
+  listUnsubscribe: string | null,
+): { listId: string | null; listPost: string | null } {
+  if (listUnsubscribe == null) return { listId: null, listPost: null };
+  const fields = headerFields(block);
+  const value = (name: string) => (fields.get(name) ?? '').replaceAll('\u0000', '').slice(0, 998);
+  return { listId: value('list-id'), listPost: value('list-post') };
+}
+
 function validDate(value: Date | string | null | undefined): Date | null {
   if (value == null) return null;
   const d = new Date(value);
@@ -160,6 +174,7 @@ export function rowFromHeaders(msg: FetchMessageObject, labelStore: boolean): Me
     headerCategory: headerCategory(headerFields(headers)),
     listUnsubscribe: text(h.listUnsubscribe),
     listUnsubscribePost: text(h.listUnsubscribePost),
+    ...listHeaders(headers, h.listUnsubscribe),
     providerMsgid: labelStore ? (msg.emailId ?? null) : null,
     providerThreadId: labelStore ? (msg.threadId ?? null) : null,
     ...sender(msg, fromEmail),

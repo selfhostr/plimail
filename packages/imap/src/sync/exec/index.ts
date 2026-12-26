@@ -18,7 +18,7 @@ export {
   parseFolderMappings,
   resolveFolderRoles,
 } from './roles.ts';
-export { capField, detectBulk, type MessageRow } from './rows.ts';
+export { capField, detectBulk, listHeaders, type MessageRow } from './rows.ts';
 export { majorityHost, SENDER_RULE } from './senderServer.ts';
 export { type SenderCounts, senderStats } from './senderStats.ts';
 export {

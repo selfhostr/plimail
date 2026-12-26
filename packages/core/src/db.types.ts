@@ -407,6 +407,9 @@ export interface Messages {
   to_addresses: Generated<Json | null>;
   uid: Int8;
   unsubscribe_state: string | null;
+  /** '' when the header is absent; NULL when not looked at. Only for a mail with `list_unsubscribe`. */
+  list_id: ColumnType<string | null, string | null | undefined, string | null>;
+  list_post: ColumnType<string | null, string | null | undefined, string | null>;
   unsubscribed_at: Timestamp | null;
 }
 
@@ -676,6 +679,16 @@ export interface SenderServerVotes {
   uid: string;
 }
 
+export interface NewsletterSenders {
+  account_id: string;
+  /** In lower case. */
+  address: string;
+  name: string;
+  state: string;
+  method: string;
+  changed_at: Generated<Date>;
+}
+
 export interface SenderAccountState {
   account_id: string;
   rule: number;
@@ -737,6 +750,7 @@ export interface DB {
   signature_images: SignatureImages;
   signatures: Signatures;
   sender_account_state: SenderAccountState;
+  newsletter_senders: NewsletterSenders;
   sender_server_votes: SenderServerVotes;
   sent_seal_claims: SentSealClaims;
   sent_seals: SentSeals;

@@ -1139,3 +1139,38 @@ front does not depend on any of them.
   noise. In a `multipart/mixed` message the inline parts are concatenated in order (RFC 2046) into
   `html.text`, `text` and the snippet, where the old route took the HTML alone and the last text part.
 - **Raw source.** A zero-byte source is 404 `Could not fetch message source` (old: an empty file).
+
+## mail.newsletters
+
+The page that lists who writes mailing-list mail and lets the person leave. Source: `apps/api/src/mail/newsletters.ts`.
+Both routes need a session, are closed to API tokens, and share a budget of 60 calls a minute per user (429 with
+`Retry-After`). Neither asks anything of a third party.
+
+`GET /api/mail/newsletters`.
+
+- 200 `{ "senders": [...], "truncated": boolean }`: one entry per account and sender address (lower case) of the mails
+  of the last 90 days that carry `List-Unsubscribe`, in the user's enabled accounts, not deleted, outside Junk, Sent
+  and Drafts. `count` and `read` leave Trash out, and a mail in two folders counts once. A sender whose mails are all
+  in Trash is listed only when something was done with it. At most 300, `truncated` when there are more: those with a
+  state first, then by unread mails.
+- Discussion lists (`List-Post` with a `mailto:`) are left out. `list_id` and `list_post` are kept at sync since
+  migration 0109; for the mail of before, one call reads again the headers of the last mail of up to 20 senders, from
+  the mail server, and keeps them.
+- `method`, from the headers of the last mail alone: `one-click`, `page` (`site` is its host), `mail`, or `none`
+  (no https link nor mailto, or `sender_failed`, then `doubtful`). `unchecked`: the sender is neither vouched for nor
+  forged. `recipients`: To, Cc and delivery addresses of the last mail.
+- `state`, `stateAt`: what `mail.unsubscribe` and `mail.unsubscribeDone` did with this sender (table
+  `newsletter_senders`). A `done` keeps its date for 10 days, whatever is tried again. `writesAgain`: days between
+  `done` and a mail received more than 10 days after it. A done sender with no mail left stays for 90 days
+  (`count` 0, `lastMessageId` null).
+- `blocked`: the address is on the user's block list.
+
+## mail.newsletterMessages
+
+`GET /api/mail/newsletters/messages?accountId=&address=&to=archive|trash`: the mails of one sender that the list
+counts and that can still go there, newest first, at most 500. The client moves them with `mail.bulkArchive` or
+`mail.bulkDelete` and asks again.
+
+- 200 `{ "ids": [...] }`. Never a mail of Trash (deleting it again would erase it); `to=archive` also leaves out the
+  archive.
+- 400 `accountId, address and to required`. 404 `Account not found`.

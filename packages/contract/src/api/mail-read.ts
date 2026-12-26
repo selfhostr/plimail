@@ -527,7 +527,67 @@ export const AttachmentQuery = z.object({ inline: z.literal('1').optional() });
 /** Longest side of a thumbnail, in pixels (default 256). */
 export const ThumbnailQuery = z.object({ size: z.enum(['128', '256', '512']).optional() });
 
+/** How one leaves a sender: asked for them in one click, on their page, by a mail the person sends, or not at all. */
+export const NewsletterMethod = z.enum(['one-click', 'page', 'mail', 'none']);
+
+export const NewsletterSender = z.object({
+  accountId: z.string(),
+  /** In lower case. */
+  address: z.string(),
+  name: z.string(),
+  /** Mails of the last 90 days outside Trash and Junk, and how many of them were read. */
+  count: z.number().int(),
+  read: z.number().int(),
+  lastAt: IsoDateTime.nullable(),
+  /** The mail `mail.unsubscribe` and `mail.unsubscribeDone` are asked about; null when none is left. */
+  lastMessageId: z.string().nullable(),
+  method: NewsletterMethod,
+  /** The host of the sender's page. */
+  site: z.string().nullable(),
+  /** The server reported that the sender of the last mail is forged. */
+  doubtful: z.boolean(),
+  /** Nothing says who sent it: neither vouched for nor forged. */
+  unchecked: z.boolean(),
+  /** To, Cc and delivery addresses of the last mail: a prepared mail leaves from the one that received it. */
+  recipients: z.array(z.string()),
+  state: z.enum(['done', 'page', 'mail', 'failed']).nullable(),
+  stateAt: IsoDateTime.nullable(),
+  /** Days between an unsubscription that is done and a mail received more than 10 days after it. */
+  writesAgain: z.number().int().nullable(),
+  blocked: z.boolean(),
+});
+
+export const NewsletterList = z.object({ senders: z.array(NewsletterSender), truncated: z.boolean() });
+
 export const mailReadRoutes = defineRoutes([
+  {
+    id: 'mail.newsletters',
+    method: 'GET',
+    path: '/api/mail/newsletters',
+    auth: 'session',
+    responses: { 200: NewsletterList, 401: ErrorBody, 429: ErrorBody },
+    spec: `${SPEC}#mailnewsletters`,
+  },
+  {
+    id: 'mail.newsletterMessages',
+    method: 'GET',
+    path: '/api/mail/newsletters/messages',
+    auth: 'session',
+    query: z.object({
+      accountId: LooseId,
+      address: z.string().min(1).max(500),
+      /** `archive` leaves out what is already in the archive. */
+      to: z.enum(['archive', 'trash']),
+    }),
+    responses: {
+      200: z.object({ ids: z.array(z.string()) }),
+      400: ErrorBody,
+      401: ErrorBody,
+      404: ErrorBody,
+      429: ErrorBody,
+    },
+    spec: `${SPEC}#mailnewslettermessages`,
+  },
   {
     id: 'mail.listFolders',
     method: 'GET',

@@ -655,6 +655,7 @@ describe('MIGRATIONS', () => {
     // 0105 adds a second nullable column to `messages`, which the old backend never names either.
     // 0106 adds a nullable column to `scheduled_messages`, which it never names, and to send_idempotency (0062).
     // 0108 adds a nullable column to `messages`, which the old backend never names either.
+    // 0109 adds two more, a table of this backend and an index of `messages`: none of them is named by an older image.
     // 0092: one statement points the foreign keys of the chat tables at chat_org_people instead of chat_org_members.
     // It drops and adds constraints of tables of this backend, no column and no row; the rest of 0092 is held to the
     // list like any other.
@@ -665,7 +666,8 @@ describe('MIGRATIONS', () => {
     let repointed = 0;
     // 0101 adds a column with a constant default to chat_conversation_settings, a table of this backend (0095); 0102 adds two nullable columns.
     for (const m of MIGRATIONS.filter(
-      (x) => !/^(000[34]|0063|0064|0066|0085|0089|0098|0100|0101|0102|0103|0105|0106|0108)_/.test(x.name),
+      (x) =>
+        !/^(000[34]|0063|0064|0066|0085|0089|0098|0100|0101|0102|0103|0105|0106|0108|0109)_/.test(x.name),
     )) {
       for (const s of m.statements) {
         if (m.name === '0092_chat_externals' && repoint(s)) repointed++;
@@ -843,6 +845,8 @@ describe('applying to a database in each state', () => {
         ['sender_verified', 'boolean'],
         ['sender_failed', 'boolean'],
         ['unsubscribe_state', 'text'],
+        ['list_id', 'text'],
+        ['list_post', 'text'],
       ],
       scheduled_messages: [['content', 'jsonb']],
     };

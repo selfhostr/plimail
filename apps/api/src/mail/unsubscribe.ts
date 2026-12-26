@@ -35,6 +35,29 @@ export function dkimCoversUnsubscribe(headerBlock: Uint8Array): boolean {
   });
 }
 
+export type Way = 'one-click' | 'page' | 'mail' | 'none';
+
+/**
+ * What unsubscribing from a mail would do, from its headers alone: nothing is asked of anybody. A mail the server
+ * reported as forged has no way out (answering it would say the address exists); an `http` link is never offered.
+ */
+export function wayOut(
+  header: string,
+  postHeader: string | null,
+  forged: boolean,
+): { method: Way; site: string | null } {
+  if (forged) return { method: 'none', site: null };
+  const { url, mailto } = parseListUnsubscribe(decodeHeader('List-Unsubscribe', header));
+  const link = url && url.length <= MAX_UNSUBSCRIBE_URL && URL.canParse(url) ? new URL(url) : null;
+  if (link?.protocol === 'https:') {
+    return { method: isOneClick(postHeader) ? 'one-click' : 'page', site: link.hostname };
+  }
+  return { method: mailto ? 'mail' : 'none', site: null };
+}
+
+const isOneClick = (postHeader: string | null) =>
+  !!postHeader && /List-Unsubscribe=One-Click/i.test(decodeHeader('List-Unsubscribe-Post', postHeader));
+
 export type UnsubscribeOutcome =
   | { kind: 'error'; error: string }
   | { kind: 'one-click' }
@@ -53,9 +76,8 @@ export async function unsubscribe(
   { mayPost = async () => true, onWarning = () => {} }: UnsubscribeOptions = {},
 ): Promise<UnsubscribeOutcome> {
   const { url, mailto } = parseListUnsubscribe(decodeHeader('List-Unsubscribe', header));
-  const oneClick =
-    !!postHeader && /List-Unsubscribe=One-Click/i.test(decodeHeader('List-Unsubscribe-Post', postHeader));
-  if (!oneClick || !url || !(await mayPost())) return { kind: 'fallback', url, mailto, failed: false };
+  if (!isOneClick(postHeader) || !url || !(await mayPost()))
+    return { kind: 'fallback', url, mailto, failed: false };
   const failed = { kind: 'fallback' as const, url, mailto, failed: true };
   if (!URL.canParse(url)) return { kind: 'error', error: 'Invalid unsubscribe URL' };
   if (url.length > MAX_UNSUBSCRIBE_URL) return failed;

@@ -49,6 +49,8 @@ const CARRIED = [
   'is_bulk',
   'is_read',
   'is_starred',
+  'list_id',
+  'list_post',
   'list_unsubscribe',
   'list_unsubscribe_post',
   'message_id',

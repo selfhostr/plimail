@@ -762,6 +762,9 @@ stopped on shutdown before the pool closes). The old backend ran it in the IMAP 
 - With `SMTP_DISABLED` the server makes no POST at all. The `mailto` is never sent by the server in any mode.
 - Sharp edge: `type` is `mailto` even when neither a link nor a mailto was found (both null).
 
+The two routes also keep what was done per account and sender, for the Newsletters page
+(specs/api/mail-read.md#mailnewsletters).
+
 ## mail.unsubscribeDone
 
 `POST /api/mail/messages/:id/unsubscribe/done`, session. « C'est fait »: the person says they finished it.

@@ -925,6 +925,11 @@ const CASES: Record<string, Case> = {
     error: MESSAGE,
     req: (v) => post(`/api/mail/messages/${v.messageId}/unsubscribe/done`),
   },
+  'mail.newsletterMessages': {
+    error: ACCOUNT,
+    req: (v) =>
+      get(`/api/mail/newsletters/messages?accountId=${v.accountId}&address=a%40example.org&to=trash`),
+  },
   'mail.syncNow': { error: ACCOUNT, req: (v) => post('/api/mail/sync', { accountId: v.accountId }) },
   'sync.now': {
     error: ACCOUNT,

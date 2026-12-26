@@ -1764,6 +1764,27 @@ const APP_MIGRATIONS: Migration[] = [
     name: '0108_unsubscribe_state',
     statements: ['ALTER TABLE messages ADD COLUMN IF NOT EXISTS unsubscribe_state TEXT'],
   },
+  {
+    // specs/api/mail-read.md#mailnewsletters. `list_id` and `list_post` of a mail that has a `List-Unsubscribe` ('' when the
+    // header is absent, NULL when not looked at: the mail of before), what was done with each sender of an account, and
+    // the index of the page. Two nullable columns, a new table and an index: an older image never names any of them.
+    name: '0109_newsletters',
+    statements: [
+      'ALTER TABLE messages ADD COLUMN IF NOT EXISTS list_id TEXT',
+      'ALTER TABLE messages ADD COLUMN IF NOT EXISTS list_post TEXT',
+      `CREATE TABLE IF NOT EXISTS newsletter_senders (
+        account_id  UUID NOT NULL REFERENCES email_accounts(id) ON DELETE CASCADE,
+        address     TEXT NOT NULL,
+        name        TEXT NOT NULL,
+        state       TEXT NOT NULL CHECK (state IN ('done', 'page', 'mail', 'failed')),
+        method      TEXT NOT NULL,
+        changed_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+        PRIMARY KEY (account_id, address)
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_messages_newsletters ON messages (account_id, date)
+        WHERE list_unsubscribe IS NOT NULL AND is_deleted = false`,
+    ],
+  },
 ];
 /**
  * Every migration, apps/api's and the mail engine's (@plimail/core: pending_flag_pushes, ...), run in the

@@ -12,6 +12,7 @@ import {
   distinctSender,
   headerCategory,
   headerFields,
+  listHeaders,
   type MessageRow,
 } from '@plimail/imap';
 import { boundHeaderBlock, parseHeadersOnly } from '@plimail/mime';
@@ -130,6 +131,7 @@ export function rowFromEmail(email: JmapEmail, uid: number): MessageRow {
     headerCategory: headerCategory(headerFields(block)),
     listUnsubscribe: text(h.listUnsubscribe),
     listUnsubscribePost: text(h.listUnsubscribePost),
+    ...listHeaders(block, h.listUnsubscribe),
     providerMsgid: null,
     senderName: sender ? capField(noNul(sender.name)) : null,
     senderEmail: sender ? capField(noNul(sender.email)) : null,

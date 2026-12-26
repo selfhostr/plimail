@@ -126,6 +126,17 @@ import Testing
         #expect(content.losesFormatting && content.draft.quotedBodyHtml == nil && content.draft.quotedBody == "Salut")
     }
 
+    /// The list was read before the attempt: the doubt is the server's of now.
+    @Test func anAttemptSinceTheListIsKnown() async throws {
+        server.answers["mailSend_getScheduled"] = (200, [
+            "id": "s1", "accountId": "a", "status": "uncertain", "sendAt": "2027-01-16T08:00:00.000Z",
+            "spec": ["to": ["bob@example.org"], "subject": "S", "body": "Bonjour", "bodyIsHtml": false], "attachments": [],
+        ])
+        #expect(try await client.scheduledContent(mail("scheduled")).mayHaveLeft)
+        answer([:])
+        #expect(try await !client.scheduledContent(mail("scheduled")).mayHaveLeft)
+    }
+
     /// Taken back in doubt: the same message asks before it goes.
     @Test func theDoubtComesWithIt() async throws {
         answer([:])

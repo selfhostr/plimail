@@ -245,6 +245,8 @@ public struct ScheduledContent: Sendable {
     public var files: [OutgoingMessage.File]
     /// It was written with formatting: this app writes plain text.
     public var losesFormatting: Bool
+    /// What the server says now, not when the list was read: an attempt may have been made since.
+    public var mayHaveLeft = false
 
     /// The key it is sent under next: with the doubt when an earlier version may have left, or may still leave at its date.
     public func sendKey(mayHaveLeft: Bool, stillScheduled date: Date? = nil) -> SendKey {
@@ -332,7 +334,9 @@ extension PlimailClient {
                     filename: row["filename"] as? String ?? "file", contentType: row["contentType"] as? String ?? "application/octet-stream",
                     data: bytes))
         }
-        return ScheduledContent(draft: draft, files: files, losesFormatting: isHtml && MessageBody.hasFormatting(body))
+        return ScheduledContent(
+            draft: draft, files: files, losesFormatting: isHtml && MessageBody.hasFormatting(body),
+            mayHaveLeft: ScheduledMail(json: json)?.mayHaveLeft ?? false)
     }
 
     private func scheduled(

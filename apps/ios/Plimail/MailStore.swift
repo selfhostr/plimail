@@ -578,25 +578,28 @@ final class MailStore {
     /// Without an answer to the cancelling it may still leave: the phone's copy says so and asks before it goes again.
     func takeBack(_ mail: ScheduledMail, _ content: ScheduledContent) async throws -> ComposeRequest {
         var request = ComposeRequest(draft: content.draft, files: content.files, reopened: true)
-        request.sendKey = content.sendKey(mayHaveLeft: mail.mayHaveLeft)
+        // Until the server says that it is cancelled, it may leave at its date: an app that ends here must still know it.
+        let mayHaveLeft = mail.mayHaveLeft || content.mayHaveLeft
+        request.sendKey = content.sendKey(mayHaveLeft: mayHaveLeft, stillScheduled: mail.sendAt)
+        request.failure = HeldSend.unknownScheduled.text
         guard await putAside(request) else {
             forgetKept(request.keptId)
             throw TakeBackFailure.noRoom
         }
         do {
             try await client.cancelScheduled(id: mail.id)
-            return request
         } catch let refusal as ScheduledFailure where refusal != .other {
             forgetKept(request.keptId)
             throw refusal
-        } catch {
-            // No answer, or one that does not say (a gateway's): it may be cancelled already, and this copy the only one.
-            request.sendKey = content.sendKey(mayHaveLeft: mail.mayHaveLeft, stillScheduled: mail.sendAt)
-            request.failure = HeldSend.unknownScheduled.text
-            settle(request, key: request.sendKey ?? SendKey(), isAside: true)
-            setAside(request)
-            throw error
         }
+        // Any other failure is no answer, or one that does not say (a gateway's): it may be cancelled already, and this copy the
+        // only one. It stays as it is, with its doubt.
+        request.sendKey = content.sendKey(mayHaveLeft: mayHaveLeft)
+        request.failure = mayHaveLeft ? HeldSend.unknown.text : LocalDraft.notSent.text
+        await keep(request, isAside: true)
+        setAside(request)
+        if !mayHaveLeft { request.failure = nil }
+        return request
     }
 
     enum TakeBackFailure: Error { case noRoom }

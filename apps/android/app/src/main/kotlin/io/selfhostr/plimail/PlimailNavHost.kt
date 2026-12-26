@@ -42,6 +42,7 @@ import io.selfhostr.plimail.core.ui.LocalTimeFormat
 import io.selfhostr.plimail.feature.compose.ComposeMode
 import io.selfhostr.plimail.feature.compose.composeGraph
 import io.selfhostr.plimail.feature.compose.navigateToCompose
+import io.selfhostr.plimail.feature.compose.navigateToScheduled
 import io.selfhostr.plimail.feature.compose.ComposeDestination
 import io.selfhostr.plimail.core.designsystem.LocalAssistantAvailable
 import io.selfhostr.plimail.core.designsystem.LocalProfileEntry
@@ -265,6 +266,7 @@ fun PlimailNavHost(
                 navController,
                 onOpenMessage = { navController.navigateToRead(it.id, it.threadId, it.unified) },
                 onCompose = { navController.navigateToCompose() },
+                onScheduled = { navController.navigateToScheduled() },
                 onTab = onTab,
             )
             agendaGraph(onTab = onTab)

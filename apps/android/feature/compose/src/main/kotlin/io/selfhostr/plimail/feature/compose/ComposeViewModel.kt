@@ -1168,6 +1168,15 @@ class ComposeViewModel @Inject constructor(
     }
 
     /**
+     * To the scheduled mails, where the earlier version can be changed or deleted. Its key is then free: back here, the
+     * same message asks the server again rather than a question that may not be true any more.
+     */
+    fun seeScheduled() {
+        _state.update { it.copy(dialog = null) }
+        attempt = attempt?.copy(print = SendAttempt.OPENED, spent = false)
+    }
+
+    /**
      * The message leaves now: under its key when it is the one the key was drawn for, else under a new one. Returns what
      * was known of the same message before. Until an answer comes it may have gone, for the phone's copy too.
      */

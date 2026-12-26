@@ -133,6 +133,11 @@ class SendWatcher(
     /** The draft a tap on « Rouvrir » asks to open: the navigation of the app collects it. */
     val reopens: SharedFlow<HeldReopen> = _reopens.asSharedFlow()
 
+    /** Asks for the composer with [reopen], from a toast that outlives its screen. */
+    fun open(reopen: HeldReopen) {
+        _reopens.tryEmit(reopen)
+    }
+
     /** [pendingId] is held with [draft] as its copy: kept on the phone until the send is over. */
     fun track(pendingId: String, draft: DraftRef, options: ReopenOptions = ReopenOptions()) = store.put(HeldEntry(HeldEntry.Kind.Held, pendingId, draft, options))
 
@@ -209,7 +214,7 @@ class SendWatcher(
         if (!told.add(pendingId)) return
         undo.tellLater(
             ToastText(textOf(kind), subject = subject),
-            action = ToastAction(R.string.compose_reopen) { _reopens.tryEmit(HeldReopen(draft, if (kind == HeldEntry.Kind.Unknown) options else options.copy(sendKey = null))) },
+            action = ToastAction(R.string.compose_reopen) { open(HeldReopen(draft, if (kind == HeldEntry.Kind.Unknown) options else options.copy(sendKey = null))) },
             onShown = {
                 store.remove(pendingId)
                 // Not taken from here, the next start offers it.

@@ -56,7 +56,7 @@ import io.selfhostr.plimail.feature.maillist.data.FolderKind
 import io.selfhostr.plimail.feature.maillist.data.Mailbox
 
 @Composable
-fun MailboxesRoute(onDone: () -> Unit, viewModel: MailboxesViewModel = hiltViewModel()) {
+fun MailboxesRoute(onDone: () -> Unit, onScheduled: () -> Unit, viewModel: MailboxesViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val actions = object : MailboxesActions {
         override fun done() = onDone()
@@ -64,6 +64,7 @@ fun MailboxesRoute(onDone: () -> Unit, viewModel: MailboxesViewModel = hiltViewM
             viewModel.showUnified()
             onDone()
         }
+        override fun showScheduled() = onScheduled()
         override fun showFolder(accountId: String, path: String) {
             viewModel.showFolder(accountId, path)
             onDone()
@@ -92,7 +93,7 @@ fun MailboxesRoute(onDone: () -> Unit, viewModel: MailboxesViewModel = hiltViewM
 }
 
 /**
- * Boîtes (iOS `MailboxesSheet`, full screen): the cross and the title, « Toutes les boîtes », then every account (its
+ * Boîtes (iOS `MailboxesSheet`, full screen): the cross and the title, « Toutes les boîtes », « Programmés », then every account (its
  * colour dot and its address, large) with its folders and their unread count, the folders left out of the sync under
  * « Dossiers masqués », a red dot only when the account's sync failed and the labels.
  * The « + » of an account makes a folder at its top; a long press on a folder offers « Tout marquer comme lu… »,
@@ -128,6 +129,15 @@ fun MailboxesScreen(state: MailboxesUiState, actions: MailboxesActions) {
                     count = state.unreadTotal,
                     selected = state.current == Mailbox.Unified,
                     onClick = actions::showUnified,
+                )
+            }
+            item(key = "scheduled") {
+                MenuRow(
+                    title = stringResource(R.string.mailboxes_scheduled),
+                    icon = Symbols.Schedule,
+                    count = state.scheduled,
+                    selected = false,
+                    onClick = actions::showScheduled,
                 )
             }
             when {

@@ -4,6 +4,7 @@ import androidx.navigation.NavController
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
+import io.selfhostr.plimail.feature.compose.scheduled.ScheduledRoute
 import kotlinx.serialization.Serializable
 
 /**
@@ -56,6 +57,12 @@ fun NavController.navigateToCompose(reopen: HeldReopen) = navigate(
     ),
 )
 
+/** The scheduled mails (« Programmés »). */
+@Serializable
+data object ScheduledDestination
+
+fun NavController.navigateToScheduled() = navigate(ScheduledDestination) { launchSingleTop = true }
+
 /** Opens the composer, e.g. `navController.navigateToCompose(ComposeMode.Reply, message.id)`. */
 fun NavController.navigateToCompose(mode: ComposeMode = ComposeMode.New, sourceId: String? = null, initialText: String? = null) =
     navigate(ComposeDestination(mode.arg, sourceId, initialText))
@@ -82,6 +89,8 @@ fun NavGraphBuilder.composeGraph(navController: NavController) {
             },
             localId = destination.localId,
             onClose = { navController.popBackStack() },
+            onScheduled = { navController.navigateToScheduled() },
         )
     }
+    composable<ScheduledDestination> { ScheduledRoute(onBack = { navController.popBackStack() }) }
 }

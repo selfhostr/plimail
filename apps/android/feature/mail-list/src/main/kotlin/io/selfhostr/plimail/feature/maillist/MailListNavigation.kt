@@ -35,6 +35,7 @@ fun NavGraphBuilder.mailListGraph(
     navController: NavController,
     onOpenMessage: (OpenMessage) -> Unit,
     onCompose: () -> Unit,
+    onScheduled: () -> Unit,
     onTab: (MainTab) -> Unit,
 ) {
     navigation<MailGraph>(startDestination = InboxDestination) {
@@ -51,7 +52,7 @@ fun NavGraphBuilder.mailListGraph(
             SearchRoute(onBack = { navController.popBackStack() }, onOpenMessage = onOpenMessage)
         }
         composable<MailboxesDestination> {
-            MailboxesRoute(onDone = { navController.popBackStack() })
+            MailboxesRoute(onDone = { navController.popBackStack() }, onScheduled = onScheduled)
         }
     }
 }

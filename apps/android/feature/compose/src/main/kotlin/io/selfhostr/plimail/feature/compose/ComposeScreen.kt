@@ -56,6 +56,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -132,6 +133,7 @@ interface ComposeActions {
     fun retryFiles() {}
     fun withoutFiles() {}
     fun sendAnyway() {}
+    fun seeScheduled() {}
     fun undo() {}
     fun confirmSend() {}
     fun dismissDialog() {}
@@ -145,7 +147,7 @@ interface ComposeActions {
 }
 
 @Composable
-fun ComposeRoute(mode: ComposeMode, sourceId: String?, onClose: () -> Unit, initialText: String? = null, link: MailtoLink? = null, sharedId: String? = null, draft: DraftRef? = null, options: ReopenOptions = ReopenOptions(), localId: String? = null, viewModel: ComposeViewModel = hiltViewModel()) {
+fun ComposeRoute(mode: ComposeMode, sourceId: String?, onClose: () -> Unit, initialText: String? = null, link: MailtoLink? = null, sharedId: String? = null, draft: DraftRef? = null, options: ReopenOptions = ReopenOptions(), localId: String? = null, onScheduled: () -> Unit = {}, viewModel: ComposeViewModel = hiltViewModel()) {
     LaunchedEffect(mode, sourceId) { viewModel.start(mode, sourceId, initialText, link, sharedId, draft, options, localId) }
     // The process may end any time from here.
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.keepNow() }
@@ -158,6 +160,7 @@ fun ComposeRoute(mode: ComposeMode, sourceId: String?, onClose: () -> Unit, init
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
         viewModel.addFiles(uris.mapNotNull { context.pickedFile(it) })
     }
+    val toScheduled by rememberUpdatedState(onScheduled)
     val actions = remember(viewModel) {
         object : ComposeActions {
             override fun cancel() = viewModel.cancel()
@@ -189,6 +192,10 @@ fun ComposeRoute(mode: ComposeMode, sourceId: String?, onClose: () -> Unit, init
             override fun retryFiles() = viewModel.retryFiles()
             override fun withoutFiles() = viewModel.withoutFiles()
             override fun sendAnyway() = viewModel.sendAnyway()
+            override fun seeScheduled() {
+                viewModel.seeScheduled()
+                toScheduled()
+            }
             override fun undo() = viewModel.undo()
             override fun confirmSend() = viewModel.confirmSend()
             override fun dismissDialog() = viewModel.dismissDialog()
@@ -261,7 +268,18 @@ fun ComposeScreen(state: ComposeUiState, actions: ComposeActions) {
         ComposeDialog.SendChanged -> MaybeSent(R.string.compose_changed_title, R.string.compose_changed_text, actions)
         ComposeDialog.SendAgain -> MaybeSent(R.string.compose_again_title, R.string.compose_again_text, actions)
         ComposeDialog.ScheduleChanged -> MaybeSent(R.string.compose_schedule_changed_title, R.string.compose_schedule_changed_text, actions, R.string.compose_schedule)
-        ComposeDialog.ScheduleExists -> MaybeSent(R.string.compose_schedule_exists_title, R.string.compose_schedule_exists_text, actions, R.string.compose_schedule_too)
+        ComposeDialog.ScheduleExists -> AlertDialog(
+            onDismissRequest = actions::dismissDialog,
+            title = { Text(stringResource(R.string.compose_schedule_exists_title)) },
+            text = { Text(stringResource(R.string.compose_schedule_exists_text)) },
+            confirmButton = { TextButton(onClick = actions::seeScheduled) { Text(stringResource(R.string.compose_see_scheduled)) } },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = actions::sendAnyway) { Text(stringResource(R.string.compose_schedule_too)) }
+                    TextButton(onClick = actions::dismissDialog) { Text(stringResource(R.string.compose_back_to_message)) }
+                }
+            },
+        )
         ComposeDialog.SaveWithoutFiles -> WithoutFiles(R.plurals.compose_save_without, state, actions)
         null -> Unit
     }

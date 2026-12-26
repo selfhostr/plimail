@@ -28,9 +28,11 @@ internal fun sendFailure(said: String?, code: String?): ComposeError {
         starts("Secure connection to the mail server failed") -> ComposeError.SendFailed(SendReason.Tls)
         starts("Forwarded message not found", "Attachment not found in message") -> ComposeError.SendFailed(SendReason.FilesGone)
         // An SMTP reply ("550 5.7.1 …"): the mail server's own words, whatever their language.
-        SMTP_REPLY.containsMatchIn(text) -> ComposeError.SendFailed(said = text)
+        isSmtpReply(text) -> ComposeError.SendFailed(said = text)
         else -> ComposeError.SendFailed()
     }
 }
+
+internal fun isSmtpReply(text: String) = SMTP_REPLY.containsMatchIn(text)
 
 private val SMTP_REPLY = Regex("^[45]\\d\\d[ -]")

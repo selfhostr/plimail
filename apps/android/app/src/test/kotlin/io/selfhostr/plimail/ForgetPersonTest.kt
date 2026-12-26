@@ -2,6 +2,7 @@ package io.selfhostr.plimail
 
 import okhttp3.mockwebserver.QueueDispatcher
 import okhttp3.mockwebserver.MockResponse
+import okhttp3.OkHttpClient
 import okhttp3.Request
 import io.selfhostr.plimail.core.network.PlimailHttp
 import io.selfhostr.plimail.core.network.PictureCache
@@ -50,6 +51,8 @@ import io.selfhostr.plimail.feature.compose.PrefsHeldSendStore
 import io.selfhostr.plimail.feature.compose.PrefsRecipientCache
 import io.selfhostr.plimail.feature.compose.Recipient
 import io.selfhostr.plimail.feature.compose.SendWatcher
+import io.selfhostr.plimail.feature.compose.scheduled.ScheduledRepository
+import io.selfhostr.plimail.feature.compose.scheduled.ScheduledSends
 import io.selfhostr.plimail.feature.maillist.PrefsRecentSearches
 import io.selfhostr.plimail.feature.maillist.data.FaviconCache
 import io.selfhostr.plimail.feature.maillist.data.MailRepository
@@ -105,13 +108,15 @@ class ForgetPersonTest {
         override suspend fun token() = throw IllegalStateException()
         override suspend fun delete() = Unit
     }
+    private val sends = SendWatcher({ error("no question is asked") }, undo, CoroutineScope(Job()), 1, 1, heldSends, written)
     private val forget = ForgetPerson(
         context,
         AppLock(InMemoryLockPrefs(), sessions, mock.api<AuthApi>(), Clock.systemUTC()),
         MailRepository(mock.api(), mock.api(), mock.api(), storage, TestNetwork(), ConversationGrouping(InMemoryConversationGroupingPrefs(), mock.api(), mock.api()), pictures = pictures),
         PushRegistrar(mock.api(), mock.api(), PushRelayClient(), pushStore, fcm, mock.current, PushAppInfo("0", "fr-CH")),
         reminders, agenda, requests, recipients, searches, RecentChats(), decorations, FaviconCache(mock.api()), undo, SecretClipboard(context),
-        SendWatcher({ error("no question is asked") }, undo, CoroutineScope(Job()), 1, 1, heldSends, written),
+        sends,
+        ScheduledSends(ScheduledRepository(mock.api(), mock.api(), OkHttpClient()), { _, _ -> error("nothing is uploaded") }, TestNetwork(), undo, sends),
     )
     private val notifications = context.getSystemService(NotificationManager::class.java)
 

@@ -152,6 +152,10 @@ class MailRepository @Inject constructor(
     private val _unreadTotal = MutableStateFlow<Int?>(null)
     val unreadTotal: StateFlow<Int?> = _unreadTotal.asStateFlow()
 
+    /** The scheduled mails that wait to leave, or for the person. */
+    private val _scheduledCount = MutableStateFlow(0)
+    val scheduledCount: StateFlow<Int> = _scheduledCount.asStateFlow()
+
     private val _failures = MutableSharedFlow<MailFailure>(extraBufferCapacity = 8)
     val failures: SharedFlow<MailFailure> = _failures.asSharedFlow()
 
@@ -193,6 +197,7 @@ class MailRepository @Inject constructor(
         _folders.value = emptyMap()
         _labels.value = emptyList()
         _unreadTotal.value = null
+        _scheduledCount.value = 0
         offline?.stop()
         // To its end once begun, whoever asked for it.
         withContext(NonCancellable) {
@@ -308,7 +313,9 @@ class MailRepository @Inject constructor(
     }
 
     suspend fun refreshUnread() {
-        _unreadTotal.value = mail.mailUnreadCounts().bodyOrThrow().total
+        val counts = mail.mailUnreadCounts().bodyOrThrow()
+        _unreadTotal.value = counts.total
+        _scheduledCount.value = (counts.scheduled.pending + counts.scheduled.attention).toInt()
     }
 
     /**

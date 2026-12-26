@@ -30,7 +30,10 @@ data class SendAttempt(
     fun isAgain(kind: SendKind, print: String) = this.kind == kind && (this.print == print || this.print == OPENED)
 
     companion object {
-        /** The saved draft of a send that may have gone: read back, its text is not the one that was sent, but its message is. */
+        /**
+         * The saved draft of a send that may have gone: read back, its text is not the one that was sent, but its message
+         * is. Also a message whose earlier version the person went to see among the scheduled ones.
+         */
         const val OPENED = "opened"
     }
 }

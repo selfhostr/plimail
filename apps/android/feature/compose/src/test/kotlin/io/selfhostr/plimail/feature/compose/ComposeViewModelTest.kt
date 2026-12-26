@@ -1218,6 +1218,29 @@ class ComposeViewModelTest {
     }
 
     @Test
+    fun `back from the scheduled mails, the server says whether the earlier version is still there`() {
+        val at = Instant.parse("2026-12-04T08:00:00Z")
+        val zone = ZoneId.of("Europe/Zurich")
+        ready(vm, null)
+        on("POST /api/mail/scheduled", 409, """{"error":"An earlier version","code":"send_changed"}""")
+        vm.schedule(at, zone)
+        until("said") { it.dialog == ComposeDialog.ScheduleExists }
+        vm.seeScheduled()
+        assertNull(vm.state.value.dialog)
+        // Still there.
+        vm.schedule(at, zone)
+        until("asked again") { it.dialog == ComposeDialog.ScheduleExists }
+        assertEquals(2, sent("POST /api/mail/scheduled").size)
+        vm.seeScheduled()
+        // Deleted there: its key is free.
+        reset("POST /api/mail/scheduled")
+        on("POST /api/mail/scheduled", 201, """{"id":"66666666-6666-4666-8666-666666666666","sendAt":"2026-12-04T08:00:00Z","status":"scheduled"}""")
+        vm.schedule(at, zone)
+        until("scheduled") { it.phase is SendPhase.Scheduled }
+        assertEquals(1, sent("POST /api/mail/scheduled").map { json(it)["clientKey"]!!.jsonPrimitive.content }.distinct().size)
+    }
+
+    @Test
     fun `send_changed asks and keeps the text, check_sent asks for the same message too`() {
         for ((body, question) in listOf(
             """{"error":"This message changed.","code":"send_changed"}""" to ComposeDialog.SendChanged,

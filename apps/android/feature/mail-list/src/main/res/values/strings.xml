@@ -109,6 +109,7 @@
     <!-- Boîtes (iOS MailboxesView.swift) -->
     <string name="mailboxes_title">Boîtes</string>
     <string name="mailboxes_close">Fermer</string>
+    <string name="mailboxes_scheduled">Programmés</string>
     <string name="mailboxes_labels">Étiquettes</string>
     <string name="mailboxes_error">Erreur de connexion</string>
     <string name="mailboxes_hidden">Dossiers masqués (%1$d)</string>

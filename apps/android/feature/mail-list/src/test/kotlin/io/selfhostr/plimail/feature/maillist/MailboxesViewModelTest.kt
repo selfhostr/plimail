@@ -46,11 +46,12 @@ class MailboxesViewModelTest {
         routes.on(
             "GET /api/mail/unread-counts",
             200,
-            """{"total":5,"byAccount":{},"snapshots":{},"complete":true,"snoozed":0,"scheduled":{"pending":0,"attention":0}}""",
+            """{"total":5,"byAccount":{},"snapshots":{},"complete":true,"snoozed":0,"scheduled":{"pending":2,"attention":1}}""",
         )
         val vm = MailboxesViewModel(repo)
-        val s = vm.state.await { st -> !st.loading && st.unreadTotal != null && st.sections.none { it.loading } }
+        val s = vm.state.await { st -> !st.loading && st.unreadTotal != null && st.scheduled > 0 && st.sections.none { it.loading } }
         assertEquals(5, s.unreadTotal)
+        assertEquals(3, s.scheduled)
         val (a, b) = s.sections
         assertEquals(
             listOf(FolderKind.Inbox, FolderKind.Sent, FolderKind.Trash, FolderKind.Other("Projets")),

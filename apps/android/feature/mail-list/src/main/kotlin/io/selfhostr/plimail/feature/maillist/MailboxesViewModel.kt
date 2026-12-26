@@ -106,6 +106,8 @@ data class MailboxesUiState(
     val failed: Boolean = false,
     /** The user's labels: each opens the messages that hold it, in every account. */
     val labels: List<LabelOption> = emptyList(),
+    /** « Programmés »: the mails waiting to leave. */
+    val scheduled: Int = 0,
     val markingRead: MarkAllFolder? = null,
     val manage: FolderManage? = null,
     val notice: MailboxesNotice? = null,
@@ -114,6 +116,7 @@ data class MailboxesUiState(
 interface MailboxesActions {
     fun done() {}
     fun showUnified() {}
+    fun showScheduled() {}
     fun showFolder(accountId: String, path: String) {}
     fun showLabel(id: String, name: String) {}
 
@@ -152,10 +155,10 @@ class MailboxesViewModel @Inject constructor(private val repo: MailRepository) :
     val state: StateFlow<MailboxesUiState> = combine(
         repo.accounts,
         repo.folders,
-        repo.unreadTotal,
+        combine(repo.unreadTotal, repo.scheduledCount, ::Pair),
         combine(repo.current, expanded, repo.labels, ::Triple),
         status,
-    ) { accounts, folders, unread, (current, open, labels), st ->
+    ) { accounts, folders, (unread, scheduled), (current, open, labels), st ->
         val inboxes = accounts.orEmpty().mapNotNull { a -> folders[a.id]?.find { it.kind() == FolderKind.Inbox }?.unread }
         MailboxesUiState(
             unreadTotal = if (inboxes.isEmpty()) unread else inboxes.sum(),
@@ -179,6 +182,7 @@ class MailboxesViewModel @Inject constructor(private val repo: MailRepository) :
             loading = st.loading && accounts == null,
             failed = st.failed && accounts == null,
             labels = labels.map { it.toOption() },
+            scheduled = scheduled,
             markingRead = st.markingRead,
             manage = st.manage,
             notice = st.notice,

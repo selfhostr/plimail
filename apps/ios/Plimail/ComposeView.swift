@@ -806,7 +806,8 @@ struct ComposeView: View {
         let store = self.store
         if store.sample == nil {
             // The app saves no file in the server's drafts: the phone keeps the message whole.
-            guard files.isEmpty, !lacksFiles else { return await putAside() }
+            // So does it one that may have left: a server draft would forget the doubt, and send it again without a question.
+            guard files.isEmpty, !lacksFiles, !sendKey.mayHaveLeft else { return await putAside() }
             guard await saveDraft() else {
                 if unreached { await putAside() }
                 return

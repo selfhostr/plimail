@@ -815,6 +815,7 @@ describe('applying to a database in each state', () => {
       'mail_inline_images',
       'message_embeddings',
       'message_pins',
+      'newsletter_senders',
       'oauth_account_identities',
       'pending_flag_pushes',
       'push_device_features',

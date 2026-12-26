@@ -14,8 +14,8 @@ struct ScheduledMailsView: View {
 
     @State private var mails: [ScheduledMail]?
     @State private var failure: String?
-    /// The mail an action runs on.
-    @State private var working: String?
+    /// The mails an action runs on, or waits for.
+    @State private var queue = ActionQueue()
     @State private var picking: ScheduledMail?
     @State private var confirming: Confirmation?
     @State private var plain: TakingBack?
@@ -146,7 +146,7 @@ struct ScheduledMailsView: View {
                     }
                 }
                 Spacer(minLength: 0)
-                if working == mail.id {
+                if queue.isBusy(mail.id) {
                     ProgressView().tint(Color.ink2)
                 } else if !actions.isEmpty {
                     Image(systemName: "ellipsis").plimailFont(15).foregroundStyle(Color.ink2).accessibilityHidden(true)
@@ -159,7 +159,7 @@ struct ScheduledMailsView: View {
             .contentShape(Rectangle())
             .overlay(alignment: .bottom) { RowDivider() }
         }
-        .disabled(actions.isEmpty || working != nil)
+        .disabled(actions.isEmpty || queue.isBusy(mail.id))
         .accessibilityIdentifier("scheduled-\(mail.id)")
     }
 
@@ -267,13 +267,13 @@ struct ScheduledMailsView: View {
         }
     }
 
-    /// Runs `action` on `mail`, says what went wrong, and reads the list again in any case. False when it failed.
+    /// Runs `action` on `mail`, after the one under way if there is one (« Annuler » must never be lost), says what went wrong, and
+    /// reads the list again in any case. False when it failed.
     private func act(_ mail: ScheduledMail, date: Date? = nil, _ action: (PlimailClient) async throws -> Void) async -> Bool {
         let store = self.store
-        guard working == nil else { return false }
-        working = mail.id
+        await queue.begin(mail.id)
         defer {
-            working = nil
+            queue.end()
             Task { await load() }
         }
         do {

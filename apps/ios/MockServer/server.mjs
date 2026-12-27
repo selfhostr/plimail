@@ -538,7 +538,10 @@ function load() {
   // The fixtures are written as of 2026-12-03; the dates move with the clock so that the list always has an
   // "Aujourd'hui" and a "Plus anciens" part.
   const FIXTURE_DAY = Date.parse('2026-12-03T00:00:00Z');
-  const shift = new Date().setUTCHours(0, 0, 0, 0) - FIXTURE_DAY;
+  // The day of the clock the app shows, not UTC's: between midnight and 1 or 2 in the morning they differ, and today's events
+  // would be yesterday's.
+  const now = new Date();
+  const shift = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) - FIXTURE_DAY;
   messages = fixture('messages');
   for (const list of Object.values(messages)) {
     for (const m of list.messages) m.date = new Date(Date.parse(m.date) + shift).toISOString();

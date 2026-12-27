@@ -5,7 +5,7 @@
     <string name="widget_week_name">Week</string>
     <string name="widget_week_description">The next seven days at a glance, then what comes after.</string>
     <string name="widget_open_app">Open Plimail</string>
-    <string name="widget_sign_in">Sign in in the app to show your calendar here.</string>
+    <string name="widget_sign_in">Open the app and sign in to see your calendar here.</string>
     <string name="widget_unread">The calendar couldn’t be read yet.</string>
     <string name="widget_nothing">Nothing planned</string>
     <string name="widget_nothing_detail">in the next 7 days</string>

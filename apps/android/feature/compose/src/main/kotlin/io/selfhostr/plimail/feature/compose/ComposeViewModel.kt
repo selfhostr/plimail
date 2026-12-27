@@ -105,6 +105,9 @@ class ComposeViewModel @Inject constructor(
 
     private var loadJob: Job? = null
     private var autosaveJob: Job? = null
+
+    /** The last save failed for want of an answer, not by the server's word. */
+    private var noAnswer = false
     private var suggestJob: Job? = null
     private var heldJob: Job? = null
 
@@ -908,6 +911,9 @@ class ComposeViewModel @Inject constructor(
         if (!s.edited || !s.editable || !s.hasContent()) return
         autosaveJob = viewModelScope.launch {
             delay(timings.autosaveMs)
+            if (saveDraft() || !noAnswer) return@launch
+            // Nobody answered: once more by itself, without waiting for the next letter.
+            delay(timings.autosaveMs)
             saveDraft()
         }
     }
@@ -929,6 +935,7 @@ class ComposeViewModel @Inject constructor(
         }
         _state.update { it.copy(draftStatus = DraftStatus.Saving) }
         dirty = false
+        noAnswer = false
         try {
             settleSave(SETTLE_MS)
             val ref = _state.value.draft
@@ -949,6 +956,7 @@ class ComposeViewModel @Inject constructor(
             throw e
         } catch (e: Exception) {
             dirty = true
+            noAnswer = e !is FilesNotBack && e.meansNoServer()
             // Refused by the server's own word: nothing was saved.
             if (e is FilesNotBack || !e.meansNoServer()) unanswered = null
             else if (e is ApiException && !e.payload?.error.isNullOrBlank()) unanswered = unanswered?.copy(over = true)

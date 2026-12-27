@@ -1801,6 +1801,30 @@ class ComposeViewModelTest {
     }
 
     @Test
+    fun `a draft nobody answered for is saved once more by itself, one refused is not`() {
+        baseRoutes()
+        draftsFolder()
+        savesWithoutAnswer()
+        val locals = phone()
+        val vm = composer(locals)
+        vm.written("Un", locals)
+        vm.wait("not saved", step = 1_000) { it.draftStatus == DraftStatus.Failed }
+        stored(41, "Un")
+        reset("POST /api/mail/draft")
+        on("POST /api/mail/draft", 200, """{"uid":42,"folder":"Drafts"}""")
+        vm.wait("saved without another letter", step = 1_000) { it.draftStatus is DraftStatus.Saved }
+
+        reset("POST /api/mail/draft")
+        on("POST /api/mail/draft", 400, """{"error":"No"}""")
+        vm.onSubject("Deux")
+        vm.wait("refused", step = 1_000) { it.draftStatus == DraftStatus.Failed }
+        val asked = sent("POST /api/mail/draft").size
+        advance(20_000)
+        Thread.sleep(200)
+        assertEquals(asked, sent("POST /api/mail/draft").size)
+    }
+
+    @Test
     fun `a save whose answer is lost is written once, and the next one replaces the draft it left`() {
         baseRoutes()
         draftsFolder()

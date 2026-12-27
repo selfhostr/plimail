@@ -1,9 +1,11 @@
 package io.selfhostr.plimail.core.network
 
+import okhttp3.ConnectionPool
 import okhttp3.Interceptor
 import okhttp3.RequestBody
 import okhttp3.Response
 import okio.BufferedSink
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * The generated client is built once against [PLACEHOLDER_BASE]; this sends each call to the current server
@@ -89,14 +91,25 @@ class SameHostRedirectInterceptor : Interceptor {
  * server already acted on, and each time makes another draft, event, contact, account. The caller sees the failure
  * instead, and looks before it asks again where that matters. What may be sent twice for the same result still is
  * ([repeats]). `PUT`, `PATCH` and `DELETE` say what is to be, not what to add: they are left alone.
+ *
+ * Written once, it must not go out on a connection that a router or a proxy forgot while it slept: nothing says so before
+ * the request is lost on it. After [SLEPT_MS] without an answer it takes a new one ([connections]). By the clock of the
+ * day ([now]): the one OkHttp ages its connections by stands still while the phone sleeps.
  */
-class SentOnceInterceptor : Interceptor {
+class SentOnceInterceptor(private val connections: ConnectionPool, private val now: () -> Long) : Interceptor {
+    private val lastAnswer = AtomicLong(0)
+
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
         val body = request.body
-        if (request.method != "POST" || body == null || body.isOneShot() || repeats(request)) return chain.proceed(request)
-        return chain.proceed(request.newBuilder().post(OnceBody(body)).build())
+        if (request.method != "POST" || body == null || repeats(request)) return answered(chain, request)
+        // Only connections nobody uses at this moment are closed.
+        if (now() - lastAnswer.get() !in 0..SLEPT_MS) connections.evictAll()
+        return answered(chain, if (body.isOneShot()) request else request.newBuilder().post(OnceBody(body)).build())
     }
+
+    private fun answered(chain: Interceptor.Chain, request: okhttp3.Request): Response =
+        chain.proceed(request).also { lastAnswer.set(now()) }
 
     /** Sent again only to where a redirect of the server points: it did nothing with it then ([Redirected]). */
     private class OnceBody(private val body: RequestBody) : RequestBody() {
@@ -122,6 +135,8 @@ class SentOnceInterceptor : Interceptor {
         request.header("X-Idempotency-Key") != null || REPEATED.any { request.url.encodedPath.endsWith(it) }
 
     private companion object {
+        const val SLEPT_MS = 5_000L
+
         val REPEATED = listOf(
             // Its body has a key of its own (`clientKey`).
             "/api/mail/scheduled",

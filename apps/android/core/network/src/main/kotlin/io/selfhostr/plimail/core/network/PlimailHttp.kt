@@ -6,6 +6,7 @@ import kotlinx.serialization.modules.SerializersModule
 import kotlinx.serialization.modules.contextual
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Call
+import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody
 import okhttp3.ResponseBody
@@ -39,19 +40,26 @@ object PlimailHttp {
      */
     val requestJson: Json = Json(json) { explicitNulls = true }
 
-    fun client(current: CurrentServer, builder: OkHttpClient.Builder = OkHttpClient.Builder()): OkHttpClient =
-        builder
+    fun client(
+        current: CurrentServer,
+        builder: OkHttpClient.Builder = OkHttpClient.Builder(),
+        now: () -> Long = System::currentTimeMillis,
+    ): OkHttpClient {
+        val connections = ConnectionPool()
+        return builder
+            .connectionPool(connections)
             .addInterceptor(ServerUrlInterceptor(current))
             .addInterceptor(RequestedWithInterceptor())
             .addInterceptor(BearerInterceptor(current))
             .addInterceptor(InvalidTokenInterceptor(current))
-            .addInterceptor(SentOnceInterceptor())
+            .addInterceptor(SentOnceInterceptor(connections, now))
             .addNetworkInterceptor(SentOnceInterceptor.Redirected)
             .addNetworkInterceptor(PublicNoRedirectInterceptor())
             .addNetworkInterceptor(SameHostRedirectInterceptor())
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .build()
+    }
 
     /**
      * [client] for a WebSocket, never redirected: OkHttp does not run the network interceptors on it, so

@@ -58,4 +58,37 @@ class SentOnceTest {
         assertTrue(written("api/mail/messages/bulk-read") > 1)
         assertTrue(written("api/calendar/events/e1", method = "PATCH") > 1)
     }
+
+    /** A connection the way forgot while it slept: what is written on it is lost, and nothing said so before. */
+    private fun afterSleep(ms: Long, path: String): Int {
+        var clock = 1_800_000_000_000L
+        MockWebServer().use { forgotten ->
+            forgotten.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest) = when {
+                    request.method == "GET" -> MockResponse().setBody("{}")
+                    request.sequenceNumber > 0 -> MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
+                    else -> MockResponse().setBody("{}").also { writes.incrementAndGet() }
+                }
+            }
+            forgotten.start()
+            val server = CurrentServer().apply { set(ServerUrl.parse(forgotten.url("/").toString())!!, "plmd_t") }
+            val phone = PlimailHttp.client(server, now = { clock })
+            fun request() = Request.Builder().url(ServerUrlInterceptor.PLACEHOLDER_BASE + path)
+            phone.newCall(request().build()).execute().use { it.body!!.string() }
+            clock += ms
+            writes.set(0)
+            runCatching { phone.newCall(request().post("{}".toRequestBody("application/json".toMediaType())).build()).execute().close() }
+            return writes.get()
+        }
+    }
+
+    @Test
+    fun `after a sleep, what is written once goes on a new connection and arrives`() {
+        assertEquals(1, afterSleep(7_000, "api/mail/draft"))
+        assertEquals(1, afterSleep(900_000, "api/chat/conversations/c1/messages"))
+        // The clock of the phone was set back: not known, so a new one too.
+        assertEquals(1, afterSleep(-60_000, "api/calendar/events"))
+        // Without a sleep the connection is kept, as any other request does.
+        assertEquals(0, afterSleep(1_000, "api/mail/draft"))
+    }
 }

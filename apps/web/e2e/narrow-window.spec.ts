@@ -26,6 +26,8 @@ async function overflowing(page: Page) {
       if (cs.visibility === 'hidden' || cs.position === 'fixed') continue;
       if (r.right > vw + 1 && r.left < vw) out.push(`past the edge: ${label(el)}`);
       const h = el as HTMLElement;
+      // A word drawn in an icon (the plate of a file) has no client box to be measured against.
+      if (el instanceof SVGElement) continue;
       if (
         el.children.length === 0 &&
         (el.textContent ?? '').trim() &&

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="session_unavailable_title">Session temporarily unreadable</string>
+    <string name="session_unavailable_text">The phone cannot open your session right now. It is kept: try again in a moment.</string>
+    <string name="session_unavailable_retry">Try again</string>
+    <string name="session_unavailable_sign_out">Sign out</string>
+    <string name="share_copying">Preparing to share</string>
+    <string name="share_cancel">Cancel</string>
+    <string name="share_nothing">This content cannot be shared with Plimail.</string>
+    <string name="share_full">Your pending shares already take up all the space allowed (1 GB). Send or delete them, then try again.</string>
+    <string name="share_timeout">The source app is not responding. Try again.</string>
+    <string name="share_no_space">There is not enough space left on the phone.</string>
+    <string name="share_too_heavy">This file is too large to be shared (100 MB at most).</string>
+    <string name="share_shortcut_name">Conversation</string>
+    <string name="share_shortcut_off">This conversation is no longer offered.</string>
+</resources>

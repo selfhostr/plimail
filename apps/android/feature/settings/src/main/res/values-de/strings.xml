@@ -289,7 +289,7 @@
     <string name="settings_push_added">Hinzugefügt am %1$s</string>
     <string name="settings_sessions_browsers">Browser</string>
     <string name="settings_session_current">Diese Sitzung</string>
-    <string name="settings_session_browser_on">%1$s von %2$s</string>
+    <string name="settings_session_browser_on">%1$s auf %2$s</string>
     <string name="settings_session_browser_unknown">Unbekannter Browser</string>
     <string name="settings_session_revoke_title">Diesen Browser abmelden?</string>
     <string name="settings_sessions_revoke_others">Andere Geräte abmelden</string>
@@ -358,7 +358,7 @@
     <string name="settings_push_chat_differing">Nur abweichende</string>
     <string name="settings_quiet">Ruhezeiten</string>
     <string name="settings_quiet_from">Von</string>
-    <string name="settings_quiet_to">An</string>
+    <string name="settings_quiet_to">Bis</string>
     <string name="settings_quiet_note">Während der Ruhezeiten sendet Plimail keine Benachrichtigungen.</string>
     <string name="settings_push_no_relay">Der Server sendet noch keine Push-Benachrichtigungen.</string>
     <string name="settings_push_no_app_config">Diese App-Version empfängt keine Push-Benachrichtigungen.</string>

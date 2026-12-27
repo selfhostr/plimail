@@ -68,7 +68,7 @@
     <string name="qr_approve_title">Sign in on this computer?</string>
     <string name="qr_approve_hint">Approve only if you are the one who just displayed this QR code.</string>
     <string name="qr_approve_browser">Browser</string>
-    <string name="qr_approve_browser_on">%1$s of %2$s</string>
+    <string name="qr_approve_browser_on">%1$s on %2$s</string>
     <string name="qr_approve_browser_unknown">Unknown</string>
     <string name="qr_approve_ip">IP address</string>
     <string name="qr_approve_ip_unknown">Unknown</string>

@@ -289,7 +289,7 @@
     <string name="settings_push_added">Added on %1$s</string>
     <string name="settings_sessions_browsers">Browsers</string>
     <string name="settings_session_current">This session</string>
-    <string name="settings_session_browser_on">%1$s of %2$s</string>
+    <string name="settings_session_browser_on">%1$s on %2$s</string>
     <string name="settings_session_browser_unknown">Unknown browser</string>
     <string name="settings_session_revoke_title">Sign out this browser?</string>
     <string name="settings_sessions_revoke_others">Sign out other devices</string>

@@ -68,7 +68,7 @@
     <string name="qr_approve_title">Auf diesem Computer anmelden?</string>
     <string name="qr_approve_hint">Genehmigen Sie nur, wenn Sie selbst diesen QR-Code gerade angezeigt haben.</string>
     <string name="qr_approve_browser">Browser</string>
-    <string name="qr_approve_browser_on">%1$s von %2$s</string>
+    <string name="qr_approve_browser_on">%1$s auf %2$s</string>
     <string name="qr_approve_browser_unknown">Unbekannt</string>
     <string name="qr_approve_ip">IP-Adresse</string>
     <string name="qr_approve_ip_unknown">Unbekannt</string>

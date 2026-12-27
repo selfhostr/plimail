@@ -46,7 +46,7 @@ import java.time.Duration
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], application = Application::class, qualifiers = "w390dp-h844dp-xxhdpi")
+@Config(sdk = [35], application = Application::class, qualifiers = "fr-rFR-w390dp-h844dp-xxhdpi")
 class DecorationRenderTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()

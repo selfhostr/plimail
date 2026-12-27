@@ -1,5 +1,7 @@
 package io.selfhostr.plimail.feature.settings
 
+import io.selfhostr.plimail.core.ui.dateFormat
+import io.selfhostr.plimail.core.ui.appLocale
 import io.selfhostr.plimail.api.models.PushDevice
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -236,7 +238,7 @@ fun DevicesScreen(state: DevicesUiState, actions: DevicesActions) {
 internal fun Section(title: String, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(Space.s4)) {
         Text(
-            title.uppercase(Locale.FRENCH),
+            title.uppercase(appLocale()),
             modifier = Modifier.padding(horizontal = Space.s7).semantics { heading() },
             style = TextStyle(fontSize = FontSize.sm, fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp),
             color = PlimailTheme.colors.ink3,
@@ -345,5 +347,5 @@ internal fun describeUserAgent(ua: String?): Pair<String?, String?> {
 
 /** `2026-12-03T10:00:00.000Z` as "3 déc. 2026"; the raw text if it does not parse. */
 internal fun formatDate(iso: String): String = runCatching {
-    OffsetDateTime.parse(iso).format(DateTimeFormatter.ofPattern("d MMM yyyy", Locale.FRENCH))
+    OffsetDateTime.parse(iso).format(dateFormat("d MMM yyyy"))
 }.getOrDefault(iso)

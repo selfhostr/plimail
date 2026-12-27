@@ -30,7 +30,7 @@ private inline fun <reified T> offline(): T =
 /** Signatures, Règles de tri, Étiquettes, Répondeur d'absence and Clés PGP as on iOS 0.1.16, light and dark. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w390dp-h844dp-xxhdpi")
+@Config(sdk = [35], qualifiers = "fr-rFR-w390dp-h844dp-xxhdpi")
 class SettingsParityScreenshotTest {
     @get:Rule
     val compose = createComposeRule()

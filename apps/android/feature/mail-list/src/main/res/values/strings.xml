@@ -51,7 +51,11 @@
     <string name="mail_star">Étoile</string>
     <string name="mail_unstar">Retirer l\'étoile</string>
     <string name="mail_select">Sélectionner</string>
-    <string name="mail_selected_count">%1$d sélectionné(s)</string>
+    <plurals name="mail_selected_count">
+        <item quantity="one">%1$d sélectionné</item>
+        <item quantity="many">%1$d sélectionnés</item>
+        <item quantity="other">%1$d sélectionnés</item>
+    </plurals>
     <string name="mail_select_all">Tout sélectionner</string>
     <string name="mail_deselect_all">Tout désélectionner</string>
     <string name="mail_done">Terminé</string>

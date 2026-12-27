@@ -1,5 +1,7 @@
 package io.selfhostr.plimail.feature.mailread
 
+import io.selfhostr.plimail.core.ui.appLanguage
+import io.selfhostr.plimail.core.ui.dateFormat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -106,6 +108,7 @@ class InvitationCardViewModel @Inject constructor(private val calendar: Calendar
                 val sent = calendar.calendarReplyInvitation(
                     CalendarReplyInvitationRequest(
                         uid = i.uid,
+                        lang = appLanguage(),
                         status = status,
                         recurrenceId = i.recurrenceId,
                         calendarId = i.calendarId,
@@ -250,8 +253,8 @@ private fun Answer(label: Int, current: Boolean, primary: Boolean, enabled: Bool
     }
 }
 
-private val DayTime: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE d MMMM yyyy, HH:mm", Locale.FRENCH)
-private val DayOnly: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", Locale.FRENCH)
+private val DayTime: DateTimeFormatter get() = dateFormat("EEEE d MMMM yyyy, HH:mm")
+private val DayOnly: DateTimeFormatter get() = dateFormat("EEEE d MMMM yyyy")
 
 /** « jeudi 3 décembre 2026, 10:00 » in the phone's zone, or the day alone for an all-day event. */
 internal fun invitationWhen(start: String, allDay: Boolean, zone: ZoneId = ZoneId.systemDefault()): String {

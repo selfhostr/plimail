@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tab_mail">E-Mail</string>
+    <string name="tab_agenda">Kalender</string>
+    <string name="tab_contacts">Kontakte</string>
+    <string name="tab_chat">Chat</string>
+    <string name="tab_assistant">Assistent</string>
+    <string name="tab_settings">Einstellungen</string>
+    <string name="labels_title">Labels</string>
+    <string name="labels_cancel">Abbrechen</string>
+    <string name="labels_done">Fertig</string>
+    <string name="labels_none">Keine Labels. Erstellen Sie welche im Web.</string>
+    <string name="labels_on">Vergeben</string>
+    <string name="shell_mailboxes">Postfächer und Ordner</string>
+    <string name="shell_back">Zurück</string>
+    <string name="shell_search">Suchen</string>
+    <string name="shell_clear">Löschen</string>
+    <string name="shell_close">Schliessen</string>
+</resources>

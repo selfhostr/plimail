@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tab_mail">Posta</string>
+    <string name="tab_agenda">Calendario</string>
+    <string name="tab_contacts">Contatti</string>
+    <string name="tab_chat">Chat</string>
+    <string name="tab_assistant">Assistente</string>
+    <string name="tab_settings">Impostazioni</string>
+    <string name="labels_title">Etichette</string>
+    <string name="labels_cancel">Annulla</string>
+    <string name="labels_done">Fatto</string>
+    <string name="labels_none">Nessuna etichetta. Creane dal web.</string>
+    <string name="labels_on">Applicata</string>
+    <string name="shell_mailboxes">Caselle e cartelle</string>
+    <string name="shell_back">Indietro</string>
+    <string name="shell_search">Cerca</string>
+    <string name="shell_clear">Cancella</string>
+    <string name="shell_close">Chiudi</string>
+</resources>

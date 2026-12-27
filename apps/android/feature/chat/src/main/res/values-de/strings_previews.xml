@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_preview_remove">Vorschau entfernen</string>
+    <string name="chat_error_preview">Die Vorschau konnte nicht entfernt werden.</string>
+</resources>

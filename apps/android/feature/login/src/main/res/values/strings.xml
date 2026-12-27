@@ -84,10 +84,12 @@
     <string name="qr_approve_now">à l\'instant</string>
     <plurals name="qr_approve_seconds">
         <item quantity="one">il y a %d seconde</item>
+        <item quantity="many">il y a %d secondes</item>
         <item quantity="other">il y a %d secondes</item>
     </plurals>
     <plurals name="qr_approve_minutes">
         <item quantity="one">il y a %d minute</item>
+        <item quantity="many">il y a %d minutes</item>
         <item quantity="other">il y a %d minutes</item>
     </plurals>
     <string name="qr_not_me">Ce n\'était pas moi</string>

@@ -40,7 +40,7 @@ import java.time.ZonedDateTime
 @OptIn(ExperimentalGlanceRemoteViewsApi::class)
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi")
+@Config(sdk = [35], qualifiers = "fr-rFR-w411dp-h891dp-xxhdpi")
 class AgendaWidgetScreenshotTest {
     @get:Rule
     val compose = createComposeRule()

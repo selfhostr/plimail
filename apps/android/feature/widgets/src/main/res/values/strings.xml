@@ -28,4 +28,14 @@
     <string name="widget_config_loading">Chargement des calendriers…</string>
     <string name="widget_config_none">Ouvrez Plimail et connectez-vous pour choisir vos calendriers.</string>
     <string name="widget_config_no_account">Choisissez au moins un compte.</string>
+    <string name="widget_all_day">Toute la journée</string>
+    <string name="widget_under_way">En cours · jusqu\'à %1$s</string>
+    <string name="widget_tomorrow">Demain · %1$s</string>
+    <string name="widget_untitled">(sans titre)</string>
+    <string name="widget_column_none">%1$s, aucun événement</string>
+    <plurals name="widget_column_events">
+        <item quantity="one">%1$s, %2$d événement</item>
+        <item quantity="many">%1$s, %2$d événements</item>
+        <item quantity="other">%1$s, %2$d événements</item>
+    </plurals>
 </resources>

@@ -1,5 +1,6 @@
 package io.selfhostr.plimail.feature.agenda
 
+import io.selfhostr.plimail.core.ui.dateFormat
 import io.selfhostr.plimail.core.ui.uses24Hour
 import android.Manifest
 import android.content.pm.PackageManager
@@ -396,7 +397,7 @@ private fun Reminders(editor: EditorState, actions: AgendaActions) {
     }
 }
 
-private val absoluteFormat = java.time.format.DateTimeFormatter.ofPattern("EEE d MMM yyyy HH:mm", French)
+private val absoluteFormat get() = dateFormat("EEE d MMM yyyy HH:mm")
 
 /** A fixed reminder, in the device's zone. */
 private fun absoluteLabel(instant: String): String =

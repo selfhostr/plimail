@@ -27,7 +27,7 @@ import org.robolectric.annotation.GraphicsMode
 @OptIn(ExperimentalTestApi::class)
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w390dp-h844dp-xxhdpi")
+@Config(sdk = [35], qualifiers = "fr-rFR-w390dp-h844dp-xxhdpi")
 class NewMessagesLineTest(animations: Float) {
     /** 0: the phone's animations are off (its settings, or a battery saver), and a scroll lands within the frame it begins in. */
     @get:Rule

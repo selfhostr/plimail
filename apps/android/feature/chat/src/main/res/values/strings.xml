@@ -185,6 +185,7 @@
     <string name="chat_status_bad">Échec</string>
     <plurals name="chat_post_replies">
         <item quantity="one">%1$d réponse</item>
+        <item quantity="many">%1$d réponses</item>
         <item quantity="other">%1$d réponses</item>
     </plurals>
     <string name="chat_delete_post_title">Supprimer ce post ?</string>

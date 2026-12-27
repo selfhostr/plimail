@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="planning_no_free_day">Nessun giorno libero</string>
+    <plurals name="planning_free_days">
+        <item quantity="one">%1$d giorno libero</item>
+        <item quantity="many">%1$d giorni liberi</item>
+        <item quantity="other">%1$d giorni liberi</item>
+    </plurals>
+    <string name="planning_free">libero</string>
+    <plurals name="planning_events">
+        <item quantity="one">%1$d evento</item>
+        <item quantity="many">%1$d eventi</item>
+        <item quantity="other">%1$d eventi</item>
+    </plurals>
+    <string name="planning_tomorrow">domani</string>
+    <string name="planning_whole_day">tutto il giorno</string>
+    <string name="planning_to_answer">da rispondere</string>
+    <string name="planning_now">Adesso</string>
+    <string name="planning_pending">Invito in attesa di risposta</string>
+</resources>

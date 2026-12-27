@@ -49,7 +49,7 @@ import kotlin.math.abs
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w390dp-h844dp-xxhdpi", application = Application::class)
+@Config(sdk = [35], qualifiers = "fr-rFR-w390dp-h844dp-xxhdpi", application = Application::class)
 class ScreenTransitionsTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()

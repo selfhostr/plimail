@@ -315,6 +315,7 @@
     <string name="settings_sessions_revoke_others_body">Seul ce téléphone restera connecté. Les navigateurs et les autres applications mobiles devront se reconnecter, avec le code de double authentification si elle est activée.\n\nVos jetons d’API restent valables : révoquez-les séparément.</string>
     <plurals name="settings_sessions_revoked">
         <item quantity="one">%1$d session déconnectée.</item>
+        <item quantity="many">%1$d sessions déconnectées.</item>
         <item quantity="other">%1$d sessions déconnectées.</item>
     </plurals>
     <string name="settings_sessions_after_refusal">Vous avez refusé la demande de connexion. Si vous ne reconnaissez pas une session ci-dessous, déconnectez-la, ou déconnectez toutes les autres, puis changez votre mot de passe.</string>

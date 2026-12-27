@@ -306,7 +306,7 @@ private fun SelectionHeader(state: InboxUiState, actions: InboxActions) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         // « Tout sélectionner » shrinks to 12 sp in 106 dp at most (iOS minimumScaleFactor(0.8)); the count takes the rest.
         Text(
-            stringResource(R.string.mail_selected_count, state.selection.size),
+            pluralStringResource(R.plurals.mail_selected_count, state.selection.size, state.selection.size),
             style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.SemiBold),
             color = colors.ink,
             maxLines = 1,

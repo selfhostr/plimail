@@ -28,7 +28,7 @@ import org.robolectric.annotation.Config
 
 /** Animations switched off (animator scale 0): the toast still lasts its real time, « Annuler » with it. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "w390dp-h844dp-xxhdpi")
+@Config(sdk = [35], qualifiers = "fr-rFR-w390dp-h844dp-xxhdpi")
 @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
 class ActionToastMotionOffTest {
     private object Off : MotionDurationScale {

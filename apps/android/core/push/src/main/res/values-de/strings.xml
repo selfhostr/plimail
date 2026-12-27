@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="push_mark_read">Als gelesen markieren</string>
+    <string name="push_archive">Archivieren</string>
+    <string name="push_new_message">Neue Nachricht</string>
+    <plurals name="push_new_messages">
+        <item quantity="one">%d neue Nachricht</item>
+        <item quantity="other">%d neue Nachrichten</item>
+    </plurals>
+    <string name="push_reminder_untitled">Termin</string>
+    <string name="push_reminder_all_day">Ganztägig</string>
+    <string name="push_reminder_public">Terminerinnerung</string>
+</resources>

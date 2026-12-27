@@ -35,7 +35,7 @@ import org.robolectric.annotation.GraphicsMode
 /** JVM screenshots of the voice rooms, light and dark: the list's section, the call, the shared screen, the room's dialog. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w390dp-h844dp-xxhdpi")
+@Config(sdk = [35], qualifiers = "fr-rFR-w390dp-h844dp-xxhdpi")
 class RoomsScreenshotTest {
     @get:Rule
     val compose = createComposeRule()

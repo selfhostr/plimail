@@ -76,19 +76,19 @@ class LockKeysTest(private val scale: Float) {
     }
 
     @Test
-    @Config(qualifiers = "w390dp-h844dp-xxhdpi")
+    @Config(qualifiers = "fr-rFR-w390dp-h844dp-xxhdpi")
     fun phone() = keysStay("phone")
 
     @Test
-    @Config(qualifiers = "w320dp-h568dp-xhdpi")
+    @Config(qualifiers = "fr-rFR-w320dp-h568dp-xhdpi")
     fun smallPhone() = keysStay("small")
 
     @Test
-    @Config(qualifiers = "w844dp-h390dp-land-xxhdpi")
+    @Config(qualifiers = "fr-rFR-w844dp-h390dp-land-xxhdpi")
     fun landscape() = keysStay("landscape")
 
     @Test
-    @Config(qualifiers = "w568dp-h320dp-land-xhdpi")
+    @Config(qualifiers = "fr-rFR-w568dp-h320dp-land-xhdpi")
     fun smallLandscape() = keysStay("small_landscape")
 
     companion object {

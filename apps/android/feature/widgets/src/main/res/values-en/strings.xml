@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_today_name">Today</string>
+    <string name="widget_today_description">Today’s date and your next events, in the colour of their calendar.</string>
+    <string name="widget_week_name">Week</string>
+    <string name="widget_week_description">The next seven days at a glance, then what comes after.</string>
+    <string name="widget_open_app">Open Plimail</string>
+    <string name="widget_sign_in">Sign in in the app to show your calendar here.</string>
+    <string name="widget_unread">The calendar couldn’t be read yet.</string>
+    <string name="widget_nothing">Nothing planned</string>
+    <string name="widget_nothing_detail">in the next 7 days</string>
+    <string name="widget_hidden">Content hidden</string>
+    <string name="widget_hidden_detail">Show it in Plimail: Settings › Lock › Hide the content of widgets.</string>
+    <string name="widget_loading">Loading…</string>
+    <string name="widget_config_title">Calendar</string>
+    <string name="widget_config_cancel">Cancel</string>
+    <string name="widget_config_locked">Unlock Plimail, then choose the widget’s calendars.</string>
+    <string name="widget_config_save">Save</string>
+    <string name="widget_config_accounts">Accounts</string>
+    <string name="widget_config_all">All</string>
+    <string name="widget_config_some">Some</string>
+    <string name="widget_config_calendars">Calendars</string>
+    <string name="widget_config_calendars_note">None ticked: all calendars of the chosen accounts, and those shared with you.</string>
+    <string name="widget_config_shared">Shared with me</string>
+    <string name="widget_config_loading">Loading calendars…</string>
+    <string name="widget_config_none">Open Plimail and sign in to choose your calendars.</string>
+    <string name="widget_config_no_account">Choose at least one account.</string>
+    <string name="widget_all_day">All day</string>
+    <string name="widget_under_way">Now · until %1$s</string>
+    <string name="widget_tomorrow">Tomorrow · %1$s</string>
+    <string name="widget_untitled">(untitled)</string>
+    <string name="widget_column_none">%1$s, no events</string>
+    <plurals name="widget_column_events">
+        <item quantity="one">%1$s, %2$d event</item>
+        <item quantity="other">%1$s, %2$d events</item>
+    </plurals>
+</resources>

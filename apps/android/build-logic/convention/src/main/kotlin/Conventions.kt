@@ -35,6 +35,7 @@ internal fun Project.configureAndroidKotlin(android: CommonExtension<*, *, *, *,
         }
         testOptions.unitTests.isIncludeAndroidResources = true
         testOptions.unitTests.isReturnDefaultValues = true
+        sourceSets.getByName("test").resources.srcDir(rootDir.resolve("build-logic/test-resources"))
         lint {
             warningsAsErrors = false
             abortOnError = true
@@ -49,6 +50,9 @@ internal fun Project.configureAndroidKotlin(android: CommonExtension<*, *, *, *,
     }
     tasks.withType<Test>().configureEach {
         useJUnitPlatform()
+        // The tests read the app in French, its source language; Robolectric takes it from test-resources.
+        systemProperty("user.language", "fr")
+        systemProperty("user.country", "FR")
     }
     // JVM tests run on the debug variant only (the Compose test manifest is debug only); release is linted
     // and built, not unit tested twice.

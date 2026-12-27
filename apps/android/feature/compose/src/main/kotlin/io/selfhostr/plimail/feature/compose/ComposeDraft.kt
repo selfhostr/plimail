@@ -1,5 +1,9 @@
 package io.selfhostr.plimail.feature.compose
 
+import io.selfhostr.plimail.core.ui.dateFormat
+import io.selfhostr.plimail.core.ui.decimalMark
+import io.selfhostr.plimail.core.ui.oneDecimal
+import io.selfhostr.plimail.core.ui.byteUnits
 import io.selfhostr.plimail.api.models.AccountWithAliases
 import io.selfhostr.plimail.api.models.DraftBodyContent
 import io.selfhostr.plimail.api.models.MailSendGetReplyDraft200Response
@@ -14,8 +18,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import java.time.OffsetDateTime
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 /** How the composer was opened: the `mode` of [ComposeDestination]. */
 enum class ComposeMode(val arg: String) {
@@ -135,9 +137,9 @@ fun prefixSubject(prefix: String, subject: String?): String {
 
 /** `96 Ko`, `1,4 Mo`, as the web composer writes sizes. */
 fun formatSize(bytes: Long): String = when {
-    bytes < 1024 -> "$bytes o"
-    bytes < 1024 * 1024 -> "${Math.round(bytes / 1024.0)} Ko"
-    else -> String.format(Locale.FRANCE, "%.1f Mo", bytes / (1024.0 * 1024.0)).replace(",0 ", " ")
+    bytes < 1024 -> "$bytes ${byteUnits().bytes}"
+    bytes < 1024 * 1024 -> "${Math.round(bytes / 1024.0)} ${byteUnits().kilo}"
+    else -> "${oneDecimal(bytes / (1024.0 * 1024.0)).removeSuffix("${decimalMark()}0")} ${byteUnits().mega}"
 }
 
 /**
@@ -167,10 +169,8 @@ fun identitiesOf(accounts: List<AccountWithAliases>): List<Identity> = accounts.
     listOf(main) + aliases
 }
 
-private val QUOTE_DATE = DateTimeFormatter.ofPattern("d MMMM yyyy 'à' HH:mm", Locale.FRANCE)
-
-private fun dateLabel(iso: String?, zone: ZoneId): String =
-    iso?.let { runCatching { OffsetDateTime.parse(it).atZoneSameInstant(zone).format(QUOTE_DATE) }.getOrNull() }.orEmpty()
+private fun dateLabel(iso: String?, zone: ZoneId, pattern: String): String =
+    iso?.let { runCatching { OffsetDateTime.parse(it).atZoneSameInstant(zone).format(dateFormat(pattern)) }.getOrNull() }.orEmpty()
 
 private fun senderLabel(m: MessageDetail): String = when {
     !m.fromName.isNullOrBlank() && !m.fromEmail.isNullOrBlank() -> "${m.fromName} <${m.fromEmail}>"
@@ -194,10 +194,16 @@ internal fun escapeHtml(s: String): String = buildString {
  * The original as quoted text, built from its text part (escaped for the HTML copy), as the web composer
  * does: no mail HTML is put back into the message.
  */
-fun quoteOf(m: MessageDetail, body: MessageBody?, forward: Boolean, zone: ZoneId = ZoneId.systemDefault()): Quote {
+fun quoteOf(
+    m: MessageDetail,
+    body: MessageBody?,
+    forward: Boolean,
+    zone: ZoneId = ZoneId.systemDefault(),
+    words: QuoteWords = QuoteWords(),
+): Quote {
     val text = (body?.text ?: m.snippet ?: "").replace("\r\n", "\n").trimEnd()
     if (!forward) {
-        val head = "Le ${dateLabel(m.date, zone)}, ${senderLabel(m)} a écrit :"
+        val head = words.replyHead.format(dateLabel(m.date, zone, words.datePattern), senderLabel(m))
         val quoted = text.split('\n').joinToString("\n") { if (it.isEmpty()) ">" else "> $it" }
         val references = listOfNotNull(m.threadReferences, m.messageId).joinToString(" ").trim()
         return Quote(
@@ -211,11 +217,11 @@ fun quoteOf(m: MessageDetail, body: MessageBody?, forward: Boolean, zone: ZoneId
     }
     val to = m.toAddresses.orEmpty().joinToString(", ") { if (it.name.isNotBlank()) "${it.name} <${it.email}>" else it.email }
     val lines = listOf(
-        "---------- Message transféré ----------",
-        "De : ${senderLabel(m)}",
-        "Date : ${dateLabel(m.date, zone)}",
-        "Objet : ${m.subject.orEmpty()}",
-        "À : $to",
+        words.forwardTitle,
+        words.from.format(senderLabel(m)),
+        words.date.format(dateLabel(m.date, zone, words.datePattern)),
+        words.subject.format(m.subject.orEmpty()),
+        words.to.format(to),
     )
     return Quote(
         text = "\n\n${lines.joinToString("\n")}\n\n$text",
@@ -235,13 +241,14 @@ fun startingDraft(
     own: Set<String>,
     identities: List<Identity>,
     zone: ZoneId = ZoneId.systemDefault(),
+    words: QuoteWords = QuoteWords(),
 ): StartingDraft {
     val fromKey = fromKeyFor(m, identities)
     if (mode == ComposeMode.Forward) {
         val files = body?.attachments.orEmpty().filter { it.disposition != "inline" }.map {
             ForwardedFile(m.id, it.part, it.filename, it.fileSize)
         }
-        return StartingDraft(subject = prefixSubject("Fwd", m.subject), quote = quoteOf(m, body, forward = true, zone), forwarded = files, fromKey = fromKey)
+        return StartingDraft(subject = prefixSubject("Fwd", m.subject), quote = quoteOf(m, body, forward = true, zone, words), forwarded = files, fromKey = fromKey)
     }
     fun notOwn(a: MailAddress) = a.email.trim().lowercase() !in own
     fun toRecipient(a: MailAddress) = Recipient(a.email.trim(), a.name.trim().ifEmpty { null })
@@ -258,7 +265,7 @@ fun startingDraft(
     }
     val elsewhere = m.replyTo.orEmpty().filter(::notOwn).map { it.email.trim() }.filterNot { it.isEmpty() || it.equals(m.fromEmail?.trim(), ignoreCase = true) }
     return StartingDraft(
-        to = to, cc = cc, subject = prefixSubject("Re", m.subject), quote = quoteOf(m, body, forward = false, zone), fromKey = fromKey,
+        to = to, cc = cc, subject = prefixSubject("Re", m.subject), quote = quoteOf(m, body, forward = false, zone, words), fromKey = fromKey,
         replyElsewhere = elsewhere.distinctBy { it.lowercase() },
     )
 }

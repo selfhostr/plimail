@@ -1,5 +1,6 @@
 package io.selfhostr.plimail.feature.agenda
 
+import io.selfhostr.plimail.core.ui.dateFormat
 import io.selfhostr.plimail.core.ui.uses24Hour
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -106,7 +107,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
 
 /** What the agenda screens can ask; empty defaults so previews and screenshots pass `object : AgendaActions {}`. */
 interface AgendaActions {
@@ -390,7 +390,7 @@ private fun AgendaContent(state: AgendaUiState, actions: AgendaActions) {
     }
 }
 
-private val yearTitle = DateTimeFormatter.ofPattern("yyyy", French)
+private val yearTitle get() = dateFormat("yyyy")
 
 @Composable
 private fun Header(state: AgendaUiState, actions: AgendaActions) {
@@ -538,7 +538,7 @@ private fun WeekStrip(state: AgendaUiState, actions: AgendaActions) {
     }
 }
 
-private val headDay = DateTimeFormatter.ofPattern("EEE", French)
+private val headDay get() = dateFormat("EEE")
 
 /** "jeu. 3" over each of the three columns, today on a disc. */
 @Composable

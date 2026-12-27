@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="toast_undo">Rückgängig</string>
+    <string name="toast_close">Schliessen</string>
+    <string name="toast_about">„%1$s“</string>
+    <string name="toast_slow">Der Server hat noch nicht geantwortet.</string>
+    <string name="toast_missed_many">Während Ihrer Abwesenheit sind %1$d Aktionen fehlgeschlagen.</string>
+    <string name="offline_banner">Offline</string>
+    <string name="notice_kind_mail">E-Mail</string>
+    <string name="notice_kind_chat">Chat</string>
+    <string name="notice_kind_calendar">Kalender</string>
+    <string name="notice_channel_mail">Neue Nachrichten</string>
+    <string name="notice_channel_mail_description">Eine neue Nachricht trifft in einem Konto ein, das Sie benachrichtigt.</string>
+    <string name="notice_channel_chat">Chat</string>
+    <string name="notice_channel_chat_description">Eine Nachricht aus dem Chat Ihrer Organisation.</string>
+    <string name="notice_channel_calendar">Terminerinnerungen</string>
+    <string name="notice_channel_calendar_description">Erinnerungen an Kalendertermine.</string>
+    <plurals name="shares_erased">
+        <item quantity="one">%d ausstehende Sendung wird gelöscht.</item>
+        <item quantity="other">%d ausstehende Sendungen werden gelöscht.</item>
+    </plurals>
+</resources>

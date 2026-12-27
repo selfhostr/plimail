@@ -1,5 +1,6 @@
 package io.selfhostr.plimail.feature.compose.scheduled
 
+import io.selfhostr.plimail.core.ui.dateFormat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -64,8 +65,6 @@ import io.selfhostr.plimail.feature.compose.ScheduleDialog
 import io.selfhostr.plimail.feature.compose.isSmtpReply
 import java.time.Instant
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 interface ScheduledActions {
     fun back() {}
@@ -237,7 +236,7 @@ private fun MailBlock(m: ScheduledMessage, address: String?, busy: Boolean, now:
 internal fun whenLabel(at: Instant, h24: Boolean, now: Instant, zone: ZoneId = ZoneId.systemDefault()): String {
     val moment = at.atZone(zone)
     val pattern = if (moment.year == now.atZone(zone).year) "EEEE d MMMM" else "EEEE d MMMM yyyy"
-    return DateTimeFormatter.ofPattern(pattern, Locale.getDefault()).format(moment) + ", " + clockText(moment.toLocalTime(), h24)
+    return dateFormat(pattern).format(moment) + ", " + clockText(moment.toLocalTime(), h24)
 }
 
 @Composable

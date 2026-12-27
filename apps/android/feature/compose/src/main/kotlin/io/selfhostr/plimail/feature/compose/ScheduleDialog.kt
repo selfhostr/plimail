@@ -1,5 +1,6 @@
 package io.selfhostr.plimail.feature.compose
 
+import io.selfhostr.plimail.core.ui.dateFormat
 import io.selfhostr.plimail.core.ui.clockText
 import io.selfhostr.plimail.core.ui.uses24Hour
 import androidx.compose.foundation.clickable
@@ -37,8 +38,6 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 /**
  * "Envoyer plus tard": three ready times (1 hour, tomorrow 08:00, next Monday 08:00) and "Choisir une date et une
@@ -123,5 +122,5 @@ private fun PresetRow(label: String, at: ZonedDateTime, onPick: (ZonedDateTime) 
 /** "lundi 8 décembre, 08:00" in the phone's language; [h24]: the user's clock (Réglages > Apparence). */
 internal fun scheduleLabel(at: Instant, zone: ZoneId = ZoneId.systemDefault(), h24: Boolean = true): String {
     val moment = at.atZone(zone)
-    return DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.getDefault()).format(moment) + ", " + clockText(moment.toLocalTime(), h24)
+    return dateFormat("EEEE d MMMM").format(moment) + ", " + clockText(moment.toLocalTime(), h24)
 }

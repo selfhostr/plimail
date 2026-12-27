@@ -31,7 +31,7 @@ import org.robolectric.annotation.GraphicsMode
 /** The planning view (week bars, solid cards): what it shows and reads, and its screenshots light and dark. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w390dp-h844dp-xxhdpi")
+@Config(sdk = [35], qualifiers = "fr-rFR-w390dp-h844dp-xxhdpi")
 class PlanningScreenTest {
     @get:Rule
     val compose = createComposeRule()
@@ -79,7 +79,7 @@ class PlanningScreenTest {
     }
 
     @Test
-    @Config(qualifiers = "w390dp-h520dp-xxhdpi")
+    @Config(qualifiers = "fr-rFR-w390dp-h520dp-xxhdpi")
     fun `a tap on a bar scrolls to its day`() {
         compose.setContent { PlimailTheme { AgendaScreen(state, object : AgendaActions {}) } }
         compose.onNodeWithTag("agendaPlanning").performScrollToKey("week-2026-12-07")

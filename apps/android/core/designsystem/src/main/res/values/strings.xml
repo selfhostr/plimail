@@ -13,4 +13,9 @@
     <string name="labels_done">Terminé</string>
     <string name="labels_none">Aucune étiquette. Créez-en depuis le web.</string>
     <string name="labels_on">Posée</string>
+    <string name="shell_mailboxes">Boîtes et dossiers</string>
+    <string name="shell_back">Retour</string>
+    <string name="shell_search">Rechercher</string>
+    <string name="shell_clear">Effacer</string>
+    <string name="shell_close">Fermer</string>
 </resources>

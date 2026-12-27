@@ -23,7 +23,7 @@ import org.robolectric.annotation.Config
 
 /** New mails above the first row the list knew: shown at the top, or announced when the list is read lower. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "w390dp-h844dp-xxhdpi")
+@Config(sdk = [35], qualifiers = "fr-rFR-w390dp-h844dp-xxhdpi")
 class ArrivalsTest {
     @get:Rule
     val compose = createComposeRule()

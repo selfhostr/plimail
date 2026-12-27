@@ -214,4 +214,12 @@
     <string name="scheduled_error_elsewhere">Ce mail est ouvert ailleurs pour être modifié. Réessayez plus tard.</string>
     <string name="scheduled_error_time">Cette date est passée ou trop lointaine. Choisissez-en une autre.</string>
     <string name="scheduled_error_gone">Cet envoi n\'existe plus.</string>
+    <!-- The head of a quoted message, written into the mail that is sent. -->
+    <string name="quote_reply_head">Le %1$s, %2$s a écrit :</string>
+    <string name="quote_forward_title">---------- Message transféré ----------</string>
+    <string name="quote_from">De : %1$s</string>
+    <string name="quote_date">Date : %1$s</string>
+    <string name="quote_subject">Objet : %1$s</string>
+    <string name="quote_to">À : %1$s</string>
+    <string name="quote_date_pattern">d MMMM yyyy \'à\' HH:mm</string>
 </resources>

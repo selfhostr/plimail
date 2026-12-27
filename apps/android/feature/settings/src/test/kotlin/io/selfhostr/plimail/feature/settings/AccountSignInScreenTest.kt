@@ -38,7 +38,7 @@ import org.robolectric.annotation.GraphicsMode
 /** The steps of adding an account: what each shows, and what its buttons do. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w390dp-h844dp-xxhdpi")
+@Config(sdk = [35], qualifiers = "fr-rFR-w390dp-h844dp-xxhdpi")
 class AccountSignInScreenTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
@@ -95,7 +95,7 @@ class AccountSignInScreenTest {
     }
 
     @Test
-    @Config(qualifiers = "w320dp-h480dp-xhdpi")
+    @Config(qualifiers = "fr-rFR-w320dp-h480dp-xhdpi")
     fun `with the largest text on a small phone every choice is reached`() {
         fontScale = 2f
         show(SignInStep.Choice())

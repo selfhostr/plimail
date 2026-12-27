@@ -23,7 +23,7 @@ import java.time.Instant
 /** The decoration shows in the Messagerie only: the reader's avatars (the mail and its conversation) ask for none. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w390dp-h844dp-xxhdpi")
+@Config(sdk = [35], qualifiers = "fr-rFR-w390dp-h844dp-xxhdpi")
 class NoMailDecorationTest {
     @get:Rule
     val compose = createComposeRule()

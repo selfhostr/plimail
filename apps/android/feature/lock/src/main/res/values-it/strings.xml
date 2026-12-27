@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lock_title">Plimail è bloccato</string>
+    <string name="lock_prompt">Inserisci il tuo codice PIN</string>
+    <string name="lock_prompt_biometric">Inserisci il PIN una volta: le impronte o i volti di questo telefono potrebbero essere cambiati.</string>
+    <string name="lock_prompt_left">Inserisci il PIN. Ancora %d tentativi prima che Plimail ti disconnetta e cancelli le email di questo telefono.</string>
+    <string name="lock_prompt_last">Inserisci il PIN. Ultimo tentativo prima che Plimail ti disconnetta e cancelli le email di questo telefono.</string>
+    <string name="lock_dots">%1$d cifre su %2$d inserite</string>
+    <string name="lock_dots_open">%d cifre inserite</string>
+    <string name="lock_biometric">Impronta o volto</string>
+    <string name="lock_delete">Cancella</string>
+    <string name="lock_submit">Sblocca</string>
+    <string name="lock_sign_out">Esci</string>
+    <string name="lock_sign_out_title">Disconnettersi?</string>
+    <string name="lock_sign_out_body">Questo dispositivo esce dal tuo account. Dovrà accedere di nuovo per leggere le email.</string>
+    <string name="lock_cancel">Annulla</string>
+    <string name="lock_error_wrong">PIN errato. Dopo 5 errori, Plimail ti disconnette.</string>
+    <string name="lock_error_network">Il server non risponde e senza di esso questo telefono non può verificare il PIN. Controlla la connessione.</string>
+    <string name="lock_error_wrong_left">PIN errato. Ancora %d tentativi prima che Plimail ti disconnetta e cancelli le email di questo telefono.</string>
+    <string name="lock_error_wrong_last">PIN errato. Ultimo tentativo prima che Plimail ti disconnetta e cancelli le email di questo telefono.</string>
+    <string name="lock_error_failed">Sblocco non riuscito. Riprova.</string>
+    <string name="lock_biometric_title">Sblocca Plimail</string>
+    <string name="lock_biometric_negative">Usa il PIN</string>
+</resources>

@@ -63,7 +63,7 @@ import org.robolectric.annotation.GraphicsMode
 /** JVM screenshots of the mail list and the mailboxes, light and dark, with the mockups' sample data. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w390dp-h844dp-xxhdpi")
+@Config(sdk = [35], qualifiers = "fr-rFR-w390dp-h844dp-xxhdpi")
 class MailListScreenshotTest {
     @get:Rule
     val compose = createComposeRule()

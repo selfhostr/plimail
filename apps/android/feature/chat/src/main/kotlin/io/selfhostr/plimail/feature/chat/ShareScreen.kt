@@ -1,5 +1,8 @@
 package io.selfhostr.plimail.feature.chat
 
+import io.selfhostr.plimail.core.ui.decimalMark
+import io.selfhostr.plimail.core.ui.oneDecimal
+import io.selfhostr.plimail.core.ui.byteUnits
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -184,9 +187,9 @@ private fun problemText(problem: ShareProblem, state: ShareUiState): String = wh
 
 /** `96 Ko`, `1,4 Mo`. */
 internal fun shareSize(bytes: Long): String = when {
-    bytes < 1024 -> "$bytes o"
-    bytes < 1024 * 1024 -> "${Math.round(bytes / 1024.0)} Ko"
-    else -> String.format(java.util.Locale.FRANCE, "%.1f Mo", bytes / (1024.0 * 1024.0)).replace(",0 ", " ")
+    bytes < 1024 -> "$bytes ${byteUnits().bytes}"
+    bytes < 1024 * 1024 -> "${Math.round(bytes / 1024.0)} ${byteUnits().kilo}"
+    else -> "${oneDecimal(bytes / (1024.0 * 1024.0)).removeSuffix("${decimalMark()}0")} ${byteUnits().mega}"
 }
 
 @get:androidx.annotation.StringRes

@@ -21,7 +21,7 @@ import org.robolectric.annotation.Config
 
 /** The full-screen viewer keeps the screen awake while it shows a picture, and lets go of that when it leaves. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "w390dp-h844dp-xxhdpi")
+@Config(sdk = [35], qualifiers = "fr-rFR-w390dp-h844dp-xxhdpi")
 class ShareViewerWindowTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()

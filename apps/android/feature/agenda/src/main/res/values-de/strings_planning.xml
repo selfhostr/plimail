@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="planning_no_free_day">Kein freier Tag</string>
+    <plurals name="planning_free_days">
+        <item quantity="one">%1$d freier Tag</item>
+        <item quantity="other">%1$d freie Tage</item>
+    </plurals>
+    <string name="planning_free">frei</string>
+    <plurals name="planning_events">
+        <item quantity="one">%1$d Termin</item>
+        <item quantity="other">%1$d Termine</item>
+    </plurals>
+    <string name="planning_tomorrow">morgen</string>
+    <string name="planning_whole_day">ganztägig</string>
+    <string name="planning_to_answer">Antwort ausstehend</string>
+    <string name="planning_now">Jetzt</string>
+    <string name="planning_pending">Einladung wartet auf Antwort</string>
+</resources>

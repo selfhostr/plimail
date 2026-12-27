@@ -1,5 +1,6 @@
 package io.selfhostr.plimail.core.push
 
+import io.selfhostr.plimail.core.ui.appLocale
 import android.content.Context
 import android.content.pm.PackageManager
 import retrofit2.Retrofit
@@ -44,6 +45,6 @@ object PushModule {
         } catch (_: PackageManager.NameNotFoundException) {
             null
         }
-        return PushAppInfo(version?.takeIf { it.isNotBlank() }?.take(32) ?: "0", PushAppInfo.localeTag())
+        return PushAppInfo(version?.takeIf { it.isNotBlank() }?.take(32) ?: "0", PushAppInfo.localeTag(appLocale()))
     }
 }

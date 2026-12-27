@@ -17,7 +17,7 @@ import org.robolectric.annotation.GraphicsMode
 /** The start-up screen after the system splash, light and dark. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w390dp-h844dp-xxhdpi")
+@Config(sdk = [35], qualifiers = "fr-rFR-w390dp-h844dp-xxhdpi")
 class StartupScreenshotTest {
     @get:Rule
     val compose = createComposeRule()

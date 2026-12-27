@@ -781,6 +781,7 @@ extension MessageDetail {
             listUnsubscribe: row.listUnsubscribe, unsubscribed: row.unsubscribedAt != nil)
         threadId = row.threadId?.nilIfEmpty
         senderVerified = row.senderVerified
+        deliveryAddresses = row.deliveryAddresses
     }
 }
 

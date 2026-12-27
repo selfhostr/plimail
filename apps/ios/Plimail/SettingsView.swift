@@ -69,6 +69,12 @@ struct SettingsView: View {
                         SettingsRow(symbol: "moon.zzz", title: String(localized: "Répondeur d'absence"), value: nil)
                     }
                     .accessibilityIdentifier("autoReplyRow")
+                    if store.promotions != nil {
+                        NavigationLink { PromotionsSettingsView() } label: {
+                            SettingsRow(symbol: "megaphone", title: String(localized: "Promotions"), value: nil)
+                        }
+                        .accessibilityIdentifier("promotionsRow")
+                    }
                     groupingRow
                 }
                 group(String(localized: "Agenda")) {
@@ -166,6 +172,7 @@ struct SettingsView: View {
         .navigationBarBackButtonHidden()
         .tint(Color.ink)
         .task { await load() }
+        .task { await store.loadPromotions() }
         .fullScreenCover(isPresented: $connectingComputer) {
             ConnectComputerFlow(server: store.client.serverURL)
         }

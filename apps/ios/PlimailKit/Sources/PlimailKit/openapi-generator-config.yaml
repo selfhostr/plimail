@@ -45,6 +45,18 @@ filter:
     - mail_markSpam
     - mail_markHam
     - mail_unsubscribe
+    - mail_unsubscribeDone
+    - mail_newsletters
+    - mail_newsletterMessages
+    - mail_bulkDelete
+    - blockList_add
+    - promotions_state
+    - promotions_setMode
+    - promotions_recent
+    - promotions_fileRecent
+    - promotions_putBack
+    - promotions_notPromotion
+    - promotions_undoNotPromotion
     - mail_unsnooze
     - mail_snooze
     - mail_deleteFolder

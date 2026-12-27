@@ -2,6 +2,6 @@
   "_": "French texts that are plain Strings on purpose: sample data, logs, protocol values, stored values. See i18n-check.mjs.",
   "files": ["SampleData.swift", "UITestSupport.swift", "CallUITestSupport.swift", "BodyDarkening.swift", "MessageBodyView.swift"],
   "callees": ["Preview", "setValue", "value", "hasPrefix", "hasSuffix", "error", "Logger", "appendingPathComponent", "accessibilityIdentifier", "Translated", "fatalError", "LiveKitError", "AiFailure", "BackgroundTime", "performExpiringActivity", "DispatchQueue", "loadHTMLString", "contains", "Data", "label", "Image", "print", "NSLog", "event", "CallPeer", "ChatMember", "ChatConversation", "ChatMessage", "Draft", "CalendarEntry", "init"],
-  "texts": ["Bearer %@", "Mac OS X", "Note vocale.m4a", "Plimail %@ (%@)", "Hors ligne · courrier enregistré sur ce téléphone", "Face ID", "Touch ID", "courrier ind", "fichier refusé: %@", "Plimail", "Start", "Edge", "Firefox", "Chrome", "Safari", "Android", "Windows", "Linux", "Unauthorized", "Internal server error", "Cookie", "Moi", "auto", "Re: %@", "Tr: %@"],
+  "texts": ["Bearer %@", "Mac OS X", "Note vocale.m4a", "Plimail %@ (%@)", "Hors ligne · courrier enregistré sur ce téléphone", "Face ID", "Touch ID", "courrier ind", "fichier refusé: %@", "Plimail", "Start", "Edge", "Firefox", "Chrome", "Safari", "Android", "Windows", "Linux", "Unauthorized", "Internal server error", "Cookie", "Moi", "auto", "Re: %@", "Tr: %@", "Promotions"],
   "same": ["%lld mails", "%lld min", "%lld minutes", "1 minute"]
 }

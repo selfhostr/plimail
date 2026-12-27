@@ -875,6 +875,50 @@ var sessionEnded = false;
 const freshRecovery = () => ({ server: 'new', email: null, pending: null, calls: [] });
 var recovery = freshRecovery();
 var heldSend = { status: 'sent' };
+// Newsletters and Promotions (specs/api/promotions.md, mail-read.md#mailnewsletters): absent (404, an older server)
+// until `GET /__mock/news?on=1`. Then the first account files its advertising (two mails in its « Promotions »
+// folder) and five senders write newsletters. `GET /__mock/news` gives the calls received.
+const NEWS_A = '3f6c2a1e-8b4d-4c2a-9e71-5d0b6a7c8e11';
+const NEWS_B = '7a1d9c34-2e5f-4b8a-a3c6-0f9e8d7c6b52';
+var news = null;
+const newsId = (n) => `d0000000-0000-4000-8000-00000000000${n}`;
+function freshNews() {
+  const ago = (days) => new Date(Date.now() - days * 24 * 3600 * 1000).toISOString();
+  const sender = (n, accountId, address, name, extra) => ({
+    accountId, address, name, count: 12, read: 3, lastAt: ago(2), lastMessageId: newsId(n), method: 'one-click', site: null,
+    doubtful: false, unchecked: false, recipients: [accountId === NEWS_A ? 'alex@example.org' : 'contact@example.com'],
+    state: null, stateAt: null, writesAgain: null, blocked: false, ...extra,
+  });
+  const inbox = messages[`${NEWS_A}/INBOX`].messages[0];
+  const promo = (n, name, email, subject) => ({
+    ...inbox, id: newsId(n), uid: String(40 + n), folder: 'Promotions', message_id: `<promo${n}@example.net>`, from_name: name,
+    from_email: email, subject, snippet: 'Jusqu’à dimanche, sur toute la boutique.', is_read: n === 8, is_answered: false,
+    is_replied_all: false, date: ago(n - 7), list_unsubscribe: '<mailto:stop@boutique.example>', _thread: null,
+  });
+  messages[`${NEWS_A}/Promotions`] = {
+    total: 2,
+    messages: [promo(7, 'Boutique Lumen', 'offres@boutique.example', 'Soldes : -30 % ce week-end'), promo(8, 'Cave du Lac', 'news@cave.example', 'Votre bon de 10 francs')],
+  };
+  if (!folders[NEWS_A].some((f) => f.path === 'Promotions'))
+    folders[NEWS_A] = [...folders[NEWS_A], { ...folders[NEWS_A][0], id: newsId(9), path: 'Promotions', name: 'Promotions', special_use: null, total_count: 2, unread_count: 1, cached_total_count: 2, cached_unread_count: 1 }];
+  const state = (accountId, extra) => ({
+    accountId, mode: 'off', available: true, reason: null, folder: null, folderMissing: false, unread: 0, total: 0, filed: 0, trial: 0, ...extra,
+  });
+  return {
+    calls: [],
+    accounts: [state(NEWS_A, { mode: 'on', folder: 'Promotions', filed: 2 }), state(NEWS_B, {})],
+    old: {},
+    senders: [
+      sender(1, NEWS_A, 'news@gazette.example', 'La Gazette du Lac', { count: 30, read: 4 }),
+      sender(2, NEWS_B, 'hello@voyages.example', 'Voyages Horizon', { method: 'page', site: 'voyages.example' }),
+      sender(3, NEWS_A, 'club@photo.example', 'Club photo', { method: 'mail', count: 5, read: 0 }),
+      sender(4, NEWS_A, 'promo@jeux.example', 'Jeux Express', { method: 'page', site: 'jeux.example', state: 'page', stateAt: ago(1) }),
+      sender(5, NEWS_B, 'win@loterie.example', 'Loterie Flash', { method: 'none', doubtful: true }),
+      sender(6, NEWS_A, 'info@sport.example', 'Sport Plus', { state: 'done', stateAt: ago(4) }),
+    ],
+  };
+}
+
 // The bodies the composer posted, oldest first: `GET /__mock/compose`.
 const composed = { sent: [], drafts: [], scheduled: [] };
 // The scheduled mails (`mailSend.listScheduled`), one of each kind the screen shows; `/__mock/compose` tells what was asked of them.
@@ -1055,6 +1099,7 @@ const mockServer = createServer(async (req, res) => {
     captive = '';
     sessionEnded = false;
     recovery = freshRecovery();
+    news = null;
     heldSend = { status: 'sent' };
     composed.sent = [];
     composed.drafts = [];
@@ -1106,6 +1151,10 @@ const mockServer = createServer(async (req, res) => {
   }
   // What the server holds now, for a test to compare with what the app did: the ids left in the first account's
   // inbox and the preferences.
+  if (route === 'GET /__mock/news') {
+    if (url.searchParams.get('on') === '1') news = freshNews();
+    return send(res, 200, { calls: news?.calls ?? [] });
+  }
   if (route === 'GET /__mock/state') {
     const inbox = messages['3f6c2a1e-8b4d-4c2a-9e71-5d0b6a7c8e11/INBOX'].messages.map((m) => m.id);
     const sent = (messages['3f6c2a1e-8b4d-4c2a-9e71-5d0b6a7c8e11/Sent']?.messages ?? []).map((m) => m.id);
@@ -1433,6 +1482,92 @@ const mockServer = createServer(async (req, res) => {
   }
   const folderList = /^GET \/api\/accounts\/([^/]+)\/folders$/.exec(route);
   if (folderList) return send(res, 200, folders[folderList[1]] ?? []);
+  if (news) {
+    const promoState = () => {
+      const on = news.accounts.filter((a) => a.mode === 'on');
+      const list = on.flatMap((a) => messages[`${a.accountId}/Promotions`]?.messages ?? []);
+      return { accounts: news.accounts, unread: list.filter((m) => !m.is_read).length, total: list.length };
+    };
+    if (route === 'GET /api/promotions') return send(res, 200, promoState());
+    const perAccount = /^(PUT|GET|POST) \/api\/promotions\/accounts\/([^/]+?)(\/recent|\/put-back)?$/.exec(route);
+    if (perAccount) {
+      const account = news.accounts.find((a) => a.accountId === perAccount[2]);
+      if (!account) return send(res, 404, { error: 'Account not found' });
+      if (perAccount[1] === 'PUT') {
+        account.mode = (await readJson(req)).mode;
+        news.calls.push(`mode ${account.mode}`);
+        if (account.mode === 'on') account.folder = 'Promotions';
+        return send(res, 200, { account });
+      }
+      if (perAccount[3] === '/put-back') {
+        news.calls.push('putBack');
+        const moved = account.filed;
+        account.filed = 0;
+        return send(res, 200, { moved, failed: 0, remaining: 0 });
+      }
+      if (perAccount[1] === 'GET') return send(res, 200, { days: 30, count: 3, messages: [] });
+      news.calls.push('fileRecent');
+      account.filed += 3;
+      return send(res, 200, { moved: 3, kept: 0, remaining: 0 });
+    }
+    const correction = /^POST \/api\/promotions\/messages\/([^/]+)\/not-promotion(\/undo)?$/.exec(route);
+    if (correction) {
+      const [, id, undo] = correction;
+      const from = `${NEWS_A}/${undo ? 'INBOX' : 'Promotions'}`;
+      const to = `${NEWS_A}/${undo ? 'Promotions' : 'INBOX'}`;
+      const m = messages[from].messages.find((x) => x.id === id);
+      if (undo) news.calls.push(`undo ${(await readJson(req)).refile}`);
+      else news.calls.push('notPromotion');
+      if (m) {
+        takeOut([id]);
+        messages[to].messages.unshift({ ...m, folder: to.split('/')[1] });
+        messages[to].total += 1;
+      }
+      return send(res, 200, { id, folder: undo ? 'Promotions' : 'INBOX', moved: true, sender: null });
+    }
+    if (route === 'GET /api/mail/newsletters') return send(res, 200, { senders: news.senders, truncated: false });
+    if (route === 'GET /api/mail/newsletters/messages') {
+      const key = url.searchParams.get('address');
+      return send(res, 200, { ids: (news.old[key] ??= [`${key}-1`, `${key}-2`]) });
+    }
+    if (route === 'POST /api/mail/messages/bulk-delete' || route === 'POST /api/mail/messages/bulk-archive') {
+      const { ids = [] } = await readJson(req);
+      news.calls.push(`${route.endsWith('delete') ? 'trash' : 'archive'} ${ids.length}`);
+      takeOut(ids);
+      for (const [key, old] of Object.entries(news.old)) news.old[key] = old.filter((id) => !ids.includes(id));
+      return send(res, 200, route.endsWith('delete') ? { ok: true, deleted: ids } : { ok: true, archived: ids, noArchiveFolder: [] });
+    }
+    const leave = /^POST \/api\/mail\/messages\/([^/]+)\/unsubscribe(\/done)?$/.exec(route);
+    if (leave) {
+      const found = news.senders.find((s) => s.lastMessageId === leave[1]);
+      const set = (state) => found && Object.assign(found, { state, stateAt: new Date().toISOString() });
+      if (leave[2]) {
+        news.calls.push(`done ${found?.address}`);
+        set('done');
+        return send(res, 200, { ok: true });
+      }
+      const method = found?.method ?? 'mail';
+      news.calls.push(`unsubscribe ${found?.address ?? 'mail'}${url.searchParams.get('manual') ? ' manual' : ''}`);
+      if (method === 'one-click') {
+        set('done');
+        return send(res, 200, { ok: true, type: 'one-click' });
+      }
+      set(method);
+      if (method === 'page') return send(res, 200, { ok: true, type: 'url', url: `https://${found.site}/leave`, mailto: null });
+      return send(res, 200, { ok: true, type: 'mailto', url: null, mailto: 'mailto:leave@lists.example?subject=Unsubscribe&body=Please%20remove%20me&cc=spy%40example.net' });
+    }
+    if (route === 'POST /api/block-list') {
+      const { emailAddress } = await readJson(req);
+      news.calls.push(`block ${emailAddress}`);
+      for (const s of news.senders) if (s.address === emailAddress) s.blocked = true;
+      return send(res, 201, { id: newsId(0), userId: newsId(0), emailAddress, createdAt: new Date().toISOString() });
+    }
+    if (route === 'GET /api/mail/messages' && !url.searchParams.get('accountId') && url.searchParams.get('folder') === 'Promotions') {
+      const list = news.accounts.filter((a) => a.mode === 'on').flatMap((a) => messages[`${a.accountId}/Promotions`]?.messages ?? []);
+      const flat = page({ total: list.length, messages: list }, url.searchParams);
+      return send(res, 200, { ...flat, messages: flat.messages.map(wire) });
+    }
+  }
   if (route === 'GET /api/mail/messages') {
     const key = `${url.searchParams.get('accountId')}/${url.searchParams.get('folder')}`;
     if (url.searchParams.get('threaded') === 'true') return send(res, 200, threaded(messages[key], url.searchParams));

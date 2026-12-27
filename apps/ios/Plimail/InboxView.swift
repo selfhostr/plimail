@@ -11,13 +11,15 @@ enum MailScope: Hashable {
     case mailbox(Mailbox)
     /// Every message that holds the label, in every account.
     case label(MailLabel)
+    /// The « Promotions » folders of every account that turned them on.
+    case promotions
 
     /// The lists that keep a conversation's mails together: a folder and the unified inbox. Search, the drafts, the
     /// trash, the snoozed mail and a label's list stay flat, one mail per row.
     var keepsConversations: Bool {
         switch self {
         case .all, .account: true
-        case .label: false
+        case .label, .promotions: false
         case .mailbox(let mailbox):
             mailbox.role != .trash && mailbox.role != .drafts && mailbox.path.lowercased() != "snoozed"
         }
@@ -35,7 +37,7 @@ enum StartScope {
     static func save(_ scope: MailScope) {
         let saved: SavedMailView =
             switch scope {
-            case .all, .label: .all
+            case .all, .label, .promotions: .all
             case .account(let id): .account(id)
             case .mailbox(let mailbox): .mailbox(accountId: mailbox.accountId, path: mailbox.path)
             }
@@ -102,6 +104,9 @@ struct InboxView: View {
     @State private var showingMailboxes = false
     @State private var showingAI = false
     @State private var showingContacts = false
+    @State private var showingNewsletters = false
+    /// Chosen in the mailbox list: the page opens once that cover has gone.
+    @State private var wantsNewsletters = false
     @State private var searching = false
     @State private var searchFilter = SearchFilter.all
     /// Where the search looks; nil for the default of the list on screen (every folder of its account).
@@ -150,7 +155,7 @@ struct InboxView: View {
     /// The account of the list on screen; nil for the unified list and a label, which span every account.
     private var scopeAccountId: String? {
         switch scope {
-        case .all, .label: nil
+        case .all, .label, .promotions: nil
         case .account(let id): id
         case .mailbox(let mailbox): mailbox.accountId
         }
@@ -195,10 +200,11 @@ struct InboxView: View {
                     .accessibilityIdentifier("composeButton")
                 }
             }
-            .coversShellBar(!path.isEmpty || searching || selection != nil || showingContacts)
+            .coversShellBar(!path.isEmpty || searching || selection != nil || showingContacts || showingNewsletters)
             // No button sets it for now. A sheet: pushed here, the conversation sometimes made the stack lay itself out without end.
             .sheet(isPresented: $showingAI) { AssistantSheet() }
             .navigationDestination(isPresented: $showingContacts) { ContactsView() }
+            .navigationDestination(isPresented: $showingNewsletters) { NewslettersView() }
             .navigationTitle("Courrier")
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: MessageSummary.self) { message in
@@ -247,8 +253,16 @@ struct InboxView: View {
                 update(change.id) { $0.apply(change) }
             }
         }
-        .fullScreenCover(isPresented: $showingMailboxes) {
-            MailboxesSheet(scope: $scope)
+        .fullScreenCover(
+            isPresented: $showingMailboxes,
+            onDismiss: {
+                if wantsNewsletters {
+                    wantsNewsletters = false
+                    showingNewsletters = true
+                }
+            }
+        ) {
+            MailboxesSheet(scope: $scope) { wantsNewsletters = true }
         }
         .sheet(
             isPresented: $movingSelection,
@@ -744,7 +758,7 @@ struct InboxView: View {
         case .all: store.accounts.map { ($0.id, "INBOX") }
         case .account(let id): [(id, "INBOX")]
         case .mailbox(let mailbox): [(mailbox.accountId, mailbox.path)]
-        case .label: []
+        case .label, .promotions: []
         }
     }
 
@@ -783,6 +797,11 @@ struct InboxView: View {
     /// The mailbox the selection sits in, hidden from the move list; nil when the list spans several.
     private var currentPath: String {
         if case .mailbox(let mailbox) = scope { return mailbox.path }
+        if case .promotions = scope, let first = selectedMessages.first,
+            let folder = store.promotions?.account(first.accountId)?.folder
+        {
+            return folder
+        }
         return "INBOX"
     }
 
@@ -1069,6 +1088,7 @@ struct InboxView: View {
         case .account(let id): store.account(id)?.name ?? ""
         case .mailbox(let mailbox): mailbox.title
         case .label(let label): label.name
+        case .promotions: String(localized: "Promotions")
         }
     }
 
@@ -1166,6 +1186,7 @@ struct InboxView: View {
         case .account(let id): [MessageFeed.Source(accountId: id, path: "INBOX")]
         case .mailbox(let mailbox): [MessageFeed.Source(accountId: mailbox.accountId, path: mailbox.path)]
         case .label(let label): [MessageFeed.Source.label(label.id)]
+        case .promotions: [MessageFeed.Source.promotions]
         }
     }
 
@@ -1292,7 +1313,7 @@ struct InboxView: View {
         guard store.sample == nil else { return }
         do {
             switch scope {
-            case .all, .label: try await store.client.syncNow()
+            case .all, .label, .promotions: try await store.client.syncNow()
             case .account(let id): try await store.client.syncNow(accountId: id)
             case .mailbox(let mailbox): try await store.client.syncNow(accountId: mailbox.accountId)
             }
@@ -1694,7 +1715,7 @@ extension [Mailbox] {
 }
 
 /// The discreet line over the list while the phone has no network, or when the server gave no newer list.
-private struct OfflineBanner: View {
+struct OfflineBanner: View {
     var text: LocalizedStringKey = "Hors ligne · courrier enregistré sur ce téléphone"
     var symbol = "wifi.slash"
     var identifier = "offlineBanner"

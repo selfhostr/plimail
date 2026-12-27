@@ -213,6 +213,20 @@ final class MailStore {
         accounts = kept
     }
 
+    /// Newsletters and Promotions: nil until a server that has them says so (an older one answers 404).
+    var promotions: PromotionsState?
+
+    /// Reads it again; offline, or when the server fails, the last one stays.
+    func loadPromotions() async {
+        guard sample == nil else { return }
+        if promotions == nil, let kept = await cache?.promotions() { promotions = kept }
+        do {
+            let state = try await client.promotions()
+            promotions = state
+            if let state { remember { await $0.save(promotions: state) } }
+        } catch {}
+    }
+
     /// The folders of each account as last read, to tell the mail that sits in Junk.
     private(set) var folders: [String: [Mailbox]] = [:]
 

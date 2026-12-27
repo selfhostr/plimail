@@ -61,6 +61,7 @@ const BOOLEAN_KEYS = [
   'showAllInboxes',
   'showSenderAddress',
   'keepConversationsTogether',
+  'promotionsOffered',
   ...STRICT_BOOLEANS,
 ];
 

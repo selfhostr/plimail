@@ -69567,6 +69567,9 @@
           "keepConversationsTogether": {
             "type": "boolean"
           },
+          "promotionsOffered": {
+            "type": "boolean"
+          },
           "eventReminderMinutes": {
             "type": "integer",
             "minimum": 0,

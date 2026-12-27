@@ -13,7 +13,9 @@ import io.selfhostr.plimail.api.endpoints.AuthApi
 import io.selfhostr.plimail.api.endpoints.CalendarApi
 import io.selfhostr.plimail.api.endpoints.ContactsApi
 import io.selfhostr.plimail.api.endpoints.LabelsApi
+import io.selfhostr.plimail.api.endpoints.BlockListApi
 import io.selfhostr.plimail.api.endpoints.MailApi
+import io.selfhostr.plimail.api.endpoints.PromotionsApi
 import io.selfhostr.plimail.api.endpoints.MailSendApi
 import io.selfhostr.plimail.api.endpoints.NotificationsApi
 import io.selfhostr.plimail.api.endpoints.OauthApi
@@ -111,6 +113,14 @@ object NetworkModule {
     @Provides
     @Singleton
     fun labelsApi(retrofit: Retrofit): LabelsApi = retrofit.create(LabelsApi::class.java)
+
+    @Provides
+    @Singleton
+    fun promotionsApi(retrofit: Retrofit): PromotionsApi = retrofit.create(PromotionsApi::class.java)
+
+    @Provides
+    @Singleton
+    fun blockListApi(retrofit: Retrofit): BlockListApi = retrofit.create(BlockListApi::class.java)
 
     @Provides
     @Singleton

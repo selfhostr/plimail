@@ -5,6 +5,7 @@ import io.selfhostr.plimail.api.models.AttachmentInfo
 import io.selfhostr.plimail.api.models.AccountWithAliases
 import io.selfhostr.plimail.api.models.MailAddress
 import io.selfhostr.plimail.api.models.MailUnsubscribeResult
+import io.selfhostr.plimail.feature.maillist.data.Promotions
 import io.selfhostr.plimail.api.models.MessageBody
 import io.selfhostr.plimail.api.models.MessageDetail
 import io.selfhostr.plimail.api.models.ThreadMessage
@@ -117,7 +118,7 @@ enum class ReadError { NotFound, Network, ServerBusy, Unknown }
  * A short message in the snackbar. [Offline]: an action refused because the phone has no network. [NotKept]: an
  * attachment that is not on the phone, and the server does not answer.
  */
-enum class ReadNotice { ActionFailed, DownloadFailed, NotKept, NoApp, Offline, Unsubscribed, UnsubscribePage, UnsubscribeMail, UnsubscribeNone, LabelsFailed, Saved, SaveFailed }
+enum class ReadNotice { ActionFailed, DownloadFailed, NotKept, NoApp, Offline, Unsubscribed, UnsubscribeMail, UnsubscribeNone, LabelsFailed, Saved, SaveFailed, PromoFailed }
 
 data class FolderChoice(val path: String, val name: String)
 
@@ -154,6 +155,10 @@ data class ReadUiState(
     /** The user's labels (`labels.list`), to draw the chips and fill the picker. */
     val labels: List<LabelOption> = emptyList(),
     val labelSheet: Boolean = false,
+    /** Which accounts file their promotions, when the server has them. */
+    val promotions: Promotions? = null,
+    /** « Ce n'est pas une promotion » was just said: the banner says where the mail is, with « Annuler ». */
+    val correction: PromoCorrection? = null,
     /** « Se désabonner » waits for the confirmation. */
     val confirmUnsubscribe: Boolean = false,
 ) {
@@ -173,6 +178,9 @@ sealed interface ReadEvent {
     /** [text]: a reply the assistant wrote, for the composer to open with. */
     data class Compose(val mode: ComposeMode, val messageId: String, val text: String? = null) : ReadEvent
     data class OpenLink(val url: String) : ReadEvent
+
+    /** The mail that asks the sender to stop, to write from the address that received theirs. */
+    data class PrepareMail(val mailto: String, val accountId: String, val recipients: List<String>) : ReadEvent
     data class OpenFile(val file: File, val type: String, val share: Boolean = false) : ReadEvent
 }
 
@@ -215,6 +223,12 @@ internal fun MessageBody.toReader(remoteImagesRequested: Boolean) = ReaderBody(
     encrypted = pgp == MessageBody.Pgp.ENCRYPTED,
 )
 
+/**
+ * The mail [shownId] the person took out of Promotions: [id] is what the server calls it now, null when it did not say
+ * (then nothing can be taken back). [moved]: it left the folder.
+ */
+data class PromoCorrection(val shownId: String, val id: String?, val moved: Boolean, val busy: Boolean = false)
+
 /** What `mail.unsubscribe` did: nothing to do (one click), a page to open, a mail to send, or nothing to go on. */
 internal sealed interface UnsubscribeOutcome {
     data object OneClick : UnsubscribeOutcome
@@ -226,7 +240,8 @@ internal sealed interface UnsubscribeOutcome {
 internal fun MailUnsubscribeResult.toOutcome(): UnsubscribeOutcome = when (this) {
     is MailUnsubscribeResult.MailUnsubscribeResultAnyOf1Value -> UnsubscribeOutcome.OneClick
     is MailUnsubscribeResult.MailUnsubscribeResultAnyOfValue -> {
-        val page = value.url?.takeIf { it.isNotBlank() }
+        // Nothing but https is ever opened.
+        val page = value.url?.takeIf { it.startsWith("https://", ignoreCase = true) }
         val mail = value.mailto?.takeIf { it.isNotBlank() }
         when {
             page != null -> UnsubscribeOutcome.Page(page)

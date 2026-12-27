@@ -23,6 +23,8 @@ import io.selfhostr.plimail.feature.assistant.MailAssistantState
 import io.selfhostr.plimail.feature.maillist.data.FaviconSource
 import org.junit.Rule
 import org.junit.Test
+import io.selfhostr.plimail.feature.maillist.data.PromoAccount
+import io.selfhostr.plimail.feature.maillist.data.Promotions
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -81,6 +83,18 @@ class ReadScreenshotTest {
         compose.waitForIdle()
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/read_${name}_dark.png")
     }
+
+    private val filed = loaded.copy(
+        thread = listOf(message.copy(folder = "Promotions")),
+        promotions = Promotions(listOf(PromoAccount(ACCOUNT, "on", available = true, folder = "Promotions"))),
+    )
+
+    @Test
+    fun `a filed promotion says why, with the way out`() = shot("promotion", filed)
+
+    @Test
+    fun `taken out of the promotions, with undo`() =
+        shot("promotion_back", filed.copy(correction = PromoCorrection(MESSAGE, MESSAGE, moved = true)))
 
     @Test
     fun message() = shot("message", loaded)

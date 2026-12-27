@@ -26,6 +26,7 @@ import io.selfhostr.plimail.feature.maillist.data.MailPage
 import io.selfhostr.plimail.feature.maillist.data.MailRepository
 import io.selfhostr.plimail.feature.maillist.data.MailRow
 import io.selfhostr.plimail.feature.maillist.data.Mailbox
+import io.selfhostr.plimail.feature.maillist.data.PromotionsRepository
 import io.selfhostr.plimail.feature.maillist.data.faviconDomain
 import io.selfhostr.plimail.feature.maillist.data.kind
 import io.selfhostr.plimail.feature.maillist.data.ownAddresses
@@ -64,6 +65,8 @@ fun interface MailClock {
 /** What the list shows, in small under the search (iOS `InboxView.title`). */
 sealed interface InboxTitle {
     data object Unified : InboxTitle
+
+    data object Promotions : InboxTitle
 
     /** One account's inbox: its name. */
     data class Account(val name: String) : InboxTitle
@@ -258,6 +261,7 @@ class InboxViewModel @Inject constructor(
     favicons: FaviconCache? = null,
     private val live: LiveMail? = null,
     private val pushed: PushedMail? = null,
+    private val promotions: PromotionsRepository? = null,
 ) : ViewModel() {
     /** Where the rows get their senders' icons. */
     val favicons: FaviconSource? = favicons
@@ -351,6 +355,15 @@ class InboxViewModel @Inject constructor(
     fun topSeen() {
         val mailbox = repo.current.value
         local.update { if (mailbox in it.arrived) it.copy(arrived = it.arrived - mailbox) else it }
+    }
+
+    init {
+        // The last account that filed its promotions stopped: the view has nothing to show.
+        promotions?.let { source ->
+            viewModelScope.launch {
+                source.state.collect { if (it?.shown == false && repo.current.value == Mailbox.Promotions) repo.select(Mailbox.Unified) }
+            }
+        }
     }
 
     init {
@@ -486,6 +499,7 @@ class InboxViewModel @Inject constructor(
 
     private fun String?.concerns(mailbox: Mailbox): Boolean = this == null || when (mailbox) {
         Mailbox.Unified -> repo.accounts.value?.firstOrNull { it.id == this }?.includeInUnifiedInbox != false
+        Mailbox.Promotions -> promotions?.state?.value?.account(this)?.on == true
         is Mailbox.Folder -> mailbox.accountId == this
         is Mailbox.Label -> true
     }
@@ -535,6 +549,7 @@ class InboxViewModel @Inject constructor(
         is MailNews.Arrived -> when (mailbox) {
             Mailbox.Unified -> inInbox && repo.accounts.value?.firstOrNull { it.id == accountId }?.includeInUnifiedInbox != false
             is Mailbox.Folder -> mailbox.accountId == accountId && (mailbox.path == folder || (inInbox && mailbox.isInbox))
+            Mailbox.Promotions -> promotions?.state?.value?.account(accountId)?.let { it.on && it.folder == folder } == true
             is Mailbox.Label -> false
         } && !(all && repo.pages.value[mailbox]?.rows.orEmpty().mapTo(HashSet()) { it.id }.containsAll(ids))
     }
@@ -649,6 +664,7 @@ class InboxViewModel @Inject constructor(
         val targets = when (mailbox) {
             Mailbox.Unified -> repo.accounts.value.orEmpty().map { it.id to "INBOX" }
             is Mailbox.Folder -> listOf(mailbox.accountId to mailbox.path)
+            Mailbox.Promotions -> promotions?.state?.value?.on.orEmpty().map { it.accountId to it.folder.orEmpty() }
             is Mailbox.Label -> return
         }
         local.update { it.copy(selection = null) }
@@ -854,6 +870,7 @@ private fun AccountWithAliases.header() = if (name.isBlank()) emailAddress else 
 
 private fun titleOf(mailbox: Mailbox, folders: Map<String, List<MailFolder>>, accounts: List<AccountWithAliases>?): InboxTitle = when (mailbox) {
     Mailbox.Unified -> InboxTitle.Unified
+    Mailbox.Promotions -> InboxTitle.Promotions
     is Mailbox.Label -> InboxTitle.Label(mailbox.name)
     is Mailbox.Folder -> accounts?.find { it.id == mailbox.accountId }?.takeIf { mailbox.isInbox }
         ?.let { InboxTitle.Account(it.name.ifBlank { it.emailAddress }) } ?: InboxTitle.Folder(

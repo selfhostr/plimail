@@ -115,6 +115,9 @@ class MailRepository @Inject constructor(
     private val pictures: PictureCache? = null,
     /** Where a refusal goes that nobody on screen would see: told at the next opening. */
     private val undo: UndoCenter? = null,
+    /** Which accounts file their promotions; its state goes with the rest at sign-out. */
+    private val promotions: PromotionsRepository? = null,
+    private val newsletters: NewslettersRepository? = null,
 ) {
     init {
         if (pictures != null) cache.onGone = pictures::forgetThumbnails
@@ -199,6 +202,8 @@ class MailRepository @Inject constructor(
         _unreadTotal.value = null
         _scheduledCount.value = 0
         offline?.stop()
+        promotions?.clear()
+        newsletters?.clear()
         // To its end once begun, whoever asked for it.
         withContext(NonCancellable) {
             // Before the mail: whose mail this is goes with it, and says at the next start whether an erase is still due.
@@ -393,7 +398,7 @@ class MailRepository @Inject constructor(
     /** The folder a list shows, and the accounts it is taken from; null for a label. */
     private suspend fun folder(mailbox: Mailbox): Pair<List<String>, String>? = when (mailbox) {
         is Mailbox.Folder -> listOf(mailbox.accountId) to mailbox.path
-        is Mailbox.Label -> null
+        is Mailbox.Label, Mailbox.Promotions -> null
         Mailbox.Unified -> {
             if (_accounts.value == null) read { restoreAccounts() }
             _accounts.value.orEmpty().filter { it.includeInUnifiedInbox }.map { it.id } to "INBOX"
@@ -503,7 +508,8 @@ class MailRepository @Inject constructor(
         val folder = mailbox as? Mailbox.Folder
         val res = mail.mailListMessages(
             accountId = folder?.accountId,
-            folder = folder?.path,
+            // The view that joins the Promotions folders of the accounts: a folder name and no account.
+            folder = if (mailbox == Mailbox.Promotions) "Promotions" else folder?.path,
             label = (mailbox as? Mailbox.Label)?.id,
             limit = PAGE_SIZE,
             threaded = if (grouping.grouped.value && !flat(folder)) "true" else null,
@@ -515,7 +521,7 @@ class MailRepository @Inject constructor(
     /** Asks the server to sync now (`mail.syncNow` or `mail.syncFolder`); 429 past 20 a minute, as the web. */
     suspend fun sync(mailbox: Mailbox) {
         when (mailbox) {
-            Mailbox.Unified, is Mailbox.Label -> mail.mailSyncNow(MailSyncNowRequest()).bodyOrThrow()
+            Mailbox.Unified, Mailbox.Promotions, is Mailbox.Label -> mail.mailSyncNow(MailSyncNowRequest()).bodyOrThrow()
             is Mailbox.Folder -> mail.mailSyncFolder(MailSyncFolderRequest(mailbox.accountId, mailbox.path)).bodyOrThrow()
         }
     }
@@ -1088,6 +1094,7 @@ internal val Mailbox.key: String
         Mailbox.Unified -> "unified"
         is Mailbox.Folder -> "folder:$accountId:$path"
         is Mailbox.Label -> "label:$id"
+        Mailbox.Promotions -> "promotions"
     }
 
 /** The account a list belongs to; null for the unified inbox, which mixes them. */

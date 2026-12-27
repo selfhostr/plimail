@@ -463,9 +463,14 @@ class ReadViewModelTest {
         vm.ready()
         vm.events.test {
             vm.confirmUnsubscribe()
+            // The address is shown first: nothing opens before the person says so.
+            until { vm.state.value.pendingLink == "https://exemple.ch/stop" }
+            expectNoEvents()
+            vm.confirmLink()
             assertEquals(ReadEvent.OpenLink("https://exemple.ch/stop"), awaitItem())
         }
-        assertEquals(ReadNotice.UnsubscribePage, vm.state.value.notice)
+        // Still to be finished on their page: not said « Désabonné ».
+        assertFalse(vm.state.value.message!!.unsubscribed)
     }
 
     @Test

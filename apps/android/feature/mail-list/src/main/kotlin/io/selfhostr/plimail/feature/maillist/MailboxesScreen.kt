@@ -56,7 +56,7 @@ import io.selfhostr.plimail.feature.maillist.data.FolderKind
 import io.selfhostr.plimail.feature.maillist.data.Mailbox
 
 @Composable
-fun MailboxesRoute(onDone: () -> Unit, onScheduled: () -> Unit, viewModel: MailboxesViewModel = hiltViewModel()) {
+fun MailboxesRoute(onDone: () -> Unit, onScheduled: () -> Unit, onNewsletters: () -> Unit = {}, viewModel: MailboxesViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val actions = object : MailboxesActions {
         override fun done() = onDone()
@@ -65,6 +65,11 @@ fun MailboxesRoute(onDone: () -> Unit, onScheduled: () -> Unit, viewModel: Mailb
             onDone()
         }
         override fun showScheduled() = onScheduled()
+        override fun showPromotions() {
+            viewModel.showPromotions()
+            onDone()
+        }
+        override fun showNewsletters() = onNewsletters()
         override fun showFolder(accountId: String, path: String) {
             viewModel.showFolder(accountId, path)
             onDone()
@@ -130,6 +135,28 @@ fun MailboxesScreen(state: MailboxesUiState, actions: MailboxesActions) {
                     selected = state.current == Mailbox.Unified,
                     onClick = actions::showUnified,
                 )
+            }
+            state.promotions?.let { unread ->
+                item(key = "promotions") {
+                    MenuRow(
+                        title = stringResource(R.string.promo_title),
+                        icon = Symbols.Sell,
+                        count = unread,
+                        selected = state.current == Mailbox.Promotions,
+                        onClick = actions::showPromotions,
+                    )
+                }
+            }
+            if (state.newsletters) {
+                item(key = "newsletters") {
+                    MenuRow(
+                        title = stringResource(R.string.news_title),
+                        icon = Symbols.Unsubscribe,
+                        count = null,
+                        selected = false,
+                        onClick = actions::showNewsletters,
+                    )
+                }
             }
             item(key = "scheduled") {
                 MenuRow(

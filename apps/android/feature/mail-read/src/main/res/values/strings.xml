@@ -60,7 +60,6 @@
     <string name="read_notice_no_trash">Ce compte n\'a pas de corbeille.</string>
     <string name="read_notice_no_junk">Ce compte n\'a pas de dossier d\'indésirables.</string>
     <string name="read_notice_unsubscribed">Désabonnement demandé à l\'expéditeur.</string>
-    <string name="read_notice_unsubscribe_page">Page de désabonnement ouverte.</string>
     <string name="read_notice_unsubscribe_mail">Un mail de désabonnement est prêt à partir.</string>
     <string name="read_notice_unsubscribe_none">Ce message n\'a pas de lien de désabonnement.</string>
     <string name="read_notice_labels_failed">Ce message n\'a pas pu être étiqueté.</string>
@@ -116,4 +115,9 @@
     <string name="invite_gone">Cette invitation n\'est plus ouverte : elle a été annulée ou remplacée.</string>
     <string name="invite_no_calendar">Aucun agenda ne permet d\'ajouter l\'événement : rien n\'a été mis dans un agenda. Un compte d\'agenda s\'ajoute dans Plimail sur le web.</string>
     <string name="invite_failed">La réponse n\'a pas pu être envoyée.</string>
+    <string name="read_promo_filed">Rangé ici comme promotion.</string>
+    <string name="read_promo_not">Ce n’est pas une promotion</string>
+    <string name="read_promo_back">Remis dans Réception. Les prochains mails de cet expéditeur y resteront.</string>
+    <string name="read_promo_undo">Annuler</string>
+    <string name="read_promo_failed">Le mail n’a pas pu être déplacé. Réessayez.</string>
 </resources>

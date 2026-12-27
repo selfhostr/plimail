@@ -11,6 +11,9 @@ sealed interface Mailbox {
     /** Every message that holds the label, in every account (`mail.listMessages` with `label`). */
     data class Label(val id: String, val name: String) : Mailbox
 
+    /** The Promotions folders of the accounts that file them, together. */
+    data object Promotions : Mailbox
+
     companion object {
         fun inbox(accountId: String) = Folder(accountId, "INBOX")
     }

@@ -138,7 +138,7 @@ fun InboxRoute(
             viewModel.opened(item.id)
             // The reader lists the conversation only when there is one, as the web does.
             val title = viewModel.state.value.title
-            val unified = title == InboxTitle.Unified || title is InboxTitle.Label
+            val unified = title == InboxTitle.Unified || title == InboxTitle.Promotions || title is InboxTitle.Label
             onOpenMessage(OpenMessage(item.id, item.threadId.takeIf { item.count > 1 }, unified = unified))
         }
         override fun toggleRead(id: String) = viewModel.toggleRead(id)
@@ -370,7 +370,7 @@ private fun HeaderTextButton(text: String, onClick: () -> Unit, shrinks: Boolean
 @Composable
 private fun AccountChips(state: InboxUiState, actions: InboxActions) {
     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        item(key = "all") { FilterChip(stringResource(R.string.mail_all), state.selectedAccount == null && state.title == InboxTitle.Unified, actions::showAll) }
+        item(key = "all") { FilterChip(stringResource(R.string.mail_all), state.selectedAccount == null && (state.title == InboxTitle.Unified || state.title == InboxTitle.Promotions), actions::showAll) }
         items(state.accounts, key = { it.id }) { chip ->
             FilterChip(chip.name, state.selectedAccount == chip.id) { actions.showAccount(chip.id) }
         }
@@ -380,6 +380,7 @@ private fun AccountChips(state: InboxUiState, actions: InboxActions) {
 @Composable
 private fun titleText(title: InboxTitle): String = when (title) {
     InboxTitle.Unified -> stringResource(R.string.mail_unified)
+    InboxTitle.Promotions -> stringResource(R.string.promo_title)
     is InboxTitle.Account -> title.name
     is InboxTitle.Folder -> folderLabel(title.kind)
     is InboxTitle.Label -> title.name

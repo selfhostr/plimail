@@ -10,6 +10,9 @@ import io.selfhostr.plimail.feature.maillist.data.FolderKind
 import io.selfhostr.plimail.feature.maillist.data.FolderRules
 import io.selfhostr.plimail.feature.maillist.data.MailRepository
 import io.selfhostr.plimail.feature.maillist.data.Mailbox
+import io.selfhostr.plimail.feature.maillist.data.NewslettersRepository
+import io.selfhostr.plimail.feature.maillist.data.PromotionsRepository
+import kotlinx.coroutines.flow.flowOf
 import io.selfhostr.plimail.feature.maillist.data.depth
 import io.selfhostr.plimail.feature.maillist.data.kind
 import io.selfhostr.plimail.feature.maillist.data.sortedForDisplay
@@ -111,12 +114,18 @@ data class MailboxesUiState(
     val markingRead: MarkAllFolder? = null,
     val manage: FolderManage? = null,
     val notice: MailboxesNotice? = null,
+    /** « Promotions »: its unread mail, or null while no account files them (no entry). */
+    val promotions: Int? = null,
+    /** « Newsletters »: offered once the server answered that it has the page. */
+    val newsletters: Boolean = false,
 )
 
 interface MailboxesActions {
     fun done() {}
     fun showUnified() {}
     fun showScheduled() {}
+    fun showPromotions() {}
+    fun showNewsletters() {}
     fun showFolder(accountId: String, path: String) {}
     fun showLabel(id: String, name: String) {}
 
@@ -139,7 +148,11 @@ interface MailboxesActions {
 }
 
 @HiltViewModel
-class MailboxesViewModel @Inject constructor(private val repo: MailRepository) : ViewModel() {
+class MailboxesViewModel @Inject constructor(
+    private val repo: MailRepository,
+    private val promotions: PromotionsRepository? = null,
+    private val newsletters: NewslettersRepository? = null,
+) : ViewModel() {
     private val expanded = MutableStateFlow<Set<String>>(emptySet())
     private val status = MutableStateFlow(Status())
     private var noticeJob: Job? = null
@@ -152,7 +165,7 @@ class MailboxesViewModel @Inject constructor(private val repo: MailRepository) :
         val notice: MailboxesNotice? = null,
     )
 
-    val state: StateFlow<MailboxesUiState> = combine(
+    private val folderState = combine(
         repo.accounts,
         repo.folders,
         combine(repo.unreadTotal, repo.scheduledCount, ::Pair),
@@ -187,6 +200,14 @@ class MailboxesViewModel @Inject constructor(private val repo: MailRepository) :
             manage = st.manage,
             notice = st.notice,
         )
+    }
+
+    val state: StateFlow<MailboxesUiState> = combine(
+        folderState,
+        promotions?.state ?: flowOf(null),
+        newsletters?.list ?: flowOf(null),
+    ) { folders, promos, news ->
+        folders.copy(promotions = promos?.takeIf { it.shown }?.unread, newsletters = news != null)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, MailboxesUiState())
 
     init {
@@ -199,6 +220,8 @@ class MailboxesViewModel @Inject constructor(private val repo: MailRepository) :
             try {
                 launch { runCatching { repo.refreshUnread() } }
                 launch { runCatching { repo.refreshLabels() } }
+                launch { promotions?.refresh() }
+                launch { newsletters?.refresh() }
                 repo.refreshAccounts()
                 repo.accounts.value.orEmpty().map { a -> async { runCatching { repo.refreshFolders(a.id) } } }.awaitAll()
                 status.update { it.copy(loading = false) }
@@ -211,6 +234,8 @@ class MailboxesViewModel @Inject constructor(private val repo: MailRepository) :
     }
 
     fun showUnified() = repo.select(Mailbox.Unified)
+
+    fun showPromotions() = repo.select(Mailbox.Promotions)
 
     fun showFolder(accountId: String, path: String) = repo.select(Mailbox.Folder(accountId, path))
 

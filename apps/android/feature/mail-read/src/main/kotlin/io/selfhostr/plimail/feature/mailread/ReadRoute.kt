@@ -22,7 +22,13 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 @Composable
-fun ReadRoute(onBack: () -> Unit, onCompose: (ComposeMode, String, String?) -> Unit, viewModel: ReadViewModel = hiltViewModel()) {
+fun ReadRoute(
+    onBack: () -> Unit,
+    onCompose: (ComposeMode, String, String?) -> Unit,
+    onPrepareMail: (String, String, List<String>) -> Unit = { _, _, _ -> },
+    viewModel: ReadViewModel = hiltViewModel(),
+) {
+    val prepareMail by rememberUpdatedState(onPrepareMail)
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val back by rememberUpdatedState(onBack)
@@ -48,6 +54,7 @@ fun ReadRoute(onBack: () -> Unit, onCompose: (ComposeMode, String, String?) -> U
             when (event) {
                 ReadEvent.Close -> back()
                 is ReadEvent.Compose -> compose(event.mode, event.messageId, event.text)
+                is ReadEvent.PrepareMail -> prepareMail(event.mailto, event.accountId, event.recipients)
                 is ReadEvent.OpenLink -> if (!context.openLink(event.url)) viewModel.noApp()
                 is ReadEvent.OpenFile -> when (context.openAttachment(event.file, event.type, event.share)) {
                     OpenOutcome.Chooser -> Unit
@@ -84,6 +91,8 @@ fun ReadRoute(onBack: () -> Unit, onCompose: (ComposeMode, String, String?) -> U
             override fun askUnsubscribe() = viewModel.askUnsubscribe()
             override fun confirmUnsubscribe() = viewModel.confirmUnsubscribe()
             override fun dismissUnsubscribe() = viewModel.dismissUnsubscribe()
+            override fun notPromotion() = viewModel.notPromotion()
+            override fun undoNotPromotion() = viewModel.undoNotPromotion()
             override fun confirmLink() = viewModel.confirmLink()
             override fun dismissLink() = viewModel.dismissLink()
             override fun dismissNotice() = viewModel.dismissNotice()

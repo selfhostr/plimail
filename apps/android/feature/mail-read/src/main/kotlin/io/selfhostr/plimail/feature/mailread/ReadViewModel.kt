@@ -33,6 +33,7 @@ import io.selfhostr.plimail.core.ui.forToast
 import io.selfhostr.plimail.feature.maillist.data.FaviconCache
 import io.selfhostr.plimail.feature.maillist.data.FaviconSource
 import io.selfhostr.plimail.feature.maillist.data.MailRepository
+import io.selfhostr.plimail.feature.maillist.data.PromotionsRepository
 import io.selfhostr.plimail.feature.maillist.offline.epochMs
 import io.selfhostr.plimail.feature.maillist.offline.parts
 import io.selfhostr.plimail.feature.maillist.offline.searchText
@@ -73,6 +74,7 @@ class ReadViewModel @Inject constructor(
     favicons: FaviconCache? = null,
     /** The lists: they learn here what changed, as they read only their first page again on the way back. */
     private val list: MailRepository? = null,
+    private val promotions: PromotionsRepository? = null,
 ) : ViewModel() {
     /** Where the top line gets the sender's icon (the list's cache: an icon shown there is shown here at once). */
     val favicons: FaviconSource? = favicons
@@ -99,6 +101,52 @@ class ReadViewModel @Inject constructor(
     init {
         load()
         loadLabels()
+        followPromotions()
+    }
+
+    private fun followPromotions() {
+        val source = promotions ?: return
+        viewModelScope.launch { source.state.collect { known -> _state.update { it.copy(promotions = known) } } }
+        if (source.state.value == null) viewModelScope.launch { source.refresh() }
+    }
+
+    /** « Ce n'est pas une promotion »: back to the inbox, and its sender stays there. */
+    fun notPromotion() {
+        val message = _state.value.shown ?: return
+        val source = promotions ?: return
+        if (_state.value.correction?.busy == true || refusedOffline()) return
+        viewModelScope.launch {
+            val done = source.notPromotion(message.id) ?: return@launch notice(ReadNotice.PromoFailed)
+            _state.update { it.copy(correction = PromoCorrection(message.id, done.id, done.moved)) }
+            if (done.moved) {
+                updateMessage(message.id) { it.copy(folder = "INBOX") }
+                list?.goneInReader(listOf(message.id))
+                source.refresh()
+            }
+        }
+    }
+
+    fun undoNotPromotion() {
+        val correction = _state.value.correction ?: return
+        val id = correction.id ?: return
+        val source = promotions ?: return
+        if (correction.busy || refusedOffline()) return
+        _state.update { it.copy(correction = correction.copy(busy = true)) }
+        viewModelScope.launch {
+            val done = source.undoNotPromotion(id, refile = correction.moved)
+            if (done == null) {
+                _state.update { it.copy(correction = correction) }
+                return@launch notice(ReadNotice.PromoFailed)
+            }
+            if (done.moved) {
+                val account = _state.value.shown?.accountId
+                source.state.value?.account(account.orEmpty())?.folder?.let { folder ->
+                    updateMessage(correction.shownId) { it.copy(folder = folder) }
+                }
+                source.refresh()
+            }
+            _state.update { it.copy(correction = null) }
+        }
     }
 
     /** The first frame: what the list the mail was opened from knows of it. */
@@ -452,20 +500,21 @@ class ReadViewModel @Inject constructor(
             }
             when (outcome) {
                 is UnsubscribeOutcome.OneClick -> notice(ReadNotice.Unsubscribed)
-                is UnsubscribeOutcome.Page -> {
-                    notice(ReadNotice.UnsubscribePage)
-                    _events.trySend(ReadEvent.OpenLink(outcome.url))
-                }
+                // The sender's site is shown before it opens: the question of every link of a mail.
+                is UnsubscribeOutcome.Page -> _state.update { it.copy(pendingLink = outcome.url) }
                 is UnsubscribeOutcome.Mail -> {
+                    val message = _state.value.message ?: return@launch
                     notice(ReadNotice.UnsubscribeMail)
-                    _events.trySend(ReadEvent.OpenLink(outcome.address))
+                    val received = (message.to + message.cc).map { it.email } + message.accountEmail
+                    _events.trySend(ReadEvent.PrepareMail(outcome.address, message.accountId, received))
                 }
                 UnsubscribeOutcome.None -> {
                     notice(ReadNotice.UnsubscribeNone)
                     return@launch
                 }
             }
-            updateMessage(messageId) { it.copy(unsubscribed = true) }
+            // Done only when the sender's server took the one click: a page or a mail is still to be finished.
+            if (outcome == UnsubscribeOutcome.OneClick) updateMessage(messageId) { it.copy(unsubscribed = true) }
         }
     }
 

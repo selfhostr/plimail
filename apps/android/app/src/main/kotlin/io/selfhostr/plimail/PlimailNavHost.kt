@@ -41,6 +41,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import io.selfhostr.plimail.core.ui.LocalTimeFormat
 import io.selfhostr.plimail.feature.compose.ComposeMode
 import io.selfhostr.plimail.feature.compose.composeGraph
+import io.selfhostr.plimail.feature.compose.unsubscribeMail
 import io.selfhostr.plimail.feature.compose.navigateToCompose
 import io.selfhostr.plimail.feature.compose.navigateToScheduled
 import io.selfhostr.plimail.feature.compose.ComposeDestination
@@ -226,6 +227,11 @@ fun PlimailNavHost(
         app.callOpened()
     }
 
+    // « Se désabonner » by mail: written in the composer, from the address that receives the newsletter.
+    val prepareMail: (String, String, List<String>) -> Unit = { mailto, accountId, recipients ->
+        unsubscribeMail(mailto, accountId, recipients)?.let { navController.navigateToCompose(it) }
+    }
+
     val timeFormat by app.timeFormat.collectAsStateWithLifecycle()
     CompositionLocalProvider(
         LocalShellChrome provides chrome,
@@ -268,6 +274,7 @@ fun PlimailNavHost(
                 onCompose = { navController.navigateToCompose() },
                 onScheduled = { navController.navigateToScheduled() },
                 onTab = onTab,
+                onPrepareMail = prepareMail,
             )
             agendaGraph(onTab = onTab)
             contactsGraph(navController, onTab = onTab)
@@ -295,6 +302,7 @@ fun PlimailNavHost(
             assistantGraph(onBack = { navController.popBackStack() }, onOpenMessage = { navController.navigateToRead(it) })
             mailReadGraph(
                 onBack = { navController.popBackStack() },
+                onPrepareMail = prepareMail,
                 // The reader's modes have the same names as the composer's.
                 onCompose = { mode, messageId, text -> navController.navigateToCompose(ComposeMode.valueOf(mode.name), messageId, text) },
             )

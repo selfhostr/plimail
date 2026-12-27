@@ -1,5 +1,7 @@
 package io.selfhostr.plimail.feature.mailread
 
+import io.selfhostr.plimail.core.designsystem.SecondaryButton
+import io.selfhostr.plimail.core.designsystem.Symbols
 import io.selfhostr.plimail.core.ui.uses24Hour
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -117,6 +119,8 @@ interface ReadActions {
     fun askUnsubscribe() {}
     fun confirmUnsubscribe() {}
     fun dismissUnsubscribe() {}
+    fun notPromotion() {}
+    fun undoNotPromotion() {}
     fun confirmLink() {}
     fun dismissLink() {}
     fun dismissNotice() {}
@@ -204,6 +208,7 @@ fun ReadScreen(
                         style = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.SemiBold, lineHeight = 27.sp),
                         color = colors.ink,
                     )
+                    PromotionBanner(shown, state, actions)
                     // Its place is kept while the other mails are on their way: the body under it does not move.
                     val conversation = if (state.threadLoading) maxOf(state.thread.size, state.threadCount) else state.thread.size
                     if (conversation > 1) ThreadStrip(state.thread, conversation, shown.id, actions::select)
@@ -253,12 +258,37 @@ private fun ReadNotice.text() = when (this) {
     ReadNotice.NoApp -> R.string.read_notice_no_app
     ReadNotice.Offline -> R.string.read_notice_offline
     ReadNotice.Unsubscribed -> R.string.read_notice_unsubscribed
-    ReadNotice.UnsubscribePage -> R.string.read_notice_unsubscribe_page
     ReadNotice.UnsubscribeMail -> R.string.read_notice_unsubscribe_mail
     ReadNotice.UnsubscribeNone -> R.string.read_notice_unsubscribe_none
     ReadNotice.LabelsFailed -> R.string.read_notice_labels_failed
+    ReadNotice.PromoFailed -> R.string.read_promo_failed
     ReadNotice.Saved -> R.string.read_notice_saved
     ReadNotice.SaveFailed -> R.string.read_notice_save_failed
+}
+
+/** Why the mail is in Promotions, and the way out; then where it went, with « Annuler ». */
+@Composable
+private fun PromotionBanner(message: ReaderMessage, state: ReadUiState, actions: ReadActions) {
+    val colors = PlimailTheme.colors
+    val correction = state.correction?.takeIf { it.shownId == message.id }
+    if (correction == null && state.promotions?.filedHere(message.accountId, message.folder) != true) return
+    Column(
+        Modifier.fillMaxWidth().background(colors.surface2, RoundedCornerShape(12.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Icon(Symbols.Sell, contentDescription = null, tint = colors.ink2, modifier = Modifier.size(18.dp))
+            Text(
+                stringResource(if (correction == null) R.string.read_promo_filed else R.string.read_promo_back),
+                style = TextStyle(fontSize = 14.sp, lineHeight = 19.sp), color = colors.ink,
+            )
+        }
+        if (correction == null) {
+            SecondaryButton(stringResource(R.string.read_promo_not), actions::notPromotion)
+        } else if (correction.id != null) {
+            SecondaryButton(stringResource(R.string.read_promo_undo), actions::undoNotPromotion, enabled = !correction.busy)
+        }
+    }
 }
 
 private fun ReadError.text() = when (this) {

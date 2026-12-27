@@ -1,5 +1,6 @@
 package io.selfhostr.plimail.feature.agenda
 
+import io.selfhostr.plimail.core.ui.dateFormat
 import io.selfhostr.plimail.api.models.Occurrence
 import io.selfhostr.plimail.api.models.PendingInvitation
 import io.selfhostr.plimail.core.ui.keepFairly
@@ -8,7 +9,6 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
-import java.time.format.DateTimeFormatter
 
 // Where the agenda's views put things, as on the iOS app (PlimailKit AgendaLayout): the events of a day on the
 // hour grid, the weeks of the month scroll, and the steps of the pinch. Pure, so the tests pin them down.
@@ -162,7 +162,7 @@ private fun AgendaUiState.defaultDay(month: LocalDate): LocalDate = when {
     else -> month
 }
 
-private val invitationDay = DateTimeFormatter.ofPattern("EEEE d MMMM", French)
+private val invitationDay get() = dateFormat("EEEE d MMMM")
 
 /** "Jeudi 10 décembre · 14:00 – 15:00", or "· Toute la journée" ([allDay]) for an invitation. */
 fun PendingInvitation.whenLabel(zone: ZoneId, allDayLabel: String, h24: Boolean = true): String {

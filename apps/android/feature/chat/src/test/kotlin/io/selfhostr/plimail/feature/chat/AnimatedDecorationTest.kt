@@ -30,7 +30,7 @@ import org.robolectric.annotation.GraphicsMode
 /** When a decoration may move: a person's card only, and not when the phone's animations are off or in battery saver. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], application = Application::class, qualifiers = "w390dp-h844dp-xxhdpi")
+@Config(sdk = [35], application = Application::class, qualifiers = "fr-rFR-w390dp-h844dp-xxhdpi")
 class AnimatedDecorationTest {
     @get:Rule
     val compose = createComposeRule()

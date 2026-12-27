@@ -15,7 +15,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "w390dp-h1200dp-xxhdpi")
+@Config(sdk = [35], qualifiers = "fr-rFR-w390dp-h1200dp-xxhdpi")
 class LoginEnrollmentScreenTest {
     @get:Rule
     val compose = createComposeRule()

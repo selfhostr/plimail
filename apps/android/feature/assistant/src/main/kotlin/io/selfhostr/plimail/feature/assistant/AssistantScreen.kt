@@ -216,7 +216,8 @@ private fun Turn(turn: ChatTurn, running: Boolean, last: Boolean, actions: Assis
 @Composable
 private fun OtherMails(asks: OtherMailsAsk, onAllow: () -> Unit) {
     val colors = PlimailTheme.colors
-    val wanted = asks.searches.map { "« $it »" } + listOfNotNull(
+    val quoted = stringResource(R.string.assistant_quoted)
+    val wanted = asks.searches.map { quoted.format(it) } + listOfNotNull(
         when (asks.inbox) {
             "unread" -> stringResource(R.string.assistant_inbox_unread)
             "waiting" -> stringResource(R.string.assistant_inbox_waiting)

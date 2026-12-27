@@ -44,7 +44,7 @@ enum class TimeFormat(val wire: String) {
     }
 }
 
-private val clock24 = DateTimeFormatter.ofPattern("HH:mm", Locale.FRENCH)
+private val clock24 = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)
 private val clock12 = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
 private val hour12 = DateTimeFormatter.ofPattern("h a", Locale.US)
 

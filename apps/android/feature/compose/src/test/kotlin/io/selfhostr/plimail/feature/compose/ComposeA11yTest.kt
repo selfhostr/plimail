@@ -23,7 +23,7 @@ import org.robolectric.annotation.GraphicsMode
 /** The composer with the system font at its largest: every control is named, big enough and not cut off. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w390dp-h844dp-xxhdpi")
+@Config(sdk = [35], qualifiers = "fr-rFR-w390dp-h844dp-xxhdpi")
 class ComposeA11yTest {
     @get:Rule
     val compose = createComposeRule()

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="session_unavailable_title">Sitzung vorübergehend nicht lesbar</string>
+    <string name="session_unavailable_text">Das Telefon kann Ihre Sitzung gerade nicht öffnen. Sie bleibt erhalten: Versuchen Sie es gleich noch einmal.</string>
+    <string name="session_unavailable_retry">Erneut versuchen</string>
+    <string name="session_unavailable_sign_out">Abmelden</string>
+    <string name="share_copying">Teilen wird vorbereitet</string>
+    <string name="share_cancel">Abbrechen</string>
+    <string name="share_nothing">Dieser Inhalt kann nicht mit Plimail geteilt werden.</string>
+    <string name="share_full">Ihre ausstehenden Freigaben belegen bereits den gesamten vorgesehenen Speicher (1 GB). Senden oder löschen Sie sie und versuchen Sie es erneut.</string>
+    <string name="share_timeout">Die Ursprungs-App antwortet nicht. Versuchen Sie es erneut.</string>
+    <string name="share_no_space">Auf dem Telefon ist nicht mehr genug Speicherplatz.</string>
+    <string name="share_too_heavy">Diese Datei ist zu gross zum Teilen (höchstens 100 MB).</string>
+    <string name="share_shortcut_name">Unterhaltung</string>
+    <string name="share_shortcut_off">Diese Unterhaltung wird nicht mehr angeboten.</string>
+</resources>

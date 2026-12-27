@@ -1,10 +1,10 @@
 package io.selfhostr.plimail.feature.agenda
 
+import io.selfhostr.plimail.core.ui.dateFormat
 import io.selfhostr.plimail.api.models.Occurrence
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 /** One bar of a week card: how many events the day has; [loaded] false past the loaded range (neither busy nor free). */
 data class PlanningWeekDay(val date: LocalDate, val count: Int, val loaded: Boolean)
@@ -84,10 +84,10 @@ fun planning(events: List<Occurrence>, first: LocalDate, horizon: LocalDate, tod
 fun nowSlot(events: List<Occurrence>, now: LocalDateTime, zone: ZoneId): Int =
     events.indexOfFirst { e -> e.startTime(zone)?.toLocalDateTime()?.isAfter(now) == true }.let { if (it < 0) events.size else it }
 
-private val dayFormat = DateTimeFormatter.ofPattern("d", French)
-private val dayMonthShortFormat = DateTimeFormatter.ofPattern("d MMM", French)
-private val weekdayDayFormat = DateTimeFormatter.ofPattern("EEE d", French)
-private val weekdayDayLongFormat = DateTimeFormatter.ofPattern("EEEE d", French)
+private val dayFormat get() = dateFormat("d")
+private val dayMonthShortFormat get() = dateFormat("d MMM")
+private val weekdayDayFormat get() = dateFormat("EEE d")
+private val weekdayDayLongFormat get() = dateFormat("EEEE d")
 
 /** "14 – 20 déc.", "28 déc. – 3 janv.", with the year when it is not the one of [today]. */
 fun planningWeekTitle(start: LocalDate, today: LocalDate): String {

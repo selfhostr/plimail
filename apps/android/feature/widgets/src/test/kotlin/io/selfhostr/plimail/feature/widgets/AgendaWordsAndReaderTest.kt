@@ -7,11 +7,19 @@ import io.selfhostr.plimail.core.network.PlimailHttp
 import kotlinx.serialization.json.Json
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
-import org.junit.jupiter.api.Test
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
 class AgendaWordsAndReaderTest {
+    private val words by lazy { AgendaWords(RuntimeEnvironment.getApplication().resources) }
+
     private val zone: ZoneId = ZoneId.of("Europe/Zurich")
 
     /** Wednesday 16 December 2026, 10:15 in Zurich. */
@@ -24,25 +32,25 @@ class AgendaWordsAndReaderTest {
 
     @Test
     fun theLineUnderACardSaysWhen() {
-        assertEquals("13:30 – 15:00", AgendaWords.cardLine(timed(at(0, 13, 30), at(0, 15)), now, zone))
-        assertEquals("En cours · jusqu'à 10:30", AgendaWords.cardLine(timed(at(0, 10), at(0, 10, 30)), now, zone))
-        assertEquals("Demain · 09:00 – 10:00", AgendaWords.cardLine(timed(at(1, 9), at(1, 10)), now, zone))
-        assertEquals("Ven. · 09:00 – 10:00", AgendaWords.cardLine(timed(at(2, 9), at(2, 10)), now, zone))
+        assertEquals("13:30 – 15:00", words.cardLine(timed(at(0, 13, 30), at(0, 15)), now, zone))
+        assertEquals("En cours · jusqu'à 10:30", words.cardLine(timed(at(0, 10), at(0, 10, 30)), now, zone))
+        assertEquals("Demain · 09:00 – 10:00", words.cardLine(timed(at(1, 9), at(1, 10)), now, zone))
+        assertEquals("Ven. · 09:00 – 10:00", words.cardLine(timed(at(2, 9), at(2, 10)), now, zone))
         // Over midnight: the end's weekday; at midnight: the same day.
-        assertEquals("22:00 – jeu. 02:00", AgendaWords.cardLine(timed(at(0, 22), at(1, 2)), now, zone))
-        assertEquals("21:00 – 00:00", AgendaWords.cardLine(timed(at(0, 21), at(1, 0)), now, zone))
+        assertEquals("22:00 – jeu. 02:00", words.cardLine(timed(at(0, 22), at(1, 2)), now, zone))
+        assertEquals("21:00 – 00:00", words.cardLine(timed(at(0, 21), at(1, 0)), now, zone))
         val allDay = WidgetEvent("c", "Congé", start = at(2, 0), end = at(3, 0), allDay = true)
-        assertEquals("Ven. · Toute la journée", AgendaWords.cardLine(allDay, now, zone))
-        assertEquals("(sans titre)", AgendaWords.title(allDay.copy(title = " ")))
+        assertEquals("Ven. · Toute la journée", words.cardLine(allDay, now, zone))
+        assertEquals("(sans titre)", words.title(allDay.copy(title = " ")))
     }
 
     @Test
     fun theDateOverTheCards() {
         val today = ZonedDateTime.of(2026, 12, 16, 10, 15, 0, 0, zone)
-        assertEquals("Mercredi", AgendaWords.weekday(today))
-        assertEquals("décembre", AgendaWords.month(today))
-        assertEquals("Mercredi 16 décembre", AgendaWords.date(today))
-        assertEquals("M", AgendaWords.letter(today))
+        assertEquals("Mercredi", words.weekday(today))
+        assertEquals("décembre", words.month(today))
+        assertEquals("Mercredi 16 décembre", words.date(today))
+        assertEquals("M", words.letter(today))
     }
 
     private val json: Json = PlimailHttp.json

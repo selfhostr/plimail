@@ -38,7 +38,7 @@ import java.time.ZoneId
 /** The reader's top bar and the invitation card at 1.0, 1.5 and 2.0 of the system's text size, on a small screen. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w320dp-h568dp-xxhdpi")
+@Config(sdk = [35], qualifiers = "fr-rFR-w320dp-h568dp-xxhdpi")
 class LargeTextTest {
     @get:Rule
     val compose = createComposeRule()

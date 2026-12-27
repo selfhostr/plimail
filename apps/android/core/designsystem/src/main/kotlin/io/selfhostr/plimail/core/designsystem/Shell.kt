@@ -417,7 +417,7 @@ fun SearchCapsule(
     onOpen: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
-    menuLabel: String = "Boîtes et dossiers",
+    menuLabel: String = stringResource(R.string.shell_mailboxes),
     hasMenu: Boolean = true,
     focusRequester: FocusRequester = remember { FocusRequester() },
     onSubmit: () -> Unit = {},
@@ -435,9 +435,10 @@ fun SearchCapsule(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (active) {
-            CapsuleIcon(Symbols.ArrowBack, "Retour", colors.ink, onBack, Modifier.testTag("searchCancelButton"))
+            CapsuleIcon(Symbols.ArrowBack, stringResource(R.string.shell_back), colors.ink, onBack, Modifier.testTag("searchCancelButton"))
             Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                 if (text.isEmpty()) Text(prompt, style = TextStyle(fontSize = 16.sp), color = colors.ink2, maxLines = 1)
+                val searchLabel = stringResource(R.string.shell_search)
                 BasicTextField(
                     value = text,
                     onValueChange = onTextChange,
@@ -447,10 +448,10 @@ fun SearchCapsule(
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, autoCorrectEnabled = false),
                     keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
                     modifier = Modifier.fillMaxWidth().focusRequester(focusRequester).testTag("searchField")
-                        .semantics { contentDescription = "Rechercher" },
+                        .semantics { contentDescription = searchLabel },
                 )
             }
-            if (text.isNotEmpty()) CapsuleIcon(Symbols.Close, "Effacer", colors.ink2, { onTextChange("") })
+            if (text.isNotEmpty()) CapsuleIcon(Symbols.Close, stringResource(R.string.shell_clear), colors.ink2, { onTextChange("") })
             LaunchedEffect(Unit) { runCatching { focusRequester.requestFocus() } }
         } else {
             if (hasMenu) {
@@ -502,7 +503,7 @@ fun EditorHeader(
     onConfirm: () -> Unit,
     modifier: Modifier = Modifier,
     title: String? = null,
-    closeLabel: String = "Fermer",
+    closeLabel: String = stringResource(R.string.shell_close),
     center: (@Composable () -> Unit)? = null,
 ) {
     val colors = PlimailTheme.colors

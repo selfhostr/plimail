@@ -51,7 +51,7 @@ import org.robolectric.annotation.Config
  * to Courrier. The NavHost, the transitions and `onTab` are the app's (PlimailNavHost, ShareNavigation, ScreenTransitions).
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "w390dp-h844dp-xxhdpi")
+@Config(sdk = [35], qualifiers = "fr-rFR-w390dp-h844dp-xxhdpi")
 class InboxTabReturnTest {
     @get:Rule
     val compose = createComposeRule()

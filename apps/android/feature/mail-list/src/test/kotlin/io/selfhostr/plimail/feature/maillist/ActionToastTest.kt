@@ -37,7 +37,7 @@ import org.robolectric.annotation.Config
 
 /** The app's toast over the list: where it sits, the floating button stepping aside, swipe down and « Annuler ». */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "w390dp-h844dp-xxhdpi")
+@Config(sdk = [35], qualifiers = "fr-rFR-w390dp-h844dp-xxhdpi")
 class ActionToastTest {
     @get:Rule
     val compose = createComposeRule()

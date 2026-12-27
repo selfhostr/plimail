@@ -21,7 +21,7 @@ import org.robolectric.annotation.GraphicsMode
 /** The page of Réglages > Adresse de secours, in the web's words, at phone width. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w390dp-h844dp-xxhdpi")
+@Config(sdk = [35], qualifiers = "fr-rFR-w390dp-h844dp-xxhdpi")
 class RecoveryAddressScreenTest {
     @get:Rule
     val compose = createComposeRule()

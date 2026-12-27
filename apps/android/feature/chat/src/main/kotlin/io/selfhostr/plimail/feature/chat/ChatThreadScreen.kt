@@ -1,5 +1,9 @@
 package io.selfhostr.plimail.feature.chat
 
+import io.selfhostr.plimail.core.ui.byteUnits
+import io.selfhostr.plimail.core.ui.oneDecimal
+import io.selfhostr.plimail.core.ui.capitalizedFor
+import io.selfhostr.plimail.core.ui.dateFormat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -658,15 +662,15 @@ internal fun NewMessagesPill(count: Int, onClick: () -> Unit, modifier: Modifier
     }
 }
 
-private val dayMonth = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.FRENCH)
-private val dayMonthYear = DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.FRENCH)
+private val dayMonth get() = dateFormat("EEEE d MMMM")
+private val dayMonthYear get() = dateFormat("d MMMM yyyy")
 
 @Composable
 internal fun DayHeader(date: LocalDate, today: LocalDate) {
     val text = when {
         date == today -> stringResource(R.string.chat_today)
         date == today.minusDays(1) -> stringResource(R.string.chat_yesterday)
-        date.year == today.year -> date.format(dayMonth).replaceFirstChar { it.titlecase(Locale.FRENCH) }
+        date.year == today.year -> date.format(dayMonth).capitalizedFor()
         else -> date.format(dayMonthYear)
     }
     Box(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 6.dp), contentAlignment = Alignment.Center) {
@@ -867,9 +871,9 @@ internal fun FileCard(attachment: ChatAttachment, ink: androidx.compose.ui.graph
 
 /** 1,2 Mo, 340 Ko, 12 o: the size as the mail's attachments say it. */
 internal fun sizeText(bytes: Long): String = when {
-    bytes >= 1_000_000 -> String.format(Locale.FRENCH, "%.1f Mo", bytes / 1_000_000.0)
-    bytes >= 1_000 -> String.format(Locale.FRENCH, "%d Ko", (bytes / 1_000.0).toLong().coerceAtLeast(1))
-    else -> "$bytes o"
+    bytes >= 1_000_000 -> "${oneDecimal(bytes / 1_000_000.0)} ${byteUnits().mega}"
+    bytes >= 1_000 -> "${(bytes / 1_000.0).toLong().coerceAtLeast(1)} ${byteUnits().kilo}"
+    else -> "$bytes ${byteUnits().bytes}"
 }
 
 /** The emoji on a message, each with its count: a tap adds the user's own or takes it off. */

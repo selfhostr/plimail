@@ -26,7 +26,7 @@ import org.robolectric.annotation.GraphicsMode
 /** The picker: a tap on a cell plays its animation once; opening it, or a taken cell, plays nothing. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], application = Application::class, qualifiers = "w390dp-h844dp-xxhdpi")
+@Config(sdk = [35], application = Application::class, qualifiers = "fr-rFR-w390dp-h844dp-xxhdpi")
 class DecorationPickerTapTest {
     @get:Rule
     val compose = createComposeRule()

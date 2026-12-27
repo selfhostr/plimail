@@ -1,5 +1,6 @@
 package io.selfhostr.plimail.feature.chat
 
+import io.selfhostr.plimail.core.ui.decimalMark
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -66,7 +67,7 @@ internal val VOICE_SPEEDS = listOf(1f, 1.5f, 2f)
 internal fun nextSpeed(speed: Float): Float = VOICE_SPEEDS[(VOICE_SPEEDS.indexOf(speed) + 1) % VOICE_SPEEDS.size]
 
 /** « 1× », « 1,5× », « 2× ». */
-internal fun speedLabel(speed: Float): String = (if (speed % 1f == 0f) speed.toInt().toString() else speed.toString().replace('.', ',')) + "×"
+internal fun speedLabel(speed: Float): String = (if (speed % 1f == 0f) speed.toInt().toString() else speed.toString().replace('.', decimalMark())) + "×"
 
 /** What a note shows under its player. */
 internal sealed interface TranscriptView {

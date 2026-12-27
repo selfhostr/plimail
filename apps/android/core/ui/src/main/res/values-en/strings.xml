@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="toast_undo">Undo</string>
+    <string name="toast_close">Close</string>
+    <string name="toast_about">“%1$s”</string>
+    <string name="toast_slow">The server has not answered yet.</string>
+    <string name="toast_missed_many">While you were away, %1$d actions did not go through.</string>
+    <string name="offline_banner">Offline</string>
+    <string name="notice_kind_mail">Mail</string>
+    <string name="notice_kind_chat">Chat</string>
+    <string name="notice_kind_calendar">Calendar</string>
+    <string name="notice_channel_mail">New messages</string>
+    <string name="notice_channel_mail_description">A new message arrives in an account that notifies you.</string>
+    <string name="notice_channel_chat">Chat</string>
+    <string name="notice_channel_chat_description">A message from your organisation’s chat.</string>
+    <string name="notice_channel_calendar">Calendar reminders</string>
+    <string name="notice_channel_calendar_description">Reminders for calendar events.</string>
+    <plurals name="shares_erased">
+        <item quantity="one">%d pending item will be deleted.</item>
+        <item quantity="other">%d pending items will be deleted.</item>
+    </plurals>
+</resources>

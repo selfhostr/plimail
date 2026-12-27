@@ -46,7 +46,7 @@ import java.time.LocalDate
 /** JVM screenshots of the agenda, light and dark, on the day of the mockup (Agenda.dc.html). */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w390dp-h844dp-xxhdpi")
+@Config(sdk = [35], qualifiers = "fr-rFR-w390dp-h844dp-xxhdpi")
 class AgendaScreenshotTest {
     @get:Rule
     val compose = createComposeRule()

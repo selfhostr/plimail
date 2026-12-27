@@ -22,7 +22,7 @@ import org.robolectric.annotation.GraphicsMode
 /** The cards under a message: the three layouts, the tap, and the author's menu that others never get. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w320dp-h640dp-xxhdpi")
+@Config(sdk = [35], qualifiers = "fr-rFR-w320dp-h640dp-xxhdpi")
 class ChatLinkPreviewsScreenTest {
     @get:Rule
     val compose = createComposeRule()

@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_today_name">Oggi</string>
+    <string name="widget_today_description">La data di oggi e i tuoi prossimi eventi, nel colore del loro calendario.</string>
+    <string name="widget_week_name">Settimana</string>
+    <string name="widget_week_description">I prossimi sette giorni a colpo d’occhio, poi quello che viene dopo.</string>
+    <string name="widget_open_app">Apri Plimail</string>
+    <string name="widget_sign_in">Accedi nell’app per mostrare qui il tuo calendario.</string>
+    <string name="widget_unread">Non è stato ancora possibile leggere il calendario.</string>
+    <string name="widget_nothing">Niente in programma</string>
+    <string name="widget_nothing_detail">nei prossimi 7 giorni</string>
+    <string name="widget_hidden">Contenuto nascosto</string>
+    <string name="widget_hidden_detail">Mostralo in Plimail: Impostazioni › Blocco › Nascondi il contenuto dei widget.</string>
+    <string name="widget_loading">Caricamento…</string>
+    <string name="widget_config_title">Calendario</string>
+    <string name="widget_config_cancel">Annulla</string>
+    <string name="widget_config_locked">Sblocca Plimail, poi scegli i calendari del widget.</string>
+    <string name="widget_config_save">Salva</string>
+    <string name="widget_config_accounts">Account</string>
+    <string name="widget_config_all">Tutti</string>
+    <string name="widget_config_some">Alcuni</string>
+    <string name="widget_config_calendars">Calendari</string>
+    <string name="widget_config_calendars_note">Nessuno selezionato: tutti i calendari degli account scelti e quelli condivisi con te.</string>
+    <string name="widget_config_shared">Condivisi con me</string>
+    <string name="widget_config_loading">Caricamento dei calendari…</string>
+    <string name="widget_config_none">Apri Plimail e accedi per scegliere i tuoi calendari.</string>
+    <string name="widget_config_no_account">Scegli almeno un account.</string>
+    <string name="widget_all_day">Tutto il giorno</string>
+    <string name="widget_under_way">In corso · fino alle %1$s</string>
+    <string name="widget_tomorrow">Domani · %1$s</string>
+    <string name="widget_untitled">(senza titolo)</string>
+    <string name="widget_column_none">%1$s, nessun evento</string>
+    <plurals name="widget_column_events">
+        <item quantity="one">%1$s, %2$d evento</item>
+        <item quantity="many">%1$s, %2$d eventi</item>
+        <item quantity="other">%1$s, %2$d eventi</item>
+    </plurals>
+</resources>

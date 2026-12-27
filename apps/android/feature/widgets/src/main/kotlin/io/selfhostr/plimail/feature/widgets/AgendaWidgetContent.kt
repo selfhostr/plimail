@@ -153,17 +153,18 @@ private fun DateDisc(number: Int, diameter: Dp, size: TextUnit) {
 /** An event's card: its title, and its time under it, on its calendars' colours. */
 @Composable
 private fun EventCard(item: AgendaItem, now: Long, zone: ZoneId, area: Area, modifier: GlanceModifier) {
+    val words = AgendaWords(LocalContext.current.resources)
     val event = item.event
     val ground = WidgetBitmaps.card(item.colors, px(area.width), px(area.height), CardRadius * scale())
     Column(
         modifier.background(ImageProvider(ground), ContentScale.FillBounds).padding(horizontal = 8.dp, vertical = 3.dp)
-            .semantics { contentDescription = AgendaWords.card(item, now, zone) },
+            .semantics { contentDescription = words.card(item, now, zone) },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(AgendaWords.title(event), style = style(13.sp, WidgetPalette.ink, bold = true), maxLines = 1)
+        Text(words.title(event), style = style(13.sp, WidgetPalette.ink, bold = true), maxLines = 1)
         Text(
-            AgendaWords.cardLine(event, now, zone),
-            style = style(11.sp, if (AgendaWords.isUnderWay(event, now)) WidgetPalette.accent else WidgetPalette.ink2),
+            words.cardLine(event, now, zone),
+            style = style(11.sp, if (words.isUnderWay(event, now)) WidgetPalette.accent else WidgetPalette.ink2),
             maxLines = 1,
         )
     }
@@ -221,10 +222,11 @@ private fun CardStack(
 
 @Composable
 private fun TodayFace(snapshot: AgendaSnapshot, filter: AgendaFilter, now: Long, zone: ZoneId, medium: Boolean, inner: Area) {
+    val words = AgendaWords(LocalContext.current.resources)
     val today = Instant.ofEpochMilli(now).atZone(zone)
-    val weekday = AgendaWords.weekday(today)
-    val month = AgendaWords.month(today)
-    val date = GlanceModifier.semantics { contentDescription = AgendaWords.date(today) }
+    val weekday = words.weekday(today)
+    val month = words.month(today)
+    val date = GlanceModifier.semantics { contentDescription = words.date(today) }
     if (medium) {
         // The date on the left, the next three events on the right.
         val left = 84.dp
@@ -294,6 +296,7 @@ private fun WeekFace(snapshot: AgendaSnapshot, filter: AgendaFilter, now: Long, 
  */
 @Composable
 private fun WeekBars(week: WeekLayout, now: Long, zone: ZoneId, showsNumbers: Boolean, area: Area, modifier: GlanceModifier) {
+    val words = AgendaWords(LocalContext.current.resources)
     val hasAllDay = week.days.any { it.allDay.isNotEmpty() }
     val spacing = if (showsNumbers) 6.dp else 3.dp
     val columnWidth = (area.width - spacing * (week.days.size - 1).coerceAtLeast(0)) / week.days.size.coerceAtLeast(1)
@@ -307,7 +310,7 @@ private fun WeekBars(week: WeekLayout, now: Long, zone: ZoneId, showsNumbers: Bo
             val isToday = day.day.toLocalDate() == today
             Column(
                 GlanceModifier.defaultWeight().fillMaxHeight().padding(horizontal = spacing / 2)
-                    .semantics { contentDescription = AgendaWords.column(day) },
+                    .semantics { contentDescription = words.column(day) },
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 DayHeader(day, isToday, showsNumbers)
@@ -339,7 +342,8 @@ private fun WeekBars(week: WeekLayout, now: Long, zone: ZoneId, showsNumbers: Bo
 /** The weekday's letter; today's on the coral disc. Medium: the day's number under the letter, today's on the disc. */
 @Composable
 private fun DayHeader(day: WeekDay, isToday: Boolean, showsNumbers: Boolean) {
-    val letter = AgendaWords.letter(day.day)
+    val words = AgendaWords(LocalContext.current.resources)
+    val letter = words.letter(day.day)
     if (showsNumbers) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(letter, style = style(9.sp, if (isToday) WidgetPalette.accent else WidgetPalette.ink3, bold = true), maxLines = 1)

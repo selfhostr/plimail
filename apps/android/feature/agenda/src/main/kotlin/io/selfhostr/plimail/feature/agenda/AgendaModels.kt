@@ -1,5 +1,7 @@
 package io.selfhostr.plimail.feature.agenda
 
+import io.selfhostr.plimail.core.ui.dateFormat
+import io.selfhostr.plimail.core.ui.appLocale
 import io.selfhostr.plimail.core.ui.clockText
 import androidx.compose.ui.graphics.Color
 import io.selfhostr.plimail.api.models.Calendar
@@ -13,9 +15,7 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
-import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
-import java.util.Locale
 
 /** The time of the device, injected so the tests pick "today". */
 fun interface AgendaClock {
@@ -49,7 +49,6 @@ sealed interface EventReminder {
 /** The answers to an invitation (`calendar.replyEvent`). */
 enum class Answer(val wire: String) { Accepted("ACCEPTED"), Tentative("TENTATIVE"), Declined("DECLINED") }
 
-internal val French: Locale = Locale.FRENCH
 
 /** The days a range of the agenda shows, `end` included. */
 data class DayRange(val start: LocalDate, val end: LocalDate) {
@@ -111,13 +110,13 @@ val Occurrence.awaitsAnswer: Boolean get() = !organizerIsMe && myStatus == "NEED
 fun List<Occurrence>.on(day: LocalDate, zone: ZoneId): List<Occurrence> =
     filter { it.covers(day, zone) }.sortedWith(compareBy({ !it.allDay }, { it.start }, { it.summary }))
 
-private val dayMonthFormat = DateTimeFormatter.ofPattern("EEEE d MMMM", French)
-private val dayMonthYearFormat = DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", French)
-private val monthFormat = DateTimeFormatter.ofPattern("LLLL", French)
-private val monthYearFormat = DateTimeFormatter.ofPattern("LLLL yyyy", French)
-private val shortDateFormat = DateTimeFormatter.ofPattern("EEE d MMM yyyy", French)
+private val dayMonthFormat get() = dateFormat("EEEE d MMMM")
+private val dayMonthYearFormat get() = dateFormat("EEEE d MMMM yyyy")
+private val monthFormat get() = dateFormat("LLLL")
+private val monthYearFormat get() = dateFormat("LLLL yyyy")
+private val shortDateFormat get() = dateFormat("EEE d MMM yyyy")
 
-fun String.capitalized(): String = replaceFirstChar { it.titlecase(French) }
+fun String.capitalized(): String = replaceFirstChar { it.titlecase(appLocale()) }
 
 /** "Décembre", with the year when it is not the current one. */
 fun monthTitle(day: LocalDate, today: LocalDate): String =
@@ -134,7 +133,7 @@ fun formatTime(time: LocalTime, h24: Boolean = true): String = clockText(time, h
 
 /** "L M M J V S D": the first letter of each day of the week. */
 fun dayLetter(day: LocalDate): String =
-    day.dayOfWeek.getDisplayName(java.time.format.TextStyle.NARROW_STANDALONE, French).uppercase(French)
+    day.dayOfWeek.getDisplayName(java.time.format.TextStyle.NARROW_STANDALONE, appLocale()).uppercase(appLocale())
 
 /** "09:00 – 09:30", or null for an all-day event (the screen says "Toute la journée"); [h24] as [formatTime]. */
 fun Occurrence.timeRange(zone: ZoneId, h24: Boolean = true): String? {

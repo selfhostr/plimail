@@ -26,7 +26,7 @@ import java.time.Instant
 /** JVM screenshots of the bot channel, light and dark: the list row, the thread with a bot's card, the completion, the question. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w390dp-h844dp-xxhdpi")
+@Config(sdk = [35], qualifiers = "fr-rFR-w390dp-h844dp-xxhdpi")
 class ChatBotsScreenshotTest {
     @get:Rule
     val compose = createComposeRule()

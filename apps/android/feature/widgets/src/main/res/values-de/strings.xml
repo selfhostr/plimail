@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_today_name">Heute</string>
+    <string name="widget_today_description">Das heutige Datum und Ihre nächsten Termine, in der Farbe ihres Kalenders.</string>
+    <string name="widget_week_name">Woche</string>
+    <string name="widget_week_description">Die nächsten sieben Tage auf einen Blick, dann das, was danach kommt.</string>
+    <string name="widget_open_app">Plimail öffnen</string>
+    <string name="widget_sign_in">Melden Sie sich in der App an, um hier Ihren Kalender anzuzeigen.</string>
+    <string name="widget_unread">Der Kalender konnte noch nicht gelesen werden.</string>
+    <string name="widget_nothing">Nichts geplant</string>
+    <string name="widget_nothing_detail">in den nächsten 7 Tagen</string>
+    <string name="widget_hidden">Inhalt ausgeblendet</string>
+    <string name="widget_hidden_detail">Zeigen Sie ihn in Plimail an: Einstellungen › Sperre › Inhalt der Widgets ausblenden.</string>
+    <string name="widget_loading">Wird geladen…</string>
+    <string name="widget_config_title">Kalender</string>
+    <string name="widget_config_cancel">Abbrechen</string>
+    <string name="widget_config_locked">Entsperren Sie Plimail und wählen Sie dann die Kalender des Widgets.</string>
+    <string name="widget_config_save">Speichern</string>
+    <string name="widget_config_accounts">Konten</string>
+    <string name="widget_config_all">Alle</string>
+    <string name="widget_config_some">Einige</string>
+    <string name="widget_config_calendars">Kalender</string>
+    <string name="widget_config_calendars_note">Nichts angekreuzt: alle Kalender der gewählten Konten und die mit Ihnen geteilten.</string>
+    <string name="widget_config_shared">Mit mir geteilt</string>
+    <string name="widget_config_loading">Kalender werden geladen…</string>
+    <string name="widget_config_none">Öffnen Sie Plimail und melden Sie sich an, um Ihre Kalender zu wählen.</string>
+    <string name="widget_config_no_account">Wählen Sie mindestens ein Konto.</string>
+    <string name="widget_all_day">Ganztägig</string>
+    <string name="widget_under_way">Läuft · bis %1$s</string>
+    <string name="widget_tomorrow">Morgen · %1$s</string>
+    <string name="widget_untitled">(ohne Titel)</string>
+    <string name="widget_column_none">%1$s, keine Termine</string>
+    <plurals name="widget_column_events">
+        <item quantity="one">%1$s, %2$d Termin</item>
+        <item quantity="other">%1$s, %2$d Termine</item>
+    </plurals>
+</resources>

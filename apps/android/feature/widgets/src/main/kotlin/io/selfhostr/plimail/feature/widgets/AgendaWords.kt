@@ -1,20 +1,21 @@
 package io.selfhostr.plimail.feature.widgets
 
+import io.selfhostr.plimail.core.ui.dateFormat
+import io.selfhostr.plimail.core.ui.appLocale
+import android.content.res.Resources
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
-import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
-import java.util.Locale
 
-/** The widgets' French words, as on iOS (WidgetViews.swift, `Words`). */
-object AgendaWords {
-    private val French: Locale = Locale.FRENCH
-    private val time = DateTimeFormatter.ofPattern("HH:mm", French)
-    private val shortWeekday = DateTimeFormatter.ofPattern("EEE", French)
-    private val fullDate = DateTimeFormatter.ofPattern("EEEE d MMMM", French)
+/** The widgets' words, as on iOS (WidgetViews.swift, `Words`), in the app's language. */
+class AgendaWords(private val res: Resources) {
+    private val locale = appLocale()
+    private val time = dateFormat("HH:mm", locale)
+    private val shortWeekday = dateFormat("EEE", locale)
+    private val fullDate = dateFormat("EEEE d MMMM", locale)
 
-    fun String.capitalizedFirst(): String = replaceFirstChar { it.titlecase(French) }
+    fun String.capitalizedFirst(): String = replaceFirstChar { it.titlecase(locale) }
 
     private fun at(ms: Long, zone: ZoneId): ZonedDateTime = Instant.ofEpochMilli(ms).atZone(zone)
 
@@ -35,9 +36,9 @@ object AgendaWords {
 
     /** "Toute la journée", "En cours · jusqu'à 10:30", "13:30 – 15:00". */
     fun span(event: WidgetEvent, now: Long, zone: ZoneId): String {
-        if (event.allDay) return "Toute la journée"
+        if (event.allDay) return res.getString(R.string.widget_all_day)
         val end = endLabel(event, now, zone)
-        if (isUnderWay(event, now)) return "En cours · jusqu'à $end"
+        if (isUnderWay(event, now)) return res.getString(R.string.widget_under_way, end)
         return "${time.format(at(event.start, zone))} – $end"
     }
 
@@ -48,34 +49,30 @@ object AgendaWords {
         val text = span(event, now, zone)
         return when (day) {
             today -> text
-            today.plusDays(1) -> "Demain · $text"
+            today.plusDays(1) -> res.getString(R.string.widget_tomorrow, text)
             else -> "${shortWeekday.format(day).capitalizedFirst()} · $text"
         }
     }
 
-    fun title(event: WidgetEvent): String = event.title.ifBlank { "(sans titre)" }
+    fun title(event: WidgetEvent): String = event.title.ifBlank { res.getString(R.string.widget_untitled) }
 
     /** "Mercredi". */
-    fun weekday(day: ZonedDateTime): String = day.dayOfWeek.getDisplayName(TextStyle.FULL_STANDALONE, French).capitalizedFirst()
+    fun weekday(day: ZonedDateTime): String = day.dayOfWeek.getDisplayName(TextStyle.FULL_STANDALONE, locale).capitalizedFirst()
 
     /** "décembre". */
-    fun month(day: ZonedDateTime): String = day.month.getDisplayName(TextStyle.FULL_STANDALONE, French)
+    fun month(day: ZonedDateTime): String = day.month.getDisplayName(TextStyle.FULL_STANDALONE, locale)
 
     /** "Mercredi 16 décembre", for TalkBack. */
     fun date(day: ZonedDateTime): String = fullDate.format(day).capitalizedFirst()
 
     /** "L M M J V S D": a weekday's letter over its column. */
-    fun letter(day: ZonedDateTime): String = day.dayOfWeek.getDisplayName(TextStyle.NARROW_STANDALONE, French).uppercase(French)
+    fun letter(day: ZonedDateTime): String = day.dayOfWeek.getDisplayName(TextStyle.NARROW_STANDALONE, locale).uppercase(locale)
 
     /** For TalkBack, a week's column: "Lundi 14 décembre, 3 événements". */
     fun column(day: WeekDay): String {
         val count = day.allDay.size + day.bars.size + day.hidden
-        val events = when (count) {
-            0 -> "aucun événement"
-            1 -> "1 événement"
-            else -> "$count événements"
-        }
-        return "${date(day.day)}, $events"
+        return if (count == 0) res.getString(R.string.widget_column_none, date(day.day))
+        else res.getQuantityString(R.plurals.widget_column_events, count, date(day.day), count)
     }
 
     /** For TalkBack, a card: its title and its time. */

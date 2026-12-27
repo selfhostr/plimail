@@ -77,6 +77,7 @@ class ComposeViewModel @Inject constructor(
     private val watcher: SendWatcher? = null,
     private val locals: LocalDraftStore = NoLocalDrafts,
     private val handle: SavedStateHandle = SavedStateHandle(),
+    private val quoteWords: QuoteWords = QuoteWords(),
 ) : ViewModel() {
     private val _state = MutableStateFlow(ComposeUiState())
     val state: StateFlow<ComposeUiState> = _state.asStateFlow()
@@ -359,7 +360,7 @@ class ComposeViewModel @Inject constructor(
 
     private suspend fun quoteAgain(id: String, identities: List<Identity>): Quote? {
         val message = repo.message(id)
-        return withServerQuote(startingDraft(mode, message, repo.body(id), identities.map { it.email.lowercase() }.toSet(), identities), id).quote
+        return withServerQuote(startingDraft(mode, message, repo.body(id), identities.map { it.email.lowercase() }.toSet(), identities, words = quoteWords), id).quote
     }
 
     private fun show(copy: LocalDraft, now: Standing.Phone, identities: List<Identity>, quote: Quote?) {
@@ -449,7 +450,7 @@ class ComposeViewModel @Inject constructor(
                         if (mode == ComposeMode.Forward) throw e
                         null // The snippet is quoted instead.
                     }
-                    withServerQuote(startingDraft(mode, message, body, identities.map { it.email.lowercase() }.toSet(), identities), id)
+                    withServerQuote(startingDraft(mode, message, body, identities.map { it.email.lowercase() }.toSet(), identities, words = quoteWords), id)
                 } else {
                     link?.let { StartingDraft(to = it.to.asRecipients(), cc = it.cc.asRecipients(), subject = it.subject) } ?: StartingDraft()
                 }

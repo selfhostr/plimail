@@ -29,7 +29,7 @@ import org.robolectric.annotation.GraphicsMode
 /** The Newsletters page and its question, light, dark and with very large text. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w360dp-h740dp-xxhdpi")
+@Config(sdk = [35], qualifiers = "fr-rFR-w360dp-h740dp-xxhdpi")
 class NewslettersScreenshotTest {
     @get:Rule
     val compose = createComposeRule()

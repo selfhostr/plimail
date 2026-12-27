@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lock_title">Plimail ist gesperrt</string>
+    <string name="lock_prompt">Geben Sie Ihren PIN-Code ein</string>
+    <string name="lock_prompt_biometric">Geben Sie einmal Ihre PIN ein: Die Fingerabdrücke oder Gesichter auf diesem Telefon haben sich möglicherweise geändert.</string>
+    <string name="lock_prompt_left">Geben Sie Ihre PIN ein. Noch %d Versuche, bevor Plimail Sie abmeldet und die E-Mails auf diesem Telefon löscht.</string>
+    <string name="lock_prompt_last">Geben Sie Ihre PIN ein. Letzter Versuch, bevor Plimail Sie abmeldet und die E-Mails auf diesem Telefon löscht.</string>
+    <string name="lock_dots">%1$d von %2$d Ziffern eingegeben</string>
+    <string name="lock_dots_open">%d Ziffern eingegeben</string>
+    <string name="lock_biometric">Fingerabdruck oder Gesicht</string>
+    <string name="lock_delete">Löschen</string>
+    <string name="lock_submit">Entsperren</string>
+    <string name="lock_sign_out">Abmelden</string>
+    <string name="lock_sign_out_title">Abmelden?</string>
+    <string name="lock_sign_out_body">Dieses Gerät wird von Ihrem Konto getrennt. Um Ihre E-Mails zu lesen, müssen Sie sich erneut anmelden.</string>
+    <string name="lock_cancel">Abbrechen</string>
+    <string name="lock_error_wrong">Falsche PIN. Nach 5 Fehlern meldet Plimail Sie ab.</string>
+    <string name="lock_error_network">Der Server antwortet nicht, und ohne ihn kann dieses Telefon Ihre PIN nicht prüfen. Prüfen Sie Ihre Verbindung.</string>
+    <string name="lock_error_wrong_left">Falsche PIN. Noch %d Versuche, bevor Plimail Sie abmeldet und die E-Mails auf diesem Telefon löscht.</string>
+    <string name="lock_error_wrong_last">Falsche PIN. Letzter Versuch, bevor Plimail Sie abmeldet und die E-Mails auf diesem Telefon löscht.</string>
+    <string name="lock_error_failed">Entsperren fehlgeschlagen. Versuchen Sie es erneut.</string>
+    <string name="lock_biometric_title">Plimail entsperren</string>
+    <string name="lock_biometric_negative">PIN verwenden</string>
+</resources>

@@ -1,12 +1,13 @@
 package io.selfhostr.plimail.feature.maillist
 
+import io.selfhostr.plimail.core.ui.dateFormat
+import io.selfhostr.plimail.core.ui.capitalizedFor
+import io.selfhostr.plimail.core.ui.appLocale
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
-import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
-import java.util.Locale
 
 /** When a row was received, as the list says it (iOS `Date.listLabel`): `10:42`, `Hier`, `Lun.`, `12 nov.`. */
 sealed interface ListTime {
@@ -17,9 +18,8 @@ sealed interface ListTime {
     data object Unknown : ListTime
 }
 
-private val french = Locale.FRENCH
-private val clock = DateTimeFormatter.ofPattern("HH:mm", french)
-private val dayMonth = DateTimeFormatter.ofPattern("d MMM", french)
+private val clock get() = dateFormat("HH:mm")
+private val dayMonth get() = dateFormat("d MMM")
 
 fun parseDate(iso: String?, zone: ZoneId): ZonedDateTime? =
     iso?.let { runCatching { Instant.parse(it).atZone(zone) }.getOrNull() }
@@ -32,7 +32,7 @@ fun listTime(date: ZonedDateTime?, today: LocalDate): ListTime {
         day == today || day.isAfter(today) -> ListTime.Clock(date.format(clock))
         day == today.minusDays(1) -> ListTime.Yesterday
         day.isAfter(today.minusDays(7)) ->
-            ListTime.Day(day.dayOfWeek.getDisplayName(TextStyle.SHORT, french).replaceFirstChar { it.titlecase(french) })
+            ListTime.Day(day.dayOfWeek.getDisplayName(TextStyle.SHORT, appLocale()).capitalizedFor())
         else -> ListTime.Day(date.format(dayMonth))
     }
 }

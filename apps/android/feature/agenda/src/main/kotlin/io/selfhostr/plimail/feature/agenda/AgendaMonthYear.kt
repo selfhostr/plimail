@@ -1,5 +1,6 @@
 package io.selfhostr.plimail.feature.agenda
 
+import io.selfhostr.plimail.core.ui.dateFormat
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -43,7 +44,6 @@ import io.selfhostr.plimail.api.models.Occurrence
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.designsystem.reportsScroll
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 
 // The "Mois" and "Année" views of the iOS app (AgendaMonthScroll, AgendaYearView): the weeks one under the other
@@ -146,7 +146,7 @@ private fun Chip(state: AgendaUiState, event: Occurrence) {
     }
 }
 
-private val miniMonthName = DateTimeFormatter.ofPattern("LLLL", French)
+private val miniMonthName get() = dateFormat("LLLL")
 
 @Composable
 internal fun YearScroll(state: AgendaUiState, actions: AgendaActions, targets: ZoomTargets, prepare: (out: Boolean, at: Offset?) -> Unit) {

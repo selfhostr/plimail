@@ -1,5 +1,7 @@
 package io.selfhostr.plimail.feature.mailread
 
+import io.selfhostr.plimail.core.ui.oneDecimal
+import io.selfhostr.plimail.core.ui.dateFormat
 import androidx.compose.runtime.staticCompositionLocalOf
 import io.selfhostr.plimail.core.ui.clockText
 import java.time.Clock
@@ -16,9 +18,9 @@ internal enum class Day { Today, Yesterday, Other }
 /** When a message is dated: the day kind, the time, and the day for older ones. */
 internal data class When(val day: Day, val time: String, val date: String)
 
-private val time = DateTimeFormatter.ofPattern("HH:mm", Locale.FRENCH)
-private val sameYear = DateTimeFormatter.ofPattern("d MMM", Locale.FRENCH)
-private val otherYear = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.FRENCH)
+private val time get() = dateFormat("HH:mm")
+private val sameYear get() = dateFormat("d MMM")
+private val otherYear get() = dateFormat("d MMM yyyy")
 
 /** [h24]: the user's clock (Réglages > Apparence > Format de l'heure), "10:42" or "10:42 AM". */
 internal fun whenOf(instant: Instant, clock: Clock, h24: Boolean = true): When {
@@ -59,5 +61,5 @@ internal enum class SizeUnit { Bytes, Kilo, Mega }
 internal fun sizeParts(bytes: Long): Pair<String, SizeUnit> = when {
     bytes < 1024 -> "$bytes" to SizeUnit.Bytes
     bytes < 1024 * 1024 -> "${(bytes + 512) / 1024}" to SizeUnit.Kilo
-    else -> String.format(Locale.FRENCH, "%.1f", bytes / (1024.0 * 1024.0)) to SizeUnit.Mega
+    else -> oneDecimal(bytes / (1024.0 * 1024.0)) to SizeUnit.Mega
 }

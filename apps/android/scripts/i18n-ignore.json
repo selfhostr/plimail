@@ -1,0 +1,15 @@
+{
+  "files": [
+    "feature/compose/QuoteWords.kt",
+    "core/designsystem/MaterialSymbols.kt",
+    "core/ui/AppLocale.kt"
+  ],
+  "lines": [
+    "text = \"\\n\\n${lines"
+  ],
+  "texts": [
+    "GIF",
+    "https://…/agenda.ics"
+  ],
+  "same": []
+}

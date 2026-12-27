@@ -1,5 +1,6 @@
 package io.selfhostr.plimail.feature.agenda
 
+import io.selfhostr.plimail.core.ui.dateFormat
 import io.selfhostr.plimail.core.ui.uses24Hour
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -60,13 +61,12 @@ import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.designsystem.Space
 import io.selfhostr.plimail.core.designsystem.reportsScroll
 import kotlinx.coroutines.launch
-import java.time.format.DateTimeFormatter
 import kotlin.math.pow
 
 /** Figures of one width, for the times. */
 private val Tnum = TextStyle(fontFeatureSettings = "tnum")
 
-private val barNameFormat = DateTimeFormatter.ofPattern("EEEE d MMMM", French)
+private val barNameFormat get() = dateFormat("EEEE d MMMM")
 
 /**
  * The "Planning" view (mockup D, ported from the iOS AgendaListView): from the selected day's week on, a card per week

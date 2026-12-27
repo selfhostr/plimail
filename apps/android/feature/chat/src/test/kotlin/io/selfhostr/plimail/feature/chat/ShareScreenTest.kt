@@ -23,7 +23,7 @@ import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], application = Application::class, qualifiers = "w411dp-h891dp-xhdpi")
+@Config(sdk = [35], application = Application::class, qualifiers = "fr-rFR-w411dp-h891dp-xhdpi")
 class ShareScreenTest {
     @get:Rule
     val compose = createComposeRule()

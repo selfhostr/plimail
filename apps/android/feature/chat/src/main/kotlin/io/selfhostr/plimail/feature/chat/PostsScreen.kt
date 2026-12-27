@@ -1,5 +1,6 @@
 package io.selfhostr.plimail.feature.chat
 
+import io.selfhostr.plimail.core.ui.dateFormat
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import kotlinx.coroutines.launch
@@ -110,7 +111,7 @@ internal fun postBarTitle(state: ChatThreadUiState): String {
     return postMark(raw, state.post?.card?.status).title
 }
 
-private val dayDate = DateTimeFormatter.ofPattern("d MMM", Locale.FRENCH)
+private val dayDate get() = dateFormat("d MMM")
 
 /**
  * The posts of a posts channel, like messages: the newest at the BOTTOM, next to the field, grouped by day of their last

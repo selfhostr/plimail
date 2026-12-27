@@ -1,5 +1,6 @@
 package io.selfhostr.plimail.feature.agenda
 
+import io.selfhostr.plimail.core.ui.appLanguage
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -360,6 +361,7 @@ class AgendaViewModel @Inject constructor(
                 api.calendarReplyInvitation(
                     CalendarReplyInvitationRequest(
                         uid = invitation.uid,
+                        lang = appLanguage(),
                         status = CalendarReplyInvitationRequest.Status.valueOf(answer.wire),
                         recurrenceId = invitation.recurrenceId,
                         calendarId = invitation.calendarId,
@@ -571,7 +573,7 @@ class AgendaViewModel @Inject constructor(
     private suspend fun sendReply(change: PendingChange.Reply) {
         api.calendarReplyEvent(
             change.event.eventId,
-            CalendarReplyEventRequest(status = CalendarReplyEventRequest.Status.valueOf(change.answer.wire), timezone = _state.value.zone.id),
+            CalendarReplyEventRequest(status = CalendarReplyEventRequest.Status.valueOf(change.answer.wire), lang = appLanguage(), timezone = _state.value.zone.id),
         ).bodyOrThrow()
     }
 
@@ -579,7 +581,7 @@ class AgendaViewModel @Inject constructor(
         val one = change.scope == EditScope.This
         api.calendarDeleteEvent(
             change.event.eventId,
-            CalendarDeleteEventRequest(timezone = _state.value.zone.id),
+            CalendarDeleteEventRequest(lang = appLanguage(), timezone = _state.value.zone.id),
             scope = change.scope.wire,
             recurrenceId = if (one) change.event.recurrenceId else null,
         ).bodyOrThrow()
@@ -795,6 +797,7 @@ class AgendaViewModel @Inject constructor(
                 attendees = e.attendees.map { CreateEventBodyAttendeesInner(email = it) }.ifEmpty { null },
                 reminderMinutes = if (full) null else e.reminders.firstMinutes(),
                 color = e.color,
+                lang = appLanguage(),
             ),
         ).bodyOrThrow()
         if (full) api.calendarSetEventReminders(created.eventId, CalendarSetEventRemindersRequest(reminders = e.reminders.toWire())).bodyOrThrow()
@@ -815,6 +818,7 @@ class AgendaViewModel @Inject constructor(
         val full = !e.reminders.fitsMinutes() || !initial.reminders.fitsMinutes()
         val attendeesChanged = !one && event.organizerIsMe && e.attendees != initial.attendees
         val body = UpdateEventBody(
+            lang = appLanguage(),
             timezone = if (datesChanged && !e.allDay) Patch.Value(_state.value.zone.id) else Patch.Absent,
             summary = e.title.trim().takeIf { it != initial.title.trim() },
             location = text(e.location, initial.location),

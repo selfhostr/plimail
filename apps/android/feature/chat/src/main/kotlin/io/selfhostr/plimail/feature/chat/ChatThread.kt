@@ -1,5 +1,8 @@
 package io.selfhostr.plimail.feature.chat
 
+import io.selfhostr.plimail.core.ui.dateFormat
+import io.selfhostr.plimail.core.ui.capitalizedFor
+import io.selfhostr.plimail.core.ui.appLocale
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -7,7 +10,6 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
-import java.util.Locale
 
 /** One line of a conversation, oldest first: a day separator or a message with how it sits in its run. */
 sealed interface ThreadItem {
@@ -140,8 +142,7 @@ sealed interface WhenLabel {
     data class Day(val text: String) : WhenLabel
 }
 
-private val french = Locale.FRENCH
-private val dayMonth = DateTimeFormatter.ofPattern("d MMM", french)
+private val dayMonth get() = dateFormat("d MMM")
 
 fun whenLabel(iso: String, today: LocalDate, zone: ZoneId): WhenLabel? {
     val at = parseInstant(iso)?.atZone(zone) ?: return null
@@ -150,7 +151,7 @@ fun whenLabel(iso: String, today: LocalDate, zone: ZoneId): WhenLabel? {
         !day.isBefore(today) -> WhenLabel.Clock(at.toLocalTime())
         day == today.minusDays(1) -> WhenLabel.Yesterday
         day.isAfter(today.minusDays(7)) ->
-            WhenLabel.Day(day.dayOfWeek.getDisplayName(TextStyle.SHORT, french).replaceFirstChar { it.titlecase(french) })
+            WhenLabel.Day(day.dayOfWeek.getDisplayName(TextStyle.SHORT, appLocale()).capitalizedFor())
         else -> WhenLabel.Day(at.format(dayMonth))
     }
 }

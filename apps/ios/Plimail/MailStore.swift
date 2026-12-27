@@ -639,7 +639,7 @@ final class MailStore {
     }
 
     /// Opens it, or offers it when something else is on screen.
-    private func bringBack(_ message: ComposeRequest) async {
+    func bringBack(_ message: ComposeRequest) async {
         if message.isOnDisk { return await open(message, failure: message.failure) }
         guard compose != nil else { return compose = message }
         var aside = message

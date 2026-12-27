@@ -1106,7 +1106,8 @@ struct ComposeView: View {
             if try await store.client.cancelSend(pendingId: pendingId) {
                 store.show(String(localized: "Envoi annulé"))
                 await store.keep(reopen)
-                store.compose = reopen
+                // Never in place of a message begun meanwhile.
+                await store.bringBack(reopen)
             } else {
                 store.show(String(localized: "Le message était déjà parti."), isError: true)
             }

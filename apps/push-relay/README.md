@@ -4,7 +4,9 @@ Takes Web Push (RFC 8030/8291/8292, aes128gcm) for the native apps and forwards 
 
 - Instance side: the app reads `push.config` (VAPID key, relay origin), registers here, then gives the instance the endpoint and its keys with `push.registerDevice` (specs/api/push.md). The FCM/APNs token never reaches the instance; the instance drops the install on 404/410.
 - App: `POST /register {platform, deviceToken, applicationServerKey, sandbox?, bundleId?}` → `{endpoint}`; `DELETE /register/:token {deviceToken}`.
-- Instance: `POST /push/:token` with VAPID and `X-Relay-Token` (sent by `packages/push` when `PUSH_RELAY_URL` and `PUSH_RELAY_TOKEN` are set). No listed token, 401: the relay starts only with `RELAY_INSTANCES`.
+- Instance: `POST /push/:token` with VAPID and `X-Relay-Token` (sent by `packages/push` when `PUSH_RELAY_URL` and `PUSH_RELAY_TOKEN` are set). The relay starts only with `RELAY_INSTANCES`. A server that already pushed with a listed token is then known by its VAPID key, and its signature alone is enough. Neither, 401.
+- Several names (`RELAY_PUBLIC_URL`, `RELAY_OTHER_PUBLIC_URLS`): a push may be signed for any of them, and the endpoint given to a phone is under the name it asked (`Host`), because an instance refuses an endpoint of another name than its own. The path of the endpoint is the same under each. A proxy in front must keep `Host`, or send `X-Forwarded-Host` with `TRUST_PROXY=true`.
+- Cutting a server off: **removing its token is not enough**, its key is known. Put its key, or the 12 characters that the log gives as `instance key noted … key=`, in `RELAY_BLOCKED_KEYS`: it gets 403 and keeps its phones, so that lifting the block is enough.
 - Answers: 410 when APNs/FCM say the device is gone or never existed (the instance drops the subscription), 413 above 3000 bytes, 429 over the limits (endpoint, device, instance), 502 after a bounded exponential backoff on 429/5xx.
 - Registrations: open to the apps (they hold no instance token), so anyone can send made-up ones. What bounds them:
   - 10 a minute per IPv4 address or IPv6 /64, and 120 new devices a minute per IPv6 /48;

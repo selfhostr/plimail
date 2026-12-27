@@ -1,6 +1,6 @@
 //! Vérification VAPID (RFC 8292) des envois. Les motifs de refus partent tels
 //! quels dans les réponses `{"error": ...}`. La clé est comparée comme texte,
-//! l'`aud` doit être exactement l'origine, l'expiration tolère une minute de
+//! l'`aud` doit être exactement une origine du relais, l'expiration tolère une minute de
 //! décalage des deux côtés et `sub` doit être une URI.
 
 use p256::ecdsa::signature::Verifier;
@@ -57,14 +57,8 @@ pub fn is_p256_public_key(key: &str) -> bool {
     raw.len() == 65 && raw[0] == 0x04 && VerifyingKey::from_sec1_bytes(&raw).is_ok()
 }
 
-/// Vérifie `Authorization: vapid t=<jwt>, k=<clé>` (RFC 8292 §3), comme
-/// `checkVapid`. `Ok(())` ou le motif du refus.
-pub fn check_vapid(
-    header: Option<&str>,
-    expected_key: &str,
-    audience: &str,
-    now_s: i64,
-) -> Result<(), &'static str> {
+/// `t` et `k` d'un en-tête `Authorization: vapid t=<jwt>, k=<clé>`.
+fn token_and_key(header: Option<&str>) -> Result<(&str, &str), &'static str> {
     let header = header.filter(|h| !h.is_empty()).ok_or("missing Authorization")?;
     let rest = vapid_params(header).ok_or("Authorization is not vapid")?;
 
@@ -82,9 +76,23 @@ pub fn check_vapid(
     }
     let token = token.filter(|t| !t.is_empty());
     let key = key.filter(|k| !k.is_empty());
-    let (Some(token), Some(key)) = (token, key) else {
-        return Err("vapid needs t and k");
-    };
+    token.zip(key).ok_or("vapid needs t and k")
+}
+
+/// La clé que l'en-tête annonce. Rien n'est vérifié : `check_vapid` le fait.
+pub fn claimed_key(header: Option<&str>) -> Option<&str> {
+    token_and_key(header).ok().map(|(_, key)| key)
+}
+
+/// Vérifie `Authorization: vapid t=<jwt>, k=<clé>` (RFC 8292 §3) : l'`aud` doit
+/// être l'une de `origins`, dont le rang est rendu. Sinon, le motif du refus.
+pub fn check_vapid(
+    header: Option<&str>,
+    expected_key: &str,
+    origins: &[String],
+    now_s: i64,
+) -> Result<usize, &'static str> {
+    let (token, key) = token_and_key(header)?;
     if key != expected_key {
         return Err("key differs from the registered applicationServerKey");
     }
@@ -117,9 +125,10 @@ pub fn check_vapid(
         return Err("bad signature");
     }
 
-    if claims.get("aud").and_then(Value::as_str) != Some(audience) {
+    let aud = claims.get("aud").and_then(Value::as_str);
+    let Some(origin) = origins.iter().position(|origin| Some(origin.as_str()) == aud) else {
         return Err("aud is not this relay");
-    }
+    };
     let now = now_s as f64;
     let exp = claims.get("exp").and_then(Value::as_f64);
     let Some(exp) = exp.filter(|exp| *exp > now - SKEW_S) else {
@@ -133,7 +142,7 @@ pub fn check_vapid(
     if !claims.get("sub").and_then(Value::as_str).is_some_and(is_uri) {
         return Err("sub must be a URI");
     }
-    Ok(())
+    Ok(origin)
 }
 
 /// `^vapid\s+(.+)$` (insensible à la casse) sur l'en-tête rogné : rend `(.+)`.
@@ -196,7 +205,9 @@ mod tests {
     }
 
     fn check<S: AsRef<str>>(header: Option<S>, key: &SigningKey) -> Result<(), &'static str> {
-        check_vapid(header.as_ref().map(AsRef::as_ref), &public_key(key), AUD, NOW)
+        let origins = ["https://other.example".to_string(), AUD.to_string()];
+        let header = header.as_ref().map(AsRef::as_ref);
+        check_vapid(header, &public_key(key), &origins, NOW).map(|origin| assert_eq!(origin, 1))
     }
 
     #[test]

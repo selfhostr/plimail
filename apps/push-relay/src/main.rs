@@ -57,15 +57,16 @@ async fn main() -> Result<()> {
         store,
         providers,
         config.instances,
-        config.origin.clone(),
+        config.origins.clone(),
         config.limits,
         config.client_ip_header,
     )
-    .with_bounds(config.bounds);
+    .with_bounds(config.bounds)
+    .with_blocked_keys(config.blocked_keys);
     let relay = Arc::new(relay);
 
-    let (listen, origin) = (config.listen, config.origin);
-    info!(%origin, %listen, ?platforms, instances, "push relay starting");
+    let (listen, origins) = (config.listen, config.origins);
+    info!(?origins, %listen, ?platforms, instances, "push relay starting");
     let listener = tokio::net::TcpListener::bind(listen)
         .await
         .with_context(|| format!("listening on {listen}"))?;

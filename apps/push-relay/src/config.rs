@@ -11,6 +11,7 @@ use reqwest::Url;
 use crate::apns::ApnsSettings;
 use crate::instances::InstanceAuth;
 use crate::routes::{Bounds, Limits};
+use crate::vapid::is_p256_public_key;
 
 /// Compte de service Google.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -25,13 +26,16 @@ pub struct FcmSettings {
 pub struct Config {
     /// `RELAY_LISTEN`, sinon `0.0.0.0:$PORT`, sinon `0.0.0.0:3001`.
     pub listen: SocketAddr,
-    /// `RELAY_PUBLIC_URL` : origine publique du relais, base des adresses
-    /// d'envoi et audience VAPID attendue.
-    pub origin: String,
+    /// `RELAY_PUBLIC_URL`, puis `RELAY_OTHER_PUBLIC_URLS` : les origines
+    /// publiques du relais, bases des adresses d'envoi et audiences VAPID.
+    pub origins: Vec<String>,
     /// `RELAY_DB` : le fichier SQLite.
     pub db_path: String,
     /// `RELAY_INSTANCES`.
     pub instances: InstanceAuth,
+    /// `RELAY_BLOCKED_KEYS` : clés de serveur coupées, entières ou par leur
+    /// empreinte de 12 caractères (celle des journaux).
+    pub blocked_keys: Vec<String>,
     /// `RELAY_CLIENT_IP_HEADER`, ou `X-Forwarded-For` avec `TRUST_PROXY=true`.
     pub client_ip_header: Option<HeaderName>,
     /// `PLIMAIL_RATE_*` (par minute, 0 = sans limite).
@@ -64,6 +68,12 @@ fn origin(name: &str, raw: &str) -> Result<String> {
 fn list(raw: Option<String>) -> Vec<String> {
     let raw = raw.unwrap_or_default();
     raw.split(',').map(str::trim).filter(|v| !v.is_empty()).map(str::to_string).collect()
+}
+
+/// Une clé de serveur, ou son empreinte des journaux.
+fn valid_blocked_key(key: &str) -> bool {
+    let hash = key.len() == 12 && key.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+    hash || is_p256_public_key(key)
 }
 
 impl Config {
@@ -161,9 +171,22 @@ impl Config {
             bail!("configure APNs (APNS_*) or FCM (FCM_SERVICE_ACCOUNT_FILE), or both");
         }
 
+        let mut origins = vec![origin("RELAY_PUBLIC_URL", &required("RELAY_PUBLIC_URL")?)?];
+        for other in list(value("RELAY_OTHER_PUBLIC_URLS")) {
+            let other = origin("RELAY_OTHER_PUBLIC_URLS", &other)?;
+            if !origins.contains(&other) {
+                origins.push(other);
+            }
+        }
+        let blocked_keys = list(value("RELAY_BLOCKED_KEYS"));
+        if let Some(bad) = blocked_keys.iter().find(|key| !valid_blocked_key(key)) {
+            bail!("RELAY_BLOCKED_KEYS: {bad:?} is neither a server key nor its 12-character hash");
+        }
+
         Ok(Self {
             listen,
-            origin: origin("RELAY_PUBLIC_URL", &required("RELAY_PUBLIC_URL")?)?,
+            origins,
+            blocked_keys,
             db_path: value("RELAY_DB").unwrap_or_else(|| "./relay.sqlite".to_string()),
             instances: InstanceAuth::parse(&required("RELAY_INSTANCES")?)
                 .map_err(anyhow::Error::msg)?,
@@ -210,7 +233,8 @@ mod tests {
     fn un_relay_env_d_avant_demarre_tel_quel() {
         let config = config(&[]).unwrap();
         assert_eq!(config.listen, "0.0.0.0:3001".parse().unwrap());
-        assert_eq!(config.origin, "https://push.example.org");
+        assert_eq!(config.origins, ["https://push.example.org"]);
+        assert!(config.blocked_keys.is_empty());
         assert_eq!(config.client_ip_header.unwrap().as_str(), "x-forwarded-for");
         assert_eq!(config.db_path, "/data/relay.sqlite");
         assert_eq!(config.instances.check(Some(&"a".repeat(40))).as_deref(), Some("home"));
@@ -240,6 +264,17 @@ mod tests {
     fn les_autres_applications_apns_se_lisent_dans_la_variable() {
         let config = config(&[("APNS_OTHER_BUNDLE_IDS", " io.selfhostr.plimail , ")]).unwrap();
         assert_eq!(config.apns.unwrap().other_topics, ["io.selfhostr.plimail"]);
+    }
+
+    #[test]
+    fn les_autres_noms_et_les_cles_coupees_se_lisent_dans_leurs_listes() {
+        let names = "https://push.example.net/, https://push.example.org";
+        let other = config(&[("RELAY_OTHER_PUBLIC_URLS", names)]).unwrap();
+        assert_eq!(other.origins, ["https://push.example.org", "https://push.example.net"]);
+        assert!(refusal(&[("RELAY_OTHER_PUBLIC_URLS", "push.example.net")]).contains("URL"));
+        let blocked = config(&[("RELAY_BLOCKED_KEYS", "0123456789ab,")]).unwrap();
+        assert_eq!(blocked.blocked_keys, ["0123456789ab"]);
+        assert!(refusal(&[("RELAY_BLOCKED_KEYS", "home")]).contains("RELAY_BLOCKED_KEYS"));
     }
 
     #[test]

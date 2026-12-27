@@ -24,6 +24,7 @@ use crate::store::Store;
 use crate::testing::{authorization, public_key, signing_key};
 
 const ORIGIN: &str = "https://push.example.org";
+const OTHER_ORIGIN: &str = "https://plimail-push.example.net";
 const FCM_TOKEN: &str = "fcm-device-token-0123456789:abcdef";
 const INSTANCE_TOKEN: &str = "instance-one-token-0123456789abcdefghij";
 const OTHER_INSTANCE_TOKEN: &str = "instance-two-token-0123456789abcdefghij";
@@ -101,7 +102,21 @@ async fn harness_bounded(limits: Limits, apns: bool, bounds: Bounds) -> Harness 
     harness_on(Store::open(":memory:").await.unwrap(), limits, apns, bounds).await
 }
 
+async fn harness_blocking(keys: Vec<String>) -> Harness {
+    let store = Store::open(":memory:").await.unwrap();
+    harness_built(store, Limits::default(), false, |relay| relay.with_blocked_keys(keys)).await
+}
+
 async fn harness_on(store: Store, limits: Limits, apns: bool, bounds: Bounds) -> Harness {
+    harness_built(store, limits, apns, |relay| relay.with_bounds(bounds)).await
+}
+
+async fn harness_built(
+    store: Store,
+    limits: Limits,
+    apns: bool,
+    with: impl FnOnce(Relay) -> Relay,
+) -> Harness {
     let fcm = Arc::new(Fake::default());
     let apns = apns.then(|| Arc::new(Fake::default()));
     let providers = Providers {
@@ -119,10 +134,16 @@ async fn harness_on(store: Store, limits: Limits, apns: bool, bounds: Bounds) ->
         max: Duration::from_millis(4000),
         budget: Duration::from_secs(15),
     };
-    let relay = Relay::new(store, providers, instances, ORIGIN.into(), limits, None)
-        .with_backoff(backoff)
-        .with_bounds(bounds);
-    let relay = Arc::new(relay);
+    let relay = Relay::new(
+        store,
+        providers,
+        instances,
+        vec![ORIGIN.into(), OTHER_ORIGIN.into()],
+        limits,
+        None,
+    )
+    .with_backoff(backoff);
+    let relay = Arc::new(with(relay));
     Harness { app: router(relay.clone()), relay, fcm, apns }
 }
 
@@ -708,6 +729,97 @@ async fn l_application_nommee_est_gardee_et_une_inconnue_refusee() {
     assert_eq!(json["error"], "unknown bundleId");
     let (status, _) = register_with(&h, json!({ "bundleId": "io.selfhostr.plimail" })).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "bundleId outside APNs");
+}
+
+// --- Deux noms, une signature connue, une coupure ---------------------------
+
+async fn register_on(h: &Harness, host: &str) -> Value {
+    let body = json!({
+        "platform": "fcm",
+        "deviceToken": FCM_TOKEN,
+        "applicationServerKey": public_key(&server()),
+    });
+    let request = Request::post("/register").header("host", host);
+    let (status, _, body) = call(&h.app, request.body(Body::from(body.to_string())).unwrap()).await;
+    assert_eq!(status, StatusCode::CREATED);
+    json_of(&body)
+}
+
+#[tokio::test]
+async fn l_adresse_est_sous_le_nom_demande_et_c_est_la_meme_inscription() {
+    let h = harness().await;
+    let first = register_on(&h, "push.example.org").await;
+    let token = first["token"].as_str().unwrap();
+    assert_eq!(first["endpoint"], format!("{ORIGIN}/push/{token}"));
+    for host in ["plimail-push.example.net", "Plimail-Push.example.net:443"] {
+        let other = register_on(&h, host).await;
+        assert_eq!(other["endpoint"], format!("{OTHER_ORIGIN}/push/{token}"), "{host}");
+    }
+    // Un nom inconnu : comme le relais d'avant, qui n'en avait qu'un.
+    let unknown = register_on(&h, "192.0.2.1:3101").await;
+    assert_eq!(unknown["endpoint"], format!("{ORIGIN}/push/{token}"));
+}
+
+#[tokio::test]
+async fn une_signature_pour_l_un_ou_l_autre_nom_est_admise() {
+    let h = harness().await;
+    let token = register(&h).await;
+    for origin in [ORIGIN, OTHER_ORIGIN] {
+        let signed = authorization(&server(), origin, now() + 3600);
+        let (status, _, json) = push(&h, &token, &[("authorization", signed.as_str())]).await;
+        assert_eq!(status, StatusCode::CREATED, "{origin} {json}");
+    }
+}
+
+#[tokio::test]
+async fn un_serveur_connu_est_reconnu_a_sa_seule_signature() {
+    let h = harness().await;
+    let token = register(&h).await;
+    let bare = [("x-relay-token", "")];
+    // Jamais vu avec un jeton : refusé, même bien signé.
+    assert_eq!(push(&h, &token, &bare).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(push(&h, &token, &[]).await.0, StatusCode::CREATED);
+    assert_eq!(push(&h, &token, &bare).await.0, StatusCode::CREATED);
+    // Une adresse disparue lui est dite, comme avec son jeton.
+    assert_eq!(push(&h, "nope", &bare).await.0, StatusCode::NOT_FOUND);
+    // La clé connue sans la bonne signature ne suffit pas, et n'apprend rien.
+    let (jwt, _) = auth(&signing_key(23))
+        .split_once(", k=")
+        .map(|(t, k)| (t.to_string(), k.to_string()))
+        .unwrap();
+    let forged = format!("{jwt}, k={}", public_key(&server()));
+    let expired = authorization(&server(), ORIGIN, now() - 3600);
+    for bad in [forged.as_str(), expired.as_str()] {
+        for target in [token.as_str(), "nope"] {
+            let over = [("x-relay-token", ""), ("authorization", bad)];
+            assert_eq!(push(&h, target, &over).await.0, StatusCode::UNAUTHORIZED);
+        }
+    }
+    // Un serveur connu n'écrit qu'à ses propres téléphones.
+    let other = signing_key(23);
+    let (_, json) = register_with(&h, json!({ "applicationServerKey": public_key(&other) })).await;
+    let theirs = json["token"].as_str().unwrap();
+    assert_eq!(push(&h, theirs, &bare).await.0, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn un_serveur_coupe_recoit_403_avec_ou_sans_jeton_et_garde_ses_telephones() {
+    let h = harness().await;
+    let token = register(&h).await;
+    assert_eq!(push(&h, &token, &[]).await.0, StatusCode::CREATED);
+    for blocked in [public_key(&server()), super::routes::log_id(&public_key(&server()))] {
+        let cut = harness_blocking(vec![blocked]).await;
+        let token = register(&cut).await;
+        for over in [&[][..], &[("x-relay-token", "")][..]] {
+            for target in [token.as_str(), "nope"] {
+                let (status, _, json) = push(&cut, target, over).await;
+                assert_eq!(status, StatusCode::FORBIDDEN);
+                assert_eq!(json["error"], "server blocked on this relay");
+            }
+        }
+        assert!(cut.relay.store().get(&token).await.unwrap().is_some());
+        assert!(cut.fcm.sent().is_empty());
+    }
 }
 
 // --- Journaux ---------------------------------------------------------------

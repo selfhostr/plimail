@@ -545,17 +545,36 @@ impl Store {
     }
 
     /// Une instance autorisée a signé un envoi avec cette clé.
-    pub async fn saw_instance_key(&self, server_key: &str, now_ms: i64) -> Result<()> {
+    /// `true` la première fois.
+    pub async fn saw_instance_key(&self, server_key: &str, now_ms: i64) -> Result<bool> {
         if locked(&self.known_keys).contains(server_key) {
-            return Ok(());
+            return Ok(false);
         }
-        sqlx::query("INSERT OR IGNORE INTO instance_keys (server_key, seen_at) VALUES (?, ?)")
-            .bind(server_key)
-            .bind(now_ms)
-            .execute(&self.writer)
-            .await?;
+        let noted =
+            sqlx::query("INSERT OR IGNORE INTO instance_keys (server_key, seen_at) VALUES (?, ?)")
+                .bind(server_key)
+                .bind(now_ms)
+                .execute(&self.writer)
+                .await?;
         locked(&self.known_keys).insert(server_key.to_string());
-        Ok(())
+        Ok(noted.rows_affected() > 0)
+    }
+
+    /// Une instance autorisée a-t-elle déjà signé avec cette clé ? Relu dans la
+    /// base : l'autre relais qui l'ouvre en note aussi.
+    pub async fn knows_instance_key(&self, server_key: &str) -> Result<bool> {
+        if locked(&self.known_keys).contains(server_key) {
+            return Ok(true);
+        }
+        let (known,): (bool,) =
+            sqlx::query_as("SELECT EXISTS (SELECT 1 FROM instance_keys WHERE server_key = ?)")
+                .bind(server_key)
+                .fetch_one(&self.pool)
+                .await?;
+        if known {
+            locked(&self.known_keys).insert(server_key.to_string());
+        }
+        Ok(known)
     }
 
     /// Libère quelques places d'un relais plein (`CHUNK` au plus) et dit

@@ -3,7 +3,7 @@
 //! - `POST /register` `{platform, deviceToken, applicationServerKey, sandbox?, bundleId?}`
 //!   → `201 {"endpoint": "<origine>/push/<token>", "token": "<token>"}` ;
 //! - `DELETE /register/:token` `{deviceToken}` → `204` ;
-//! - `POST /push/:token` : Web Push (VAPID + `X-Relay-Token`) → `201` ;
+//! - `POST /push/:token` : Web Push (VAPID, et `X-Relay-Token` ou une clé déjà connue) → `201` ;
 //! - `GET /health` → `{"ok":true}`.
 //!
 //! Les erreurs sont `{"error": "<motif>"}`. Les journaux ne portent que des
@@ -20,7 +20,7 @@ use axum::Router;
 use axum::body::Bytes;
 use axum::extract::rejection::BytesRejection;
 use axum::extract::{ConnectInfo, DefaultBodyLimit, FromRequestParts, Path, State};
-use axum::http::header::{AUTHORIZATION, CONTENT_ENCODING, RETRY_AFTER};
+use axum::http::header::{AUTHORIZATION, CONTENT_ENCODING, HOST, RETRY_AFTER};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -119,8 +119,11 @@ pub struct Relay {
     store: Store,
     providers: Providers,
     instances: InstanceAuth,
-    /// Origine publique du relais : base des adresses et `aud` VAPID attendu.
-    audience: String,
+    /// Origines publiques du relais : bases des adresses et `aud` VAPID admis.
+    /// La première répond aux noms inconnus.
+    origins: Vec<String>,
+    /// Clés de serveur coupées, entières ou en empreinte.
+    blocked_keys: Vec<String>,
     backoff: Backoff,
     bounds: Bounds,
     register_limit: RateLimiter,
@@ -144,7 +147,7 @@ impl Relay {
         store: Store,
         providers: Providers,
         instances: InstanceAuth,
-        audience: String,
+        origins: Vec<String>,
         limits: Limits,
         client_ip_header: Option<HeaderName>,
     ) -> Self {
@@ -152,7 +155,8 @@ impl Relay {
             store,
             providers,
             instances,
-            audience,
+            origins,
+            blocked_keys: Vec::new(),
             backoff: Backoff::default(),
             bounds: Bounds::default(),
             register_limit: RateLimiter::per_minute(limits.register_per_minute).open_when_full(),
@@ -173,6 +177,25 @@ impl Relay {
     pub fn with_backoff(mut self, backoff: Backoff) -> Self {
         self.backoff = backoff;
         self
+    }
+
+    pub fn with_blocked_keys(mut self, keys: Vec<String>) -> Self {
+        self.blocked_keys = keys;
+        self
+    }
+
+    fn is_blocked(&self, key: &str) -> bool {
+        !self.blocked_keys.is_empty()
+            && self.blocked_keys.iter().any(|b| b == key || *b == log_id(key))
+    }
+
+    /// Le serveur que sa seule signature fait reconnaître : elle est bonne, et
+    /// une instance autorisée s'est déjà servie de cette clé.
+    async fn known_signer(&self, authorization: Option<&str>) -> anyhow::Result<Option<String>> {
+        let Some(key) = vapid::claimed_key(authorization) else { return Ok(None) };
+        let known = self.store.knows_instance_key(key).await?
+            && vapid::check_vapid(authorization, key, &self.origins, now_ms() / 1000).is_ok();
+        Ok(known.then(|| format!("key-{}", log_id(key))))
     }
 
     pub fn with_bounds(mut self, bounds: Bounds) -> Self {
@@ -310,6 +333,34 @@ impl FromRequestParts<Arc<Relay>> for Client {
     }
 }
 
+/// Rang de l'origine que la requête a demandée, `None` si ce n'est aucun des
+/// noms du relais (un mandataire qui réécrit `Host`, par exemple).
+struct Asked(Option<usize>);
+
+impl FromRequestParts<Arc<Relay>> for Asked {
+    type Rejection = Infallible;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        relay: &Arc<Relay>,
+    ) -> Result<Self, Self::Rejection> {
+        // Derrière un mandataire déclaré, le nom d'origine s'il l'a transmis.
+        let forwarded =
+            relay.client_ip_header.as_ref().and(header(&parts.headers, "x-forwarded-host"));
+        let names = [forwarded, header(&parts.headers, HOST.as_str())];
+        Ok(Self(names.into_iter().flatten().find_map(|name| origin_named(&relay.origins, name))))
+    }
+}
+
+/// L'origine de ce `Host`, port par défaut compris ou non.
+fn origin_named(origins: &[String], host: &str) -> Option<usize> {
+    origins.iter().position(|origin| {
+        let (scheme, name) = origin.split_once("://").unwrap_or_default();
+        let port = if scheme == "https" { ":443" } else { ":80" };
+        host.strip_suffix(port).unwrap_or(host).eq_ignore_ascii_case(name)
+    })
+}
+
 /// `{"error": "<motif>"}`.
 fn error(status: StatusCode, reason: impl Into<String>) -> Response {
     (status, axum::Json(json!({ "error": reason.into() }))).into_response()
@@ -374,6 +425,7 @@ pub fn now_ms() -> i64 {
 async fn register(
     State(relay): State<Arc<Relay>>,
     Client(client): Client,
+    Asked(asked): Asked,
     body: Result<Bytes, BytesRejection>,
 ) -> Response {
     let Some(body) = within_limit(body) else {
@@ -461,7 +513,9 @@ async fn register(
             return error(StatusCode::INTERNAL_SERVER_ERROR, "internal error");
         }
     };
-    let endpoint = format!("{}/push/{}", relay.audience, registration.token);
+    // Sous le nom demandé : l'instance refuse une adresse d'un autre nom que le sien.
+    let origin = &relay.origins[asked.unwrap_or(0)];
+    let endpoint = format!("{origin}/push/{}", registration.token);
     let body = json!({ "endpoint": endpoint, "token": registration.token });
     (StatusCode::CREATED, axum::Json(body)).into_response()
 }
@@ -537,7 +591,23 @@ async fn deliver(
     // D'abord, avant de chercher quoi que ce soit sur l'adresse : un
     // expéditeur inconnu n'apprend rien, pas même si elle existe. 401 ne fait
     // pas oublier l'abonnement à packages/push.
-    let Some(instance) = relay.instances.check(header(&headers, INSTANCE_TOKEN_HEADER)) else {
+    let authorization = header(&headers, AUTHORIZATION.as_str());
+    // 403, jamais 404 ni 410 : le serveur coupé garde ses téléphones, lever la coupure suffit.
+    if vapid::claimed_key(authorization).is_some_and(|key| relay.is_blocked(key)) {
+        return error(StatusCode::FORBIDDEN, "server blocked on this relay");
+    }
+    let by_token = relay.instances.check(header(&headers, INSTANCE_TOKEN_HEADER));
+    let known = match by_token {
+        Some(name) => Some(name),
+        None => match relay.known_signer(authorization).await {
+            Ok(known) => known,
+            Err(failure) => {
+                tracing::error!("instance key not read: {failure:#}");
+                return error(StatusCode::INTERNAL_SERVER_ERROR, "internal error");
+            }
+        },
+    };
+    let Some(instance) = known else {
         if relay.refusal_lines.check(&client).is_ok() {
             tracing::warn!(client = %client, "instance token refused");
         }
@@ -558,9 +628,8 @@ async fn deliver(
     let platform = registration.platform.as_str();
 
     let now_s = now_ms() / 1000;
-    let authorization = header(&headers, AUTHORIZATION.as_str());
     let checked =
-        vapid::check_vapid(authorization, &registration.server_key, &relay.audience, now_s);
+        vapid::check_vapid(authorization, &registration.server_key, &relay.origins, now_s);
     if let Err(reason) = checked {
         tracing::warn!(%instance, %endpoint, %device, platform, reason, "vapid refused");
         let status = if reason.starts_with("key differs") {
@@ -572,8 +641,13 @@ async fn deliver(
     }
     relay.sweep(now_ms());
     // Le carnet du relais ne doit jamais coûter une notification : un échec se journalise, l'envoi continue.
-    if let Err(failure) = relay.store.saw_instance_key(&registration.server_key, now_ms()).await {
-        tracing::error!("instance key not noted: {failure:#}");
+    match relay.store.saw_instance_key(&registration.server_key, now_ms()).await {
+        Ok(true) => {
+            // De quoi la couper plus tard : `RELAY_BLOCKED_KEYS` prend cette empreinte.
+            tracing::info!(%instance, key = log_id(&registration.server_key), "instance key noted");
+        }
+        Ok(false) => {}
+        Err(failure) => tracing::error!("instance key not noted: {failure:#}"),
     }
     // Dans cet ordre, et pas plus loin que le premier quota épuisé.
     let device_key = format!("{platform}:{}", registration.device_token);

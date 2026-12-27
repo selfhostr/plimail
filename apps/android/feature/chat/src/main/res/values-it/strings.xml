@@ -56,7 +56,7 @@
     <string name="chat_error_create">Impossibile creare il gruppo.</string>
     <string name="chat_error_react">La reazione non è stata salvata.</string>
     <string name="chat_error_attach">Impossibile inviare il file.</string>
-    <string name="chat_error_files_full">Lo spazio file dell’organizzazione è pieno. Chiedi all’amministratore di liberarne.</string>
+    <string name="chat_error_files_full">Lo spazio file dell’organizzazione è pieno. Chiedi all’amministratore di liberare spazio.</string>
     <string name="chat_error_too_large">Questo file supera la dimensione massima.</string>
     <string name="chat_error_too_many">Al massimo 10 file per messaggio.</string>
     <string name="chat_error_open">Impossibile aprire questo file.</string>
@@ -83,7 +83,7 @@
     <string name="chat_gif">GIF</string>
     <string name="chat_gif_search">Cerca una GIF</string>
     <string name="chat_gif_none">Nessuna GIF trovata.</string>
-    <string name="chat_gif_powered">Tramite il server, senza che il sito delle GIF la vedi.</string>
+    <string name="chat_gif_powered">Tramite il server, senza che il sito delle GIF ti veda.</string>
     <string name="chat_react">Reagisci</string>
     <string name="chat_react_more">Altre emoji</string>
     <string name="chat_reaction_description">%1$s, %2$d</string>
@@ -261,7 +261,7 @@
     <string name="voice_permission_blocked">Il microfono è bloccato per Plimail. Autorizzalo nelle impostazioni dell’app, poi riprova.</string>
     <string name="voice_open_settings">Impostazioni</string>
     <string name="voice_unavailable">Impossibile avviare la registrazione: forse il microfono è usato da un’altra app.</string>
-    <string name="voice_too_short">Registrazione troppo breve: tenga premuto un po’ più a lungo.</string>
+    <string name="voice_too_short">Registrazione troppo breve: tieni premuto un po’ più a lungo.</string>
     <string name="voice_upload_failed">Impossibile inviare la nota vocale.</string>
     <string name="voice_note">Nota vocale</string>
     <string name="voice_from">Nota vocale di %1$s, %2$s</string>

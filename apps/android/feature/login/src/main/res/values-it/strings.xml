@@ -28,7 +28,7 @@
     <string name="second_use_totp">Usa l’app di autenticazione</string>
     <string name="second_back">Usa un altro account</string>
     <string name="enroll_title">Attiva la verifica in due passaggi</string>
-    <string name="enroll_steps">Questo server la richiede. Aggiungi Plimail nell’app di autenticazione, poi inserisci il codice a 6 cifre mostrato.</string>
+    <string name="enroll_steps">Questo server la richiede. Aggiungi Plimail all’app di autenticazione, poi inserisci il codice a 6 cifre mostrato.</string>
     <string name="enroll_loading">Preparazione…</string>
     <string name="enroll_open_app">Apri nell’app di autenticazione</string>
     <string name="enroll_no_app">Nessuna app di autenticazione trovata su questo telefono. Inserisci la chiave a mano o scansiona il codice QR da un altro dispositivo.</string>
@@ -38,7 +38,7 @@
     <string name="enroll_qr_hint">Per usare un altro dispositivo, scansiona questo codice QR con la tua app di autenticazione.</string>
     <string name="enroll_submit">Attiva e accedi</string>
     <string name="codes_title">Codici di recupero</string>
-    <string name="codes_hint">Conserva questi codici in un luogo sicuro: permettono di accedere se perde l’app di autenticazione. Ogni codice vale una sola volta e non sarà più mostrato.</string>
+    <string name="codes_hint">Conserva questi codici in un luogo sicuro: permettono di accedere se perdi l’app di autenticazione. Ogni codice vale una sola volta e non sarà più mostrato.</string>
     <string name="codes_copy">Copia</string>
     <string name="codes_share">Condividi</string>
     <string name="codes_noted">Li ho annotati</string>
@@ -56,13 +56,13 @@
     <string name="qr_camera_unavailable">La fotocamera non è disponibile su questo dispositivo.</string>
     <string name="qr_scan_not_plimail">Questo codice QR non è un codice di accesso Plimail.</string>
     <string name="qr_scan_needs_sign_in">Questo codice serve a collegare un computer. Collega prima questo telefono.</string>
-    <string name="qr_scan_already_signed_in">Questo telefono è già collegato. Per collegare un computer, scansiona il codice della tua pagina di accesso.</string>
+    <string name="qr_scan_already_signed_in">Questo telefono è già collegato. Per collegare un computer, scansiona il codice della sua pagina di accesso.</string>
     <string name="qr_pair_title">Collegare questo telefono?</string>
     <string name="qr_pair_body">Verifica che sia davvero l’indirizzo del tuo server Plimail. Il telefono sarà collegato dopo la conferma sul computer.</string>
     <string name="qr_pair_continue">Continua</string>
     <string name="qr_cancel">Annulla</string>
     <string name="qr_wait_title">Conferma sul computer</string>
-    <string name="qr_wait_body">In Plimail sul computer, verifica che «%1$s» sia questo telefono, poi approvi.</string>
+    <string name="qr_wait_body">In Plimail sul computer, verifica che «%1$s» sia questo telefono, poi approva.</string>
     <string name="qr_pair_done">Telefono collegato</string>
     <string name="qr_loading">Lettura della richiesta…</string>
     <string name="qr_approve_title">Accedere su questo computer?</string>
@@ -101,7 +101,7 @@
     <string name="qr_failed_title">Impossibile continuare</string>
     <string name="qr_retry">Riprova</string>
     <string name="qr_scan_again">Scansiona di nuovo</string>
-    <string name="qr_error_expired">Questo codice QR è scaduto o è già stato usato. Ne visualizza uno nuovo sul computer, poi lo scansiona.</string>
+    <string name="qr_error_expired">Questo codice QR è scaduto o è già stato usato. Visualizzane uno nuovo sul computer, poi scansionalo.</string>
     <string name="qr_error_denied">Il collegamento di questo telefono è stato rifiutato sul computer.</string>
     <string name="qr_error_already_decided">Questa richiesta è già stata trattata.</string>
     <string name="qr_error_other_server">Questo codice QR proviene da un server diverso da quello del telefono. Non accedere se non l’hai visualizzato tu.</string>
@@ -124,7 +124,7 @@
     <string name="error_smtp_off">L’invio di email è disattivato su questo server.</string>
     <string name="error_code_not_sent">Impossibile inviare il codice di accesso. Riprova tra qualche minuto.</string>
     <string name="error_password_off">L’accesso con password è disattivato su questo server.</string>
-    <string name="error_too_many_devices">Sono collegati troppi dispositivi. Ne scollega uno in Impostazioni › Sicurezza › Dispositivi.</string>
+    <string name="error_too_many_devices">Sono collegati troppi dispositivi. Scollegane uno in Impostazioni › Sicurezza › Dispositivi.</string>
     <string name="error_not_plimail">Questo server non risponde come un server Plimail. Controlla l’indirizzo.</string>
     <string name="error_unreachable">Il server non risponde. Controlla l’indirizzo e la connessione, poi riprova.</string>
     <string name="error_server">Il server ha riscontrato un errore. Riprova tra un istante.</string>

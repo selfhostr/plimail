@@ -8,7 +8,7 @@
     <string name="lock_dots">%1$d of %2$d digits entered</string>
     <string name="lock_dots_open">%d digits entered</string>
     <string name="lock_biometric">Fingerprint or face</string>
-    <string name="lock_delete">Clear</string>
+    <string name="lock_delete">Delete</string>
     <string name="lock_submit">Unlock</string>
     <string name="lock_sign_out">Sign out</string>
     <string name="lock_sign_out_title">Sign out?</string>

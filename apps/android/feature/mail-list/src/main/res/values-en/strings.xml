@@ -62,11 +62,11 @@
     <string name="mail_move_to">Move to</string>
     <string name="mail_move_none">No other folder.</string>
     <string name="mail_done_trashed_one">Message moved to Trash.</string>
-    <string name="mail_done_trashed_many">%1$d emails moved to the bin.</string>
+    <string name="mail_done_trashed_many">%1$d emails moved to Trash.</string>
     <string name="mail_done_not_spam_one">Email moved back to the inbox.</string>
     <string name="mail_done_not_spam_many">%1$d emails moved back to the inbox.</string>
-    <string name="mail_done_junk_one">Email reported as spam.</string>
-    <string name="mail_done_junk_many">%1$d emails reported as spam.</string>
+    <string name="mail_done_junk_one">Email reported as junk.</string>
+    <string name="mail_done_junk_many">%1$d emails reported as junk.</string>
     <string name="mail_done_archived_one">Message archived.</string>
     <string name="mail_done_archived_many">%1$d emails archived.</string>
     <string name="mail_done_read_one">Message marked as read.</string>
@@ -87,10 +87,10 @@
     <string name="mail_error_unstar">The star could not be removed.</string>
     <string name="mail_error_archive">The message could not be archived.</string>
     <string name="mail_error_delete">The message could not be deleted.</string>
-    <string name="mail_error_junk">The email could not be reported as spam.</string>
-    <string name="mail_error_not_spam">The email could not be removed from spam.</string>
+    <string name="mail_error_junk">The email could not be reported as junk.</string>
+    <string name="mail_error_not_spam">The email could not be removed from Junk.</string>
     <string name="mail_error_label">The labels could not be changed.</string>
-    <string name="mail_error_no_junk">This account has no spam folder: the email was not moved.</string>
+    <string name="mail_error_no_junk">This account has no Junk folder: the email was not moved.</string>
     <string name="mail_error_no_archive_folder">This account has no archive folder: the message was not archived.</string>
     <string name="mail_error_no_trash">This account has no Trash folder: the message was not deleted.</string>
     <string name="mail_error_changed">This message changed on the server and was not deleted. The list was reloaded.</string>
@@ -109,7 +109,7 @@
     <string name="mailboxes_failed">Couldn’t load this account’s folders.</string>
     <string name="mailboxes_inbox_short">Inbox</string>
     <string name="mailboxes_archive_short">Archive</string>
-    <string name="mailboxes_junk_short">Spam</string>
+    <string name="mailboxes_junk_short">Junk</string>
     <string name="mailboxes_mark_all_read">Mark all as read…</string>
     <string name="mailboxes_marked_read">Folder “%1$s” marked as read.</string>
     <string name="mailboxes_mark_read_failed">The folder couldn’t be marked as read.</string>
@@ -216,7 +216,7 @@
     <string name="news_error">The request did not work. Try again.</string>
     <string name="news_done_error">Could not save it. Try again.</string>
     <string name="news_archiving">Old emails archived.</string>
-    <string name="news_trashing">Old emails moved to the bin.</string>
+    <string name="news_trashing">Old emails moved to Trash.</string>
     <string name="news_move_failed">Some old mails were not moved.</string>
     <string name="news_no_archive">This account has no archive folder: the old emails stayed.</string>
     <string name="news_empty">No newsletters. Senders that offer to unsubscribe appear here.</string>

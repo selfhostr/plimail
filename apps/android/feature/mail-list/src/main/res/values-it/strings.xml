@@ -49,9 +49,9 @@
     <string name="mail_unstar">Rimuovi la stella</string>
     <string name="mail_select">Seleziona</string>
     <plurals name="mail_selected_count">
-        <item quantity="one">%1$d selezionata</item>
-        <item quantity="many">%1$d selezionate</item>
-        <item quantity="other">%1$d selezionate</item>
+        <item quantity="one">%1$d selezionato</item>
+        <item quantity="many">%1$d selezionati</item>
+        <item quantity="other">%1$d selezionati</item>
     </plurals>
     <string name="mail_select_all">Seleziona tutto</string>
     <string name="mail_deselect_all">Deseleziona tutto</string>
@@ -200,7 +200,7 @@
     <string name="news_blocked">Bloccato</string>
     <string name="news_ask_title">Annullare l\'iscrizione a %1$s?</string>
     <string name="news_ask_one_click">Plimail chiede a %1$s di non scriverti più.</string>
-    <string name="news_ask_page">%1$s chiede di completare sulla tua pagina. Plimail la aprirà: %2$s</string>
+    <string name="news_ask_page">%1$s chiede di completare sulla sua pagina. Plimail la aprirà: %2$s</string>
     <string name="news_ask_mail">Plimail prepara l\'email: la invii tu.</string>
     <string name="news_unchecked">Non è stato possibile verificare l\'indirizzo.</string>
     <string name="news_old_one">La vecchia email</string>
@@ -215,7 +215,7 @@
     <string name="news_block_error">Blocco non riuscito. Riprova.</string>
     <string name="news_one_click_done">Annullamento dell’iscrizione richiesto al mittente.</string>
     <string name="news_page_toast">Pagina aperta: completa sul loro sito.</string>
-    <string name="news_mail_toast">Email pronta: la invia per completare.</string>
+    <string name="news_mail_toast">Email pronta: inviala per completare.</string>
     <string name="news_none">Impossibile annullare l’iscrizione a questo mittente.</string>
     <string name="news_error">La richiesta non è riuscita. Riprova.</string>
     <string name="news_done_error">Impossibile salvarlo. Riprova.</string>

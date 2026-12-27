@@ -69,7 +69,7 @@
     <string name="rooms_state_joining">Verbinden…</string>
     <string name="rooms_state_connected">Verbunden</string>
     <string name="rooms_state_reconnecting">Neu verbinden…</string>
-    <string name="rooms_state_stuck">Anruf blockiert</string>
+    <string name="rooms_state_stuck">Anruf hängt</string>
     <string name="rooms_state_failed">Getrennt</string>
     <string name="rooms_notification_live">Laufender Anruf</string>
     <string name="rooms_notification_muted">Laufender Anruf, Mikrofon stumm</string>

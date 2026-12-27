@@ -17,7 +17,7 @@
     <string name="notice_channel_calendar_description">I promemoria degli eventi del calendario.</string>
     <plurals name="shares_erased">
         <item quantity="one">%d invio in attesa sarà eliminato.</item>
-        <item quantity="many">%d invia in attesa saranno eliminati.</item>
-        <item quantity="other">%d invia in attesa saranno eliminati.</item>
+        <item quantity="many">%d invii in attesa saranno eliminati.</item>
+        <item quantity="other">%d invii in attesa saranno eliminati.</item>
     </plurals>
 </resources>

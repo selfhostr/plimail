@@ -62,7 +62,7 @@
     <string name="settings_error_add_unknown">Der Server hat das Hinzufügen des Kontos nicht bestätigt. Versuchen Sie es erneut: Plimail prüft zuerst, ob es hinzugefügt wurde.</string>
     <string name="settings_error_already_there">Dieses Konto ist bereits in Plimail.</string>
     <string name="settings_signin_imap_off">Outlook.com blockiert den Zugriff auf dieses Postfach noch.</string>
-    <string name="settings_signin_imap_how">Öffnen Sie in den Einstellungen von Outlook.com E-Mail, dann Weiterleitung und IMAP. Aktivieren Sie «Geräte und Apps können IMAP verwenden», speichern Sie und versuchen Sie es hier erneut.</string>
+    <string name="settings_signin_imap_how">Öffnen Sie in den Einstellungen von Outlook.com E-Mail, dann Weiterleitung und IMAP. Aktivieren Sie „Geräte und Apps können IMAP verwenden“, speichern Sie und versuchen Sie es hier erneut.</string>
     <string name="settings_signin_open_outlook">Outlook.com öffnen</string>
     <string name="settings_signin_work_off">%1$s ist ein Microsoft-365-Geschäftskonto. Der Administrator dieses Servers muss zuerst Microsoft 365 aktivieren.</string>
     <string name="settings_signin_personal_off">Dieser Server kann Outlook.com- und Hotmail-Konten noch nicht verbinden. Wenden Sie sich an den Administrator.</string>
@@ -128,7 +128,7 @@
     <string name="settings_rule_enabled">Aktiv</string>
     <string name="settings_rule_locked">Diese Regel verwendet Optionen, die das Formular nicht bearbeiten kann. Sie können sie aktivieren, deaktivieren oder löschen; zum Bearbeiten nutzen Sie Plimail im Web.</string>
     <string name="settings_rule_if">Wenn</string>
-    <string name="settings_rule_logic">Nachrichten, die</string>
+    <string name="settings_rule_logic">Zu erfüllen</string>
     <string name="settings_rule_logic_all">alle Bedingungen</string>
     <string name="settings_rule_logic_any">mindestens eine Bedingung</string>
     <string name="settings_rule_field">Feld</string>
@@ -198,7 +198,7 @@
     <string name="settings_autoreply_account">Konto</string>
     <string name="settings_autoreply_enabled">Automatisch antworten</string>
     <string name="settings_autoreply_dates">Zwischen zwei Daten</string>
-    <string name="settings_autoreply_from">Vom</string>
+    <string name="settings_autoreply_from">Von</string>
     <string name="settings_autoreply_to">Bis</string>
     <string name="settings_autoreply_saved">Gespeichert</string>
     <plurals name="settings_autoreply_interval">

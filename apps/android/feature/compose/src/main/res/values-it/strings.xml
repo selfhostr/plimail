@@ -73,15 +73,15 @@
     <string name="compose_confirm_no_subject">Il messaggio non ha oggetto.</string>
     <string name="compose_back_to_message">Torna al messaggio</string>
     <string name="compose_changed_title">Inviare anche questa versione?</string>
-    <string name="compose_changed_text">La versione precedente di questo messaggio potrebbe essere già partita: controlla in Inviati. I destinatari potrebbero riceverle entrambe.</string>
+    <string name="compose_changed_text">La versione precedente di questo messaggio potrebbe essere già partita: controlla in Posta inviata. I destinatari potrebbero riceverle entrambe.</string>
     <string name="compose_schedule_changed_title">Programmare anche questa versione?</string>
     <string name="compose_schedule_changed_text">La versione precedente di questo messaggio potrebbe essere già partita o programmata. I destinatari potrebbero riceverle entrambe.</string>
     <string name="compose_schedule_exists_title">Una versione precedente è già programmata</string>
-    <string name="compose_schedule_exists_text">Partirà senza le ultime modifiche. Può modificarla o eliminarla negli invia programmati.</string>
-    <string name="compose_see_scheduled">Vedi gli invia</string>
+    <string name="compose_schedule_exists_text">Partirà senza le ultime modifiche. Puoi modificarla o eliminarla negli invii programmati.</string>
+    <string name="compose_see_scheduled">Vedi gli invii</string>
     <string name="compose_schedule_too">Programma anche questa</string>
     <string name="compose_again_title">Inviare ancora una volta?</string>
-    <string name="compose_again_text">Questo messaggio potrebbe essere già partito: controlla in Inviati. I destinatari potrebbero riceverlo due volte.</string>
+    <string name="compose_again_text">Questo messaggio potrebbe essere già partito: controlla in Posta inviata. I destinatari potrebbero riceverlo due volte.</string>
     <string name="compose_discard_title">Conservare questa bozza?</string>
     <string name="compose_discard_hint">Potrai riprenderla in Bozze.</string>
     <string name="compose_keep_draft">Salva bozza</string>
@@ -104,8 +104,8 @@
     <string name="compose_error_schedule_soon">Scegli un orario almeno un minuto più tardi.</string>
     <string name="compose_error_schedule_far">Scegli una data entro il prossimo anno.</string>
     <string name="compose_error_schedule_many">Hai già 100 invii programmati. Annullane uno prima di programmarne un altro.</string>
-    <string name="compose_error_unknown">Forse inviato: controlla in Inviati prima di rispedirlo.</string>
-    <string name="compose_probably_sent">Questo messaggio non è più in Bozze: probabilmente è partito. Controlla in Inviati.</string>
+    <string name="compose_error_unknown">Forse inviato: controlla in Posta inviata prima di rispedirlo.</string>
+    <string name="compose_probably_sent">Questo messaggio non è più in Bozze: probabilmente è partito. Controlla in Posta inviata.</string>
     <string name="compose_reopen">Riapri</string>
     <string name="compose_error_undo_late">Troppo tardi: il messaggio è stato inviato.</string>
     <string name="compose_error_undo_failed">Annullamento non riuscito: controlla Posta inviata.</string>
@@ -142,7 +142,7 @@
     <string name="scheduled_empty">Nessun invio programmato</string>
     <string name="scheduled_empty_hint">Qui compare un’email programmata con «Invia più tardi».</string>
     <string name="scheduled_load_error">Impossibile caricare gli invii programmati.</string>
-    <string name="scheduled_load_offline">Sei offline. Gli invia programmati partono comunque: li invia il server.</string>
+    <string name="scheduled_load_offline">Sei offline. Gli invii programmati partono comunque: li invia il server.</string>
     <string name="scheduled_stale">Questo elenco potrebbe non essere aggiornato: il server non risponde.</string>
     <string name="scheduled_to">A %1$s</string>
     <string name="scheduled_no_recipient">(nessun destinatario)</string>
@@ -157,7 +157,7 @@
     <string name="scheduled_remove">Rimuovi dall’elenco</string>
     <string name="scheduled_restore">Ripristina</string>
     <string name="scheduled_open_draft">Apri</string>
-    <string name="scheduled_confirm_text">Questa email potrebbe essere già partita in un tentativo precedente: controlla in Inviati. I destinatari potrebbero riceverla due volte.</string>
+    <string name="scheduled_confirm_text">Questa email potrebbe essere già partita in un tentativo precedente: controlla in Posta inviata. I destinatari potrebbero riceverla due volte.</string>
     <string name="scheduled_confirm_time_title">Programmare comunque?</string>
     <string name="scheduled_status_now">Invio imminente</string>
     <string name="scheduled_status_retry">Invio non riuscito. Nuovo tentativo: %1$s.</string>
@@ -172,7 +172,7 @@
     <string name="scheduled_status_reauth">In pausa: l’account deve essere riconnesso.</string>
     <string name="scheduled_status_account_off">In pausa: l’account è disattivato.</string>
     <string name="scheduled_status_restored">In pausa: il server è stato ripristinato, questa email potrebbe essere già partita.</string>
-    <string name="scheduled_status_uncertain">Forse inviato: il server non ha confermato. Controlla in Inviati prima di rispedirlo.</string>
+    <string name="scheduled_status_uncertain">Forse inviato: il server non ha confermato. Controlla in Posta inviata prima di rispedirlo.</string>
     <string name="scheduled_reason_account">L’account non esiste più.</string>
     <string name="scheduled_reason_alias">L’indirizzo di invio non esiste più.</string>
     <string name="scheduled_reason_message">Impossibile preparare il messaggio.</string>
@@ -191,7 +191,7 @@
     <string name="scheduled_later_again">Questa email non è stata rimessa in bozza: partirà il %1$s.</string>
     <string name="scheduled_later_leaving">Questa email non è stata rimessa in bozza: sta partendo.</string>
     <string name="scheduled_later_sent">Questa email non è stata rimessa in bozza: è partita.</string>
-    <string name="scheduled_later_gone">Questa email non è più programmata e non è stata rimessa in bozza. Controlla in Inviati.</string>
+    <string name="scheduled_later_gone">Questa email non è più programmata e non è stata rimessa in bozza. Controlla in Posta inviata.</string>
     <string name="scheduled_error">Impossibile completare l’azione.</string>
     <string name="scheduled_error_offline">Sei offline. Non è stato modificato nulla.</string>
     <string name="scheduled_error_state">Lo stato di questo messaggio è cambiato nel frattempo. L’elenco è stato ricaricato.</string>

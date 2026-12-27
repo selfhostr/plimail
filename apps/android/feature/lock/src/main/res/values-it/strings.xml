@@ -11,8 +11,8 @@
     <string name="lock_delete">Cancella</string>
     <string name="lock_submit">Sblocca</string>
     <string name="lock_sign_out">Esci</string>
-    <string name="lock_sign_out_title">Disconnettersi?</string>
-    <string name="lock_sign_out_body">Questo dispositivo esce dal tuo account. Dovrà accedere di nuovo per leggere le email.</string>
+    <string name="lock_sign_out_title">Uscire?</string>
+    <string name="lock_sign_out_body">Questo dispositivo esce dal tuo account. Dovrai accedere di nuovo per leggere le email.</string>
     <string name="lock_cancel">Annulla</string>
     <string name="lock_error_wrong">PIN errato. Dopo 5 errori, Plimail ti disconnette.</string>
     <string name="lock_error_network">Il server non risponde e senza di esso questo telefono non può verificare il PIN. Controlla la connessione.</string>

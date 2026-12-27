@@ -51,7 +51,7 @@
     <string name="event_attendees">Partecipanti</string>
     <string name="event_organizer">Organizzatore: %1$s</string>
     <string name="event_reminder">Promemoria</string>
-    <string name="event_repeat">Ripeti</string>
+    <string name="event_repeat">Ripetizione</string>
     <string name="event_calendar">Calendario</string>
     <string name="event_notes">Note</string>
     <string name="event_your_answer">La tua risposta</string>

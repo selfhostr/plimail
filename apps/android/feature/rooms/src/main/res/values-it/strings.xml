@@ -29,7 +29,7 @@
     <string name="rooms_limit">Limite di persone</string>
     <string name="rooms_limit_help">Da 2 a 50. Vuoto: 50.</string>
     <string name="rooms_limit_invalid">Il limite deve essere un numero da 2 a 50.</string>
-    <string name="rooms_name_required">Dia un nome alla sala.</string>
+    <string name="rooms_name_required">Dai un nome alla sala.</string>
     <string name="rooms_save">Salva</string>
     <string name="rooms_locked">Riservata ai membri</string>
     <string name="rooms_count">%1$d su %2$d</string>
@@ -81,8 +81,8 @@
     <string name="rooms_channel_description">Chiamata in corso in una sala vocale.</string>
     <string name="rooms_share_notification">Il tuo schermo è condiviso</string>
     <string name="rooms_rejoin">Partecipa</string>
-    <string name="rooms_notice_stuck_mic">Il tuo microfono non passa in questo sala. La connessione è stata rifatta due volte senza successo.</string>
-    <string name="rooms_notice_stuck_camera">La tua videocamera non passa in questo sala. La connessione è stata rifatta due volte senza successo.</string>
+    <string name="rooms_notice_stuck_mic">Il tuo microfono non passa in questa sala. La connessione è stata rifatta due volte senza successo.</string>
+    <string name="rooms_notice_stuck_camera">La tua videocamera non passa in questa sala. La connessione è stata rifatta due volte senza successo.</string>
     <string name="rooms_retry">Riprova</string>
     <string name="rooms_open_settings">Impostazioni</string>
     <string name="rooms_problem_full">La sala è piena.</string>
@@ -90,7 +90,7 @@
     <string name="rooms_problem_gone">Questa sala non esiste più.</string>
     <string name="rooms_problem_unreachable">Il server audio non risponde. Riprova tra un momento.</string>
     <string name="rooms_problem_unavailable">Le sale vocali non sono disponibili.</string>
-    <string name="rooms_problem_removed">Non sei più in questo sala.</string>
+    <string name="rooms_problem_removed">Non sei più in questa sala.</string>
     <string name="rooms_problem_deleted">La sala è stata eliminata.</string>
     <string name="rooms_problem_other_device">Sei entrato in una sala da un altro dispositivo.</string>
     <string name="rooms_problem_lost">La connessione è stata persa.</string>

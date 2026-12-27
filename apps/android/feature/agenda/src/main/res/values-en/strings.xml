@@ -65,7 +65,7 @@
     <string name="event_delete_body_imported">Attendees from an imported file will not be notified.</string>
     <string name="undo_deleted">Event deleted</string>
     <string name="undo_deleted_one">Occurrence deleted</string>
-    <string name="undo_answered">Reply: %1$s</string>
+    <string name="undo_answered">Response: %1$s</string>
     <string name="undo_action">Undo</string>
     <string name="event_scope_edit_title">Edit a repeating event</string>
     <string name="event_scope_delete_title">Delete a repeating event</string>

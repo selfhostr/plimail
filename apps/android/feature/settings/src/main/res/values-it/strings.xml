@@ -23,7 +23,7 @@
     <string name="settings_signin_title_microsoft">Aggiungi un account Microsoft</string>
     <string name="settings_signin_other">Altro</string>
     <string name="settings_signin_other_known">Qualsiasi altro indirizzo</string>
-    <string name="settings_signin_google_refused">Google ha rifiutato l’accesso. Controlla l’indirizzo e la password per l’app, o ne crea una nuova.</string>
+    <string name="settings_signin_google_refused">Google ha rifiutato l’accesso. Controlla l’indirizzo e la password per le app, o creane una nuova.</string>
     <string name="settings_signin_how_new">Apri la pagina di Microsoft, inserisci questo codice e accedi al tuo account.</string>
     <string name="settings_signin_work_line">Account aziendale: l’amministratore di questo server deve prima attivare Microsoft 365.</string>
     <string name="settings_signin_work_ask">Account aziendale?</string>
@@ -38,8 +38,8 @@
     <string name="settings_signin_password">Password</string>
     <string name="settings_signin_app_password">Password per le app</string>
     <string name="settings_signin_google_intro">Gmail richiede una password per le app, non la tua password abituale.</string>
-    <string name="settings_signin_google_step1">1. Attivare la verifica in due passaggi</string>
-    <string name="settings_signin_google_step2">2. Creare una password per l’app</string>
+    <string name="settings_signin_google_step1">1. Attiva la verifica in due passaggi</string>
+    <string name="settings_signin_google_step2">2. Crea una password per le app</string>
     <string name="settings_signin_servers_show">Mostra le impostazioni del server</string>
     <string name="settings_signin_servers_hide">Nascondi le impostazioni del server</string>
     <string name="settings_signin_add">Aggiungi</string>
@@ -56,7 +56,7 @@
     <string name="settings_signin_connecting">Apertura della casella…</string>
     <string name="settings_signin_new_code">Nuovo codice</string>
     <string name="settings_signin_restart">Ricomincia</string>
-    <string name="settings_signin_not_opened">%1$s è salvato, ma la tua casella non è ancora aperta.</string>
+    <string name="settings_signin_not_opened">%1$s è salvato, ma la sua casella non è ancora aperta.</string>
     <string name="settings_error_session_ended">La sessione Plimail è terminata. Accedi di nuovo a Plimail, poi riprova.</string>
     <string name="settings_error_locked">La sessione Plimail è bloccata. Sbloccala, poi riprova.</string>
     <string name="settings_error_too_many">Troppi tentativi. Riprova tra un minuto.</string>
@@ -117,7 +117,7 @@
     <string name="settings_account_delete_body">I suoi messaggi salvati qui verranno cancellati; quelli sul server restano.</string>
     <string name="settings_account_stop_filters">Disattiva anche i filtri e la risposta automatica che Plimail ha impostato sul server di posta</string>
     <string name="settings_account_deleted_title">Account eliminato</string>
-    <string name="settings_account_filters_left">Non è stato possibile disattivare i filtri e la risposta automatica sul server di posta: forse sono ancora attiva. Li disattiva presso il tuo fornitore.</string>
+    <string name="settings_account_filters_left">Non è stato possibile disattivare i filtri e la risposta automatica sul server di posta: forse sono ancora attivi. Disattivali presso il tuo fornitore.</string>
     <string name="settings_ok">OK</string>
     <string name="settings_rules">Regole di smistamento</string>
     <string name="settings_rules_all_accounts">Tutti gli account</string>
@@ -127,7 +127,7 @@
     <string name="settings_rule_name">Nome</string>
     <string name="settings_rule_account">Account</string>
     <string name="settings_rule_enabled">Attiva</string>
-    <string name="settings_rule_locked">Questa regola usa opzioni che il modulo non può modificare. Puoi attivarla, disattivarla o eliminarla; per modificarla usi Plimail sul web.</string>
+    <string name="settings_rule_locked">Questa regola usa opzioni che il modulo non può modificare. Puoi attivarla, disattivarla o eliminarla; per modificarla usa Plimail sul web.</string>
     <string name="settings_rule_if">Se</string>
     <string name="settings_rule_logic">I messaggi che soddisfano</string>
     <string name="settings_rule_logic_all">tutte le condizioni</string>
@@ -143,7 +143,7 @@
     <string name="settings_rule_header_name">Nome dell’intestazione</string>
     <string name="settings_rule_state">Stato</string>
     <string name="settings_rule_read">Letto</string>
-    <string name="settings_rule_unread">Non letti</string>
+    <string name="settings_rule_unread">Non letto</string>
     <string name="settings_rule_operator">Operatore</string>
     <string name="settings_rule_op_contains">contiene</string>
     <string name="settings_rule_op_not_contains">non contiene</string>
@@ -216,7 +216,7 @@
     <string name="settings_stepper_less">Meno</string>
     <string name="settings_stepper_more">Altro</string>
     <string name="settings_signatures">Firme</string>
-    <string name="settings_signatures_note">Un alias senza firma usa quella del tuo account.</string>
+    <string name="settings_signatures_note">Un alias senza firma usa quella del suo account.</string>
     <string name="settings_signatures_per_account">Firma di ogni account</string>
     <string name="settings_signature_none">Nessuna</string>
     <string name="settings_signature_inherit">Quella dell’account</string>
@@ -234,14 +234,14 @@
     <string name="settings_about">Informazioni</string>
     <string name="about_emoji_title">Emoji animate</string>
     <string name="about_emoji_credit">Animated Noto Emoji, © Google LLC. Licenza Creative Commons Attribuzione 4.0 Internazionale (CC BY 4.0).</string>
-    <string name="about_emoji_changes">Modifiche: ogni emoji è stata ridotta a 80 x 80 pixel, limitata a 24 fotogrammi al massimo e ricodificata in WebP animato che si riproduce due volte e poi si ferma, con il nome del tuo codice Unicode. Per il resto l’animazione è quella di Google. I file vengono dal tuo server e non sono contenuti nell’app; servono per un’emoji inviata da sola in un messaggio, quando arriva o quando la si tocca.</string>
+    <string name="about_emoji_changes">Modifiche: ogni emoji è stata ridotta a 80 x 80 pixel, limitata a 24 fotogrammi al massimo e ricodificata in WebP animato che si riproduce due volte e poi si ferma, con il nome del suo codice Unicode. Per il resto l’animazione è quella di Google. I file vengono dal tuo server e non sono contenuti nell’app; servono per un’emoji inviata da sola in un messaggio, quando arriva o quando la si tocca.</string>
     <string name="about_emoji_source">Fonte: fonts.gstatic.com/s/e/notoemoji (googlefonts.github.io/noto-emoji-animation)</string>
     <string name="about_emoji_source_link">Apri la fonte</string>
     <string name="about_emoji_licence_link">Apri la licenza</string>
     <string name="settings_pgp">Chiavi PGP</string>
     <string name="settings_pgp_key">Chiave</string>
     <string name="settings_pgp_own">Le tue chiavi</string>
-    <string name="settings_pgp_own_empty">Non ha ancora una chiave. Ne crea una in Plimail al computer.</string>
+    <string name="settings_pgp_own_empty">Non hai ancora una chiave. Creane una in Plimail al computer.</string>
     <string name="settings_pgp_keyring">Portachiavi</string>
     <string name="settings_pgp_note">Confronta l’impronta con quella che il tuo corrispondente ti dà di persona, poi segna la chiave come verificata.</string>
     <string name="settings_pgp_account">Account: %1$s</string>
@@ -296,7 +296,7 @@
     <string name="settings_session_revoke_title">Disconnettere questo browser?</string>
     <string name="settings_sessions_revoke_others">Disconnetti gli altri dispositivi</string>
     <string name="settings_sessions_revoke_others_title">Disconnettere tutti gli altri dispositivi?</string>
-    <string name="settings_sessions_revoke_others_body">Solo questo telefono resterà collegato. I browser e le altre app mobili dovranno accedere di nuovo, con il codice a due fattori se attivo.\n\nI token API restano validi: li revoca separatamente.</string>
+    <string name="settings_sessions_revoke_others_body">Solo questo telefono resterà collegato. I browser e le altre app mobili dovranno accedere di nuovo, con il codice a due fattori se attivo.\n\nI token API restano validi: revocali separatamente.</string>
     <plurals name="settings_sessions_revoked">
         <item quantity="one">%1$d sessione disconnessa.</item>
         <item quantity="many">%1$d sessioni disconnesse.</item>
@@ -317,7 +317,7 @@
     <string name="settings_error_delete">Impossibile eliminare.</string>
     <string name="settings_error_name_required">Indica un nome.</string>
     <string name="settings_error_not_found">Questo elemento non esiste più.</string>
-    <string name="settings_error_discover">Impossibile rilevare i server. Li inserisci a mano.</string>
+    <string name="settings_error_discover">Impossibile rilevare i server. Inseriscili a mano.</string>
     <string name="settings_error_test">Impossibile testare la connessione.</string>
     <string name="settings_lock">Blocco</string>
     <string name="settings_lock_minutes">%d min</string>
@@ -341,7 +341,7 @@
     <string name="settings_push_preview">Anteprima delle notifiche</string>
     <string name="settings_preview_full">Completa</string>
     <string name="settings_preview_sender">Solo mittente</string>
-    <string name="settings_preview_hidden">Nessuno</string>
+    <string name="settings_preview_hidden">Nessuna</string>
     <string name="settings_preview_full_note">Le notifiche mostrano il mittente, l’oggetto e l’inizio del messaggio.</string>
     <string name="settings_preview_sender_note">Le notifiche mostrano solo il mittente.</string>
     <string name="settings_preview_hidden_note">Le notifiche dicono solo «Nuovo messaggio».</string>
@@ -404,7 +404,7 @@
     <string name="settings_recovery_add_title">Aggiungi un indirizzo di recupero</string>
     <string name="settings_recovery_change_title">Cambia l’indirizzo di recupero</string>
     <string name="settings_recovery_resend_title">Invia di nuovo il link</string>
-    <string name="settings_recovery_dialog_intro">Inviamo un link di conferma a questo indirizzo. Finché non lo apre, non cambia nulla.</string>
+    <string name="settings_recovery_dialog_intro">Inviamo un link di conferma a questo indirizzo. Finché non lo apri, non cambia nulla.</string>
     <string name="settings_recovery_email">Indirizzo email</string>
     <string name="settings_recovery_password">Password</string>
     <string name="settings_recovery_submit">Invia il link</string>
@@ -425,7 +425,7 @@
     <string name="settings_recovery_error_other">Impossibile salvare l’indirizzo. Riprova tra un istante.</string>
     <string name="settings_promotions">Promozioni</string>
     <string name="promo_intro">Vanno nella cartella Promozioni, senza notifica. Contatti, ordini, fatture e codici restano nella posta in arrivo.</string>
-    <string name="promo_section">Archivia le promozioni a parte</string>
+    <string name="promo_section">Tieni le promozioni a parte</string>
     <string name="promo_gmail">Gmail le smista già da sé.</string>
     <string name="promo_jmap">Non possibile con questo account: le sue cartelle non si modificano da qui.</string>
     <string name="promo_read_only">Il server è in sola lettura.</string>
@@ -437,16 +437,16 @@
     <string name="promo_error">L’impostazione non è stata modificata. Riprova.</string>
     <string name="promo_load_error">Impossibile leggere l’impostazione.</string>
     <string name="promo_retry">Riprova</string>
-    <string name="promo_recent_one">Archiviare anche la promozione degli ultimi 30 giorni?</string>
+    <string name="promo_recent_one">Spostare anche la promozione degli ultimi 30 giorni?</string>
     <string name="promo_recent_many">Spostare anche le %1$d promozioni degli ultimi 30 giorni?</string>
     <string name="promo_recent_yes">Spostale</string>
     <string name="promo_recent_no">Solo le nuove</string>
-    <string name="promo_back_one">Rimettere l’email archiviata nella posta in arrivo?</string>
-    <string name="promo_back_many">Rimettere le %1$d email archiviate nella posta in arrivo?</string>
+    <string name="promo_back_one">Rimettere l’email smistata nella posta in arrivo?</string>
+    <string name="promo_back_many">Rimettere le %1$d email smistate nella posta in arrivo?</string>
     <string name="promo_back_yes">Riportale</string>
     <string name="promo_back_no">Lasciale nella cartella</string>
-    <string name="promo_filing">Archiviazione in corso…</string>
+    <string name="promo_filing">Smistamento in corso…</string>
     <string name="promo_returning">Ritorno nella posta in arrivo…</string>
-    <string name="promo_file_failed">Alcune promozioni non sono state archiviate.</string>
+    <string name="promo_file_failed">Alcune promozioni non sono state smistate.</string>
     <string name="promo_back_failed">Alcune email non sono state rimesse nella posta in arrivo.</string>
 </resources>

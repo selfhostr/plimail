@@ -69,7 +69,7 @@
     <string name="rooms_state_joining">Connecting…</string>
     <string name="rooms_state_connected">Connected</string>
     <string name="rooms_state_reconnecting">Reconnecting…</string>
-    <string name="rooms_state_stuck">Call blocked</string>
+    <string name="rooms_state_stuck">Call stuck</string>
     <string name="rooms_state_failed">Disconnected</string>
     <string name="rooms_notification_live">Call in progress</string>
     <string name="rooms_notification_muted">Call in progress, microphone muted</string>

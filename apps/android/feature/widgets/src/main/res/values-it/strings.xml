@@ -6,7 +6,7 @@
     <string name="widget_week_description">I prossimi sette giorni a colpo d’occhio, poi quello che viene dopo.</string>
     <string name="widget_open_app">Apri Plimail</string>
     <string name="widget_sign_in">Accedi nell’app per mostrare qui il tuo calendario.</string>
-    <string name="widget_unread">Il calendario non ha ancora potuto essere letto.</string>
+    <string name="widget_unread">Non è stato ancora possibile leggere il calendario.</string>
     <string name="widget_nothing">Niente in programma</string>
     <string name="widget_nothing_detail">nei prossimi 7 giorni</string>
     <string name="widget_hidden">Contenuto nascosto</string>

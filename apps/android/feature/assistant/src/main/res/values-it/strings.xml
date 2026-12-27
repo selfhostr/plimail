@@ -50,7 +50,7 @@
     <string name="assistant_mail_thinking">L’assistente sta pensando…</string>
     <string name="assistant_mail_no_tasks">Nessuna attività trovata in questa mail.</string>
     <string name="assistant_mail_no_event">Questa mail non menziona nessun appuntamento.</string>
-    <string name="assistant_mail_due">Per il %1$s</string>
+    <string name="assistant_mail_due">Scadenza: %1$s</string>
     <string name="assistant_back">Indietro</string>
     <string name="assistant_quoted">«%1$s»</string>
 </resources>

@@ -50,7 +50,7 @@
     <string name="assistant_mail_thinking">Der Assistent denkt nach …</string>
     <string name="assistant_mail_no_tasks">In dieser E-Mail wurde keine Aufgabe gefunden.</string>
     <string name="assistant_mail_no_event">Diese E-Mail erwähnt keinen Termin.</string>
-    <string name="assistant_mail_due">Für %1$s</string>
+    <string name="assistant_mail_due">Fällig: %1$s</string>
     <string name="assistant_back">Zurück</string>
     <string name="assistant_quoted">„%1$s“</string>
 </resources>

@@ -184,7 +184,7 @@
     <string name="settings_rule_problem_address">Enter a forwarding address.</string>
     <string name="settings_rule_problem_category">Choose a category.</string>
     <string name="settings_labels">Labels</string>
-    <string name="settings_labels_note">Tap a label to edit it, or the bin to delete it.</string>
+    <string name="settings_labels_note">Tap a label to edit it, or the bin icon to delete it.</string>
     <string name="settings_label">Label</string>
     <string name="settings_label_new">New label</string>
     <string name="settings_label_name">Name</string>

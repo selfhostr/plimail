@@ -452,7 +452,7 @@ class ComposeViewModel @Inject constructor(
                 }
                 val resumed = if (id != null && (mode == ComposeMode.Reply || mode == ComposeMode.ReplyAll)) resumeOf(id, identities) else null
                 if (resumed != null) return@launch resume(resumed, identities, start.replyElsewhere)
-                val from = identities.firstOrNull { it.key == start.fromKey } ?: identities.firstOrNull()
+                val from = identities.firstOrNull { it.key == start.fromKey } ?: link?.from?.pick(identities) ?: identities.firstOrNull()
                 _state.update {
                     it.copy(
                         loading = false,

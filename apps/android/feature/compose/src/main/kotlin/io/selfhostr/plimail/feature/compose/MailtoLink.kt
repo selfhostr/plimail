@@ -13,6 +13,8 @@ data class MailtoLink(
     val bcc: List<String> = emptyList(),
     val subject: String = "",
     val body: String = "",
+    /** The mail leaves from the address of this account that received what it answers; never read from a link. */
+    val from: SenderHint? = null,
 ) {
     companion object {
         /** The link behind [uri] (`mailto:a@b.ch?subject=Hi`), or null when it is not a mailto link. */
@@ -83,6 +85,26 @@ data class MailtoLink(
             return String(out.toByteArray(), Charsets.UTF_8)
         }
     }
+}
+
+/** Which identity writes: the one of [accountId] that is among [recipients], else any among them, else the account's. */
+data class SenderHint(val accountId: String, val recipients: List<String>) {
+    fun pick(identities: List<Identity>): Identity? {
+        val to = recipients.map { it.trim().lowercase() }
+        fun received(i: Identity) = i.email.lowercase() in to
+        return identities.firstOrNull { it.accountId == accountId && received(it) }
+            ?: identities.firstOrNull { it.accountId == accountId && it.aliasId == null }
+            ?: identities.firstOrNull { received(it) }
+    }
+}
+
+/**
+ * The mail that asks a sender to stop writing, from its `mailto:`: the address, the subject and the text, and nothing
+ * else of the link (no copy, no file).
+ */
+fun unsubscribeMail(mailto: String, accountId: String, recipients: List<String>): MailtoLink? {
+    val link = MailtoLink.parse(mailto)?.takeIf { it.to.isNotEmpty() } ?: return null
+    return MailtoLink(to = link.to.take(1), subject = link.subject, body = link.body, from = SenderHint(accountId, recipients))
 }
 
 /** The recipient chips a link's addresses become. */

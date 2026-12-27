@@ -22,6 +22,9 @@ data class ComposeDestination(
     val cc: String? = null,
     val bcc: String? = null,
     val subject: String? = null,
+    /** The account the message leaves from, and the addresses (one per line) that received what it answers. */
+    val fromAccount: String? = null,
+    val fromAddresses: String? = null,
     /** What another app shared (an item of the ShareStore): its files, text and subject open the new message. */
     val sharedId: String? = null,
     /** A draft to open as it was saved (a send that failed, brought back): its uid, folder and account. */
@@ -45,6 +48,8 @@ fun NavController.navigateToCompose(link: MailtoLink) = navigate(
         cc = link.cc.joinToString("\n").takeIf { it.isNotEmpty() },
         bcc = link.bcc.joinToString("\n").takeIf { it.isNotEmpty() },
         subject = link.subject.takeIf { it.isNotEmpty() },
+        fromAccount = link.from?.accountId,
+        fromAddresses = link.from?.recipients?.joinToString("\n"),
     ),
 )
 
@@ -79,6 +84,7 @@ fun NavGraphBuilder.composeGraph(navController: NavController) {
                 cc = destination.cc?.lines().orEmpty().filter { it.isNotBlank() },
                 bcc = destination.bcc?.lines().orEmpty().filter { it.isNotBlank() },
                 subject = destination.subject.orEmpty(),
+                from = destination.fromAccount?.let { SenderHint(it, destination.fromAddresses.orEmpty().lines()) },
             ),
             sharedId = destination.sharedId,
             options = ReopenOptions(destination.draftHighPriority, destination.draftReadReceipt, destination.draftSendKey),

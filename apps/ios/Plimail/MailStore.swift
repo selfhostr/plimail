@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import PlimailKit
 import PlimailWidgetData
+import UIKit
 import WidgetKit
 
 /// What the signed-in screens share: the client, the accounts, the composer to open and the toast at the
@@ -624,12 +625,21 @@ final class MailStore {
 
     enum TakeBackFailure: Error { case noRoom, tooMany }
 
-    /// Opens a message set aside once the screens that cover the app are gone; it stays offered when the composer is taken.
+    /// Opens a message set aside once the screens that cover the app are gone; it stays offered when one stays, or when the composer
+    /// is taken. Looked at, not timed: two screens close one after the other.
     func openTakenBack(_ message: ComposeRequest) {
         Task {
-            try? await Task.sleep(for: .seconds(1))
-            reopenDoubtful(message)
+            for _ in 0..<50 {
+                try? await Task.sleep(for: .milliseconds(100))
+                if !Self.isCovered { return reopenDoubtful(message) }
+            }
         }
+    }
+
+    /// A screen is over the tabs, or still closing.
+    private static var isCovered: Bool {
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+            .contains { $0.rootViewController?.presentedViewController != nil }
     }
 
     private static func request(_ kept: LocalDraft) -> ComposeRequest {

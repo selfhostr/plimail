@@ -217,6 +217,9 @@ struct MainView: View {
             do { try await Task.sleep(for: .seconds(1)) } catch { return }
             BodyWebViews.warmUp()
         }
+        // Around the sheets above too: a screen of a tab that is still closing when the composer opens is rebuilt with what it
+        // finds here, and ends the app when the store is missing.
+        .environment(store)
     }
 
     /// One tab's screen, kept alive (its list, its place in it) while another tab is shown.

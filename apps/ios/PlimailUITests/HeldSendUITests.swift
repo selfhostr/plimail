@@ -124,6 +124,12 @@ final class HeldSendUITests: XCTestCase {
         let next = XCUIApplication()
         next.launchArguments += ["-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR", "-toastSeconds", "6"]
         next.launch()
+        // The account has a PIN: the app opens on it, and shows nothing of a kept message before.
+        XCTAssertTrue(next.staticTexts["lockTitle"].waitForExistence(timeout: 15))
+        XCTAssertTrue(next.buttons["key-1"].waitForHittable(timeout: 10))
+        XCTAssertFalse(next.textFields["subjectField"].exists, "nothing is open behind the lock")
+        for digit in ["1", "2", "3", "4"] { next.buttons["key-\(digit)"].tap() }
+        XCTAssertTrue(next.staticTexts["lockTitle"].waitForNonExistence(timeout: 10))
         return next
     }
 

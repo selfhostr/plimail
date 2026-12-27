@@ -33,6 +33,8 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 [dev-dependencies]
+# The fake APNs of the tests speaks HTTP/2.
+axum = { version = "0.8", features = ["http2"] }
 http-body-util = "0.1"
 tempfile = "3"
 tokio = { version = "1", features = ["test-util"] }

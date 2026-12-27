@@ -13,7 +13,7 @@
 use std::convert::Infallible;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicI64, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU8, AtomicU32, Ordering};
 use std::time::Duration;
 
 use axum::Router;
@@ -31,6 +31,7 @@ use subtle::ConstantTimeEq;
 
 use crate::backoff::{Backoff, send_with_backoff};
 use crate::fcm::{Outgoing, PushSender, SendError};
+use crate::guard::{DEFAULT_FREE, DeletionGuard, most_expired};
 use crate::instances::{INSTANCE_TOKEN_HEADER, InstanceAuth};
 use crate::limit::{FairLimiter, RateLimiter, Urgency, ip_key, network_of};
 use crate::store::{
@@ -59,6 +60,10 @@ const SWEEP_EVERY_MS: i64 = 3_600_000;
 const SWEEP_PAUSE: Duration = Duration::from_millis(50);
 /// La même, pour le rattrapage après un relais d'avant (surtout de la lecture).
 const CATCH_UP_PAUSE: Duration = Duration::from_millis(5);
+/// Une même alerte n'est écrite qu'à cette cadence.
+const ALERT_EVERY: Duration = Duration::from_secs(600);
+/// « Disparu » de suite, sans aucune remise, qui valent une alerte.
+const UNPROVEN_ALERT: u32 = 5;
 /// Pourcentages du maximum où le journal dit que le relais se remplit.
 const FILLING_AT: [i64; 2] = [50, 80];
 
@@ -69,11 +74,18 @@ pub struct Bounds {
     pub max_registrations: i64,
     /// Durée de vie sans usage.
     pub ttl_ms: i64,
+    /// Téléphones déjà servis effacés par jour et par plateforme sans se poser
+    /// de question (`guard.rs`) ; 0 : aucun ne l'est jamais.
+    pub max_deletions: u32,
 }
 
 impl Default for Bounds {
     fn default() -> Self {
-        Self { max_registrations: DEFAULT_MAX_REGISTRATIONS, ttl_ms: DEFAULT_TTL_MS }
+        Self {
+            max_registrations: DEFAULT_MAX_REGISTRATIONS,
+            ttl_ms: DEFAULT_TTL_MS,
+            max_deletions: DEFAULT_FREE,
+        }
     }
 }
 
@@ -131,6 +143,11 @@ pub struct Relay {
     instance_limit: FairLimiter,
     refusal_lines: RateLimiter,
     full_lines: RateLimiter,
+    alert_lines: RateLimiter,
+    /// « Disparu » pas crus depuis la dernière remise.
+    unproven: AtomicU32,
+    /// Effacements des téléphones APNs, puis FCM.
+    deletions: [DeletionGuard; 2],
     /// Une seule recherche de place à la fois : les suivantes profitent de celle-là.
     making_room: tokio::sync::Mutex<()>,
     /// Dernier ménage des inscriptions expirées.
@@ -164,6 +181,9 @@ impl Relay {
             instance_limit: FairLimiter::per_minute(limits.push_per_instance_per_minute),
             refusal_lines: RateLimiter::per_minute(REFUSAL_LINES_PER_MINUTE),
             full_lines: RateLimiter::per_minute(1),
+            alert_lines: RateLimiter::new(1, ALERT_EVERY),
+            unproven: AtomicU32::new(0),
+            deletions: [DEFAULT_FREE; 2].map(DeletionGuard::new),
             making_room: tokio::sync::Mutex::default(),
             swept_at: AtomicI64::new(0),
             filling: AtomicU8::new(0),
@@ -200,6 +220,7 @@ impl Relay {
 
     pub fn with_bounds(mut self, bounds: Bounds) -> Self {
         self.bounds = bounds;
+        self.deletions = [bounds.max_deletions; 2].map(DeletionGuard::new);
         self
     }
 
@@ -247,7 +268,7 @@ impl Relay {
                     }
                 }
             }
-            loop {
+            while relay.expiry_is_sane(now).await {
                 match relay.store.expire(now, relay.bounds.ttl_ms, UNKNOWN_KEY_TTL_MS).await {
                     Ok(None) => break,
                     Ok(Some(count)) => deleted += count,
@@ -278,6 +299,43 @@ impl Relay {
 
     pub fn store(&self) -> &Store {
         &self.store
+    }
+
+    fn deletions(&self, platform: Platform) -> &DeletionGuard {
+        match platform {
+            Platform::Apns => &self.deletions[0],
+            Platform::Fcm => &self.deletions[1],
+        }
+    }
+
+    /// Une ligne `ALERT` : quelqu'un doit regarder les réglages du relais.
+    fn alert(&self, platform: Platform, what: &str) {
+        let platform = platform.as_str();
+        if self.alert_lines.check(&format!("{platform} {what}")).is_ok() {
+            tracing::error!(platform, "ALERT: {what}");
+        }
+    }
+
+    /// Le ménage effacerait-il trop de téléphones déjà servis ?
+    async fn expiry_is_sane(&self, now: i64) -> bool {
+        let most = most_expired(self.bounds.max_deletions, self.store.count());
+        match self.store.served_expired(now, self.bounds.ttl_ms).await {
+            Ok(count) if count > most => {
+                tracing::error!(
+                    count,
+                    most,
+                    "ALERT: too many phones expired at once, none deleted: check the clock"
+                );
+                false
+            }
+            Ok(_) => true,
+            Err(failure) => {
+                if !self.store.is_closed() {
+                    tracing::error!("expired registrations not counted: {failure:#}");
+                }
+                false
+            }
+        }
     }
 
     fn sender(&self, platform: Platform) -> Option<&Arc<dyn PushSender>> {
@@ -714,6 +772,8 @@ async fn deliver(
             {
                 tracing::error!("bundle id not stored: {problem:#}");
             }
+            relay.deletions(registration.platform).delivered(now_ms());
+            relay.unproven.store(0, Ordering::Relaxed);
             // Dans sa propre tâche : l'instance peut raccrocher, la remise a eu lieu.
             let noting = relay.clone();
             let _ = tokio::spawn(async move {
@@ -727,6 +787,18 @@ async fn deliver(
         Err(failure) => failure,
     };
     if failure == SendError::Gone {
+        // Jamais servie : personne ne perd rien. Déjà servie : dans la limite du garde-fou.
+        let deletable = match relay.store.is_served(&token).await {
+            Ok(served) => !served || relay.deletions(registration.platform).may_delete(now_ms()),
+            Err(problem) => {
+                tracing::error!("registration not read: {problem:#}");
+                false
+            }
+        };
+        if !deletable {
+            relay.alert(registration.platform, "too many phones reported gone, no longer deleting");
+            return error(StatusCode::BAD_GATEWAY, "device refused, registration kept");
+        }
         if let Err(problem) = relay.store.delete(&token).await {
             tracing::error!("registration not deleted: {problem:#}");
         }
@@ -735,6 +807,24 @@ async fn deliver(
             "device gone, registration deleted"
         );
         return error(StatusCode::GONE, "subscription expired");
+    }
+    match failure {
+        SendError::Misconfigured => relay.alert(
+            registration.platform,
+            "wrong app id or Firebase project, nothing is deleted: check the settings",
+        ),
+        SendError::Internal => {
+            relay
+                .alert(registration.platform, "the provider refuses the credentials of this relay");
+        }
+        // Une fois, c'est un téléphone désinstallé ; plusieurs de suite, c'est nous.
+        SendError::Unproven
+            if relay.unproven.fetch_add(1, Ordering::Relaxed) + 1 >= UNPROVEN_ALERT =>
+        {
+            let what = "phones reported gone and none reached yet: check the settings";
+            relay.alert(registration.platform, what);
+        }
+        _ => {}
     }
     let attempts = outcome.attempts;
     tracing::error!(

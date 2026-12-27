@@ -733,6 +733,32 @@ impl Store {
         .await
     }
 
+    /// Cette inscription a-t-elle déjà reçu une notification (ou vient-elle d'un relais d'avant) ?
+    pub async fn is_served(&self, token: &str) -> Result<bool> {
+        let (unproven,): (bool,) =
+            sqlx::query_as("SELECT EXISTS (SELECT 1 FROM registration_unproven WHERE token = ?)")
+                .bind(token)
+                .fetch_one(&self.pool)
+                .await?;
+        Ok(!unproven)
+    }
+
+    /// Inscriptions déjà servies que `expire` effacerait maintenant.
+    pub async fn served_expired(&self, now_ms: i64, ttl_ms: i64) -> Result<i64> {
+        let before = now_ms - ttl_ms;
+        if self.fresh_from > before {
+            return Ok(0);
+        }
+        let (count,): (i64,) = sqlx::query_as(
+            "SELECT count(*) FROM registration_activity AS a WHERE a.used_at < ? \
+             AND NOT EXISTS (SELECT 1 FROM registration_unproven AS u WHERE u.token = a.token)",
+        )
+        .bind(before)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(count)
+    }
+
     pub fn is_closed(&self) -> bool {
         self.writer.is_closed()
     }
@@ -1252,5 +1278,25 @@ mod tests {
             assert_eq!(expire_all(&store, now).await, expired, "alive_at {alive_at}");
             store.close().await;
         }
+    }
+
+    #[tokio::test]
+    async fn une_horloge_folle_se_voit_au_nombre_de_telephones_servis_a_effacer() {
+        let store = Store::open(":memory:").await.unwrap();
+        let now = crate::routes::now_ms();
+        let mut tokens = Vec::new();
+        for i in 0..4 {
+            let device = format!("device-{i}");
+            let new = store.register(Platform::Fcm, &device, "key", false, None, now).await;
+            tokens.push(new.unwrap().token);
+        }
+        for token in &tokens[..3] {
+            store.delivered(token, now).await.unwrap();
+            assert!(store.is_served(token).await.unwrap());
+        }
+        assert!(!store.is_served(&tokens[3]).await.unwrap());
+        assert_eq!(store.served_expired(now, DEFAULT_TTL_MS).await.unwrap(), 0);
+        let years = now + 10 * 365 * DAY_MS;
+        assert_eq!(store.served_expired(years, DEFAULT_TTL_MS).await.unwrap(), 3);
     }
 }

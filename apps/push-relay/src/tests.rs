@@ -731,6 +731,56 @@ async fn l_application_nommee_est_gardee_et_une_inconnue_refusee() {
     assert_eq!(status, StatusCode::BAD_REQUEST, "bundleId outside APNs");
 }
 
+// --- Garde-fou des effacements ----------------------------------------------
+
+#[tokio::test]
+async fn un_mauvais_reglage_repond_502_alerte_et_n_efface_rien() {
+    let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let _guard = tracing::subscriber::set_default(Lines("ALERT", count.clone()));
+    let h = harness().await;
+    let token = register(&h).await;
+    assert_eq!(push(&h, &token, &[]).await.0, StatusCode::CREATED);
+    for error in [SendError::Misconfigured, SendError::Unproven] {
+        h.fcm.answer(error);
+        for _ in 0..3 {
+            let (status, _, json) = push(&h, &token, &[]).await;
+            assert_eq!(status, StatusCode::BAD_GATEWAY);
+            assert_eq!(json["error"], "push provider failed");
+        }
+    }
+    assert!(h.relay.store().get(&token).await.unwrap().is_some());
+    assert_eq!(count.load(std::sync::atomic::Ordering::Relaxed), 1, "one line, not one per push");
+    // Cinq « disparu » de suite sans une seule remise : une autre alerte.
+    for _ in 0..2 {
+        push(&h, &token, &[]).await;
+    }
+    assert_eq!(count.load(std::sync::atomic::Ordering::Relaxed), 2);
+}
+
+#[tokio::test]
+async fn des_effacements_en_masse_s_arretent() {
+    let bounds = Bounds { max_deletions: 3, ..Bounds::default() };
+    let h = harness_bounded(Limits::default(), false, bounds).await;
+    let mut tokens = Vec::new();
+    for i in 0..6 {
+        let device = format!("fcm-device-token-0123456789:{i}");
+        let ip = format!("203.0.113.{}", i + 1);
+        let (_, json) = register_from(&h, &ip, json!({ "deviceToken": device })).await;
+        tokens.push(json["token"].as_str().unwrap().to_string());
+        assert_eq!(push(&h, tokens.last().unwrap(), &[]).await.0, StatusCode::CREATED);
+    }
+    let (_, json) = register_with(&h, json!({ "deviceToken": "never-served-0123456789" })).await;
+    let never = json["token"].as_str().unwrap();
+    h.fcm.answer(SendError::Gone);
+    for (i, token) in tokens.iter().enumerate() {
+        let expected = if i < 3 { StatusCode::GONE } else { StatusCode::BAD_GATEWAY };
+        assert_eq!(push(&h, token, &[]).await.0, expected, "{i}");
+        assert_eq!(h.relay.store().get(token).await.unwrap().is_some(), i >= 3);
+    }
+    // Une inscription jamais servie ne compte pas : de fausses ne bloquent pas les vraies.
+    assert_eq!(push(&h, never, &[]).await.0, StatusCode::GONE);
+}
+
 // --- Deux noms, une signature connue, une coupure ---------------------------
 
 async fn register_on(h: &Harness, host: &str) -> Value {

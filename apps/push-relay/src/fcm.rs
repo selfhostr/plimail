@@ -10,6 +10,7 @@
 
 use std::net::IpAddr;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -67,6 +68,12 @@ pub enum SendError {
     Rejected,
     /// Le relais n'a pas pu s'authentifier auprès du service : 502.
     Internal,
+    /// Le service refuse notre projet ou notre application : 502 et alerte. Le
+    /// téléphone n'y est pour rien, son inscription reste.
+    Misconfigured,
+    /// Le service dit le jeton mort, mais il n'a encore rien pris avec ces
+    /// identifiants depuis le démarrage : pas cru, 502, l'inscription reste.
+    Unproven,
 }
 
 impl SendError {
@@ -103,10 +110,11 @@ pub fn message_body(message: &Outgoing<'_>) -> Value {
 
 /// Traduit une réponse d'erreur de FCM.
 ///
-/// Un jeton désinscrit (`UNREGISTERED`, 404), émis pour un autre projet
-/// (`SENDER_ID_MISMATCH`) ou invalide (`INVALID_ARGUMENT` portant sur
-/// `message.token`) ne servira plus jamais : 410. Quota (429) et pannes (5xx)
-/// sont passagers : 502 avec `Retry-After`. Le reste est un refus du message.
+/// Un jeton désinscrit (`UNREGISTERED`) ou invalide (`INVALID_ARGUMENT` portant
+/// sur `message.token`) ne servira plus jamais : `Gone`. Un jeton d'un autre
+/// projet (`SENDER_ID_MISMATCH`) et un 404 qui ne parle pas du jeton (projet
+/// inconnu) accusent nos réglages, pas le téléphone : `Misconfigured`. Quota
+/// (429) et pannes (5xx) sont passagers. Le reste est un refus du message.
 pub fn classify(status: u16, body: &str, retry_after: Option<&str>) -> SendError {
     let error = serde_json::from_str::<Value>(body)
         .ok()
@@ -121,7 +129,8 @@ pub fn classify(status: u16, body: &str, retry_after: Option<&str>) -> SendError
     let unavailable = SendError::Unavailable { retry_after: delay, throttled };
 
     match (status, fcm_code) {
-        (_, Some("UNREGISTERED" | "SENDER_ID_MISMATCH")) | (404, _) => SendError::Gone,
+        (_, Some("UNREGISTERED")) => SendError::Gone,
+        (_, Some("SENDER_ID_MISMATCH")) | (404, _) => SendError::Misconfigured,
         (400, _) if token_field || message.contains("registration token") => SendError::Gone,
         (429 | 500..=599, _) => unavailable,
         (_, Some("QUOTA_EXCEEDED" | "UNAVAILABLE" | "INTERNAL")) => unavailable,
@@ -187,6 +196,8 @@ pub struct FcmHttp {
     token_uri: String,
     send_url: String,
     token: Mutex<Option<AccessToken>>,
+    /// FCM a pris un message pour ce projet : ses « disparu » sont croyables.
+    proven: AtomicBool,
 }
 
 impl std::fmt::Debug for FcmHttp {
@@ -234,6 +245,7 @@ impl FcmHttp {
             token_uri,
             send_url,
             token: Mutex::new(None),
+            proven: AtomicBool::new(false),
         })
     }
 
@@ -330,9 +342,8 @@ impl FcmHttp {
     }
 }
 
-#[async_trait]
-impl PushSender for FcmHttp {
-    async fn send(&self, message: &Outgoing<'_>) -> Result<(), SendError> {
+impl FcmHttp {
+    async fn deliver(&self, message: &Outgoing<'_>) -> Result<(), SendError> {
         let body = message_body(message);
         let token = self.access_token().await?;
         match self.post(&token, &body).await {
@@ -342,7 +353,7 @@ impl PushSender for FcmHttp {
                 self.forget_token().await;
                 let token = self.access_token().await?;
                 self.post(&token, &body).await.map_err(|(status, error)| {
-                    tracing::warn!(status, "FCM refused the message after a token refresh");
+                    tracing::warn!(status, ?error, "FCM refused the message after a token refresh");
                     error
                 })
             }
@@ -351,6 +362,22 @@ impl PushSender for FcmHttp {
                 tracing::warn!(status, ?error, "FCM refused the message");
                 Err(error)
             }
+        }
+    }
+}
+
+#[async_trait]
+impl PushSender for FcmHttp {
+    async fn send(&self, message: &Outgoing<'_>) -> Result<(), SendError> {
+        match self.deliver(message).await {
+            Ok(()) => {
+                self.proven.store(true, Ordering::Relaxed);
+                Ok(())
+            }
+            Err(SendError::Gone) if !self.proven.load(Ordering::Relaxed) => {
+                Err(SendError::Unproven)
+            }
+            Err(error) => Err(error),
         }
     }
 }
@@ -381,11 +408,17 @@ mod tests {
     fn un_jeton_mort_donne_410() {
         let unregistered = fcm_error("NOT_FOUND", Some("UNREGISTERED"), None);
         assert_eq!(classify(404, &unregistered, None), SendError::Gone);
-        assert_eq!(classify(404, "", None), SendError::Gone);
         let invalid = fcm_error("INVALID_ARGUMENT", None, Some("message.token"));
         assert_eq!(classify(400, &invalid, None), SendError::Gone);
+    }
+
+    #[test]
+    fn un_mauvais_projet_n_accuse_jamais_le_telephone() {
         let mismatch = fcm_error("PERMISSION_DENIED", Some("SENDER_ID_MISMATCH"), None);
-        assert_eq!(classify(403, &mismatch, None), SendError::Gone);
+        assert_eq!(classify(403, &mismatch, None), SendError::Misconfigured);
+        let no_project = fcm_error("NOT_FOUND", None, None);
+        assert_eq!(classify(404, &no_project, None), SendError::Misconfigured);
+        assert_eq!(classify(404, "<html>", None), SendError::Misconfigured);
     }
 
     #[test]
@@ -466,5 +499,34 @@ mod tests {
             "private_key": "not a key",
         });
         assert!(FcmHttp::from_json(http, bad_key.to_string().as_bytes(), None).is_err());
+    }
+
+    /// Un client pour un faux FCM, son jeton d'accès déjà obtenu.
+    async fn client(answers: &[(u16, &str)]) -> FcmHttp {
+        let access = AccessToken {
+            value: "t".into(),
+            expires_at: Instant::now() + Duration::from_secs(3600),
+        };
+        FcmHttp {
+            http: reqwest::Client::new(),
+            project_id: "p".into(),
+            client_email: "a@example.org".into(),
+            key_id: None,
+            key: EncodingKey::from_secret(b"unused"),
+            token_uri: "http://127.0.0.1:9/token".into(),
+            send_url: crate::testing::fake_provider(answers).await,
+            token: Mutex::new(Some(access)),
+            proven: AtomicBool::new(false),
+        }
+    }
+
+    #[tokio::test]
+    async fn un_disparu_n_est_cru_qu_apres_une_remise() {
+        let gone = fcm_error("NOT_FOUND", Some("UNREGISTERED"), None);
+        let fcm = client(&[(404, &gone), (200, "{}"), (404, &gone)]).await;
+        let message = outgoing(&[1], "high", 60);
+        assert_eq!(fcm.send(&message).await, Err(SendError::Unproven));
+        assert_eq!(fcm.send(&message).await, Ok(()));
+        assert_eq!(fcm.send(&message).await, Err(SendError::Gone));
     }
 }

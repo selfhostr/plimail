@@ -11,6 +11,7 @@
 //! une quarantaine de minutes (Apple refuse un jeton de plus d'une heure, et
 //! un renouvellement plus d'une fois par vingt minutes).
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -94,10 +95,11 @@ pub fn expiration(now_secs: u64, ttl_secs: u64) -> String {
 
 /// Traduit une réponse d'erreur d'APNs (`{"reason": "..."}`).
 ///
-/// Jeton d'appareil inconnu (`BadDeviceToken`, `Unregistered`, `410`) ou émis
-/// pour une autre application (`DeviceTokenNotForTopic`) : il ne servira plus,
-/// `Gone`. Quota (429) et pannes (5xx) sont passagers. Un jeton d'authentification
-/// refusé (`403`) est un problème du relais, pas du téléphone.
+/// Jeton d'appareil inconnu (`BadDeviceToken`) ou éteint (`Unregistered`,
+/// `ExpiredToken`) : il ne servira plus, `Gone`. Jeton d'une autre application
+/// (`DeviceTokenNotForTopic`) ou identifiant d'application refusé : ce sont nos
+/// réglages, `Misconfigured`. Quota (429) et pannes (5xx) sont passagers. Un
+/// jeton d'authentification refusé (`403`) est un problème du relais.
 pub fn classify(status: u16, body: &str, retry_after: Option<&str>) -> SendError {
     let reason = serde_json::from_str::<Value>(body)
         .ok()
@@ -107,9 +109,16 @@ pub fn classify(status: u16, body: &str, retry_after: Option<&str>) -> SendError
     let throttled = status == 429 || reason == "TooManyRequests";
     let unavailable = SendError::Unavailable { retry_after: delay, throttled };
     match (status, reason.as_str()) {
-        (410, _) | (_, "BadDeviceToken" | "Unregistered" | "DeviceTokenNotForTopic") => {
-            SendError::Gone
-        }
+        (400 | 410, "BadDeviceToken" | "Unregistered" | "ExpiredToken") => SendError::Gone,
+        (
+            _,
+            "DeviceTokenNotForTopic"
+            | "BadTopic"
+            | "MissingTopic"
+            | "TopicDisallowed"
+            | "BadCertificateEnvironment"
+            | "BadEnvironmentKeyInToken",
+        ) => SendError::Misconfigured,
         (403, _)
         | (_, "InvalidProviderToken" | "ExpiredProviderToken" | "MissingProviderToken") => {
             SendError::Internal
@@ -140,6 +149,9 @@ pub struct ApnsHttp {
     key_id: String,
     key: EncodingKey,
     token: Mutex<Option<AuthToken>>,
+    /// (bac à sable, application) dont Apple a pris un message : ses
+    /// « disparu » y sont croyables.
+    proven: std::sync::Mutex<HashSet<(bool, String)>>,
 }
 
 impl std::fmt::Debug for ApnsHttp {
@@ -201,6 +213,7 @@ impl ApnsHttp {
             key_id: settings.key_id.clone(),
             key,
             token: Mutex::new(None),
+            proven: std::sync::Mutex::default(),
         })
     }
 
@@ -312,8 +325,44 @@ fn wrong_app(reason: &str) -> bool {
 }
 
 impl ApnsHttp {
-    /// Un envoi sous un `apns-topic`, avec son nouvel essai si le jeton d'authentification a expiré.
+    fn proven(&self) -> std::sync::MutexGuard<'_, HashSet<(bool, String)>> {
+        self.proven.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Un envoi sous un `apns-topic`. Un jeton mort n'est cru que d'une
+    /// passerelle qui a déjà pris un message : `BadDeviceToken` parle de la
+    /// passerelle, les autres motifs de l'application.
     async fn attempt(
+        &self,
+        message: &Outgoing<'_>,
+        body: &Value,
+        topic: &str,
+    ) -> Result<(), (SendError, String)> {
+        let result = self.deliver(message, body, topic).await;
+        match &result {
+            Ok(()) => {
+                let here = (message.sandbox, topic.to_string());
+                let mut proven = self.proven();
+                if !proven.contains(&here) {
+                    proven.insert(here);
+                }
+            }
+            Err((SendError::Gone, reason)) => {
+                let any_app = reason == "BadDeviceToken";
+                let trusted = self.proven().iter().any(|(sandbox, known)| {
+                    *sandbox == message.sandbox && (any_app || known == topic)
+                });
+                if !trusted {
+                    return Err((SendError::Unproven, reason.clone()));
+                }
+            }
+            Err(_) => {}
+        }
+        result
+    }
+
+    /// Un envoi sous un `apns-topic`, avec son nouvel essai si le jeton d'authentification a expiré.
+    async fn deliver(
         &self,
         message: &Outgoing<'_>,
         body: &Value,
@@ -370,24 +419,23 @@ impl PushSender for ApnsHttp {
         if self.other_topics.is_empty() {
             return Err(error);
         }
-        // Plusieurs servis : « pas le bon sujet » n'est plus la preuve d'un appareil disparu (l'identifiant nommé
-        // peut être faux de notre côté), sauf `BadDeviceToken` de toutes les applications.
         if named.is_some() || !wrong_app(&reason) {
-            return Err(if reason == "DeviceTokenNotForTopic" {
-                SendError::Rejected
-            } else {
-                error
-            });
+            return Err(error);
         }
-        let mut every_bad = reason == "BadDeviceToken";
+        // Disparu seulement si toutes les applications disent `BadDeviceToken` : la première a dit s'il faut le croire.
+        let mut worst = error;
         for other in &self.other_topics {
             match self.attempt(message, &body, other).await {
                 Ok(()) => return Ok(Some(other.clone())),
-                Err((_, reason)) if wrong_app(&reason) => every_bad &= reason == "BadDeviceToken",
+                Err((error, reason)) if wrong_app(&reason) => {
+                    if reason != "BadDeviceToken" {
+                        worst = error;
+                    }
+                }
                 Err((error, _)) => return Err(error),
             }
         }
-        Err(if every_bad { SendError::Gone } else { SendError::Rejected })
+        Err(worst)
     }
 }
 
@@ -426,9 +474,19 @@ mod tests {
         let bad = r#"{"reason":"BadDeviceToken"}"#;
         assert_eq!(classify(400, bad, None), SendError::Gone);
         assert_eq!(classify(410, r#"{"reason":"Unregistered"}"#, None), SendError::Gone);
-        assert_eq!(classify(410, "", None), SendError::Gone);
-        let topic = r#"{"reason":"DeviceTokenNotForTopic"}"#;
-        assert_eq!(classify(400, topic, None), SendError::Gone);
+        assert_eq!(classify(410, r#"{"reason":"ExpiredToken"}"#, None), SendError::Gone);
+        // Un 410 sans motif ne prouve rien.
+        assert_eq!(classify(410, "", None), SendError::Rejected);
+    }
+
+    #[test]
+    fn un_mauvais_identifiant_d_app_n_accuse_jamais_le_telephone() {
+        for reason in ["DeviceTokenNotForTopic", "BadTopic", "MissingTopic", "TopicDisallowed"] {
+            let body = json!({ "reason": reason }).to_string();
+            for status in [400, 403, 410] {
+                assert_eq!(classify(status, &body, None), SendError::Misconfigured, "{reason}");
+            }
+        }
     }
 
     #[test]
@@ -450,7 +508,6 @@ mod tests {
             SendError::unavailable()
         );
         assert_eq!(classify(413, r#"{"reason":"PayloadTooLarge"}"#, None), SendError::Rejected);
-        assert_eq!(classify(400, r#"{"reason":"BadTopic"}"#, None), SendError::Rejected);
         assert_eq!(classify(400, "not json", None), SendError::Rejected);
     }
 
@@ -492,5 +549,63 @@ mod tests {
         assert!(ApnsHttp::new(http.clone(), &settings(), b"not a key").is_err());
         let empty = ApnsSettings { team_id: String::new(), ..settings() };
         assert!(ApnsHttp::new(http, &empty, b"not a key").is_err());
+    }
+
+    /// Un client pour un faux Apple, son jeton d'authentification déjà signé.
+    async fn client(others: &[&str], answers: &[(u16, &str)]) -> ApnsHttp {
+        let url = crate::testing::fake_provider(answers).await;
+        ApnsHttp {
+            http: reqwest::Client::new(),
+            h2c: Some(reqwest::Client::builder().http2_prior_knowledge().build().unwrap()),
+            production: url.clone(),
+            sandbox: url,
+            topic: "one".into(),
+            other_topics: others.iter().map(|id| id.to_string()).collect(),
+            team_id: "T".into(),
+            key_id: "K".into(),
+            key: EncodingKey::from_secret(b"unused"),
+            token: Mutex::new(Some(AuthToken { value: "t".into(), issued: Instant::now() })),
+            proven: std::sync::Mutex::default(),
+        }
+    }
+
+    fn to(sandbox: bool, bundle_id: Option<&'static str>) -> Outgoing<'static> {
+        let (token, body) = ("ab", &[1][..]);
+        Outgoing { token, body, urgency: "high", ttl_secs: 60, topic: None, sandbox, bundle_id }
+    }
+
+    const BAD: (u16, &str) = (400, r#"{"reason":"BadDeviceToken"}"#);
+    const OFF: (u16, &str) = (410, r#"{"reason":"Unregistered"}"#);
+    const OTHER_APP: (u16, &str) = (400, r#"{"reason":"DeviceTokenNotForTopic"}"#);
+    const TAKEN: (u16, &str) = (200, "");
+
+    #[tokio::test]
+    async fn un_disparu_n_est_cru_que_de_la_passerelle_et_de_l_app_qui_ont_deja_servi() {
+        let apns = client(&["two"], &[BAD, OFF, TAKEN, BAD, OFF, BAD, OFF]).await;
+        let one = to(false, Some("one"));
+        assert_eq!(apns.send(&one).await, Err(SendError::Unproven));
+        assert_eq!(apns.send(&one).await, Err(SendError::Unproven));
+        assert_eq!(apns.send(&one).await, Ok(()));
+        assert_eq!(apns.send(&one).await, Err(SendError::Gone));
+        assert_eq!(apns.send(&one).await, Err(SendError::Gone));
+        // L'autre passerelle et l'autre application n'ont encore rien pris.
+        assert_eq!(apns.send(&to(true, Some("one"))).await, Err(SendError::Unproven));
+        assert_eq!(apns.send(&to(false, Some("two"))).await, Err(SendError::Unproven));
+    }
+
+    #[tokio::test]
+    async fn sans_nom_disparu_seulement_si_toutes_les_apps_le_disent() {
+        let answers = [TAKEN, BAD, OTHER_APP, OTHER_APP, BAD, BAD, BAD, OTHER_APP, TAKEN];
+        let apns = client(&["two"], &answers).await;
+        let unnamed = to(false, None);
+        assert_eq!(apns.send_found(&unnamed).await, Ok(None));
+        assert_eq!(apns.send(&unnamed).await, Err(SendError::Misconfigured));
+        assert_eq!(apns.send(&unnamed).await, Err(SendError::Misconfigured));
+        assert_eq!(apns.send(&unnamed).await, Err(SendError::Gone));
+        assert_eq!(apns.send_found(&unnamed).await, Ok(Some("two".into())));
+        // Une seule application servie, et ce n'est pas celle du téléphone.
+        let alone = client(&[], &[TAKEN, OTHER_APP]).await;
+        assert_eq!(alone.send(&unnamed).await, Ok(()));
+        assert_eq!(alone.send(&unnamed).await, Err(SendError::Misconfigured));
     }
 }

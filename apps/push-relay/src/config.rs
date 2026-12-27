@@ -40,7 +40,7 @@ pub struct Config {
     pub client_ip_header: Option<HeaderName>,
     /// `PLIMAIL_RATE_*` (par minute, 0 = sans limite).
     pub limits: Limits,
-    /// `RELAY_MAX_REGISTRATIONS`, `RELAY_REGISTRATION_TTL_DAYS`.
+    /// `RELAY_MAX_REGISTRATIONS`, `RELAY_REGISTRATION_TTL_DAYS`, `RELAY_MAX_DELETIONS`.
     pub bounds: Bounds,
     pub apns: Option<ApnsSettings>,
     pub fcm: Option<FcmSettings>,
@@ -148,6 +148,7 @@ impl Config {
                 .unwrap_or(base.max_registrations),
             ttl_ms: positive("RELAY_REGISTRATION_TTL_DAYS")?
                 .map_or(base.ttl_ms, |days| days * 86_400_000),
+            max_deletions: rate("RELAY_MAX_DELETIONS", base.max_deletions)?,
         };
 
         let apns = match APNS_IDS.map(value) {
@@ -253,6 +254,7 @@ mod tests {
         let bounds = |name, raw| config(&[(name, raw)]).map(|config| config.bounds);
         assert_eq!(bounds("RELAY_MAX_REGISTRATIONS", "5000").unwrap().max_registrations, 5000);
         assert_eq!(bounds("RELAY_REGISTRATION_TTL_DAYS", "30").unwrap().ttl_ms, 30 * 86_400_000);
+        assert_eq!(bounds("RELAY_MAX_DELETIONS", "0").unwrap().max_deletions, 0);
         assert_eq!(bounds("RELAY_MAX_REGISTRATIONS", " ").unwrap(), Bounds::default());
         for raw in ["0", "-1", "many", "1.5"] {
             assert!(bounds("RELAY_MAX_REGISTRATIONS", raw).is_err(), "{raw}");

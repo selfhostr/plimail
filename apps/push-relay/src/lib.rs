@@ -11,6 +11,7 @@ pub mod apns;
 pub mod backoff;
 pub mod config;
 pub mod fcm;
+pub mod guard;
 pub mod instances;
 pub mod limit;
 pub mod routes;

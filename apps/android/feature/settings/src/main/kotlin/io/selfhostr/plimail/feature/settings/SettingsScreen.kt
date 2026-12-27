@@ -60,7 +60,7 @@ import io.selfhostr.plimail.core.designsystem.Symbols
  * The rows of Réglages that open something. [ScanQr]: the QR scan of the sign-in module, to approve a browser
  * that shows a sign-in code (flow B).
  */
-enum class SettingsEntry { Signatures, Rules, Labels, AutoReply, Agenda, Notifications, Appearance, Lock, Recovery, ScanQr, Devices, Pgp, About }
+enum class SettingsEntry { Signatures, Rules, Labels, AutoReply, Agenda, Notifications, Appearance, Lock, Recovery, ScanQr, Devices, Pgp, About, Promotions }
 
 interface SettingsActions {
     fun back() {}
@@ -78,11 +78,14 @@ fun SettingsRoute(
     onOpenAccount: (String) -> Unit,
     onAddAccount: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel(),
+    promotions: PromotionsSettingsViewModel = hiltViewModel(),
 ) {
+    val promo by promotions.state.collectAsStateWithLifecycle()
     val state by viewModel.state.collectAsStateWithLifecycle()
     // Back from a sub-screen: the accounts and the devices may have changed.
     LifecycleResumeEffect(Unit) {
         viewModel.refresh()
+        promotions.refresh()
         onPauseOrDispose {}
     }
     SettingsScreen(
@@ -95,6 +98,8 @@ fun SettingsRoute(
             override fun signOut() = viewModel.signOut()
             override fun groupConversations(on: Boolean) = viewModel.setGroupConversations(on)
         },
+        // An older server has no such setting: no row.
+        promotions = promo.accounts.isNotEmpty(),
     )
 }
 
@@ -104,7 +109,7 @@ fun SettingsRoute(
  * row opens its form; adding one is [SettingsUiState.canAddAccount].
  */
 @Composable
-fun SettingsScreen(state: SettingsUiState, actions: SettingsActions) {
+fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, promotions: Boolean = false) {
     val colors = PlimailTheme.colors
     var confirm by rememberSaveable { mutableStateOf(false) }
     Surface(modifier = Modifier.fillMaxSize(), color = colors.canvas) {
@@ -141,6 +146,11 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions) {
                     SettingsLinkRow(Symbols.Signature, stringResource(R.string.settings_signatures)) { actions.open(SettingsEntry.Signatures) }
                     SettingsLinkRow(Symbols.FilterList, stringResource(R.string.settings_rules)) { actions.open(SettingsEntry.Rules) }
                     SettingsLinkRow(Symbols.Sell, stringResource(R.string.settings_labels)) { actions.open(SettingsEntry.Labels) }
+                    if (promotions) {
+                        SettingsLinkRow(Symbols.Sell, stringResource(R.string.settings_promotions), Modifier.testTag("promotionsRow")) {
+                            actions.open(SettingsEntry.Promotions)
+                        }
+                    }
                     SettingsLinkRow(Symbols.Bedtime, stringResource(R.string.settings_autoreply)) { actions.open(SettingsEntry.AutoReply) }
                     SettingsSwitchRow(
                         Symbols.Layers,

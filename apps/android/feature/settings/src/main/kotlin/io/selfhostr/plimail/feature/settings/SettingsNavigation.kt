@@ -23,6 +23,9 @@ data class AccountEditDestination(val id: String)
 data class AccountSignInDestination(val accountId: String? = null)
 
 @Serializable
+data object PromotionsDestination
+
+@Serializable
 data object RulesDestination
 
 /** [id] null: a new rule. */
@@ -89,6 +92,7 @@ fun NavGraphBuilder.settingsGraph(
                 onOpen = { entry ->
                     val destination: Any? = when (entry) {
                         SettingsEntry.Signatures -> SignaturesDestination
+                        SettingsEntry.Promotions -> PromotionsDestination
                         SettingsEntry.Rules -> RulesDestination
                         SettingsEntry.Labels -> LabelsDestination
                         SettingsEntry.AutoReply -> AutoReplyDestination
@@ -114,6 +118,7 @@ fun NavGraphBuilder.settingsGraph(
             AccountFormRoute(onDone = back, onSignInAgain = { navController.navigate(AccountSignInDestination(id)) { launchSingleTop = true } })
         }
         composable<AccountSignInDestination> { AccountSignInRoute(onDone = back) }
+        composable<PromotionsDestination> { PromotionsSettingsRoute(onBack = back) }
         composable<RulesDestination> { RulesRoute(onBack = back, onOpen = { navController.navigate(RuleEditDestination(it)) }) }
         composable<RuleEditDestination> { RuleEditRoute(onDone = back) }
         composable<LabelsDestination> { LabelsRoute(onBack = back) }

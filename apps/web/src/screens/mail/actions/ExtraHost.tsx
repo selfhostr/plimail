@@ -47,6 +47,7 @@ export type ExtraKey =
   | 'forward'
   | 'forwardEml'
   | 'toggleRead'
+  | 'notPromotion'
   | `label:${string}`
   | 'labelNew'
   | `category:${string}`;
@@ -158,6 +159,11 @@ export function ExtraProvider({
           : undefined;
       case 'download':
         return download(target.entry.id);
+      case 'notPromotion':
+        onLeave([target.entry]);
+        return void import('../../promotions/correct.ts').then((m) =>
+          m.notPromotion(qc, target.entry.id, who(target)),
+        );
       case 'toggleRead':
         return mail.setRead([target.entry], !target.entry.isRead, { undo: true });
       // Each opens Écrire and nothing else: a Répondre that fell into 'toggleRead' flipped the read state.

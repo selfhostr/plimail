@@ -10,6 +10,7 @@ export const part2: Pick<
   | 'lastSyncOn'
   | 'bulk'
   | 'move'
+  | 'promotions'
   | 'snooze'
   | 'scheduled'
   | 'folderActions'
@@ -163,6 +164,13 @@ export const part2: Pick<
     filter: 'Cerca una cartella',
     filterPlaceholder: 'Sposta in…',
     none: 'Nessuna cartella',
+  },
+  promotions: {
+    nav: 'Promozioni',
+    learnt: (n: number) =>
+      n > 1
+        ? 'Spostate in Promozioni. Anche le prossime di questi mittenti.'
+        : 'Spostata in Promozioni. Anche le prossime di questo mittente.',
   },
   snooze: {
     action: 'Più tardi…',

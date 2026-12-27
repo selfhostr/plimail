@@ -237,6 +237,17 @@ const mailLabel = createRoute({
   },
 });
 
+/** "Promotions": the Promotions folders of every account, as one list. */
+const mailPromotions = createRoute({
+  getParentRoute: () => root,
+  path: '/mail/promotions',
+  validateSearch: mailSearch,
+  component: function PromotionsMail() {
+    const { m, q, acc } = mailPromotions.useSearch();
+    return <MailScreen key="promotions" scope={{ folder: 'Promotions' }} openId={m} q={q} acc={acc} />;
+  },
+});
+
 const mailScheduled = createRoute({
   getParentRoute: () => root,
   path: '/mail/scheduled',
@@ -457,6 +468,7 @@ export const routeTree = top.addChildren([
     mail,
     mailSnoozed,
     mailLabel,
+    mailPromotions,
     mailScheduled,
     mailAttachments,
     mailFolder,

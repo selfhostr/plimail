@@ -10,6 +10,7 @@ export const part2: Pick<
   | 'lastSyncOn'
   | 'bulk'
   | 'move'
+  | 'promotions'
   | 'snooze'
   | 'scheduled'
   | 'folderActions'
@@ -158,6 +159,13 @@ export const part2: Pick<
     filter: 'Find a folder',
     filterPlaceholder: 'Move to…',
     none: 'No folders',
+  },
+  promotions: {
+    nav: 'Promotions',
+    learnt: (n: number) =>
+      n > 1
+        ? 'Moved to Promotions. These senders’ next mail too.'
+        : 'Moved to Promotions. This sender’s next mail too.',
   },
   snooze: {
     action: 'Later…',

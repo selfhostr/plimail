@@ -29,7 +29,9 @@ import {
 import { api, useAccounts } from '../app/api.ts';
 import { IconHelp, IconInfo, IconSparkle } from '../pages/icons.tsx';
 import { senderLabel } from '../screens/mail/format.ts';
+import { IconPromotions } from '../screens/mail/icons.tsx';
 import { foldersQuery } from '../screens/mail/queries.ts';
+import { usePromotions } from '../screens/promotions/state.ts';
 import { searchErrorText, searchWindow } from '../search/queries.ts';
 import { folderHref } from '../shell/MailNav.tsx';
 import { SoonTag } from '../soon/Soon.tsx';
@@ -77,6 +79,7 @@ const groupIcon: Record<string, ReactNode> = {
   'go:mail': <IconMail />,
   'go:calendar': <IconCalendar />,
   'go:contacts': <IconContacts />,
+  'go:promotions': <IconPromotions />,
   'go:help': <IconHelp />,
   'go:about': <IconInfo />,
   whatsnew: <IconSparkle />,
@@ -95,7 +98,8 @@ function Body() {
   const accounts = useAccounts();
   const folders = useQueries({ queries: (accounts.data ?? []).map((a) => foldersQuery(a.id)) });
   const byAccount = new Map((accounts.data ?? []).map((a, i) => [a.id, folders[i]?.data]));
-  const commands = buildCommands(accounts.data ?? [], (id) => byAccount.get(id));
+  const filing = !!usePromotions().data?.accounts.some((a) => a.mode === 'on');
+  const commands = buildCommands(accounts.data ?? [], (id) => byAccount.get(id), filing);
   const shown = commands.filter((c) => matches(c, input));
 
   const q = input.trim();

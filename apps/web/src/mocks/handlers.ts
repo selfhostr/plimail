@@ -30,6 +30,7 @@ import { echoFlags, listAccounts, onboardingHandlers, setBroadcaster } from './o
 import * as perf from './perfFixtures.ts';
 import { personHandlers } from './personAccounts.ts';
 import { applyPreferencesPatch } from './preferences.ts';
+import { promotionsHandlers } from './promotions.ts';
 import { qrHandlers } from './qrHandlers.ts';
 import * as reactions from './reactions.ts';
 import { searchContacts } from './safetyFixtures.ts';
@@ -208,6 +209,7 @@ export const mailHandlers = [
     mail.removeMail(id);
     return HttpResponse.json({ ok: true });
   }),
+  ...promotionsHandlers,
   ...mailExtraHandlers,
   ...mailActionHandlers,
 ];

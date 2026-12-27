@@ -39,6 +39,7 @@ export function TitleSync() {
   const folders = useQuery({ ...foldersQuery(account ?? ''), enabled: scoped });
   let title: string;
   if (!KNOWN.has(first ?? '')) title = titleOf(p.titles.notFound);
+  else if (pathname === '/mail/promotions') title = titleOf(t.promotions.nav);
   else if (first === 'mail' || first === '' || first === undefined) {
     if (scoped) {
       const f = folders.data?.find((x) => x.path === folderPath);

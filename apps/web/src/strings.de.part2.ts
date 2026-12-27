@@ -10,6 +10,7 @@ export const part2: Pick<
   | 'lastSyncOn'
   | 'bulk'
   | 'move'
+  | 'promotions'
   | 'snooze'
   | 'scheduled'
   | 'folderActions'
@@ -164,6 +165,13 @@ export const part2: Pick<
     filter: 'Ordner suchen',
     filterPlaceholder: 'Verschieben nach…',
     none: 'Keine Ordner',
+  },
+  promotions: {
+    nav: 'Werbung',
+    learnt: (n: number) =>
+      n > 1
+        ? 'In Werbung abgelegt. Künftige Mails dieser Absender auch.'
+        : 'In Werbung abgelegt. Künftige Mails dieses Absenders auch.',
   },
   snooze: {
     action: 'Später…',

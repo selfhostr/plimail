@@ -8,6 +8,7 @@ import { p } from '../../pwa/strings.ts';
 import { ta } from '../../screens/ai/strings.ts';
 import { tb } from '../../screens/chat/moreStrings.ts';
 import { lb } from '../../screens/mail/labels/strings.ts';
+import { pm } from '../../screens/promotions/strings.ts';
 import { t } from '../../strings.ts';
 import { a } from '../accounts/strings.ts';
 import { a as adv } from '../advanced/strings.ts';
@@ -108,6 +109,7 @@ export function allSettings(): Setting[] {
       [at.reply, 'autoreply'],
       [rt.rules, 'rules'],
       [rt.blocked, 'blocked'],
+      [pm.setting, 'promotions'],
       [rt.server, 'rules'],
     ]),
     ...page({ section: 'calendar', part: 'calendar' }, [c.calendarsTitle, 'calendar']),

@@ -34,6 +34,7 @@ export const sw = {
     compose: 'scrivere comporre carattere colore stile',
     plain: 'testo semplice html formattazione',
     rules: 'filtro ordinare automatico cartella sieve server',
+    promotions: 'pubblicità offerte saldi cartella ordinare',
     blocked: 'bloccare spam indesiderata mittente',
     autoreply: 'assenza vacanze ferie automatica',
     signature: 'firma piè di pagina logo',

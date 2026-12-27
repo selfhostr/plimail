@@ -10,9 +10,11 @@ import { type KeyboardEvent, type ReactNode, type RefObject, useRef, useState } 
 import { Menu, MenuItem, Popover } from 'react-aria-components';
 import { AccountDot } from '../../accounts/AccountDot.tsx';
 import { api, type Folder, useAccounts, useFolders, useUnreadCounts } from '../../app/api.ts';
+import { useFirstScreenDrawn } from '../../app/firstScreen.ts';
 import { ot } from '../../offline/strings.ts';
 import { folderLabel, folderRole } from '../../shell/folders.ts';
 import { t } from '../../strings.ts';
+import { usePromotions } from '../promotions/state.ts';
 import { keys } from './cache.ts';
 import { useFolderDrop } from './dnd.ts';
 import f from './FolderNav.module.css';
@@ -21,7 +23,7 @@ import { FolderIcon, type FolderIconName } from './folderIcons.tsx';
 import { currentParent, type MoveTarget, subfolderCount } from './folderMove.ts';
 import { folderNameError } from './folderName.ts';
 import { useHiddenFolders } from './hiddenFolders.ts';
-import { IconClock, IconMore, IconScheduled } from './icons.tsx';
+import { IconClock, IconMore, IconPromotions, IconScheduled } from './icons.tsx';
 import { ConfirmDialog, FolderMovePopover, NameDialog } from './later.tsx';
 import { notify } from './Notices.tsx';
 import menu from './Popover.module.css';
@@ -573,6 +575,7 @@ export function AccountRow({
 
 export const SNOOZED_PATH = '/mail/snoozed';
 export const SCHEDULED_PATH = '/mail/scheduled';
+export const PROMOTIONS_PATH = '/mail/promotions';
 
 /**
  * "Plus tard" (snoozed mail) and "Programmés" (scheduled sends), under "Toutes les boîtes". Each shows only
@@ -584,8 +587,22 @@ export function MailViewsNav() {
   const snoozed = counts.data?.snoozed ?? 0;
   const scheduled = counts.data?.scheduled.pending ?? 0;
   const attention = counts.data?.scheduled.attention ?? 0;
+  // Asked once the first screen is drawn: the entry is for those who turned it on.
+  const promotions = usePromotions(useFirstScreenDrawn()).data;
+  const filing = promotions?.accounts.some((a) => a.mode === 'on');
   return (
     <>
+      {filing || pathname === PROMOTIONS_PATH ? (
+        <NavItem
+          href={PROMOTIONS_PATH}
+          icon={<IconPromotions />}
+          isActive={pathname === PROMOTIONS_PATH}
+          count={promotions?.unread || null}
+          countLabel={t.unread}
+        >
+          {t.promotions.nav}
+        </NavItem>
+      ) : null}
       {snoozed > 0 || pathname === SNOOZED_PATH ? (
         <NavItem
           href={SNOOZED_PATH}

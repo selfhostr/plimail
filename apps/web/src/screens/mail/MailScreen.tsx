@@ -7,7 +7,7 @@ import { type DragEvent, Suspense, useEffect, useEffectEvent, useMemo, useRef, u
 import { accountMarks } from '../../accounts/AccountDot.tsx';
 import { useAccounts, useFolders } from '../../app/api.ts';
 import { useFirstScreenDrawn } from '../../app/firstScreen.ts';
-import { ReadingPane } from '../../app/lazy.ts';
+import { PromotionsOffer, ReadingPane } from '../../app/lazy.ts';
 import { registerLongList } from '../../app/longLists.ts';
 import { HighlightTerms } from '../../search/Highlight.tsx';
 import { searchErrorText, useSearchResults } from '../../search/queries.ts';
@@ -163,11 +163,18 @@ export function MailScreen({
     : scope.label
       ? (labelNames.get(scope.label)?.name ?? lb.menu)
       : unified
-        ? t.allInboxes
+        ? scope.folder === 'Promotions'
+          ? t.promotions.nav
+          : t.allInboxes
         : [folder ? folderLabel(folder) : scope.folder, account?.name].filter(Boolean).join(' · ');
 
   const searching = q.length > 0;
   const listScope = scope;
+  const inboxShown =
+    !searching &&
+    !scope.snoozed &&
+    !scope.label &&
+    (unified ? scope.folder === 'INBOX' : !!folder && folderRole(folder) === 'inbox');
   // A draft opens in Écrire, where it goes on being written, instead of the reading pane.
   const inDrafts = folder ? folderRole(folder) === 'drafts' : false;
   // « Garder les conversations ensemble »: a folder's list shows each conversation as one frame of rows. Search, the
@@ -701,6 +708,11 @@ export function MailScreen({
                 </div>
               )}
             </div>
+            {inboxShown && drawn && preferences && (
+              <Suspense fallback={null}>
+                <PromotionsOffer />
+              </Suspense>
+            )}
             <MessageList
               items={items}
               scroller={listScroller}

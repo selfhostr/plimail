@@ -10,7 +10,7 @@ use plimail_push_relay::apns::ApnsHttp;
 use plimail_push_relay::config::Config;
 use plimail_push_relay::fcm::{FcmHttp, PushSender};
 use plimail_push_relay::routes::{Providers, Relay, router};
-use plimail_push_relay::store::Store;
+use plimail_push_relay::store::{Store, backup};
 use tracing::{info, warn};
 use tracing_subscriber::EnvFilter;
 
@@ -23,6 +23,17 @@ async fn main() -> Result<()> {
     // Couleurs seulement sur un terminal : `docker logs` et les tests lisent du texte brut.
     let ansi = std::io::stdout().is_terminal();
     tracing_subscriber::fmt().with_env_filter(filter).with_target(false).with_ansi(ansi).init();
+
+    // `plimail-push-relay backup FICHIER` : copie `RELAY_DB`, relais en marche ou non.
+    let mut arguments = std::env::args().skip(1);
+    if let Some(command) = arguments.next() {
+        let (true, Some(to)) = (command == "backup", arguments.next()) else {
+            anyhow::bail!("usage: plimail-push-relay [backup FILE]");
+        };
+        let from = std::env::var("RELAY_DB").context("RELAY_DB is required")?;
+        println!("{}", backup(&from, &to).await?);
+        return Ok(());
+    }
 
     let config = Config::from_env()?;
     let http = reqwest::Client::builder()

@@ -192,6 +192,28 @@ fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// Copie cohérente d'une base que des relais servent, sans les arrêter ni toucher
+/// à son schéma. `to` ne doit pas exister. Rend le nombre d'inscriptions copiées.
+pub async fn backup(from: &str, to: &str) -> Result<i64> {
+    let options = SqliteConnectOptions::new().busy_timeout(Duration::from_secs(5));
+    let mut source = SqliteConnection::connect_with(&options.clone().filename(from))
+        .await
+        .with_context(|| format!("opening {from}"))?;
+    sqlx::query("VACUUM INTO ?")
+        .bind(to)
+        .execute(&mut source)
+        .await
+        .with_context(|| format!("copying to {to}"))?;
+    source.close().await?;
+    let mut copy = SqliteConnection::connect_with(&options.filename(to)).await?;
+    let (sound,): (String,) = sqlx::query_as("PRAGMA integrity_check").fetch_one(&mut copy).await?;
+    anyhow::ensure!(sound == "ok", "the copy is damaged: {sound}");
+    let (count,): (i64,) =
+        sqlx::query_as("SELECT count(*) FROM registrations").fetch_one(&mut copy).await?;
+    copy.close().await?;
+    Ok(count)
+}
+
 impl Store {
     /// Ouvre (ou crée) la base. `:memory:` donne une base en mémoire (tests).
     pub async fn open(path: &str) -> Result<Self> {
@@ -1298,5 +1320,18 @@ mod tests {
         assert_eq!(store.served_expired(now, DEFAULT_TTL_MS).await.unwrap(), 0);
         let years = now + 10 * 365 * DAY_MS;
         assert_eq!(store.served_expired(years, DEFAULT_TTL_MS).await.unwrap(), 3);
+    }
+
+    #[tokio::test]
+    async fn une_copie_se_fait_pendant_que_le_relais_sert() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = |name: &str| dir.path().join(name).to_str().unwrap().to_string();
+        let store = Store::open(&path("relay.sqlite")).await.unwrap();
+        let new = store.register(Platform::Fcm, "device", "key", false, None, 1).await.unwrap();
+        assert_eq!(backup(&path("relay.sqlite"), &path("copy.sqlite")).await.unwrap(), 1);
+        assert!(backup(&path("relay.sqlite"), &path("copy.sqlite")).await.is_err(), "kept");
+        store.close().await;
+        let copy = Store::open(&path("copy.sqlite")).await.unwrap();
+        assert_eq!(copy.get(&new.token).await.unwrap(), Some(new));
     }
 }

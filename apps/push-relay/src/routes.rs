@@ -14,7 +14,7 @@ use std::convert::Infallible;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, AtomicU8, AtomicU32, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use axum::Router;
 use axum::body::Bytes;
@@ -34,6 +34,7 @@ use crate::fcm::{Outgoing, PushSender, SendError};
 use crate::guard::{DEFAULT_FREE, DeletionGuard, most_expired};
 use crate::instances::{INSTANCE_TOKEN_HEADER, InstanceAuth};
 use crate::limit::{FairLimiter, RateLimiter, Urgency, ip_key, network_of};
+use crate::metrics::{self, Metrics};
 use crate::store::{
     DEFAULT_MAX_REGISTRATIONS, DEFAULT_TTL_MS, Platform, Store, UNKNOWN_KEY_TTL_MS,
 };
@@ -128,6 +129,7 @@ pub struct Providers {
 
 /// État du relais.
 pub struct Relay {
+    metrics: Metrics,
     store: Store,
     providers: Providers,
     instances: InstanceAuth,
@@ -169,6 +171,7 @@ impl Relay {
         client_ip_header: Option<HeaderName>,
     ) -> Self {
         Self {
+            metrics: Metrics::new(&origins),
             store,
             providers,
             instances,
@@ -235,10 +238,12 @@ impl Relay {
 
     /// Combien de places se sont libérées ; un échec se journalise.
     async fn make_room(&self, max: i64) -> i64 {
-        self.store.make_room(max).await.unwrap_or_else(|failure| {
+        let freed = self.store.make_room(max).await.unwrap_or_else(|failure| {
             tracing::error!("no room made: {failure:#}");
             0
-        })
+        });
+        self.metrics.deleted("room", freed);
+        freed
     }
 
     /// Lance, une fois par heure au plus, le ménage des inscriptions expirées.
@@ -281,6 +286,7 @@ impl Relay {
                 tokio::time::sleep(SWEEP_PAUSE).await;
             }
             if deleted > 0 {
+                relay.metrics.deleted("expired", deleted);
                 tracing::info!(count = deleted, "expired registrations deleted");
             }
             for done in [relay.store.recount().await, relay.store.note_alive(now).await] {
@@ -299,6 +305,15 @@ impl Relay {
 
     pub fn store(&self) -> &Store {
         &self.store
+    }
+
+    pub fn metrics(&self) -> &Metrics {
+        &self.metrics
+    }
+
+    /// Le garde-fou a-t-il arrêté les effacements, par plateforme ?
+    pub fn deletions_stopped(&self) -> [(&'static str, bool); 2] {
+        [Platform::Apns, Platform::Fcm].map(|p| (p.as_str(), self.deletions(p).is_stopped()))
     }
 
     fn deletions(&self, platform: Platform) -> &DeletionGuard {
@@ -482,8 +497,19 @@ pub fn now_ms() -> i64 {
 /// cèdent la place.
 async fn register(
     State(relay): State<Arc<Relay>>,
-    Client(client): Client,
+    client: Client,
     Asked(asked): Asked,
+    body: Result<Bytes, BytesRejection>,
+) -> Response {
+    let response = enroll(&relay, client, asked, body).await;
+    relay.metrics.registered(asked, response.status().as_u16());
+    response
+}
+
+async fn enroll(
+    relay: &Arc<Relay>,
+    Client(client): Client,
+    asked: Option<usize>,
     body: Result<Bytes, BytesRejection>,
 ) -> Response {
     let Some(body) = within_limit(body) else {
@@ -620,6 +646,7 @@ async fn unregister(
         tracing::error!("registration not deleted: {failure:#}");
         return error(StatusCode::INTERNAL_SERVER_ERROR, "internal error");
     }
+    relay.metrics.deleted("unregistered", 1);
     StatusCode::NO_CONTENT.into_response()
 }
 
@@ -628,14 +655,18 @@ async fn unregister(
 pub const LIMIT_HEADER: &str = "x-push-limit";
 
 async fn push(
-    state: State<Arc<Relay>>,
+    State(relay): State<Arc<Relay>>,
     client: Client,
+    Asked(asked): Asked,
     path: Path<String>,
     headers: HeaderMap,
     body: Result<Bytes, BytesRejection>,
 ) -> Response {
-    let limit = state.instance_limit.limit();
-    let mut response = deliver(state, client, path, headers, body).await;
+    let limit = relay.instance_limit.limit();
+    let start = Instant::now();
+    let mut counted = metrics::Push { origin: asked, ..Default::default() };
+    let mut response = deliver(&relay, client, path, headers, body, &mut counted).await;
+    relay.metrics.pushed(&counted, response.status().as_u16(), start.elapsed(), now_ms());
     if response.status() == StatusCode::CREATED || response.headers().contains_key(RETRY_AFTER) {
         response.headers_mut().insert(LIMIT_HEADER, HeaderValue::from(limit));
     }
@@ -643,11 +674,12 @@ async fn push(
 }
 
 async fn deliver(
-    State(relay): State<Arc<Relay>>,
+    relay: &Arc<Relay>,
     Client(client): Client,
     Path(token): Path<String>,
     headers: HeaderMap,
     body: Result<Bytes, BytesRejection>,
+    counted: &mut metrics::Push,
 ) -> Response {
     let too_large = format!("payload larger than {MAX_CIPHERTEXT} bytes");
     let Some(body) = within_limit(body) else {
@@ -691,10 +723,14 @@ async fn deliver(
     let endpoint = log_id(&token);
     let device = log_id(&registration.device_token);
     let platform = registration.platform.as_str();
+    counted.platform = Some(platform);
 
     let now_s = now_ms() / 1000;
     let checked =
         vapid::check_vapid(authorization, &registration.server_key, &relay.origins, now_s);
+    if let Ok(origin) = checked {
+        counted.origin = Some(origin);
+    }
     if let Err(reason) = checked {
         tracing::warn!(%instance, %endpoint, %device, platform, reason, "vapid refused");
         let status = if reason.starts_with("key differs") {
@@ -779,6 +815,7 @@ async fn deliver(
             {
                 tracing::error!("bundle id not stored: {problem:#}");
             }
+            counted.device = Some(metrics::fingerprint(&device_key));
             relay.deletions(registration.platform).delivered(now_ms());
             relay.unproven.store(0, Ordering::Relaxed);
             // Dans sa propre tâche : l'instance peut raccrocher, la remise a eu lieu.
@@ -804,17 +841,24 @@ async fn deliver(
         };
         if !deletable {
             relay.alert(registration.platform, "too many phones reported gone, no longer deleting");
+            counted.result = Some("kept");
             return error(StatusCode::BAD_GATEWAY, "device refused, registration kept");
         }
         if let Err(problem) = relay.store.delete(&token).await {
             tracing::error!("registration not deleted: {problem:#}");
         }
+        relay.metrics.deleted("gone", 1);
         tracing::info!(
             %instance, %endpoint, %device, platform,
             "device gone, registration deleted"
         );
         return error(StatusCode::GONE, "subscription expired");
     }
+    counted.result = match failure {
+        SendError::Misconfigured | SendError::Internal => Some("misconfigured"),
+        SendError::Unproven => Some("kept"),
+        _ => None,
+    };
     match failure {
         SendError::Misconfigured => relay.alert(
             registration.platform,

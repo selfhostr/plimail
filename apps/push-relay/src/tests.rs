@@ -872,6 +872,46 @@ async fn un_serveur_coupe_recoit_403_avec_ou_sans_jeton_et_garde_ses_telephones(
     }
 }
 
+// --- Compteurs --------------------------------------------------------------
+
+#[tokio::test]
+async fn les_compteurs_separent_les_noms_et_les_resultats_sans_rien_dire_de_personne() {
+    let h = harness().await;
+    let token =
+        register_on(&h, "plimail-push.example.net").await["token"].as_str().unwrap().to_string();
+    let other = authorization(&server(), OTHER_ORIGIN, now() + 3600);
+    let over = [("authorization", other.as_str())];
+    for _ in 0..2 {
+        // La signature dit le nom, même si un mandataire a réécrit `Host`.
+        assert_eq!(push(&h, &token, &over).await.0, StatusCode::CREATED);
+    }
+    assert_eq!(push(&h, &token, &[]).await.0, StatusCode::CREATED);
+    assert_eq!(push(&h, "nope", &[("x-relay-token", "")]).await.0, StatusCode::NOT_FOUND);
+    h.fcm.answer(SendError::Misconfigured);
+    push(&h, &token, &[]).await;
+
+    let app = crate::metrics::router(h.relay.clone());
+    let (status, _, body) = call(&app, Request::get("/metrics").body(Body::empty()).unwrap()).await;
+    assert_eq!(status, StatusCode::OK);
+    let text = String::from_utf8(body.to_vec()).unwrap();
+    for line in [
+        r#"relay_pushes_total{name="plimail-push.example.net",platform="fcm",result="delivered"} 2"#,
+        r#"relay_pushes_total{name="push.example.org",platform="fcm",result="delivered"} 1"#,
+        r#"relay_pushes_total{name="push.example.org",platform="fcm",result="misconfigured"} 1"#,
+        r#"relay_pushes_total{name="other",platform="none",result="unknown"} 1"#,
+        r#"relay_registrations_total{name="plimail-push.example.net",result="accepted"} 1"#,
+        r#"relay_today_devices{name="plimail-push.example.net"} 1"#,
+        r#"relay_today_deliveries{name="plimail-push.example.net"} 2"#,
+        r#"relay_deletions_stopped{platform="fcm"} 0"#,
+        "relay_registrations 1",
+    ] {
+        assert!(text.lines().any(|known| known == line), "{line}\n{text}");
+    }
+    assert!(!text.contains(&token) && !text.contains(FCM_TOKEN) && !text.contains("\"one\""));
+    let public = Request::get("/metrics").body(Body::empty()).unwrap();
+    assert_eq!(call(&h.app, public).await.0, StatusCode::NOT_FOUND, "not on the public port");
+}
+
 // --- Journaux ---------------------------------------------------------------
 
 /// Compte les événements du fil courant dont le message contient `needle`.

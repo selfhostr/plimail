@@ -67,6 +67,18 @@ async fn main() -> Result<()> {
 
     let (listen, origins) = (config.listen, config.origins);
     info!(?origins, %listen, ?platforms, instances, "push relay starting");
+    if let Some(address) = config.metrics_listen {
+        let listener = tokio::net::TcpListener::bind(address)
+            .await
+            .with_context(|| format!("listening on {address} for the counters"))?;
+        let counters = plimail_push_relay::metrics::router(relay.clone());
+        info!(%address, "counters served");
+        tokio::spawn(async move {
+            if let Err(error) = axum::serve(listener, counters).await {
+                warn!(%error, "counters no longer served");
+            }
+        });
+    }
     let listener = tokio::net::TcpListener::bind(listen)
         .await
         .with_context(|| format!("listening on {listen}"))?;
@@ -77,6 +89,7 @@ async fn main() -> Result<()> {
     .with_graceful_shutdown(shutdown_signal())
     .await
     .context("serving HTTP");
+    relay.metrics().log_today();
     // La base SQLite est fermée proprement (WAL reporté dans le fichier).
     relay.store().close().await;
     served

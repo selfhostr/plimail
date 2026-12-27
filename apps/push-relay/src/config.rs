@@ -26,6 +26,8 @@ pub struct FcmSettings {
 pub struct Config {
     /// `RELAY_LISTEN`, sinon `0.0.0.0:$PORT`, sinon `0.0.0.0:3001`.
     pub listen: SocketAddr,
+    /// `RELAY_METRICS_LISTEN` : adresse des compteurs, `None` s'ils ne sont pas servis.
+    pub metrics_listen: Option<SocketAddr>,
     /// `RELAY_PUBLIC_URL`, puis `RELAY_OTHER_PUBLIC_URLS` : les origines
     /// publiques du relais, bases des adresses d'envoi et audiences VAPID.
     pub origins: Vec<String>,
@@ -96,6 +98,9 @@ impl Config {
             }
             (None, None) => SocketAddr::from(([0, 0, 0, 0], 3001)),
         };
+        let metrics_listen = value("RELAY_METRICS_LISTEN")
+            .map(|raw| raw.parse().with_context(|| format!("RELAY_METRICS_LISTEN {raw:?}")))
+            .transpose()?;
         let trust_proxy = matches!(value("TRUST_PROXY").as_deref(), Some("true" | "1"));
         let client_ip_header = match value("RELAY_CLIENT_IP_HEADER") {
             Some(name) => Some(
@@ -186,6 +191,7 @@ impl Config {
 
         Ok(Self {
             listen,
+            metrics_listen,
             origins,
             blocked_keys,
             db_path: value("RELAY_DB").unwrap_or_else(|| "./relay.sqlite".to_string()),
@@ -291,6 +297,8 @@ mod tests {
         assert!(config(&[("PLIMAIL_RATE_PUSH_PER_TOKEN", "many")]).is_err());
         assert!(config(&[("RELAY_CLIENT_IP_HEADER", "bad header")]).is_err());
         assert!(config(&[("PORT", "http")]).is_err());
+        assert!(config(&[("RELAY_METRICS_LISTEN", "9464")]).is_err());
+        assert!(config(&[]).unwrap().metrics_listen.is_none());
         // APNs : tout ou rien.
         assert!(refusal(&[("APNS_KEY_ID", "")]).contains("APNs needs all"));
         let no_apns = APNS_IDS.map(|name| (name, ""));

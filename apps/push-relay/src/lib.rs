@@ -14,6 +14,7 @@ pub mod fcm;
 pub mod guard;
 pub mod instances;
 pub mod limit;
+pub mod metrics;
 pub mod routes;
 pub mod store;
 pub mod vapid;

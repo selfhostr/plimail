@@ -2,7 +2,7 @@ import type { Logger } from '@plimail/core';
 import { fanOutToDevices, type MobileFanoutDeps } from './mobile.ts';
 import type { PushSendOptions } from './sender.ts';
 
-/** The relay's reserved Topic (apps/push-relay providers/types.ts): APNs gets a silent background push. */
+/** The relay's reserved Topic (apps/push-relay/src/apns.rs): APNs gets a silent background push. */
 export const SYNC_TOPIC = 'sync';
 
 /** What the app reads of a silent push: nothing but its type; it looks at its own mail and decides. */

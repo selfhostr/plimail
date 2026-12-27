@@ -364,5 +364,5 @@ the relay with its device token.
 200 `{ "ok": true }`. 400 `Invalid id` when `id` is not a uuid. 404 `Device not found` when the user has no
 such install.
 
-Source: none in the old backend (new routes); the relay protocol is `apps/push-relay/src/app.ts`, the
+Source: none in the old backend (new routes); the relay protocol is `apps/push-relay/src/routes.rs`, the
 alerting rules are `packages/push/src/notify.ts` and `apps/api/src/push/notifier.ts`.

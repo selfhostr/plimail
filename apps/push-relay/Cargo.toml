@@ -1,0 +1,39 @@
+[package]
+name = "plimail-push-relay"
+description = "Push relay of the Plimail apps: takes an encrypted Web Push and hands it to FCM or APNs."
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.95"
+license = "MIT"
+repository = "https://github.com/selfhostr/plimail"
+publish = false
+
+[workspace]
+
+[dependencies]
+anyhow = "1.0"
+async-trait = "0.1"
+axum = "0.8"
+base64 = "0.23"
+hex = "0.4"
+# ES256 token of APNs and RS256 assertion of the Google service account, on the aws-lc-rs that rustls already builds.
+jsonwebtoken = { version = "11", default-features = false, features = ["use_pem", "aws_lc_rs"] }
+# VAPID signatures of the instances.
+p256 = { version = "0.13", features = ["ecdsa"] }
+rand = "0.10"
+# APNs only speaks HTTP/2.
+reqwest = { version = "0.13", default-features = false, features = ["json", "form", "rustls", "http2"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.11"
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "sqlite"] }
+subtle = "2.6"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "signal"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[dev-dependencies]
+http-body-util = "0.1"
+tempfile = "3"
+tokio = { version = "1", features = ["test-util"] }
+tower = { version = "0.5", features = ["util"] }

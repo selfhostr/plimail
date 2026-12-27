@@ -129,7 +129,8 @@ jobs:
       - uses: docker/build-push-action@v6
         with:
           context: .
-          target: push-relay
+          file: apps/push-relay/Dockerfile
+          build-args: REVISION=${{ github.sha }}
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.relay-meta.outputs.tags }}

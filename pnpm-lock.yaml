@@ -365,31 +365,6 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@napi-rs/canvas@1.2.1)(@noble/hashes@2.4.0))(msw@3.0.8(@types/node@22.20.7)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.4.0(@types/node@22.20.7)))(vite@8.4.0(@types/node@22.20.7))
 
-  apps/push-relay:
-    dependencies:
-      '@hono/node-server':
-        specifier: ^2.1.13
-        version: 2.1.13(hono@4.13.26)
-      hono:
-        specifier: ^4.13.26
-        version: 4.13.26
-    devDependencies:
-      '@plimail/push':
-        specifier: workspace:*
-        version: link:../../packages/push
-      '@types/node':
-        specifier: ^22.20.7
-        version: 22.20.7
-      tsdown:
-        specifier: ^0.23.7
-        version: 0.23.7(typescript@7.0.2)
-      typescript:
-        specifier: ^7.0.2
-        version: 7.0.2
-      vitest:
-        specifier: ^5.1.2
-        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@napi-rs/canvas@1.2.1)(@noble/hashes@2.4.0))(msw@3.0.8(@types/node@22.20.7)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.4.0(@types/node@22.20.7)))(vite@8.4.0(@types/node@22.20.7))
-
   apps/web:
     dependencies:
       '@emoji-mart/data':

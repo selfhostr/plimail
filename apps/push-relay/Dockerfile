@@ -29,7 +29,8 @@ LABEL org.opencontainers.image.source=https://github.com/selfhostr/plimail \
       org.opencontainers.image.revision=$REVISION
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=build /build/target/release/plimail-push-relay /plimail-push-relay
-COPY --from=build /build/THIRD_PARTY_LICENSES LICENSE /licenses/
+COPY --from=build /build/THIRD_PARTY_LICENSES /licenses/
+COPY LICENSE /licenses/
 COPY --from=build --chown=65532:65532 /data /data
 USER 65532:65532
 ENV PORT=3001 RELAY_DB=/data/relay.sqlite

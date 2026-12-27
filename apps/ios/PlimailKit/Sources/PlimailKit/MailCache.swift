@@ -114,6 +114,24 @@ public actor MailCache {
         return kept.mailboxes
     }
 
+    // MARK: Newsletters and Promotions
+
+    public func save(newsletters: NewsletterList) {
+        write(newsletters, to: file("newsletters.json"))
+    }
+
+    public func newsletters() -> NewsletterList? {
+        Self.read(NewsletterList.self, from: file("newsletters.json"))
+    }
+
+    public func save(promotions: PromotionsState) {
+        write(promotions, to: file("promotions.json"))
+    }
+
+    public func promotions() -> PromotionsState? {
+        Self.read(PromotionsState.self, from: file("promotions.json"))
+    }
+
     // MARK: Lists
 
     /// Keeps, for each mailbox of a feed the server answered, its newest messages as the list holds them now. A feed
@@ -124,7 +142,8 @@ public actor MailCache {
         // A message names its account, not its mailbox: a feed reading two mailboxes of one account cannot tell
         // which holds what, so it keeps nothing for them.
         for source in feed.sources where perAccount[source.accountId]?.count == 1 {
-            let messages = feed.messages.filter { $0.accountId == source.accountId }.prefix(limits.messagesPerMailbox)
+            let mine = source == .promotions ? feed.messages : feed.messages.filter { $0.accountId == source.accountId }
+            let messages = mine.prefix(limits.messagesPerMailbox)
             write(List(source: source, messages: Array(messages)), to: listURL(source))
         }
     }

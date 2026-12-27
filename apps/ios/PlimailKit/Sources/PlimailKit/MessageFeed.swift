@@ -122,6 +122,9 @@ extension MessageFeed.Source {
         MessageFeed.Source(accountId: "", path: labelPrefix + id)
     }
 
+    /// The « Promotions » folders of every account, joined by the server (`folder=Promotions` without an account).
+    public static let promotions = MessageFeed.Source(accountId: "", path: "Promotions")
+
     /// The label this source lists; nil for a mailbox.
     public var labelId: String? {
         accountId.isEmpty && path.hasPrefix(Self.labelPrefix) ? String(path.dropFirst(Self.labelPrefix.count)) : nil

@@ -80,6 +80,8 @@ public enum UnsubscribeOutcome: Sendable, Equatable {
     case page(URL)
     /// The sender wants a mail to this address.
     case mailto(String)
+    /// The one-click request was due and did not work.
+    case failed
     /// The mail has nothing to unsubscribe with.
     case unavailable
 }
@@ -112,6 +114,8 @@ public struct MessageDetail: Sendable, Hashable, Codable, Identifiable {
     public var listUnsubscribe: String?
     /// The user already unsubscribed from this mail's list.
     public var unsubscribed: Bool?
+    /// The addresses it was delivered to, beside To and Cc: which of the user's addresses receives it.
+    public var deliveryAddresses: [String]?
     /// Replied, replied to all, forwarded; nil from a server that does not say.
     public var replyMarks: ReplyMarks?
     /// The key of its conversation (`mail.getThread`); nil from a server that does not say, or for a lone mail.

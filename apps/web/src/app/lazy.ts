@@ -63,6 +63,11 @@ export const AttachmentsScreen = lazyRouteComponent(
   () => import('../screens/mail/actions/AttachmentsScreen.tsx'),
   'AttachmentsScreen',
 );
+// The one offer of the Promotions folder, above the inbox once the list is drawn.
+export const PromotionsOffer = lazyRouteComponent(
+  () => import('../screens/promotions/Offer.tsx'),
+  'PromotionsOffer',
+);
 export const InvitationCard = lazyRouteComponent(
   () => import('../screens/calendar/InvitationCard.tsx'),
   'InvitationCard',
@@ -212,6 +217,7 @@ const all: Lazy[] = [
   ScheduledScreen,
   AttachmentsScreen,
   InvitationCard,
+  PromotionsOffer,
   LoginPage,
   RegisterPage,
   ForgotPage,

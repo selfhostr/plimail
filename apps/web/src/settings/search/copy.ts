@@ -38,6 +38,7 @@ export const sw = defineStrings('settings.search.copy.sw', {
     compose: 'écrire rédiger police caractère couleur style',
     plain: 'texte brut html mise en forme',
     rules: 'filtre trier automatique dossier ranger sieve serveur',
+    promotions: 'publicité pub réclame soldes newsletter dossier trier',
     blocked: 'bloquer spam indésirable expéditeur',
     autoreply: 'absence vacances répondeur automatique congé',
     signature: 'signature pied de mail logo',

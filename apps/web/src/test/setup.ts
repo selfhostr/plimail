@@ -14,6 +14,7 @@ import { resetMailMock } from '../mocks/mailFixtures.ts';
 import { resetNotifyRulesMock } from '../mocks/notifyRules.ts';
 import { resetOnboardingMock } from '../mocks/onboardingMock.ts';
 import { resetPerfMock } from '../mocks/perfFixtures.ts';
+import { resetPromotionsMock } from '../mocks/promotions.ts';
 import { resetReactionsMock } from '../mocks/reactions.ts';
 import { server } from '../mocks/server.ts';
 import { resetSyncMock } from '../mocks/syncStatusFixtures.ts';
@@ -22,6 +23,8 @@ import { setOfflineStore } from '../offline/store.ts';
 import { useCompose } from '../screens/compose/store.ts';
 import { resetNotices } from '../screens/mail/Notices.tsx';
 import { resetUndo } from '../screens/mail/undo.ts';
+import { resetOffer } from '../screens/promotions/Offer.tsx';
+import { resetRuns } from '../screens/promotions/runs.ts';
 
 // The page's live region repeats what a screen shows (a11y/Announcer.tsx): queries by text find the screen.
 // Ten seconds for what appears by itself (one by default): on a busy machine the first call of a screen takes longer.
@@ -54,6 +57,9 @@ afterEach(() => {
   resetUndo();
   resetNotices();
   resetMailMock();
+  resetPromotionsMock();
+  resetOffer();
+  resetRuns();
   resetChat();
   (globalThis as { __mockNoChat?: boolean }).__mockNoChat = false;
   resetProfileName();

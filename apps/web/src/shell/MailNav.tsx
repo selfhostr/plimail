@@ -67,6 +67,7 @@ import {
 } from '../screens/mail/folderMove.ts';
 import { slotIndex, useFolderOrder } from '../screens/mail/folderOrder.ts';
 import { hiddenKey, useHiddenFolders } from '../screens/mail/hiddenFolders.ts';
+import { IconPromotions } from '../screens/mail/icons.tsx';
 import { LabelsNav } from '../screens/mail/labels/LabelsNav.tsx';
 import { SmartFolders } from '../search/SmartFolders.tsx';
 import { usePreferencesQuery } from '../settings/prefs.ts';
@@ -84,6 +85,7 @@ import {
   folderLabel,
   folderRole,
   folderTree,
+  isPromotionsFolder,
 } from './folders.ts';
 import s from './Shell.module.css';
 
@@ -96,6 +98,10 @@ const roleIcon: Record<FolderRole, ReactNode> = {
   trash: <IconTrash />,
   other: <IconFolder />,
 };
+
+function folderIcon(folder: Folder): ReactNode {
+  return isPromotionsFolder(folder) ? <IconPromotions /> : roleIcon[folderRole(folder)];
+}
 
 const DRAG_TYPE = 'application/x-plimail-account';
 
@@ -790,7 +796,7 @@ function FolderRows(props: { accountId: string; folders: Folder[]; activeFolder:
           <FolderNavItem
             folder={f}
             href={folderHref(accountId, f.path)}
-            icon={roleIcon[folderRole(f)]}
+            icon={folderIcon(f)}
             count={folderCount(f)}
             countLabel={t.unread}
             countUnconfirmed={folderCountUnconfirmed(f)}
@@ -826,7 +832,7 @@ function FolderRows(props: { accountId: string; folders: Folder[]; activeFolder:
                 <FolderNavItem
                   folder={f}
                   href={folderHref(accountId, f.path)}
-                  icon={roleIcon[folderRole(f)]}
+                  icon={folderIcon(f)}
                   count={folderCount(f)}
                   countLabel={t.unread}
                   countUnconfirmed={folderCountUnconfirmed(f)}

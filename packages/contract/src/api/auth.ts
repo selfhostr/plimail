@@ -251,6 +251,8 @@ export const Preferences = z.object({
    * `groupByConversation`, which the iOS and Android apps read.
    */
   keepConversationsTogether: z.boolean().optional(),
+  /** New key, web only: the person answered the one offer to file promotions apart (« Activer » or « Non merci »). */
+  promotionsOffered: z.boolean().optional(),
   /**
    * New key: the reminder every event gets, in minutes before its start, on top of its own (specs/api/calendar.md#reminder-push):
    * one of EVENT_REMINDER_MINUTES, 0 off. The server answers 60 when the user never set it. An all-day event rings at

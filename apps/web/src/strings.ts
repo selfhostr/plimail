@@ -515,6 +515,13 @@ export const t = defineStrings('shell', {
     filterPlaceholder: 'Déplacer vers…',
     none: 'Aucun dossier',
   },
+  promotions: {
+    nav: 'Promotions',
+    learnt: (n: number) =>
+      n > 1
+        ? 'Rangés dans Promotions. Les suivants de ces expéditeurs aussi.'
+        : 'Rangé dans Promotions. Les suivants de cet expéditeur aussi.',
+  },
   newsletters: { nav: 'Newsletters' },
   snooze: {
     action: 'Plus tard…',

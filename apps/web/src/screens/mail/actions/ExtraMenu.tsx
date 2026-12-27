@@ -3,6 +3,9 @@
 import { type ReactElement, useEffect, useRef, useState } from 'react';
 import { Menu, MenuItem, Popover, Separator, SubmenuTrigger } from 'react-aria-components';
 import { t } from '../../../strings.ts';
+import { inPromotions, usePromotions } from '../../promotions/state.ts';
+import { pm } from '../../promotions/strings.ts';
+import { IconPromotions } from '../icons.tsx';
 import { labelSubmenu } from '../labels/LabelMenu.tsx';
 import { type MailLabel, useLabels } from '../labels/labels.ts';
 import p from '../Popover.module.css';
@@ -145,6 +148,8 @@ export function ContextMenu({
   const { target } = menu;
   const isJunk = useIsJunk(target.entry.accountId, target.entry.folder);
   const labels = useLabels();
+  const promotions = usePromotions().data;
+  const filed = inPromotions(promotions, target.entry.accountId, target.entry.folder);
   const [ready, setReady] = useState(false);
   useEffect(() => setReady(true), []);
   const act = (key: ExtraKey) => {
@@ -188,6 +193,12 @@ export function ContextMenu({
               autoFocus="first"
               onAction={(k) => act(k as ExtraKey)}
             >
+              {filed ? (
+                <MenuItem id="notPromotion" className={p.item}>
+                  <IconPromotions />
+                  {pm.notPromotion}
+                </MenuItem>
+              ) : null}
               <MenuItem id="reply" className={p.item}>
                 <MenuIcon name="reply" />
                 {t.messages.reply}

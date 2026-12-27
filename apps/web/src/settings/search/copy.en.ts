@@ -33,6 +33,7 @@ export const sw = {
     compose: 'write compose font colour color style',
     plain: 'plain text html formatting',
     rules: 'filter sort automatic folder sieve server',
+    promotions: 'advertising ads marketing sales folder sort',
     blocked: 'block spam junk sender',
     autoreply: 'vacation holiday out of office automatic',
     signature: 'signature footer logo',

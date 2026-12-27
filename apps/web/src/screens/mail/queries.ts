@@ -1,5 +1,6 @@
 // Queries and actions of the mail screen, on contract routes only. Actions are optimistic: the cache
 // changes at once, an error puts it back and says so, and the server's answer replaces it either way.
+
 import { ApiError, NetworkError, route } from '@plimail/client';
 import {
   type Query,
@@ -16,6 +17,7 @@ import { ot } from '../../offline/strings.ts';
 import { folderRole } from '../../shell/folders.ts';
 import { t } from '../../strings.ts';
 import { showToast, TOAST_MS, updateToast } from '../../toast/store.ts';
+import { inPromotions, PROMOTIONS, PROMOTIONS_KEY, type PromotionsState } from '../promotions/state.ts';
 import { type Flags, keys, type ListPage, patchFlags, removeMessage } from './cache.ts';
 import { type MoveTarget, sendInChunks, summary } from './crossMove/crossMove.ts';
 import { cm } from './crossMove/strings.ts';
@@ -59,6 +61,11 @@ export type Scope = {
   label?: string;
 };
 
+/** The folder of the unified view: the inboxes, or the Promotions folders of every account. */
+export function unifiedFolder(scope: { folder: string }): string {
+  return scope.folder === PROMOTIONS ? PROMOTIONS : 'INBOX';
+}
+
 /** The folder name the server gives the Snoozed view. */
 export const SNOOZED = 'Snoozed';
 
@@ -76,7 +83,9 @@ export function listQuery(
   if (conversations && !scope.label) {
     return {
       ...orderQuery(order),
-      ...(scope.accountId ? { accountId: scope.accountId, folder: scope.folder } : { folder: 'INBOX' }),
+      ...(scope.accountId
+        ? { accountId: scope.accountId, folder: scope.folder }
+        : { folder: unifiedFolder(scope) }),
       ...(scope.category ? { category: scope.category } : {}),
       conversations: 'true',
     };
@@ -85,7 +94,9 @@ export function listQuery(
     return { ...orderQuery(order), label: scope.label, ...(threaded ? { threaded: 'true' } : {}) };
   return {
     ...orderQuery(order),
-    ...(scope.accountId ? { accountId: scope.accountId, folder: scope.folder } : { folder: 'INBOX' }),
+    ...(scope.accountId
+      ? { accountId: scope.accountId, folder: scope.folder }
+      : { folder: unifiedFolder(scope) }),
     ...(scope.category ? { category: scope.category } : {}),
     ...(threaded ? { threaded: 'true' } : {}),
   };
@@ -495,6 +506,14 @@ function removalLabel(removal: Removal, n: number): string {
   return removal.kind === 'archive' ? l.archived(n) : l.trashed(n);
 }
 
+function teaches(qc: QueryClient, targets: Entry[], removal: Removal): boolean {
+  if (removal.kind !== 'move') return false;
+  const state = qc.getQueryData<PromotionsState>(PROMOTIONS_KEY);
+  return targets.every(
+    (e) => e.folder !== removal.folder && inPromotions(state, e.accountId, removal.folder),
+  );
+}
+
 /**
  * The mail screen's actions on one or more messages. All are optimistic: the cache changes at once, and an
  * error puts back what did not happen and says so. Archive, move and delete to the trash are held for the
@@ -582,7 +601,10 @@ export function useMailActions() {
     };
     const landing = new Map<string, string>();
     holdAction({
-      label: removalLabel(removal, ids.length),
+      // A mail the person puts in Promotions teaches its sender: said, not done silently.
+      label: teaches(qc, targets, removal)
+        ? t.promotions.learnt(ids.length)
+        : removalLabel(removal, ids.length),
       ids,
       landing,
       apply: () => {

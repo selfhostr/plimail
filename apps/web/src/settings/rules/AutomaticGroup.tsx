@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { hasRuleSeed } from '../../screens/mail/actions/ruleSeed.ts';
 import { AutoreplyRow } from '../autoreply/AutoreplyRow.tsx';
 import { Group, Manage } from '../kit/Kit.tsx';
+import { PromotionsSetting } from '../promotions/PromotionsSetting.tsx';
 import { BlockList } from './BlockList.tsx';
 import { PlimailRules } from './PlimailRules.tsx';
 import { ServerFilters } from './ServerFiltersGroup.tsx';
@@ -15,6 +16,7 @@ export function AutomaticGroup() {
   return (
     <Group title={rt.automatic} at="rules">
       <AutoreplyRow />
+      <PromotionsSetting />
       <Manage label={rt.rules} startOpen={toFinish}>
         <PlimailRules />
       </Manage>

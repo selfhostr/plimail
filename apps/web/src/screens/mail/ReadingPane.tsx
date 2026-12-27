@@ -49,6 +49,7 @@ import { t } from '../../strings.ts';
 import { usePublishDockMail } from '../ai/dock.ts';
 import { textToParagraphs } from '../compose/mailto.ts';
 import { openCompose } from '../compose/store.ts';
+import { PromotionBanner } from '../promotions/Banner.tsx';
 import { AttachmentPreview } from './AttachmentPreviewLazy.tsx';
 import { type ExtraKey, useExtra, useIsJunk } from './actions/ExtraHost.tsx';
 import { extraItems, printItems } from './actions/ExtraMenu.tsx';
@@ -692,6 +693,7 @@ function Conversation(props: Props & { detail: Detail; ai: ReactNode; aiMenu: Re
           {fold(newer, 'newer', t.thread.hiddenNewer)}
         </section>
       ) : null}
+      <PromotionBanner mail={detail} onLeave={() => props.onLeave(entryOfDetail(detail))} />
       <Card id={anchorOf(detail.id)}>
         <UnsubscribeBand key={detail.id} detail={detail} />
         <MessageView

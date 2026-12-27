@@ -547,14 +547,21 @@ async fn register(
             return error(StatusCode::TOO_MANY_REQUESTS, "rate limited");
         }
         let max = relay.bounds.max_registrations;
-        if relay.store.count() >= max {
+        // La place faite est pour cette inscription-ci : une voisine qui la prend entre-temps ne la fait pas refuser.
+        while relay.store.count() >= max {
             let _one = relay.making_room.lock().await;
-            let freed = if relay.store.count() < max { 0 } else { relay.make_room(max).await };
-            if freed > 0 && relay.full_lines.check("freed").is_ok() {
-                tracing::error!(max, "relay full, deleting registrations that never got a push");
+            if relay.store.count() < max {
+                continue;
             }
-        }
-        if relay.store.count() >= max {
+            if relay.make_room(max).await > 0 {
+                if relay.full_lines.check("freed").is_ok() {
+                    tracing::error!(
+                        max,
+                        "relay full, deleting registrations that never got a push"
+                    );
+                }
+                break;
+            }
             if relay.full_lines.check("refused").is_ok() {
                 tracing::error!(max, "registration refused, relay full");
             }

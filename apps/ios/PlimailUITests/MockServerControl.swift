@@ -162,6 +162,12 @@ enum MockServerControl {
     /// Where the held send is: `sending`, `failed` or `sent`; `awaiting`: the mail server has not answered yet.
     static func setHeldSend(_ status: String, awaiting: Bool = false) -> Bool { call("send?status=\(status)\(awaiting ? "&awaiting=1" : "")") }
 
+    /// The server has Newsletters and Promotions: five senders, and two mails filed in the first account's « Promotions ».
+    static func enableNews() -> Bool { call("news?on=1") }
+
+    /// What the newsletter and promotion routes received, oldest first.
+    static func newsCalls() -> [String] { get("news")?["calls"] as? [String] ?? [] }
+
     /// The assistant is on, on the instance's account.
     static func enableAssistant() -> Bool { call("ai?on=1") }
 

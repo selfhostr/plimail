@@ -31,6 +31,8 @@ struct ReadView: View {
     @State private var moving = false
     @State private var labelling = false
     @State private var confirmingUnsubscribe = false
+    /// The sender's unsubscribe page, asked about before it opens.
+    @State private var senderPage: URL?
     @State private var snoozing = false
     @State private var moveTarget: Mailbox?
     @State private var confirmingDelete = false
@@ -94,6 +96,7 @@ struct ReadView: View {
         .task(id: current.id) { await load() }
         .task(id: ConversationKey(thread: current.conversation?.threadId ?? detail?.threadId)) { await loadConversation() }
         .task { mailboxes = (try? await store.mailboxes(accountId: current.accountId)) ?? [] }
+        .task { if store.promotions == nil { await store.loadPromotions() } }
         .onDisappear { pgpTask?.cancel() }
         // A reply or a forward that left (here or on another device), a read or a star: the headers follow.
         .onChange(of: store.flagsRevision) {
@@ -138,6 +141,19 @@ struct ReadView: View {
         ) {
             [MenuAction(title: String(localized: "Se désabonner"), identifier: "confirmUnsubscribe") { Task { await unsubscribe() } }]
         }
+        // The sender's site is shown before the browser opens it.
+        .themedConfirmation(
+            String(localized: "Ouvrir la page de \(senderPage?.host() ?? "") ?"),
+            isPresented: Binding(get: { senderPage != nil }, set: { if !$0 { senderPage = nil } }),
+            message: String(localized: "Vous terminez le désabonnement chez eux.")
+        ) {
+            let page = senderPage
+            return [
+                MenuAction(title: String(localized: "Ouvrir la page"), identifier: "openSenderPage") {
+                    if let page { UIApplication.shared.open(page) }
+                }
+            ]
+        }
         .sheet(isPresented: $snoozing) {
             SnoozeSheet { date in remove(.snooze(date)) }
         }
@@ -174,6 +190,7 @@ struct ReadView: View {
     /// What the open mail shows under its sender: labels, what the server knows of it, attachments, OpenPGP, the
     /// banner of the hidden images, the body.
     @ViewBuilder private var mailContent: some View {
+        if filedAsPromotion { promotionBanner }
         LabelChips(labels: store.labels(of: detail?.labels ?? current.labels))
         signalsLine
         // An encrypted message's parts on the server are its ciphertext: the decrypted files show instead.
@@ -794,26 +811,86 @@ struct ReadView: View {
         store.mailChanged()
     }
 
-    /// One click when the sender offers it; otherwise the sender's page opens, or its address is given.
+    /// One click when the sender offers it; else their page, asked about first, or a mail to send, written from the
+    /// address that receives theirs.
     private func unsubscribe() async {
-        guard store.requireOnline(), let id = detail?.id else { return }
+        guard store.requireOnline(), let detail else { return }
+        let id = detail.id
         do {
             let outcome = try await store.client.unsubscribe(messageId: id)
             switch outcome {
             case .oneClick:
-                detail?.unsubscribed = true
+                self.detail?.unsubscribed = true
                 store.show(String(localized: "Désabonnement demandé à l'expéditeur."))
             case .page(let url):
-                detail?.unsubscribed = true
-                store.show(String(localized: "Page de désabonnement ouverte."))
-                _ = await UIApplication.shared.open(url)
+                senderPage = url
             case .mailto(let address):
-                let shown = address.replacingOccurrences(of: "mailto:", with: "", options: .caseInsensitive)
-                    .split(separator: "?").first.map(String.init) ?? address
-                store.show(String(localized: "Pour vous désabonner, écrivez à \(shown)."))
+                let recipients = (detail.to + detail.cc).map(\.email) + (detail.deliveryAddresses ?? [])
+                store.writeUnsubscribe(mailto: address, accountId: detail.accountId, recipients: recipients)
+            case .failed:
+                store.show(String(localized: "La demande en un clic n'a pas marché. Réessayez depuis Newsletters."), isError: true)
             case .unavailable:
                 store.show(String(localized: "Ce message n'a pas de lien de désabonnement."), isError: true)
             }
+        } catch {
+            if let text = model.failure(error) { store.show(text, isError: true) }
+        }
+    }
+
+    // MARK: Promotions
+
+    private var filedAsPromotion: Bool {
+        guard let detail, detail.id == current.id else { return false }
+        return store.promotions?.isPromotions(folder: detail.folder, accountId: detail.accountId) == true
+    }
+
+    private var promotionBanner: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Button {
+                Task { await notPromotion() }
+            } label: {
+                Label("Ce n'est pas une promotion", systemImage: "tray.and.arrow.down")
+                    .plimailFont(15, weight: .medium)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(store.isOffline ? Color.ink3 : Color.ink)
+            .disabled(store.isOffline)
+            .accessibilityIdentifier("notPromotionButton")
+            if store.isOffline {
+                Text("Hors ligne").plimailFont(13).foregroundStyle(Color.ink2).frame(maxWidth: .infinity)
+            }
+        }
+        .padding(.horizontal, 12)
+        .background(Color.surface2, in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    /// Back to the inbox, and its sender stays there; « Annuler » puts both back.
+    private func notPromotion() async {
+        guard store.requireOnline(), let id = detail?.id else { return }
+        let store = self.store
+        let model = self.model
+        do {
+            let result = try await store.client.notPromotion(messageId: id)
+            // A mail that moved under an id the server did not give cannot be named by the undo.
+            let undoId = result.id ?? (result.moved ? nil : id)
+            var undo: (@MainActor () -> Void)?
+            if let undoId {
+                undo = {
+                    Task {
+                        do {
+                            try await store.client.undoNotPromotion(messageId: undoId, refile: result.moved)
+                        } catch {
+                            if let text = model.failure(error) { store.show(text, isError: true) }
+                        }
+                        store.mailChanged()
+                    }
+                }
+            }
+            store.show(String(localized: "Remis dans la Réception."), undo: undo)
+            store.mailChanged()
+            dismiss()
         } catch {
             if let text = model.failure(error) { store.show(text, isError: true) }
         }

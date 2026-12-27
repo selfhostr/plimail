@@ -8,6 +8,7 @@ struct MailboxesSheet: View {
     @Environment(MailStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @Binding var scope: MailScope
+    var onNewsletters: () -> Void = {}
     @State private var mailboxes: [String: [Mailbox]] = [:]
     @State private var loading = true
     /// The accounts whose folders could not be read, from the server or this phone.
@@ -59,6 +60,21 @@ struct MailboxesSheet: View {
                             title: String(localized: "Toutes les boîtes"), symbol: "tray", count: allUnread,
                             selected: scope == .all, identifier: "allMailboxes"
                         ) { choose(.all) }
+                        if let promotions = store.promotions {
+                            if promotions.showsEntry {
+                                MenuRow(
+                                    title: String(localized: "Promotions"), symbol: "megaphone", count: promotions.unread,
+                                    selected: scope == .promotions, identifier: "promotionsBox"
+                                ) { choose(.promotions) }
+                            }
+                            MenuRow(
+                                title: String(localized: "Newsletters"), symbol: "newspaper", count: nil, selected: false,
+                                identifier: "newslettersBox"
+                            ) {
+                                onNewsletters()
+                                dismiss()
+                            }
+                        }
                         MenuRow(
                             title: ScheduledText.title.text, symbol: "clock", count: nil, selected: false, identifier: "scheduledMails"
                         ) { showingScheduled = true }
@@ -93,6 +109,7 @@ struct MailboxesSheet: View {
         .presentationBackground(Color.canvas)
         .task { await load() }
         .task { await store.loadLabels() }
+        .task { await store.loadPromotions() }
         .safeAreaInset(edge: .bottom) { noticeBar }
         .alert(
             nameTitle, isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } })

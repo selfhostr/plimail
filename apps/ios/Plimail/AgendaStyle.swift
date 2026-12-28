@@ -15,6 +15,16 @@ struct EventTint {
     /// The calendar's colour itself: the bar at the edge of a block, the dot of an all-day pill.
     let solid: Color
 
+    @MainActor private static var known: [String?: EventTint] = [:]
+
+    /// The tint of a colour, made once: a month of chips asks for the same few.
+    @MainActor static func cached(hex: String?) -> EventTint {
+        if let tint = known[hex] { return tint }
+        let tint = EventTint(hex: hex)
+        known[hex] = tint
+        return tint
+    }
+
     init(hex: String?) {
         let fallback = UIColor.token(.info)
         let base = hex.flatMap { UIColor.isHex($0) ? UIColor(hex: $0) : nil } ?? fallback

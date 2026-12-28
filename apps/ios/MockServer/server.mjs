@@ -641,6 +641,25 @@ function load() {
   draftUid = 100;
 }
 load();
+function loadedAgenda(count) {
+  const day = 86_400_000;
+  const first = Math.floor(Date.now() / day) * day - 60 * day;
+  const template = calendar.events[0];
+  calendar.events = Array.from({ length: count }, (_, n) => {
+    const date = first + Math.floor((n * 790) / count) * day;
+    const allDay = n % 9 === 0;
+    const long = n % 23 === 0 ? 3 : 0;
+    const begin = date + (7 + (n % 11)) * 3_600_000;
+    const start = allDay ? new Date(date).toISOString().slice(0, 10) : new Date(begin).toISOString();
+    const end = allDay
+      ? new Date(date + (1 + long) * day).toISOString().slice(0, 10)
+      : new Date(begin + long * day + (n % 31 === 0 ? 0 : 3_600_000)).toISOString();
+    const eventId = `load-${n}`;
+    const calendarId = calendar.calendars[n % calendar.calendars.length].id;
+    return { ...template, id: `${eventId}:${start}`, eventId, calendarId, summary: `Rendez-vous ${n}`, allDay, start, end };
+  });
+  calendar.loaded = true;
+}
 // `limit` and `cursor` (the offset as text) over a fixture list, as the server pages.
 function page(list, params) {
   const all = list?.messages ?? [];
@@ -1116,6 +1135,9 @@ const mockServer = createServer(async (req, res) => {
   // What the agenda's bell has to show: `?invitations=N` keeps the first N, `?reminders=M` replaces the reminders due
   // by M an hour from now (the fixtures' depend on the time of day, so a test never relies on them).
   if (route === 'GET /__mock/agenda') {
+    // `?load=N`: a loaded account for the scrolling measure, N events from two months ago to two years ahead.
+    const load = Number(url.searchParams.get('load') ?? 0);
+    if (load) loadedAgenda(load);
     const invitations = url.searchParams.get('invitations');
     if (invitations !== null) calendar.invitations = calendar.invitations.slice(0, Number(invitations));
     const reminders = url.searchParams.get('reminders');
@@ -1733,7 +1755,14 @@ const mockServer = createServer(async (req, res) => {
     return send(res, 200, { ok: true, account: calendar.accounts[0] });
   }
   if (route === 'GET /api/calendar/calendars') return send(res, 200, calendar.calendars);
-  if (route === 'GET /api/calendar/events') return send(res, 200, { events: calendar.events });
+  if (route === 'GET /api/calendar/events') {
+    // The loaded account answers the range asked for, as the server does.
+    const [from, to] = ['from', 'to'].map((k) => Date.parse(url.searchParams.get(k)));
+    const events = calendar.loaded
+      ? calendar.events.filter((e) => Date.parse(e.start) < to && Date.parse(e.end) > from)
+      : calendar.events;
+    return send(res, 200, { events });
+  }
   if (route === 'POST /api/calendar/events') {
     // A colour the calendar does not offer is refused, as the server does.
     const { calendarId, color } = await readJson(req);

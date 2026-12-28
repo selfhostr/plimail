@@ -230,6 +230,9 @@ final class PreferencesUITests: XCTestCase {
             _ = day.waitForExistence(timeout: 2)
         }
         XCTAssertTrue(day.waitForExistence(timeout: 10), "on the day")
+        // A pinch in from the month lands on the day under the fingers, not on today: the tint checked is today's.
+        let todayButton = app.buttons["todayButton"]
+        if todayButton.waitForExistence(timeout: 2) { todayButton.tap() }
         let weekday = Calendar.current.component(.weekday, from: .now)
         let kind = (weekday == 1 || weekday == 7) ? "weekend" : "weekday"
         let shade = app.descendants(matching: .any).matching(identifier: "workingHoursShade-\(kind)").firstMatch

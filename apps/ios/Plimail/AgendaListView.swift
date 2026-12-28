@@ -7,7 +7,7 @@ import SwiftUI
 /// line. Reaching the end loads the weeks after, up to a year ahead. A tap on a card opens the event; the pinch goes
 /// back to the grid views (AgendaView).
 struct AgendaListView: View {
-    let events: [CalendarEvent]
+    let days: AgendaDayIndex
     /// The day after the last one loaded: the list stops there until more is asked for.
     let horizon: Date
     /// The events up to `horizon` are on screen (false while a range is loading).
@@ -68,7 +68,7 @@ struct AgendaListView: View {
             let week = (0..<7).compactMap { calendar.date(byAdding: .day, value: $0, to: weekStart) }
             let perDay = week.map { day -> (Date, [CalendarEvent]) in
                 guard day >= today, day < horizon else { return (day, []) }
-                let items = events.filter { $0.occurs(on: day, in: calendar) }
+                let items = days.events(on: day)
                     .sorted { a, b in
                         if a.allDay != b.allDay { return a.allDay }
                         return a.start != b.start ? a.start < b.start : agendaTitle(a) < agendaTitle(b)

@@ -283,15 +283,48 @@ public enum ChatPostList {
         days(posts, calendar: calendar).reversed().map { ChatPostDay(date: $0.date, posts: $0.posts.reversed()) }
     }
 
-    /// The post to come back to when the channel is entered again: the one at the top of the screen when the user left,
-    /// nil when they were at the newest (then they land there) or when that post is not in the list any more.
-    public static func comeBack(to saved: String?, in posts: [ChatPostSummary]) -> String? {
-        guard let saved, posts.contains(where: { $0.id == saved }) else { return nil }
-        return saved
+    /// Where the list shows when it comes on the screen.
+    public enum Opening: Equatable, Sendable {
+        /// The newest post, whole, at the bottom.
+        case newest(String)
+        /// Back from an open post: this post at the top, as it was.
+        case back(String)
     }
 
-    /// What to keep on leaving: nothing when the newest post was on the screen, else the post at the top.
-    public static func position(top: String?, newestVisible: Bool) -> String? { newestVisible ? nil : top }
+    /// Entering the channel shows its newest post. `saved` is what `position` kept when a post opened over the list: only
+    /// then, and while that post is still in the list, the user finds the place again. Nil: there is no post yet.
+    public static func opening(saved: String?, in posts: [ChatPostSummary]) -> Opening? {
+        if let saved, posts.contains(where: { $0.id == saved }) { return .back(saved) }
+        return posts.first.map { .newest($0.id) }
+    }
+
+    /// What to keep while a post is open over the list: nothing when the newest post was on the screen or when the open
+    /// post was just published here (the list then shows it), else the post at the top.
+    public static func position(top: String?, newestVisible: Bool, published: Bool = false) -> String? {
+        newestVisible || published ? nil : top
+    }
+
+    /// Whether the list goes down to its newest post when that post changes: the first posts to come (`before` nil), the
+    /// end of the list was in view, or the post is one the user has just published.
+    public static func follows(before: String?, newest: ChatPostSummary?, atNewest: Bool, me: String?) -> Bool {
+        guard newest != nil else { return false }
+        return before == nil || atNewest || isJustPublished(newest, by: me)
+    }
+
+    /// Whether the channel may be marked read up to its last message. With a post open over the list only that post and its
+    /// replies are in view: not while a message of somebody else about another post waits after the read mark.
+    public static func mayMarkRead(
+        _ messages: [ChatMessage], after lastReadSeq: String, openPost: String?, me: String?
+    ) -> Bool {
+        guard let openPost else { return true }
+        // Nothing read of the channel: what waits in it is not known.
+        if messages.isEmpty { return false }
+        return !messages.contains { message in
+            ChatThread.isAfter(message.seq, lastReadSeq) && !message.isDeleted
+                && message.id != openPost && message.parentId != openPost
+                && (message.webhook || message.authorId != me)
+        }
+    }
 
     /// Whether the end of the list is on the screen, or so near (`slack` points, about one row) that a new post may bring
     /// the list down to it. `visibleBottom` is the lower edge of the screen in the list's own coordinates.

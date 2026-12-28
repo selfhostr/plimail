@@ -134,4 +134,13 @@ describe('openapi.json for client generators', () => {
     expect(query?.parse({ limit: '20', offset: '40' })).toEqual({ limit: '20', offset: '40' });
     expect(query?.parse({ limit: ['1', '2'] })).toEqual({ limit: ['1', '2'] });
   });
+
+  it('lets an app read an answer of an older server', () => {
+    const { schemas } = (buildDocument() as unknown as { components: { schemas: Json } }).components;
+    const required = (name: string) => (schemas as Record<string, { required?: string[] }>)[name]?.required;
+    expect(required('AutodiscoverResult')).not.toContain('provider');
+    expect(required('AutodiscoverResult')).not.toContain('oauthAvailable');
+    expect(required('CalendarAccount')).not.toContain('reminders');
+    expect(required('AccountSyncStatus') ?? []).not.toContain('last_success_at');
+  });
 });

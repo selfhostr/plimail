@@ -235,6 +235,38 @@ function simplify(node: unknown): unknown {
 }
 
 /**
+ * Properties of answers that a server in service may leave out (self-hosted installs older than the field), by
+ * component. The server of this repository always sends them, so the zod schemas and the web keep them required;
+ * in the document they are optional, or an app would refuse the whole answer of an older server.
+ */
+const OLDER_SERVERS_OMIT: Record<string, string[]> = {
+  AccountSyncStatus: ['last_success_at', 'last_error_at', 'last_error_reason', 'last_error_message'],
+  AutodiscoverResult: ['provider', 'oauthAvailable', 'signIn', 'microsoftAccount'],
+  CalendarAccount: ['reminders'],
+  Invitation: ['verified'],
+  PendingInvitation: ['verified'],
+  Occurrence: ['color'],
+  SearchOccurrence: ['color'],
+};
+
+const without = (schema: Json | undefined, names: string[], where: string) => {
+  const required = schema?.required;
+  if (!schema || !Array.isArray(required) || names.some((n) => !required.includes(n)))
+    throw new Error(`${where}: not all of ${names.join(', ')} are required, update OLDER_SERVERS_OMIT`);
+  schema.required = required.filter((r) => !names.includes(r as string));
+};
+
+function olderServers(doc: Json) {
+  const schemas = (doc.components as Json).schemas as Record<string, Json>;
+  for (const [name, fields] of Object.entries(OLDER_SERVERS_OMIT)) without(schemas[name], fields, name);
+  // The invitation of one mail is written inline.
+  const path = (doc.paths as Record<string, Json>)['/api/calendar/invitations/by-message/{id}'] as Json;
+  const answer = ((path.get as Json).responses as Record<string, Json>)['200'] as Json;
+  const body = ((answer.content as Json)['application/json'] as Json).schema as Json;
+  without((body.properties as Record<string, Json>).invitation, ['verified'], 'invitations.by-message');
+}
+
+/**
  * A one-value query flag (`inline=1`) as a string with a pattern: generators make an enum class of a
  * parameter `const`, and openapi-generator's Kotlin one emits an invalid name for it (`inline` is a keyword).
  */
@@ -403,6 +435,7 @@ export function buildDocument() {
   );
   const out = postProcess(doc as unknown as Json);
   flagParams(out.paths as Json);
+  olderServers(out);
   return pruneComponents(out);
 }
 

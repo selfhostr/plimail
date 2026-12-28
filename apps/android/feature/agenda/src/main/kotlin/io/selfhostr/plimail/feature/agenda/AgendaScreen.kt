@@ -642,6 +642,9 @@ internal fun errorText(error: AgendaError): String = stringResource(
         AgendaError.TooMany -> R.string.agenda_error_too_many
         AgendaError.EventUnchecked -> R.string.agenda_error_event_unchecked
         AgendaError.EventCannotTell -> R.string.agenda_error_event_cannot_tell
+        AgendaError.EventNoAnswer -> R.string.agenda_error_event_no_answer
+        AgendaError.EventDeleted -> R.string.agenda_error_event_deleted
+        AgendaError.GuestsUnsure -> R.string.agenda_error_guests_unsure
         AgendaError.AnswerUnchecked -> R.string.agenda_error_answer_unchecked
     },
 )

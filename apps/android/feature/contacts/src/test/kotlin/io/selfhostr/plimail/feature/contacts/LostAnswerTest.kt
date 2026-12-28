@@ -3,7 +3,10 @@ package io.selfhostr.plimail.feature.contacts
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelStore
 import io.selfhostr.plimail.api.endpoints.AddressBooksApi
+import io.selfhostr.plimail.api.endpoints.AuthApi
 import io.selfhostr.plimail.api.endpoints.ContactsApi
+import io.selfhostr.plimail.core.network.CreateTimes
+import io.selfhostr.plimail.core.network.NetworkModule
 import io.selfhostr.plimail.core.testing.MainDispatcherExtension
 import io.selfhostr.plimail.core.testing.MockServer
 import kotlinx.coroutines.runBlocking
@@ -24,12 +27,15 @@ import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.mockwebserver.SocketPolicy
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.RegisterExtension
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 
 /** A contacts server that keeps what it is sent, and may act without answering, or lose the request. */
 class LostAnswerTest {
@@ -51,6 +57,17 @@ class LostAnswerTest {
     @Volatile
     private var reads = true
 
+    /** A server that takes the key of a creation; an older one ignores it. */
+    @Volatile
+    private var takesKeys = false
+
+    /** So many creations have no answer, whatever the [way]. */
+    private val silent = AtomicInteger()
+    private val keys = CopyOnWriteArrayList<String?>()
+
+    /** The path a key was used on, the id it made, and what was sent. */
+    private val byKey = ConcurrentHashMap<String, Triple<String, String, JsonObject>>()
+
     init {
         mock.server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
@@ -63,6 +80,7 @@ class LostAnswerTest {
                     val q = request.requestUrl!!.queryParameter("q").orEmpty()
                     fun found(all: Map<String, JsonObject>) = JsonArray(all.values.filter { q.lowercase() in it.toString().lowercase() })
                     return when (path) {
+                        "/api/auth/me" -> json(200, me())
                         "/api/address-books" -> json(200, "[]")
                         "/api/contacts" -> found(local).let { json(200, """{"contacts":$it,"total":${it.size}}""") }
                         "/api/address-books/b1/contacts" -> json(200, """{"contacts":${found(book)},"truncated":false}""")
@@ -73,7 +91,11 @@ class LostAnswerTest {
                 if (now == Way.Refuses) return json(400, """{"error":"Invalid body"}""")
                 if (now == Way.Loses) return silence()
                 val body = request.body.readUtf8().takeIf { it.isNotEmpty() }?.let { Json.parseToJsonElement(it).jsonObject }
+                val key = request.getHeader("X-Idempotency-Key")
+                val creates = method == "POST"
+                if (creates) keys += key
                 val answer = when {
+                    creates && takesKeys && key != null && byKey.containsKey(key) -> again(byKey.getValue(key), path, body!!)
                     method == "DELETE" -> json(200, """{"ok":true}""").also { local.remove(id); book.remove(id) }
                     path == "/api/contacts" -> "l${local.size}".let { new -> json(201, stored(new, body!!).also { local[new] = it }.toString()) }
                     path == "/api/address-books/b1/contacts" -> "r${book.size}".let { new -> json(201, card(new, body!!, 1).also { book[new] = it }.toString()) }
@@ -81,8 +103,27 @@ class LostAnswerTest {
                     body!!["etag"] != book[id]!!["etag"] -> json(409, """{"error":"changed","code":"conflict"}""")
                     else -> json(200, card(id, body, 2).also { book[id] = it }.toString())
                 }
-                return if (now == Way.ActsInSilence) silence() else answer
+                if (creates && takesKeys && key != null) {
+                    byKey.putIfAbsent(key, Triple(path, if (path == "/api/contacts") "l${local.size - 1}" else "r${book.size - 1}", body!!))
+                }
+                val silent = creates && silent.getAndUpdate { maxOf(0, it - 1) } > 0
+                return if (silent || now == Way.ActsInSilence) silence() else answer
             }
+        }
+    }
+
+    private fun me() = """{"user":{"id":"u1","username":"alice","displayName":null,"avatar":null,"isAdmin":false,"totpEnabled":false,
+        "hasPassword":true,"hasLockPin":false,"lockPinLength":null,"locked":false${if (takesKeys) ""","createKeys":true""" else ""}}}"""
+
+    /** specs/api/calendar.md#create-keys. */
+    private fun again(first: Triple<String, String, JsonObject>, path: String, body: JsonObject): MockResponse {
+        val (of, id, content) = first
+        val there = local[id] ?: book[id]
+        return when {
+            of != path -> json(409, """{"error":"x","code":"create_changed"}""")
+            there == null -> json(409, """{"error":"x","code":"create_gone"}""")
+            content != body -> json(409, """{"error":"x","code":"create_changed","id":"$id"}""")
+            else -> json(201, there.toString())
         }
     }
 
@@ -134,9 +175,10 @@ class LostAnswerTest {
 
     private val screens = ViewModelStore()
 
-    private fun form(source: String = "local") = ContactEditViewModel(SavedStateHandle(mapOf("source" to source)), repository).also { vm ->
+    private fun form(source: String = "local") = ContactEditViewModel(
+        SavedStateHandle(mapOf("source" to source)), repository, NetworkModule.createKeys(mock.api<AuthApi>()), CreateTimes(0, listOf(0, 0)),
+    ).also { vm ->
         screens.put("form", vm)
-        vm.settleMs = 0
         vm.edit { it.copy(firstName = "Lina", lastName = "Morel", phones = listOf("+41 79 555 01 02"), note = "Rencontrée au salon") }
     }
 
@@ -234,5 +276,71 @@ class LostAnswerTest {
         val changes = repository.changes.value
         screens.clear()
         assertEquals(changes + 1, repository.changes.value)
+    }
+
+    // ---- On a server that takes a key --------------------------------------------------------------------
+
+    private val both = listOf("local" to "/api/contacts", "b1" to "/api/address-books/b1/contacts")
+
+    @Test
+    fun `with a key, a lost answer is asked for again at once and nothing is looked for`() {
+        takesKeys = true
+        for ((source, path) in both) {
+            keys.clear()
+            silent.set(1)
+            assertEquals("Lina Morel", form(source).save(Way.Answers).saved?.name, source)
+            assertEquals(2, count("POST $path"), source)
+            assertEquals(0, count("GET $path"), source)
+            assertEquals(1, keys.toSet().size, source)
+            assertNotNull(keys.first(), source)
+        }
+        assertEquals(1 to 1, local.size to book.size)
+    }
+
+    @Test
+    fun `with a key, no answer at all is said, and a changed form changes the contact`() {
+        takesKeys = true
+        for ((source, all) in listOf("local" to local, "b1" to book)) {
+            val vm = form(source)
+            assertEquals(ContactError.NoAnswer, vm.save(Way.ActsInSilence).error, source)
+            vm.edit { it.copy(lastName = "Morel-Roy") }
+            assertEquals("Lina Morel-Roy", vm.save(Way.Answers).saved?.name, source)
+            assertEquals(1, all.size, source)
+        }
+        assertEquals(1, count("GET /api/address-books/contacts/r0"))
+    }
+
+    @Test
+    fun `with a key, a contact that arrived elsewhere is taken away first, both ways`() {
+        takesKeys = true
+        val vm = form()
+        vm.save(Way.ActsInSilence)
+        vm.onTarget(ContactSource.Book("b1"))
+        assertNotNull(vm.save(Way.Answers).saved)
+        assertEquals(0 to 1, local.size to book.size)
+        assertNotEquals(keys.first(), keys.last())
+        book.clear()
+        val other = form("b1")
+        other.save(Way.ActsInSilence)
+        other.onTarget(ContactSource.Local)
+        assertNotNull(other.save(Way.Answers).saved)
+        assertEquals(1 to 0, local.size to book.size)
+    }
+
+    @Test
+    fun `with a key, a contact deleted since is said, then made anew`() {
+        takesKeys = true
+        val vm = form()
+        vm.save(Way.ActsInSilence)
+        local.clear()
+        assertEquals(ContactError.Deleted, vm.save(Way.Answers).error)
+        assertNotNull(vm.save(Way.Answers).saved)
+        assertEquals(1, local.size)
+    }
+
+    @Test
+    fun `an older server gets no key`() {
+        assertNotNull(form().save(Way.Answers).saved)
+        assertNull(keys.single())
     }
 }

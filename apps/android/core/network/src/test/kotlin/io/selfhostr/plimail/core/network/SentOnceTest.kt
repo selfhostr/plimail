@@ -54,6 +54,8 @@ class SentOnceTest {
     @Test
     fun `what has a key, or sets a state, may still be repeated`() {
         assertTrue(written("api/mail/send", key = "k") > 1)
+        // An older server ignores the key of a creation: the app asks it first, OkHttp cannot.
+        for (path in listOf("api/calendar/events", "api/contacts", "api/address-books/b1/contacts")) assertEquals(1, written(path, key = "k"), path)
         assertTrue(written("api/mail/scheduled") > 1)
         assertTrue(written("api/mail/messages/bulk-read") > 1)
         assertTrue(written("api/calendar/events/e1", method = "PATCH") > 1)

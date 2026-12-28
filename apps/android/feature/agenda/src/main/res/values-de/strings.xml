@@ -26,6 +26,9 @@
     <string name="agenda_error_too_many">In diesem Zeitraum gibt es zu viele Termine: Nicht alle werden angezeigt.</string>
     <string name="agenda_error_event_unchecked">Der Server ist nicht erreichbar, um zu prüfen, ob der Termin bereits hinzugefügt wurde. Es wurde nichts erneut gesendet, Ihre Eingaben bleiben erhalten. Versuchen Sie es erneut, sobald die Verbindung wieder besteht.</string>
     <string name="agenda_error_event_cannot_tell">Der erste Versuch blieb ohne Antwort und Plimail kann nicht prüfen, ob der Termin bereits in diesem Kalender steht, zum Beispiel weil der Kalender ausgeblendet ist. Speichern Sie erneut, um ihn trotzdem hinzuzufügen.</string>
+    <string name="agenda_error_event_no_answer">Der Server antwortet weiterhin nicht. Der Termin wurde möglicherweise bereits hinzugefügt. Ihre Eingaben bleiben erhalten: Speichern Sie erneut, er wird nicht doppelt hinzugefügt.</string>
+    <string name="agenda_error_event_deleted">Dieser Termin wurde bei einem früheren Versuch hinzugefügt und dann gelöscht. Speichern Sie erneut, um ihn neu zu erstellen.</string>
+    <string name="agenda_error_guests_unsure">Der Termin ist gespeichert, aber die Einladung wurde möglicherweise nicht gesendet. Prüfen Sie Ihre gesendeten Nachrichten oder fragen Sie die Gäste.</string>
     <string name="agenda_error_answer_unchecked">Der Server ist nicht erreichbar, um zu prüfen, ob Ihre Antwort bereits gesendet wurde. Es wurde nichts erneut gesendet. Versuchen Sie es erneut, sobald die Verbindung wieder besteht.</string>
     <string name="agenda_error_attendee">Ungültige E-Mail-Adresse.</string>
     <string name="agenda_retry">Erneut versuchen</string>

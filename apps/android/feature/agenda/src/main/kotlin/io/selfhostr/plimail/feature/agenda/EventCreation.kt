@@ -2,6 +2,7 @@ package io.selfhostr.plimail.feature.agenda
 
 import io.selfhostr.plimail.api.endpoints.CalendarApi
 import io.selfhostr.plimail.api.models.Calendar
+import io.selfhostr.plimail.api.models.CalendarCreateEvent200Response
 import io.selfhostr.plimail.api.models.CalendarDeleteEventRequest
 import io.selfhostr.plimail.api.models.CalendarListEvents200Response
 import io.selfhostr.plimail.api.models.CalendarSetEventRemindersRequest
@@ -11,6 +12,10 @@ import io.selfhostr.plimail.api.models.Reminder
 import io.selfhostr.plimail.api.models.UpdateEventBody
 import io.selfhostr.plimail.api.models.UpdateEventBodyRecurrence
 import io.selfhostr.plimail.core.network.ApiException
+import io.selfhostr.plimail.core.network.CreateKeys
+import io.selfhostr.plimail.core.network.CreateOnce
+import io.selfhostr.plimail.core.network.CreateTimes
+import io.selfhostr.plimail.core.network.Created
 import io.selfhostr.plimail.core.network.Patch
 import io.selfhostr.plimail.core.network.SentWithoutAnswer
 import io.selfhostr.plimail.core.network.bodyOrThrow
@@ -28,46 +33,67 @@ internal data class WantedEvent(val event: CreateEventBody, val reminders: List<
 
 /**
  * The creation of one event, from the first "save" of its form until the server has it as the form says. A creation whose
- * answer was lost is looked for before another one goes: a second event would invite its guests a second time. One that
- * arrived with what the form said then is brought to what it says now.
+ * answer was lost never makes a second event, which would invite its guests a second time ([CreateOnce]). One that arrived
+ * with what the form said then is brought to what it says now.
  */
 internal class EventCreation(
     private val api: CalendarApi,
     private val zone: ZoneId,
-    settleMs: Long,
+    keys: CreateKeys,
+    times: CreateTimes,
     private val calendar: (String) -> Calendar?,
 ) {
-    /** On the server. [has]: what it is there, null when a change of it had no answer. */
-    private class Made(val id: String, var calendarId: String, var has: CreateEventBody?, var reminders: List<Reminder>?, var guests: Boolean)
+    /**
+     * On the server. [has]: what it is there, null when that is not known. [calendars]: the one it is in, or those it may
+     * be in. [guests]: it may have some.
+     */
+    private class Made(val id: String, var calendars: Set<String>, var has: CreateEventBody?, var reminders: List<Reminder>?, var guests: Boolean)
 
     private var made: Made? = null
     private var shown: Map<String, Boolean>? = null
-    private val tries = SentWithoutAnswer<WantedEvent>(settleMs) { there(it.event) }
+    private val tries: CreateOnce<WantedEvent, CalendarCreateEvent200Response> =
+        CreateOnce(keys, times, SentWithoutAnswer(times.settleMs) { there(it.event) }, idOf = { it.eventId }) { wanted, key ->
+            val body = wanted.event.copy(reminderMinutes = if (wanted.inOneCall) wanted.minutes else null)
+            api.calendarCreateEvent(body, key).bodyOrThrow()
+        }
 
     /** The server has the event, or may have it. */
     val mayBeThere: Boolean get() = made != null || tries.inDoubt
 
+    /** The server stopped while it was inviting the guests: they may not have been told. */
+    var guestsUnsure = false
+        private set
+
+    suspend fun prepare() = tries.prepare()
+
     suspend fun save(wanted: WantedEvent) {
-        if (made == null && tries.inDoubt) {
-            // The server lists only the calendars shown, a choice another device may have changed since.
-            shown = look { api.calendarListCalendars().bodyOrThrow() }?.associate { it.id to it.visible }
-            made = tries.arrived()?.let { it.content.madeAs(it.id) }?.also { tries.forget() }
-        }
         made?.let { if (finish(it, wanted)) return }
         made = null
-        val id = tries.send(wanted) {
-            api.calendarCreateEvent(wanted.event.copy(reminderMinutes = if (wanted.inOneCall) wanted.minutes else null)).bodyOrThrow().eventId
+        shown = null
+        when (val created = tries.create(wanted)) {
+            is Created.Now -> {
+                guestsUnsure = created.value.inviteErrorCode == CHECK_SENT
+                finish(wanted.madeAs(created.value.eventId).also { made = it }, wanted)
+            }
+            is Created.Before -> {
+                made = created.asked.madeAs(created.id, created.exact, created.tried)
+                save(wanted)
+            }
         }
-        finish(wanted.madeAs(id).also { made = it }, wanted)
     }
 
-    private fun WantedEvent.madeAs(id: String) =
-        Made(id, event.calendarId, event, if (inOneCall) reminders else null, guests = !event.attendees.isNullOrEmpty())
+    private fun WantedEvent.madeAs(id: String, exact: Boolean = true, tried: List<WantedEvent> = listOf(this)) = Made(
+        id,
+        calendars = tried.map { it.event.calendarId }.toSet(),
+        has = event.takeIf { exact },
+        reminders = reminders.takeIf { exact && inOneCall },
+        guests = tried.any { !it.event.attendees.isNullOrEmpty() },
+    )
 
     /** Brings [event] to what the form says; false when it is not there any more and is to be created. */
     private suspend fun finish(event: Made, wanted: WantedEvent): Boolean {
         val form = wanted.event
-        if (event.calendarId != form.calendarId && calendar(event.calendarId)?.accountId != calendar(form.calendarId)?.accountId) {
+        if (event.calendars.any { it != form.calendarId && calendar(it)?.accountId != calendar(form.calendarId)?.accountId }) {
             // The server moves no event from one account to another.
             ifThere { api.calendarDeleteEvent(event.id, CalendarDeleteEventRequest(lang = form.lang, timezone = zone.id), scope = EditScope.All.wire).bodyOrThrow() }
             return false
@@ -77,7 +103,7 @@ internal class EventCreation(
             event.guests = event.guests || !form.attendees.isNullOrEmpty()
             ifThere { api.calendarUpdateEvent(event.id, form.asUpdate(event.guests)).bodyOrThrow() } ?: return false
             event.has = form
-            event.calendarId = form.calendarId
+            event.calendars = setOf(form.calendarId)
         }
         if (event.reminders != wanted.reminders) {
             ifThere { api.calendarSetEventReminders(event.id, CalendarSetEventRemindersRequest(reminders = wanted.reminders)).bodyOrThrow() } ?: return false
@@ -112,11 +138,17 @@ internal class EventCreation(
 
     /** The events that say what [event] does, null when the server does not show them. */
     private suspend fun there(event: CreateEventBody): Set<String>? {
+        // The server lists only the calendars shown, a choice another device may have changed since the first try.
+        if (tries.inDoubt && shown == null) shown = look { api.calendarListCalendars().bodyOrThrow() }?.associate { it.id to it.visible }
         val visible = shown?.let { it[event.calendarId] } ?: calendar(event.calendarId)?.visible
         if (visible == false) return null
         val answer = api.eventsAround(event.start.orEmpty(), event.allDay == true, zone)
         if (answer.truncated == true) return null
         return answer.events.filter { it.says(event) }.map { it.eventId }.toSet()
+    }
+
+    private companion object {
+        const val CHECK_SENT = "check_sent"
     }
 }
 

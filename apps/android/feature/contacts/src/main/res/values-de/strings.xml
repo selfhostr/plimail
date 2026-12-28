@@ -66,5 +66,7 @@
     <string name="contacts_error_save">Der Kontakt konnte nicht gespeichert werden.</string>
     <string name="contacts_error_unchecked">Der Server ist nicht erreichbar, um zu prüfen, ob der Kontakt bereits hinzugefügt wurde. Es wurde nichts erneut gesendet, Ihre Eingaben bleiben erhalten. Versuchen Sie es erneut, sobald die Verbindung wieder besteht.</string>
     <string name="contacts_error_cannot_tell">Der erste Versuch blieb ohne Antwort und Plimail kann nicht prüfen, ob der Kontakt bereits existiert. Speichern Sie erneut, um ihn trotzdem hinzuzufügen.</string>
+    <string name="contacts_error_no_answer">Der Server antwortet weiterhin nicht. Der Kontakt wurde möglicherweise bereits hinzugefügt. Ihre Eingaben bleiben erhalten: Speichern Sie erneut, er wird nicht doppelt hinzugefügt.</string>
+    <string name="contacts_error_deleted">Dieser Kontakt wurde bei einem früheren Versuch hinzugefügt und dann gelöscht. Speichern Sie erneut, um ihn neu zu erstellen.</string>
     <string name="contacts_error_delete">Der Kontakt konnte nicht gelöscht werden.</string>
 </resources>

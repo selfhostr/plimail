@@ -2,6 +2,7 @@ package io.selfhostr.plimail.feature.agenda
 
 import io.selfhostr.plimail.api.endpoints.AuthApi
 import io.selfhostr.plimail.api.endpoints.CalendarApi
+import io.selfhostr.plimail.core.network.CreateTimes
 import io.selfhostr.plimail.core.testing.MainDispatcherExtension
 import io.selfhostr.plimail.core.testing.MockServer
 import kotlinx.serialization.json.Json
@@ -66,7 +67,7 @@ class TwoEditorsTest {
     }
 
     private val vm by lazy {
-        AgendaViewModel(mock.api<CalendarApi>(), Fixtures.clock, InMemoryAgendaViewStore(), {}, ServerWorkingHoursRepository(mock.api<AuthApi>())).also { it.settleMs = 0 }
+        AgendaViewModel(mock.api<CalendarApi>(), Fixtures.clock, InMemoryAgendaViewStore(), {}, ServerWorkingHoursRepository(mock.api<AuthApi>()), createTimes = CreateTimes(0, listOf(0)))
     }
     private val state get() = vm.state.value
 

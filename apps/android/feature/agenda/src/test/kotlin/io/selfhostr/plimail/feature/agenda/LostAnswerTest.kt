@@ -2,6 +2,8 @@ package io.selfhostr.plimail.feature.agenda
 
 import io.selfhostr.plimail.api.endpoints.AuthApi
 import io.selfhostr.plimail.api.endpoints.CalendarApi
+import io.selfhostr.plimail.core.network.CreateTimes
+import io.selfhostr.plimail.core.network.NetworkModule
 import io.selfhostr.plimail.core.testing.MainDispatcherExtension
 import io.selfhostr.plimail.core.testing.MockServer
 import kotlinx.coroutines.Dispatchers
@@ -28,6 +30,8 @@ import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.mockwebserver.SocketPolicy
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotEquals
+import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -37,6 +41,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 
 /** A calendar server that keeps what it is sent, and may act without answering, or lose the request. */
 class LostAnswerTest {
@@ -62,6 +67,16 @@ class LostAnswerTest {
     @Volatile
     private var rescheduled = 0
 
+    /** A server that takes the key of a creation; an older one ignores it. */
+    @Volatile
+    private var takesKeys = false
+
+    /** So many creations have no answer, whatever the [way]. */
+    private val silent = AtomicInteger()
+    private val keys = CopyOnWriteArrayList<String?>()
+    private val byKey = ConcurrentHashMap<String, Pair<String, JsonObject>>()
+    private var inviteErrorCode: String? = null
+
     init {
         mock.server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
@@ -73,9 +88,23 @@ class LostAnswerTest {
                 val now = way
                 if (now == Way.Refuses) return json("""{"error":"Invalid dates"}""", 400)
                 if (now == Way.Loses) return silence()
-                val answer = act(method, path, body)
-                return if (now == Way.ActsInSilence) silence() else answer
+                val creates = method == "POST" && path == "/api/calendar/events"
+                val key = request.getHeader("X-Idempotency-Key")
+                if (creates) keys += key
+                val answer = if (creates && takesKeys && key != null) once(key, body!!) else act(method, path, body)
+                val silent = creates && silent.getAndUpdate { maxOf(0, it - 1) } > 0
+                return if (silent || now == Way.ActsInSilence) silence() else answer
             }
+        }
+    }
+
+    /** specs/api/calendar.md#create-keys. */
+    private fun once(key: String, body: JsonObject): MockResponse {
+        val (id, content) = byKey[key] ?: return act("POST", "/api/calendar/events", body).also { byKey[key] = "new-${events.size - 1}" to body }
+        return when {
+            !events.containsKey(id) -> json("""{"error":"x","code":"create_gone"}""", 409)
+            content != body -> json("""{"error":"x","code":"create_changed","id":"$id"}""", 409)
+            else -> json("""{"ok":true,"eventId":"$id"${inviteErrorCode?.let { ""","inviteError":"x","inviteErrorCode":"$it"""" }.orEmpty()}}""")
         }
     }
 
@@ -85,6 +114,7 @@ class LostAnswerTest {
         MockResponse().setResponseCode(status).setHeader("Content-Type", "application/json").setBody(body)
 
     private fun read(request: RecordedRequest): String = when (request.requestUrl!!.encodedPath) {
+        "/api/auth/me" -> me()
         "/api/calendar/calendars" -> calendars
         "/api/calendar/events" -> {
             val from = Instant.parse(request.requestUrl!!.queryParameter("from"))
@@ -107,6 +137,9 @@ class LostAnswerTest {
         }
         else -> "{}"
     }
+
+    private fun me() = """{"user":{"id":"u1","username":"alice","displayName":null,"avatar":null,"isAdmin":false,"totpEnabled":false,
+        "hasPassword":true,"hasLockPin":false,"lockPinLength":null,"locked":false${if (takesKeys) ""","createKeys":true""" else ""}}}"""
 
     private fun at(event: JsonObject, key: String): Instant = event[key]!!.jsonPrimitive.content.let {
         if (it.length == 10) LocalDate.parse(it).atStartOfDay(zone).toInstant() else Instant.parse(it)
@@ -168,10 +201,11 @@ class LostAnswerTest {
 
     private val vm by lazy {
         val clock = AgendaClock { Fixtures.now.withZoneSameInstant(zone) }
-        AgendaViewModel(mock.api<CalendarApi>(), clock, InMemoryAgendaViewStore(), { rescheduled++ }, ServerWorkingHoursRepository(mock.api<AuthApi>())).also {
-            it.undoWindowMs = Long.MAX_VALUE
-            it.settleMs = 0
-        }
+        val auth = mock.api<AuthApi>()
+        AgendaViewModel(
+            mock.api<CalendarApi>(), clock, InMemoryAgendaViewStore(), { rescheduled++ }, ServerWorkingHoursRepository(auth),
+            createKeys = NetworkModule.createKeys(auth), createTimes = CreateTimes(0, listOf(0, 0)),
+        ).also { it.undoWindowMs = Long.MAX_VALUE }
     }
 
     @AfterEach
@@ -338,6 +372,105 @@ class LostAnswerTest {
         assertEquals("Point projet", until { it.events.isNotEmpty() }.events.single().summary)
     }
 
+    // ---- On a server that takes a key --------------------------------------------------------------------
+
+    private fun reads(path: String) = calls.count { it.first == "GET" && it.second == path }
+
+    @Test
+    fun `with a key, a lost answer is asked for again at once and nothing is looked for`() {
+        takesKeys = true
+        silent.set(1)
+        form { it.copy(attendees = listOf("lea@example.com")) }
+        val before = reads("/api/calendar/events") to reads("/api/calendar/calendars")
+        assertNull(save(Way.Answers))
+        assertEquals(1, events.size)
+        assertEquals(2, keys.size)
+        assertEquals(1, keys.toSet().size)
+        assertNotNull(keys.first())
+        // The agenda is read once, after the event.
+        eventually { reads("/api/calendar/events") > before.first }
+        assertEquals(before.first + 1 to before.second, reads("/api/calendar/events") to reads("/api/calendar/calendars"))
+    }
+
+    @Test
+    fun `with a key, no answer at all is said, and the next save goes with the same key`() {
+        takesKeys = true
+        form()
+        assertEquals(AgendaError.EventNoAnswer, save(Way.ActsInSilence))
+        assertEquals(3, keys.size)
+        assertNull(save(Way.Answers))
+        assertEquals(1, keys.toSet().size)
+        assertEquals(1, events.size)
+        assertTrue(calls.none { it.first == "PATCH" })
+    }
+
+    @Test
+    fun `with a key, a form changed after the event arrived changes that event, guests taken away too`() {
+        takesKeys = true
+        form { it.copy(attendees = listOf("lea@example.com"), reminders = listOf(EventReminder.Before(10))) }
+        save(Way.ActsInSilence)
+        vm.updateEditor { it.copy(title = "Point budget", attendees = emptyList()) }
+        assertNull(save(Way.Answers))
+        val patch = sent("PATCH", "/api/calendar/events/new-0").single()
+        assertEquals("Point budget", patch.text("summary"))
+        assertEquals(0, patch["attendees"]!!.jsonArray.size)
+        assertEquals(1, sent("PUT", "/api/calendar/events/new-0/reminders").single()["reminders"]!!.jsonArray.size)
+        assertEquals(1, events.size)
+    }
+
+    @Test
+    fun `with a key, an event that arrived in another account is taken away, and the second one has another key`() {
+        takesKeys = true
+        form()
+        save(Way.ActsInSilence)
+        vm.updateEditor { it.copy(calendarId = "c-home") }
+        assertNull(save(Way.Answers))
+        assertEquals(1, calls.count { it.first == "DELETE" })
+        assertEquals("c-home", events.values.single().text("calendarId"))
+        assertNotEquals(keys.first(), keys.last())
+    }
+
+    @Test
+    fun `with a key, an event deleted since is said, then made anew`() {
+        takesKeys = true
+        form()
+        save(Way.ActsInSilence)
+        events.clear()
+        assertEquals(AgendaError.EventDeleted, save(Way.Answers))
+        assertEquals("Point projet", vm.state.value.editor!!.title)
+        assertNull(save(Way.Answers))
+        assertEquals(1, events.size)
+        assertNotEquals(keys.first(), keys.last())
+    }
+
+    @Test
+    fun `guests that may not have been told are said once the form is closed`() {
+        takesKeys = true
+        silent.set(1)
+        inviteErrorCode = "check_sent"
+        form { it.copy(attendees = listOf("lea@example.com")) }
+        assertNull(save(Way.Answers))
+        assertEquals(AgendaError.GuestsUnsure, until { it.error != null && it.events.isNotEmpty() }.error)
+    }
+
+    @Test
+    fun `an older server put back while the form is open is not trusted with the key`() {
+        takesKeys = true
+        form()
+        eventually { reads("/api/auth/me") == 1 }
+        takesKeys = false
+        assertEquals(AgendaError.EventCannotTell, save(Way.ActsInSilence))
+        assertEquals(1, events.size)
+        assertEquals(1, keys.size)
+    }
+
+    @Test
+    fun `an older server gets no key`() {
+        form()
+        assertNull(save(Way.Answers))
+        assertEquals(listOf<String?>(null), keys)
+    }
+
     // ---- Answers to an invitation ------------------------------------------------------------------------
 
     private fun replies(path: String) = sent("POST", path).map { it.text("status") }
@@ -350,7 +483,7 @@ class LostAnswerTest {
 
     @Test
     fun `an answer from the bell that arrived is not sent again`() {
-        until { it.invitations.size == 2 }
+        until { it.invitations.size == 2 && !it.loading && it.loaded != null }
         assertEquals(AgendaError.Network, answerBell(Answer.Accepted, Way.ActsInSilence).error)
         reads = false
         assertEquals(AgendaError.AnswerUnchecked, answerBell(Answer.Accepted, Way.Answers).error)
@@ -363,7 +496,7 @@ class LostAnswerTest {
 
     @Test
     fun `an answer from the bell that did not arrive, or another one, is sent`() {
-        until { it.invitations.size == 2 }
+        until { it.invitations.size == 2 && !it.loading && it.loaded != null }
         answerBell(Answer.Accepted, Way.Loses)
         answerBell(Answer.Accepted, Way.ActsInSilence)
         assertNull(answerBell(Answer.Declined, Way.Answers).error)

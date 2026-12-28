@@ -94,6 +94,9 @@ object NetworkModule {
     fun authApi(retrofit: Retrofit): AuthApi = retrofit.create(AuthApi::class.java)
 
     @Provides
+    fun createKeys(auth: AuthApi): CreateKeys = CreateKeys { auth.authMe().bodyOrThrow().user.createKeys == true }
+
+    @Provides
     @Singleton
     fun calendarApi(client: OkHttpClient): CalendarApi =
         PlimailHttp.retrofit(client.newBuilder().addInterceptor(AnswerLimitInterceptor(MAX_CALENDAR_ANSWER)).build()).create(CalendarApi::class.java)

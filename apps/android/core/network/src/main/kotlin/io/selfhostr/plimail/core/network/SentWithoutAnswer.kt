@@ -29,6 +29,8 @@ suspend fun <T : Any> look(ask: suspend () -> T?): T? = try {
     ask()
 } catch (e: CancellationException) {
     throw e
+} catch (e: LookFailedException) {
+    throw e
 } catch (e: AnswerTooLargeException) {
     null
 } catch (e: Exception) {
@@ -36,13 +38,13 @@ suspend fun <T : Any> look(ask: suspend () -> T?): T? = try {
 }
 
 /**
- * The tries at creating one thing, on a server that gives a creation no key: before a second one, whether an earlier one
+ * The tries at creating one thing, on a server that takes no key ([CreateOnce]): before a second one, whether an earlier one
  * arrived. A try is known by its content, among what was not there before it was sent, so that an identical thing of
  * before is never taken for it.
  *
  * [there]: the ids of what the server holds with this content now, null when it cannot say. It throws as the API calls do.
  */
-class SentWithoutAnswer<C : Any>(private val settleMs: Long = SETTLE_MS, private val there: suspend (C) -> Set<String>?) {
+class SentWithoutAnswer<C : Any>(private val settleMs: Long, private val there: suspend (C) -> Set<String>?) {
     /** [before]: null when it is not known what was there. [over]: the server itself said it failed, it is not at it any more. */
     private class Try<C>(val content: C, val before: Set<String>?, val at: Long, val over: Boolean = false)
 
@@ -53,6 +55,16 @@ class SentWithoutAnswer<C : Any>(private val settleMs: Long = SETTLE_MS, private
 
     /** Whether a try had no answer. */
     val inDoubt: Boolean get() = tries.isNotEmpty()
+
+    /** What the tries without an answer said, the last one at the end. */
+    val sent: List<C> get() = tries.map { it.content }
+
+    /** A try that went without [send], and had no answer: what was there before it is not known. */
+    fun unanswered(content: C) {
+        tries.removeAll { it.content == content }
+        tries += Try(content, before = null, at = System.nanoTime())
+        saidCannotTell = false
+    }
 
     /**
      * The try that arrived, if one did; null when none did and the thing may be sent. The server may still be at work on
@@ -111,9 +123,7 @@ class SentWithoutAnswer<C : Any>(private val settleMs: Long = SETTLE_MS, private
     /** What was made is gone from the server, or never was: the next [send] is a first one. */
     fun forget() = tries.clear()
 
-    companion object {
-        /** How long after it was sent a try may still appear on the server. */
-        const val SETTLE_MS = 8_000L
-        private const val LOOK_AGAIN_MS = 1_500L
+    private companion object {
+        const val LOOK_AGAIN_MS = 1_500L
     }
 }

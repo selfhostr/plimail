@@ -211,7 +211,7 @@ data class EditorState(
  * What went wrong, in words by the screen. [EventUnchecked] and [AnswerUnchecked]: sent before without an answer, and the
  * server cannot be asked whether it arrived; [EventCannotTell]: it answers, but cannot say.
  */
-enum class AgendaError { Load, Network, Save, ReadOnly, Conflict, WritesOff, Dates, ColorUnavailable, WorkingHours, TooMany, EventUnchecked, EventCannotTell, AnswerUnchecked }
+enum class AgendaError { Load, Network, Save, ReadOnly, Conflict, WritesOff, Dates, ColorUnavailable, WorkingHours, TooMany, EventUnchecked, EventCannotTell, EventNoAnswer, EventDeleted, GuestsUnsure, AnswerUnchecked }
 
 /** A question asked before an edit or a delete of a repeated event (which part of the series), or the confirmation of a delete. */
 sealed interface Prompt {

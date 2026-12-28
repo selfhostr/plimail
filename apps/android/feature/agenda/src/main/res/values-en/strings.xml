@@ -26,6 +26,9 @@
     <string name="agenda_error_too_many">There are too many events in this period: not all of them are shown.</string>
     <string name="agenda_error_event_unchecked">The server cannot be reached to check whether the event was already added. Nothing was sent again and what you typed is kept. Try again once you are back online.</string>
     <string name="agenda_error_event_cannot_tell">The first attempt got no answer and Plimail cannot check whether the event is already in this calendar, for example because the calendar is hidden. Save again to add it anyway.</string>
+    <string name="agenda_error_event_no_answer">The server still gives no answer. The event may already have been added. What you typed is kept: save again, it will not be added twice.</string>
+    <string name="agenda_error_event_deleted">This event was added by an earlier attempt, then deleted. Save again to create it anew.</string>
+    <string name="agenda_error_guests_unsure">The event is saved, but the invitation may not have been sent. Check your sent messages or ask the guests.</string>
     <string name="agenda_error_answer_unchecked">The server cannot be reached to check whether your reply was already sent. Nothing was sent again. Try again once you are back online.</string>
     <string name="agenda_error_attendee">Invalid email address.</string>
     <string name="agenda_retry">Try again</string>

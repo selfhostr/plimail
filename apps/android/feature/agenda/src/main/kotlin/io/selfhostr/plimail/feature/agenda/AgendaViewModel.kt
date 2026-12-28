@@ -28,8 +28,11 @@ import io.selfhostr.plimail.core.network.ApiException
 import io.selfhostr.plimail.core.network.isSwitchedOff
 import io.selfhostr.plimail.core.network.Patch
 import io.selfhostr.plimail.core.network.CannotTellException
+import io.selfhostr.plimail.core.network.CreateKeys
+import io.selfhostr.plimail.core.network.CreateTimes
+import io.selfhostr.plimail.core.network.CreatedThenDeletedException
 import io.selfhostr.plimail.core.network.LookFailedException
-import io.selfhostr.plimail.core.network.SentWithoutAnswer
+import io.selfhostr.plimail.core.network.StillNoAnswerException
 import io.selfhostr.plimail.core.network.bodyOrThrow
 import io.selfhostr.plimail.core.network.leavesDoubt
 import io.selfhostr.plimail.core.network.look
@@ -71,6 +74,8 @@ class AgendaViewModel @Inject constructor(
     private val reminders: ReminderScheduler,
     private val workingHours: WorkingHoursRepository,
     private val openRequests: AgendaOpenRequests = AgendaOpenRequests(),
+    private val createKeys: CreateKeys = CreateKeys { false },
+    private val createTimes: CreateTimes = CreateTimes(),
 ) : ViewModel() {
     private val _state = MutableStateFlow(
         clock.now().let {
@@ -93,9 +98,6 @@ class AgendaViewModel @Inject constructor(
 
     /** Tests stretch it: runTest's virtual clock would otherwise run the window out at once. */
     internal var undoWindowMs = DefaultUndoWindowMs
-
-    /** How long an event sent without an answer may still appear; tests shorten it. */
-    internal var settleMs = SentWithoutAnswer.SETTLE_MS
 
     init {
         refresh()
@@ -675,7 +677,9 @@ class AgendaViewModel @Inject constructor(
         val calendar = s.writableCalendars.firstOrNull { it.visible } ?: s.writableCalendars.firstOrNull()
         val editor = EditorState(calendarId = calendar?.id.orEmpty(), start = start, end = start.plusHours(1), key = ++editorsOpened)
         initialEditor = editor
-        creation = EventCreation(api, s.zone, settleMs) { id -> _state.value.calendar(id) }
+        val new = EventCreation(api, s.zone, createKeys, createTimes) { id -> _state.value.calendar(id) }
+        creation = new
+        viewModelScope.launch { new.prepare() }
         _state.update { it.copy(editor = editor) }
     }
 
@@ -827,6 +831,7 @@ class AgendaViewModel @Inject constructor(
                         s.copy(editor = null, detail = null, selected = if (occurrence == null) e.start.toLocalDate() else s.selected)
                     }
                 }
+                if (occurrence == null && made?.guestsUnsure == true) _state.update { s -> s.copy(error = AgendaError.GuestsUnsure) }
                 fetchEvents()
             } catch (ex: CancellationException) {
                 throw ex
@@ -947,6 +952,8 @@ class AgendaViewModel @Inject constructor(
     private fun writeError(e: Exception): AgendaError = when {
         e is LookFailedException -> AgendaError.EventUnchecked
         e is CannotTellException -> AgendaError.EventCannotTell
+        e is StillNoAnswerException -> AgendaError.EventNoAnswer
+        e is CreatedThenDeletedException -> AgendaError.EventDeleted
         e is IOException -> AgendaError.Network
         e !is ApiException -> AgendaError.Save
         e.isSwitchedOff -> AgendaError.WritesOff

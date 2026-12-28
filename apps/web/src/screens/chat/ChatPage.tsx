@@ -41,7 +41,6 @@ import {
   useConversations,
   useDeleteMessage,
   useEditMessage,
-  useMarkRead,
   useMembers,
   useMessages,
   useReact,
@@ -81,6 +80,7 @@ import { useScrollView } from './scrollView.ts';
 import { tc } from './strings.ts';
 import { ToLatest } from './ToLatest.tsx';
 import { useAutoGrow } from './useAutoGrow.ts';
+import { useReadMark } from './useReadMark.ts';
 import { WebhookCard } from './WebhookCard.tsx';
 import { Webhooks } from './Webhooks.tsx';
 
@@ -176,7 +176,6 @@ function Conversation({
   const history = useMessages(id, around);
   const members = useConversationMembers(id).data?.members ?? [];
   const orgMembers = useMembers().data?.members ?? [];
-  const markRead = useMarkRead();
   const react = useReact(id);
   const deleteMessage = useDeleteMessage(id);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -258,14 +257,10 @@ function Conversation({
   // post shows only its own replies: what else comes in the channel stays unread until the list is back.
   const lookedAt = useLookedAt();
   const seen = openPost ? seenUpTo(messages, conversation.lastReadSeq, selfId, openPost) : last?.seq;
-  const marked = useRef<string | null>(null);
-  useEffect(() => {
-    // Not on a view of older messages: the newest one shown is not the newest of the conversation.
-    if (!lookedAt || !seen || marked.current === seen || history.hasPreviousPage) return;
-    if (BigInt(seen) <= BigInt(conversation.lastReadSeq) && conversation.unread === 0) return;
-    marked.current = seen;
-    markRead.mutate({ id, seq: seen });
-  }, [lookedAt, seen, id, conversation.lastReadSeq, conversation.unread, markRead, history.hasPreviousPage]);
+  // Not on a view of older messages: the newest one shown is not the newest of the conversation.
+  const canMark = lookedAt && !!seen && !history.hasPreviousPage;
+  const isNews = !!seen && (BigInt(seen) > BigInt(conversation.lastReadSeq) || conversation.unread > 0);
+  useReadMark(id, canMark && isNews ? seen : undefined);
 
   const keepAtEnd = view.watch;
 

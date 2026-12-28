@@ -205,8 +205,11 @@ data class EditorState(
     val datesValid: Boolean get() = if (allDay) !end.toLocalDate().isBefore(start.toLocalDate()) else !end.isBefore(start)
 }
 
-/** What went wrong, shown in French by the screen. */
-enum class AgendaError { Load, Network, Save, ReadOnly, Conflict, WritesOff, Dates, ColorUnavailable, WorkingHours, TooMany }
+/**
+ * What went wrong, in words by the screen. [EventUnchecked] and [AnswerUnchecked]: sent before without an answer, and the
+ * server cannot be asked whether it arrived; [EventCannotTell]: it answers, but cannot say.
+ */
+enum class AgendaError { Load, Network, Save, ReadOnly, Conflict, WritesOff, Dates, ColorUnavailable, WorkingHours, TooMany, EventUnchecked, EventCannotTell, AnswerUnchecked }
 
 /** A question asked before an edit or a delete of a repeated event (which part of the series), or the confirmation of a delete. */
 sealed interface Prompt {

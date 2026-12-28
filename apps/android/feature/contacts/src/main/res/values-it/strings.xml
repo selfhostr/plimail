@@ -65,5 +65,7 @@
     <string name="contacts_error_read_only_book">Questa rubrica è in sola lettura.</string>
     <string name="contacts_error_writes_off">Le rubriche sono in sola lettura su questo server.</string>
     <string name="contacts_error_save">Impossibile salvare il contatto.</string>
+    <string name="contacts_error_unchecked">Impossibile raggiungere il server per verificare se il contatto è già stato aggiunto. Non è stato inviato nulla di nuovo e i dati inseriti sono conservati. Riprova quando la connessione è tornata.</string>
+    <string name="contacts_error_cannot_tell">Il primo invio è rimasto senza risposta e Plimail non può verificare se il contatto esiste già. Salva di nuovo per aggiungerlo comunque.</string>
     <string name="contacts_error_delete">Impossibile eliminare il contatto.</string>
 </resources>

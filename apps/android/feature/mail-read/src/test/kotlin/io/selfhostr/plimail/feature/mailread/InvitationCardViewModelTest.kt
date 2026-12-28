@@ -78,4 +78,52 @@ class InvitationCardViewModelTest {
         vm.answer(CalendarReplyInvitationRequest.Status.ACCEPTED)
         assertEquals(false, vm.settled { !it.busy && routes.calls("POST /api/calendar/invitations/reply").isNotEmpty() }.noCalendar)
     }
+
+    private val reply = "POST /api/calendar/invitations/reply"
+    private val silence = okhttp3.mockwebserver.MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AFTER_REQUEST)
+
+    private fun InvitationCardViewModel.send(status: CalendarReplyInvitationRequest.Status): InvitationCardState {
+        answer(status)
+        return settled { !it.busy }
+    }
+
+    @Test
+    fun `an answer that arrived without one is looked for, not sent again`() {
+        val vm = vm { silence }
+        vm.settled { it.invitation != null }
+        assertTrue(vm.send(CalendarReplyInvitationRequest.Status.ACCEPTED).failed)
+
+        routes["GET /api/calendar/invitations/by-message/$MESSAGE"] = silence
+        val unchecked = vm.send(CalendarReplyInvitationRequest.Status.ACCEPTED)
+        assertTrue(unchecked.unchecked)
+        assertFalse(unchecked.failed)
+        assertEquals(1, routes.calls(reply).size)
+
+        routes["GET /api/calendar/invitations/by-message/$MESSAGE"] = json(200, INVITATION.replace("NEEDS-ACTION", "ACCEPTED"))
+        val done = vm.send(CalendarReplyInvitationRequest.Status.ACCEPTED)
+        assertFalse(done.failed || done.unchecked)
+        assertEquals("ACCEPTED", done.invitation!!.status.value)
+        assertEquals(1, routes.calls(reply).size)
+    }
+
+    @Test
+    fun `an answer that did not arrive goes again, and another one goes without a look`() {
+        val vm = vm { silence }
+        vm.settled { it.invitation != null }
+        vm.send(CalendarReplyInvitationRequest.Status.ACCEPTED)
+        vm.send(CalendarReplyInvitationRequest.Status.ACCEPTED)
+        assertEquals(2, routes.calls(reply).size)
+        routes["GET /api/calendar/invitations/by-message/$MESSAGE"] = silence
+        vm.send(CalendarReplyInvitationRequest.Status.DECLINED)
+        assertEquals(3, routes.calls(reply).size)
+    }
+
+    @Test
+    fun `a refused answer is not looked into`() {
+        val vm = vm { json(400, """{"error":"No sender","code":"no_sender"}""") }
+        vm.settled { it.invitation != null }
+        repeat(2) { vm.send(CalendarReplyInvitationRequest.Status.ACCEPTED) }
+        assertEquals(2, routes.calls(reply).size)
+        assertEquals(1, routes.calls("GET /api/calendar/invitations/by-message/$MESSAGE").size)
+    }
 }

@@ -70,6 +70,27 @@ class ContactsRepository @Inject constructor(
         return card
     }
 
+    /**
+     * The ids of the contacts of [source] that say what [draft] does, null when there are too many to read them all. The
+     * list of an address book has no notes: they are not compared there.
+     */
+    internal suspend fun idsOf(source: ContactSource, draft: ContactDraft): Set<String>? {
+        val q = draft.searchWord()
+        return when (source) {
+            ContactSource.Local -> {
+                val page = contacts.contactsList(q = q, limit = PAGE).bodyOrThrow()
+                page.contacts.filter { it.toDraft().says(draft) }.map { it.id }.toSet().takeIf { page.total <= page.contacts.size }
+            }
+            is ContactSource.Book -> {
+                val page = books.addressBooksListContacts(source.bookId, q).bodyOrThrow()
+                page.contacts.filter { it.toDraft().saysBesidesNote(draft) }.map { it.id }.toSet().takeIf { !page.truncated }
+            }
+        }
+    }
+
+    /** A contact is there, or may be, without a write of this phone that says so: the list reads again. */
+    fun changed() = _changes.update { it + 1 }
+
     suspend fun update(original: ContactCard, draft: ContactDraft): ContactCard {
         val card = when (original.source) {
             ContactSource.Local -> contacts.contactsUpdate(original.id, draft.toLocalInput()).bodyOrThrow().toCard()

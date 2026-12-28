@@ -64,5 +64,7 @@
     <string name="contacts_error_read_only_book">This address book is read-only.</string>
     <string name="contacts_error_writes_off">Address books are read-only on this server.</string>
     <string name="contacts_error_save">Could not save the contact.</string>
+    <string name="contacts_error_unchecked">The server cannot be reached to check whether the contact was already added. Nothing was sent again and what you typed is kept. Try again once you are back online.</string>
+    <string name="contacts_error_cannot_tell">The first attempt got no answer and Plimail cannot check whether the contact already exists. Save again to add it anyway.</string>
     <string name="contacts_error_delete">Could not delete the contact.</string>
 </resources>

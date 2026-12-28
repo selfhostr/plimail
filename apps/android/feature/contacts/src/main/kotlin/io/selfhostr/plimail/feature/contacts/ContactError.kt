@@ -2,6 +2,8 @@ package io.selfhostr.plimail.feature.contacts
 
 import androidx.annotation.StringRes
 import io.selfhostr.plimail.core.network.ApiException
+import io.selfhostr.plimail.core.network.CannotTellException
+import io.selfhostr.plimail.core.network.LookFailedException
 import java.io.IOException
 
 /** What went wrong, shown as one line; the server's English message is never shown as is. */
@@ -16,10 +18,18 @@ enum class ContactError(@StringRes val message: Int) {
     WritesOff(R.string.contacts_error_writes_off),
     Save(R.string.contacts_error_save),
     Delete(R.string.contacts_error_delete),
+
+    /** Sent before without an answer, and the server cannot be asked whether it arrived. */
+    Unchecked(R.string.contacts_error_unchecked),
+
+    /** The same, and the server answers but cannot say. */
+    CannotTell(R.string.contacts_error_cannot_tell),
 }
 
 /** [fallback] for anything the routes do not tell apart (specs/api/contacts.md, specs/api/address-books.md). */
 internal fun Throwable.toContactError(fallback: ContactError): ContactError {
+    if (this is LookFailedException) return ContactError.Unchecked
+    if (this is CannotTellException) return ContactError.CannotTell
     if (this is IOException) return ContactError.Network
     if (this !is ApiException) return fallback
     return when {

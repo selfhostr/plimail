@@ -1,3 +1,4 @@
+/// <reference path="./ort.d.ts" />
 // Runs in a worker thread (embedder.ts): the tokenizer, the WebAssembly runtime and the model live here, so that
 // ending the thread gives all their memory back to the system. A WebAssembly memory only grows, and the
 // tokenizer's vocabulary and the weights are some 700 MB together: in the main thread they stayed for the life

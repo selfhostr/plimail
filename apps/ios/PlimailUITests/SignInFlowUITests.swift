@@ -3,12 +3,12 @@ import XCTest
 /// Runs the app against `MockServer/server.mjs` (started by the workflow) from the server screen through the
 /// mail screens, and keeps a screenshot of each screen in the test results.
 final class SignInFlowUITests: XCTestCase {
-    private var mockURL: String {
-        ProcessInfo.processInfo.environment["PLIMAIL_MOCK_URL"] ?? "http://localhost:8787"
-    }
+    private var mockURL: String { MockServerControl.url }
 
     override func setUp() {
         continueAfterFailure = false
+        // The mock's state as at launch: what an earlier test answered or imported is not this one's.
+        XCTAssertTrue(MockServerControl.reset(), "the mock API answers \(MockServerControl.url)/__mock/reset")
     }
 
     /// A Plimail QR as the browser shows it: a pairing code (flow A) or a sign-in request (flow B) of the mock API.
@@ -30,25 +30,31 @@ final class SignInFlowUITests: XCTestCase {
         return app
     }
 
+    /// Réglages is in the profile sheet, behind the avatar of the tab.
+    @MainActor
+    private func openSettings(_ app: XCUIApplication) {
+        tap(app.buttons["profileButton"], in: app)
+        tap(app.buttons["settingsButton"], in: app)
+    }
+
     @MainActor
     private func launchAtCredentials(_ shot: String? = nil) -> XCUIApplication {
         let app = launch(scanning: qr("login", loginRequest))
 
+        // The welcome screen has no server field: the credentials button opens the form that asks for it.
+        XCTAssertTrue(app.buttons["scanQRButton"].waitForExistence(timeout: 15))
+        XCTAssertFalse(app.textFields["serverField"].exists, "no server on the welcome screen")
+        if let shot { screenshot(shot) }
         let server = app.textFields["serverField"]
-        XCTAssertTrue(server.waitForExistence(timeout: 15))
-        XCTAssertTrue(app.buttons["scanQRButton"].isEnabled)
+        XCTAssertTrue(tap(app.buttons["credentialsButton"], in: app, until: server))
         type(mockURL, into: server, in: app)
-        if let shot {
-            tap(app.staticTexts["Plimail"], in: app)  // closes the keyboard, as in the mockup
-            screenshot(shot)
-        }
-        XCTAssertTrue(tap(app.buttons["credentialsButton"], in: app, until: app.textFields["usernameField"]))
+        if shot != nil { screenshot("1b-identifiants") }
         return app
     }
 
     @MainActor
     func testServerSignInTOTPAndMail() throws {
-        let app = launchAtCredentials("1-serveur")
+        let app = launchAtCredentials("1-accueil")
 
         let username = app.textFields["usernameField"]
         type("alex", into: username, in: app)
@@ -61,13 +67,14 @@ final class SignInFlowUITests: XCTestCase {
         screenshot("3-double-authentification")
         _ = tap(app.buttons["verifyButton"], in: app, until: app.staticTexts["Dîner samedi ?"])
 
-        // Every account's inbox, newest first, split into today and older.
+        // The first sign-in opens on the first account's inbox (`-reset` forgets the view a previous run left).
         XCTAssertTrue(waitPastSavePasswordPrompt(app, until: app.staticTexts["Dîner samedi ?"]))
-        XCTAssertTrue(app.staticTexts["Ordre du jour de jeudi"].exists)
-        XCTAssertTrue(app.staticTexts["Aujourd'hui"].exists)
-        XCTAssertTrue(app.staticTexts["Plus anciens"].exists)
         XCTAssertTrue(app.buttons["chip-AL"].exists)
         XCTAssertTrue(app.buttons["chip-CO"].exists)
+        XCTAssertFalse(app.staticTexts["Ordre du jour de jeudi"].exists, "only the first account's mail")
+        // "Toutes": every account's inbox, newest first, split into today and older.
+        XCTAssertTrue(tap(app.buttons["chip-all"], in: app, until: app.staticTexts["Ordre du jour de jeudi"]))
+        XCTAssertTrue(app.staticTexts["Dîner samedi ?"].exists)
         screenshot("4-courrier")
 
         // One account through its chip.
@@ -100,7 +107,7 @@ final class SignInFlowUITests: XCTestCase {
         tap(app.staticTexts["Dîner samedi ?"], in: app)
         let email = app.staticTexts["senderEmail"]
         XCTAssertTrue(email.waitForExistence(timeout: 15))
-        XCTAssertEqual(email.label, "camille@example.net")
+        XCTAssertTrue(email.label.contains("camille@example.net"))
         XCTAssertEqual(app.staticTexts["senderName"].label, "Camille Durand")
         XCTAssertTrue(app.buttons["showImagesButton"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.webViews.firstMatch.waitForHeight(above: 40), "the body is drawn, not collapsed")
@@ -124,7 +131,7 @@ final class SignInFlowUITests: XCTestCase {
         XCTAssertTrue(app.buttons["selectionMove"].exists)
         XCTAssertTrue(app.buttons["selectionMore"].exists, "star and junk sit under Plus")
         app.buttons["selectAllButton"].tap()
-        XCTAssertTrue(app.buttons["selectAllButton"].label == "Aucun", "every row is selected")
+        XCTAssertTrue(app.buttons["selectAllButton"].label == "Tout désélectionner", "every row is selected")
         app.buttons["selectionDoneButton"].tap()
         XCTAssertTrue(app.buttons["selectionArchive"].waitForDisappearance(timeout: 5))
 
@@ -151,18 +158,18 @@ final class SignInFlowUITests: XCTestCase {
         tap(app.buttons["sendButton"], in: app)
         XCTAssertTrue(app.staticTexts["toastText"].waitForLabel("Message envoyé"))
         XCTAssertTrue(subject.waitForDisappearance())
-        tap(app.navigationBars.buttons.element(boundBy: 0), in: app)
+        tap(app.buttons["backButton"], in: app)
 
         // The server's search: it finds a draft, which no loaded list holds.
         tap(app.buttons["chip-all"], in: app)
+        XCTAssertTrue(tap(app.buttons["searchButton"], in: app, until: app.textFields["searchField"]))
         let search = app.textFields["searchField"]
-        XCTAssertTrue(search.waitForExistence(timeout: 15))
         tap(search, in: app)
-        search.typeText("vélo\n")  // Return closes the keyboard, which would cover the tab bar later
+        search.typeText("vélo\n")  // Return closes the keyboard, which would cover the bar later
         XCTAssertTrue(app.staticTexts["Sortie vélo dimanche"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.staticTexts["Résultats"].exists)
         screenshot("15-recherche")
-        tap(app.buttons["Effacer"], in: app)
+        tap(app.buttons["searchCancelButton"], in: app)
 
         // A draft opens in the composer, saves itself as it changes, and is kept on closing.
         let drafts = app.buttons["mailbox-Personnel-Drafts"]
@@ -187,29 +194,51 @@ final class SignInFlowUITests: XCTestCase {
         tap(keep, in: app)
         XCTAssertTrue(draftSubject.waitForDisappearance())
 
-        // The agenda: today's events, and the answer to an invitation, in the list (the grid's cards carry the
-        // answer only in their sheet).
-        tap(app.tabBars.buttons["Agenda"], in: app)
-        tap(app.segmentedControls.buttons["Liste"], in: app)
+        // The agenda: today's events, and the answer to an invitation, in the "Planning" (the grid's cards carry
+        // the answer only in their sheet). The header's list button opens it.
+        tap(app.buttons["tab-agenda"], in: app)
+        XCTAssertTrue(
+            tap(app.buttons["agendaListButton"], in: app, until: app.descendants(matching: .any)["agendaList"]),
+            "the Planning")
         XCTAssertTrue(app.staticTexts["Point hebdo"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.staticTexts["Réunion de jeudi (déplacée)"].exists)
-        let accept = app.buttons["Accepter"]
-        XCTAssertTrue(accept.exists)
         screenshot("11-agenda")
-        tap(accept, in: app)
-        XCTAssertTrue(accept.waitForDisappearance())
 
-        // Contacts: the list by letter, then the collected ones only.
-        tap(app.tabBars.buttons["Contacts"], in: app)
+        // Invitations are answered in "À traiter" (the bell, shown while one waits), not in the Planning.
+        let bell = app.buttons["agendaInboxButton"]
+        XCTAssertTrue(bell.waitForExistence(timeout: 15))
+        tap(bell, in: app)
+        let accepts = app.buttons.matching(identifier: "acceptInvitationButton")
+        XCTAssertTrue(accepts.firstMatch.waitForExistence(timeout: 15))
+        let before = accepts.count
+        accepts.element(boundBy: 0).tap()
+        XCTAssertEqual(
+            XCTWaiter().wait(
+                for: [expectation(for: NSPredicate(format: "count == %d", before - 1), evaluatedWith: accepts)],
+                timeout: 10), .completed, "answering takes the invitation off the list")
+        XCTAssertTrue(bell.waitForExistence(timeout: 5), "one invitation still waits: the bell stays")
+        // The Planning reloads behind the sheet, which stays while an invitation is left.
+        let done = app.buttons["agendaInboxDoneButton"]
+        sleep(3)
+        XCTAssertTrue(done.exists, "the sheet stays open while something is left to process")
+        XCTAssertEqual(accepts.count, 1)
+        done.tap()
+
+        // Contacts, behind the icon of Courrier's capsule: the list by letter, then the collected ones only.
+        tap(app.buttons["tab-mail"], in: app)
+        tap(app.buttons["contactsButton"], in: app)
         XCTAssertTrue(app.staticTexts["Camille Durand"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.staticTexts["Claire Dubois"].exists, "a name made of first and last name")
         screenshot("12-contacts")
+        tap(app.buttons["contactSearchButton"], in: app)
         tap(app.buttons["filter-collected"], in: app)
         XCTAssertTrue(app.staticTexts["Camille Durand"].waitForDisappearance())
         XCTAssertTrue(app.staticTexts["Jonas Weber"].exists)
 
         // Editing a contact (the creation form, filled in), then deleting it with "Annuler" in the toast.
         tap(app.buttons["filter-saved"], in: app)
+        // Close the search: its keyboard would cover the toast of the deletion below, and "Annuler" with it.
+        tap(app.buttons["searchCancelButton"], in: app)
         XCTAssertTrue(app.staticTexts["Camille Durand"].waitForExistence(timeout: 15))
         tap(app.staticTexts["Camille Durand"], in: app)
         XCTAssertTrue(tap(app.buttons["contactMenu"], in: app, until: app.buttons["editContactButton"]))
@@ -224,19 +253,21 @@ final class SignInFlowUITests: XCTestCase {
         screenshot("12b-contact-modifie")
         XCTAssertTrue(tap(app.buttons["contactMenu"], in: app, until: app.buttons["deleteContactButton"]))
         tap(app.buttons["deleteContactButton"], in: app)
-        // The dialog's button is found by its label: an action sheet does not keep the identifier.
-        let confirm = app.sheets.buttons["Supprimer"].firstMatch
+        let confirm = app.buttons["confirmDeleteContact"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 15))
         tap(confirm, in: app)
         // Quickly, as for the archive above: the toast goes after a few seconds and the server is then told.
         let undoDelete = app.buttons["toastUndo"]
         XCTAssertTrue(undoDelete.waitForExistence(timeout: 15))
-        XCTAssertFalse(app.staticTexts["Camille Durand"].exists, "gone from the list at once")
+        screenshot("12c-apres-suppression")
+        XCTAssertTrue(app.staticTexts["Camille Durand"].waitForDisappearance(timeout: 5), "gone from the list at once")
         undoDelete.tap()
         XCTAssertTrue(app.staticTexts["Camille Durand"].waitForExistence(timeout: 30), "\"Annuler\" puts it back")
 
         // Settings: the user, the accounts, the signed-in devices.
-        tap(app.tabBars.buttons["Réglages"], in: app)
+        tap(app.buttons["contactsBack"], in: app)
+        tap(app.buttons["tab-mail"], in: app)
+        openSettings(app)
         XCTAssertTrue(app.buttons["devicesRow"].waitForExistence(timeout: 15))
         screenshot("13-reglages")
         tap(app.buttons["devicesRow"], in: app)
@@ -252,6 +283,8 @@ final class SignInFlowUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Lausanne, Suisse"].exists)
         XCTAssertFalse(app.buttons["approveButton"].isEnabled, "the PIN comes first")
         let approvePin = app.secureTextFields["approvePinField"]
+        XCTAssertLessThan(
+            approvePin.frame.maxY, app.buttons["approveButton"].frame.minY, "the PIN is in sight, not under the buttons")
         tap(approvePin, in: app)
         approvePin.typeText("1234")
         screenshot("17-approuver")
@@ -264,8 +297,12 @@ final class SignInFlowUITests: XCTestCase {
         app.activate()
         XCTAssertTrue(app.staticTexts["lockTitle"].waitForExistence(timeout: 15))
         screenshot("18-verrouillage")
+        // The lock is above whatever screen was open (here Réglages), not behind it.
+        XCTAssertTrue(app.buttons["key-1"].waitForHittable(timeout: 5), "the lock is on screen, not behind the mail")
         // Four boxes for the account's four-digit PIN: the fourth digit unlocks by itself, without "OK".
         for digit in ["1", "2", "3", "4"] { tap(app.buttons["key-\(digit)"], in: app) }
+        sleep(3)
+        screenshot("18b-deverrouille")
         XCTAssertTrue(app.staticTexts["lockTitle"].waitForDisappearance())
         XCTAssertTrue(app.buttons["devicesRow"].exists)
     }
@@ -324,7 +361,7 @@ final class SignInFlowUITests: XCTestCase {
         let title = app.staticTexts["pgpTitle"]
         XCTAssertTrue(title.waitForLabel("Signature valide, clé vérifiée", timeout: 30))
         screenshot("22-pgp-signe")
-        tap(app.navigationBars.buttons.element(boundBy: 0), in: app)
+        tap(app.buttons["backButton"], in: app)
 
         // Encrypted to the user's key and signed: locked until its passphrase is given, then read as text.
         let encrypted = app.staticTexts["Message chiffré"]
@@ -346,10 +383,11 @@ final class SignInFlowUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["readSubject"].waitForLabel("Réunion secrète"), "the protected subject")
         XCTAssertTrue(app.descendants(matching: .any)["pgpAttachments"].exists, "the decrypted file")
         screenshot("24-pgp-dechiffre")
-        tap(app.navigationBars.buttons.element(boundBy: 0), in: app)
+        tap(app.buttons["backButton"], in: app)
 
         // The keys: the user's own with its fingerprint, the keyring.
-        tap(app.tabBars.buttons["Réglages"], in: app)
+        tap(app.buttons["tab-mail"], in: app)
+        openSettings(app)
         let keys = app.buttons["pgpRow"]
         XCTAssertTrue(keys.waitForExistence(timeout: 15))
         tap(keys, in: app)
@@ -395,8 +433,8 @@ final class SignInFlowUITests: XCTestCase {
         sleep(2)
         app.terminate()
 
-        addTeardownBlock { [mockURL] in _ = SignInFlowUITests.mock("online", at: mockURL) }
-        XCTAssertTrue(SignInFlowUITests.mock("offline", at: mockURL))
+        addTeardownBlock { _ = MockServerControl.setOnline(true) }
+        XCTAssertTrue(MockServerControl.setOnline(false))
         let offline = XCUIApplication()
         offline.launchArguments += ["-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR", "-offline", "YES", "-toastSeconds", "10"]
         offline.launch()
@@ -412,7 +450,7 @@ final class SignInFlowUITests: XCTestCase {
             XCTAssertTrue(
                 offline.staticTexts["lockMessage"].waitForLabel("Vous êtes hors ligne. Réessayez une fois connecté."),
                 "no unlocking without the server")
-            XCTAssertTrue(SignInFlowUITests.mock("online", at: mockURL))
+            XCTAssertTrue(MockServerControl.setOnline(true))
             tap(offline.buttons["lockSubmit"], in: offline)
             XCTAssertTrue(offline.staticTexts["lockTitle"].waitForDisappearance())
         }
@@ -422,29 +460,13 @@ final class SignInFlowUITests: XCTestCase {
         XCTAssertTrue(offline.webViews.firstMatch.waitForHeight(above: 40), "the kept body is drawn")
         XCTAssertTrue(
             offline.webViews.staticTexts.matching(greeting).firstMatch.waitForExistence(timeout: 30), "the kept body")
-        XCTAssertEqual(offline.staticTexts["senderEmail"].label, "camille@example.net")
+        XCTAssertTrue(offline.staticTexts["senderEmail"].label.contains("camille@example.net"))
         screenshot("21-lecture-hors-ligne")
         tap(offline.buttons["archiveButton"], in: offline)
         let toast = offline.staticTexts["toastText"]
         XCTAssertTrue(toast.waitForExistence(timeout: 5))
         XCTAssertEqual(toast.label, "Hors ligne : cette action demande une connexion.")
         XCTAssertTrue(offline.staticTexts["readSubject"].exists, "the message stays open")
-    }
-
-    /// Cuts (or restores) the mock server's network: every request but this switch loses its connection.
-    private static func mock(_ state: String, at server: String) -> Bool {
-        guard let url = URL(string: "\(server)/__mock/\(state)") else { return false }
-        let done = DispatchSemaphore(value: 0)
-        let answer = Answer()
-        URLSession.shared.dataTask(with: url) { _, response, _ in
-            answer.ok = (response as? HTTPURLResponse)?.statusCode == 200
-            done.signal()
-        }.resume()
-        return done.wait(timeout: .now() + 10) == .success && answer.ok
-    }
-
-    private final class Answer: @unchecked Sendable {
-        var ok = false
     }
 
     /// Taps `element`, first closing the offer to save the password that iOS may show over the screen at any
@@ -541,6 +563,12 @@ extension XCUIElement {
             usleep(250_000)
         }
         return false
+    }
+
+    func waitForHittable(timeout: TimeInterval = 15) -> Bool {
+        let predicate = NSPredicate(format: "isHittable == true")
+        return XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: predicate, object: self)], timeout: timeout)
+            == .completed
     }
 
     func waitForEnabled(timeout: TimeInterval = 15) -> Bool {

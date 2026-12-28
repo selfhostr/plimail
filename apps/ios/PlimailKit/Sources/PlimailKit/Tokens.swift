@@ -1,7 +1,7 @@
 /// The colours of `packages/tokens/src/tokens.ts` (`color` and `colorLight`), the same for the web and the
 /// apps. `TokensTests` fails when the two files differ: change them together.
 public enum ColorToken: String, CaseIterable, Sendable {
-    case canvas, canvasDeep, rail, surface, surfaceRaised, surface2, line, lineStrong, selected, selectedLine
+    case canvas, canvasDeep, surface, surfaceRaised, surface2, line, lineStrong, selected, selectedLine
     case connector, ink, inkBright, inkBody, inkSoft, ink2, ink3, primary, onPrimary
     case signal, advisory, warning, warningInk, info
 
@@ -10,7 +10,6 @@ public enum ColorToken: String, CaseIterable, Sendable {
         switch self {
         case .canvas: "#07080a"
         case .canvasDeep: "#050607"
-        case .rail: "#0d1014"
         case .surface: "#0b0d10"
         case .surfaceRaised: "#0d0f12"
         case .surface2: "#111419"
@@ -40,7 +39,6 @@ public enum ColorToken: String, CaseIterable, Sendable {
         switch self {
         case .canvas: "#fcfcfc"
         case .canvasDeep: "#f7f7f7"
-        case .rail: "#f1f1f1"
         case .surface: "#f6f6f6"
         case .surfaceRaised: "#ffffff"
         case .surface2: "#efefef"

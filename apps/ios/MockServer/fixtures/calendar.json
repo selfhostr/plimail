@@ -23,7 +23,15 @@
       "ignored": false,
       "color": "#7da9ff",
       "visible": true,
-      "readOnly": false
+      "readOnly": false,
+      "eventColors": [
+        "#4b6bff",
+        "#ef5b5b",
+        "#a36bff",
+        "#2cc4d6",
+        "#ff7ab8",
+        "#c9cdd3"
+      ]
     },
     {
       "id": "cc000002-0000-4000-8000-000000000002",
@@ -35,7 +43,16 @@
       "ignored": false,
       "color": "#f2b033",
       "visible": true,
-      "readOnly": false
+      "readOnly": false,
+      "eventColors": [
+        "#4b6bff",
+        "#f2b033",
+        "#ef5b5b",
+        "#a36bff",
+        "#2cc4d6",
+        "#ff7ab8",
+        "#c9cdd3"
+      ]
     },
     {
       "id": "cc000003-0000-4000-8000-000000000003",
@@ -47,7 +64,16 @@
       "ignored": false,
       "color": "#2fd17c",
       "visible": true,
-      "readOnly": false
+      "readOnly": false,
+      "eventColors": [
+        "#4b6bff",
+        "#2fd17c",
+        "#ef5b5b",
+        "#a36bff",
+        "#2cc4d6",
+        "#ff7ab8",
+        "#c9cdd3"
+      ]
     },
     {
       "id": "cc000004-0000-4000-8000-000000000004",
@@ -83,6 +109,7 @@
       },
       "attendees": [],
       "reminderMinutes": null,
+      "color": null,
       "recurrenceId": null,
       "isRecurring": false,
       "recurrence": null,
@@ -116,6 +143,7 @@
         }
       ],
       "reminderMinutes": null,
+      "color": null,
       "recurrenceId": null,
       "isRecurring": false,
       "recurrence": null,
@@ -143,6 +171,7 @@
       },
       "attendees": [],
       "reminderMinutes": null,
+      "color": "#ff7ab8",
       "recurrenceId": null,
       "isRecurring": false,
       "recurrence": null,
@@ -170,6 +199,7 @@
       },
       "attendees": [],
       "reminderMinutes": null,
+      "color": null,
       "recurrenceId": null,
       "isRecurring": false,
       "recurrence": null,
@@ -197,6 +227,7 @@
       },
       "attendees": [],
       "reminderMinutes": null,
+      "color": null,
       "recurrenceId": null,
       "isRecurring": false,
       "recurrence": null,
@@ -224,12 +255,152 @@
       },
       "attendees": [],
       "reminderMinutes": null,
+      "color": null,
       "recurrenceId": null,
       "isRecurring": false,
       "recurrence": null,
       "recurrenceCustom": false,
       "organizerIsMe": true,
       "myStatus": null
+    }
+  ],
+  "reminders": {
+    "ce000001-0000-4000-8000-000000000001": [
+      {
+        "kind": "relative",
+        "minutes": 2880
+      },
+      {
+        "kind": "relative",
+        "minutes": 120
+      }
+    ]
+  },
+  "reminderDefaults": [
+    {
+      "calendarId": "cc000001-0000-4000-8000-000000000001",
+      "reminders": [
+        {
+          "kind": "relative",
+          "minutes": 15
+        }
+      ]
+    }
+  ],
+  "due": [
+    {
+      "key": "ce000001-0000-4000-8000-000000000001||29937960",
+      "eventId": "ce000001-0000-4000-8000-000000000001",
+      "calendarId": "cc000001-0000-4000-8000-000000000001",
+      "recurrenceId": null,
+      "summary": "Point hebdo",
+      "location": "Visio",
+      "allDay": false,
+      "start": "2026-12-03T08:00:00.000Z",
+      "end": "2026-12-03T08:30:00.000Z",
+      "at": "2026-12-03T06:00:00.000Z"
+    },
+    {
+      "key": "ce000003-0000-4000-8000-000000000003||29938635",
+      "eventId": "ce000003-0000-4000-8000-000000000003",
+      "calendarId": "cc000003-0000-4000-8000-000000000003",
+      "recurrenceId": null,
+      "summary": "Sport",
+      "location": null,
+      "allDay": false,
+      "start": "2026-12-03T17:30:00.000Z",
+      "end": "2026-12-03T18:30:00.000Z",
+      "at": "2026-12-03T17:15:00.000Z"
+    },
+    {
+      "key": "ce000004-0000-4000-8000-000000000004||29939565",
+      "eventId": "ce000004-0000-4000-8000-000000000004",
+      "calendarId": "cc000001-0000-4000-8000-000000000001",
+      "recurrenceId": null,
+      "summary": "Revue du trimestre",
+      "location": "Salle 2",
+      "allDay": false,
+      "start": "2026-12-04T09:00:00.000Z",
+      "end": "2026-12-04T10:00:00.000Z",
+      "at": "2026-12-04T08:45:00.000Z"
+    },
+    {
+      "key": "ce000006-0000-4000-8000-000000000006||29940960",
+      "eventId": "ce000006-0000-4000-8000-000000000006",
+      "calendarId": "cc000001-0000-4000-8000-000000000001",
+      "recurrenceId": null,
+      "summary": "Anniversaire de Léa",
+      "location": null,
+      "allDay": true,
+      "start": "2026-12-06",
+      "end": "2026-12-07",
+      "at": "2026-12-05T08:00:00.000Z"
+    }
+  ],
+  "invitations": [
+    {
+      "key": "uid-reunion|",
+      "uid": "uid-reunion",
+      "recurrenceId": null,
+      "sequence": 0,
+      "source": "calendar",
+      "status": "NEEDS-ACTION",
+      "answeredAt": null,
+      "summary": "Réunion de jeudi (déplacée)",
+      "location": "Salle 2",
+      "description": null,
+      "allDay": false,
+      "start": "2026-12-03T13:00:00.000Z",
+      "end": "2026-12-03T14:00:00.000Z",
+      "timezone": "Europe/Zurich",
+      "isRecurring": false,
+      "organizer": {
+        "name": "Sophie Bernard",
+        "email": "sophie@example.com"
+      },
+      "invitedAs": "alex@example.org",
+      "messageId": null,
+      "messageIds": [],
+      "accountId": null,
+      "accountEmail": "alex@example.org",
+      "accountName": "Alex",
+      "eventId": "ce000002-0000-4000-8000-000000000002",
+      "calendarId": "cc000002-0000-4000-8000-000000000002",
+      "readOnly": false,
+      "verified": true,
+      "conflicts": []
+    },
+    {
+      "key": "uid-dejeuner|",
+      "uid": "uid-dejeuner",
+      "recurrenceId": null,
+      "sequence": 0,
+      "source": "mail",
+      "status": "NEEDS-ACTION",
+      "answeredAt": null,
+      "summary": "Déjeuner d'équipe",
+      "location": "Le Bistrot",
+      "description": null,
+      "allDay": false,
+      "start": "2026-12-05T11:00:00.000Z",
+      "end": "2026-12-05T12:30:00.000Z",
+      "timezone": "Europe/Zurich",
+      "isRecurring": false,
+      "organizer": {
+        "name": "Marc Dubois",
+        "email": "marc@example.com"
+      },
+      "invitedAs": "alex@example.org",
+      "messageId": null,
+      "messageIds": [],
+      "accountId": null,
+      "accountEmail": "alex@example.org",
+      "accountName": "Alex",
+      "eventId": null,
+      "calendarId": null,
+      "readOnly": false,
+      "verified": true,
+      "conflicts": []
     }
   ]
 }

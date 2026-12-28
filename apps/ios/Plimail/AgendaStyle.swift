@@ -4,7 +4,7 @@ import SwiftUI
 import UIKit
 
 // What the month and the day views share, drawn like Calendar on the iPhone: an event is a card washed with its
-// calendar's colour, its text in that colour (brighter in the dark, deeper in the light), and today is a red disc.
+// calendar's colour, its text in that colour (brighter in the dark, deeper in the light), and today is a white disc.
 
 /// The colours of an event's card.
 struct EventTint {
@@ -20,30 +20,107 @@ struct EventTint {
         let base = hex.flatMap { UIColor.isHex($0) ? UIColor(hex: $0) : nil } ?? fallback
         fill = Color(
             uiColor: UIColor { traits in
-                base.resolvedColor(with: traits).withAlphaComponent(traits.userInterfaceStyle == .dark ? 0.3 : 0.18)
+                base.resolvedColor(with: traits).withAlphaComponent(0.22)
             })
-        ink = Color(
-            uiColor: UIColor { traits in
-                base.resolvedColor(with: traits).scaledBrightness(traits.userInterfaceStyle == .dark ? 1.2 : 0.6)
-            })
+        ink = Color.ink
         solid = Color(uiColor: base)
     }
 }
 
 extension Color {
-    /// Today's day number sits on it, as in Calendar.
-    static let agendaToday = Color(uiColor: .systemRed)
+    /// Saturdays and Sundays, behind a column of the grid, a day of the month, a small month's day: a wash over the
+    /// canvas, darker in the light theme and lighter in the dark one. See-through, so the hour lines, the today
+    /// tint and the cards over it stay as they are.
+    static let agendaWeekend = Color(
+        uiColor: UIColor { traits in
+            traits.userInterfaceStyle == .dark
+                ? UIColor(white: 1, alpha: 0.045) : UIColor(white: 0, alpha: 0.04)
+        })
+
+    /// Today's day number sits on it: the ink (white in dark), the number in the canvas colour over it.
+    static let agendaToday = Color.ink
 }
 
-extension UIColor {
-    /// The same hue with its brightness multiplied (kept within 0...1); a colour without HSB is left as it is.
-    fileprivate func scaledBrightness(_ factor: CGFloat) -> UIColor {
-        var hue: CGFloat = 0
-        var saturation: CGFloat = 0
-        var brightness: CGFloat = 0
-        var alpha: CGFloat = 0
-        guard getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha) else { return self }
-        return UIColor(hue: hue, saturation: saturation, brightness: min(max(brightness * factor, 0), 1), alpha: alpha)
+/// One day's column of an hour grid, tinted outside the working hours: the ink of the theme at 5 % before the start
+/// and after the end of a weekday, at 12 % all day on Saturday and Sunday, with a thin line at the two limits of
+/// the work. Under the events and the lines of the hours, and it takes no tap.
+struct WorkingHoursShade: View {
+    let day: Date
+    let hours: WorkingHours
+    let hourHeight: CGFloat
+
+    static let weekdayOpacity = 0.05
+    static let weekendOpacity = 0.12
+
+    var body: some View {
+        let weekday = Calendar.current.component(.weekday, from: day)
+        let weekend = WorkingHours.isWeekend(weekday: weekday)
+        ZStack(alignment: .topLeading) {
+            ForEach(hours.offHours(weekday: weekday), id: \.lowerBound) { range in
+                Color.ink.opacity(weekend ? Self.weekendOpacity : Self.weekdayOpacity)
+                    .frame(height: CGFloat(range.count) * hourHeight)
+                    .offset(y: CGFloat(range.lowerBound) * hourHeight)
+            }
+            ForEach(hours.limits(weekday: weekday), id: \.self) { hour in
+                Rectangle().fill(Color.ink.opacity(0.3)).frame(height: 1)
+                    .offset(y: CGFloat(hour) * hourHeight - 0.5)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .allowsHitTesting(false)
+        .modifier(ShadeProbe(kind: weekend ? "weekend" : "weekday", value: weekend ? "weekend" : "\(hours.start)-\(hours.end)"))
+    }
+}
+
+/// What the UI tests read of a tint: an element with the kind of day and the hours. Only when the app is launched
+/// with `-exposeWorkingHours`; for VoiceOver the tint is nothing to read.
+private struct ShadeProbe: ViewModifier {
+    let kind: String
+    let value: String
+    private static let exposed = ProcessInfo.processInfo.arguments.contains("-exposeWorkingHours")
+
+    func body(content: Content) -> some View {
+        if Self.exposed {
+            content
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Heures de travail")
+                .accessibilityIdentifier("workingHoursShade-\(kind)")
+                .accessibilityValue(value)
+        } else {
+            content.accessibilityHidden(true)
+        }
+    }
+}
+
+/// A day's number, on the today disc when `filled`. The disc has a fixed size and the number sits in its centre: a
+/// frame that grew with the text, or padding around it, pulled two-digit numbers to one side.
+struct AgendaDayNumber: View {
+    let date: Date
+    let filled: Bool
+    var color = Color.ink
+    var weight: Font.Weight = .regular
+    @ScaledMetric private var size: CGFloat
+    @ScaledMetric private var diameter: CGFloat
+
+    init(date: Date, filled: Bool, size: CGFloat, diameter: CGFloat, color: Color = .ink, weight: Font.Weight = .regular) {
+        self.date = date
+        self.filled = filled
+        self.color = color
+        self.weight = weight
+        _size = ScaledMetric(wrappedValue: size, relativeTo: .body)
+        _diameter = ScaledMetric(wrappedValue: diameter, relativeTo: .body)
+    }
+
+    @Environment(\.calendar) private var calendar
+
+    var body: some View {
+        Text(String(calendar.component(.day, from: date)))
+            .font(.system(size: size, weight: filled ? .semibold : weight).monospacedDigit())
+            .foregroundStyle(filled ? Color.canvas : color)
+            .lineLimit(1)
+            .fixedSize()
+            .frame(width: diameter, height: diameter, alignment: .center)
+            .background { if filled { Circle().fill(Color.agendaToday) } }
     }
 }
 
@@ -52,26 +129,56 @@ func agendaClock(_ date: Date, calendar: Calendar = .current, format: TimeFormat
     format.time(date, timeZone: calendar.timeZone)
 }
 
-/// An all-day event in one line: a dot of its colour and its title.
+/// An all-day event in one line: a wash of its colour with a 3 pt bar of it on the left.
 struct AllDayPill: View {
     let event: CalendarEvent
     let tint: EventTint
-    var size: CGFloat = 11
+    var size: CGFloat = 12
 
     var body: some View {
-        HStack(spacing: 3) {
-            Image(systemName: "sun.max.fill")
-                .plimailFont(size - 2)
-                .foregroundStyle(tint.solid)
-            Text(agendaTitle(event))
-                .plimailFont(size, weight: .semibold)
-                .foregroundStyle(tint.ink)
-                .lineLimit(1)
+        Text(agendaTitle(event))
+            .plimailFont(size, weight: .semibold)
+            .foregroundStyle(Color.ink)
+            .lineLimit(1)
+            .padding(.leading, 8)
+            .padding(.trailing, 4)
+            .frame(maxWidth: .infinity, minHeight: 20, alignment: .leading)
+            .background(tint.fill)
+            .overlay(alignment: .leading) { Rectangle().fill(tint.solid).frame(width: 3) }
+            .clipShape(RoundedRectangle(cornerRadius: 6))
+    }
+}
+
+/// The week of the chosen day, Monday first: the letter over the number, the chosen day on a white disc.
+struct AgendaWeekStrip: View {
+    @Binding var day: Date
+    @Environment(\.calendar) private var calendar
+
+    var body: some View {
+        let days = Week.days(around: day, calendar: calendar)
+        HStack(spacing: 0) {
+            ForEach(Array(days.enumerated()), id: \.element) { index, date in
+                let chosen = calendar.isDate(date, inSameDayAs: day)
+                Button {
+                    day = calendar.startOfDay(for: date)
+                } label: {
+                    VStack(spacing: 4) {
+                        Text(date.formatted(.dateTime.weekday(.narrow)))
+                            .plimailFont(12, weight: .medium)
+                            .foregroundStyle(Color.ink2)
+                        AgendaDayNumber(
+                            date: date, filled: chosen, size: 17, diameter: 35, color: index >= 5 ? Color.ink2 : Color.ink)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(date.formatted(.dateTime.weekday(.wide).day().month(.wide)))
+                .accessibilityAddTraits(chosen ? [.isButton, .isSelected] : [.isButton])
+                .accessibilityIdentifier("weekDay-\(index)")
+            }
         }
-        .padding(.horizontal, 5)
-        .frame(maxWidth: .infinity, minHeight: size + 9, alignment: .leading)
-        .background(tint.fill, in: Capsule())
-        .clipShape(Capsule())
     }
 }
 
@@ -82,7 +189,7 @@ func agendaTitle(_ event: CalendarEvent) -> String {
 
 extension Color {
     /// The "now" line and its time in the single-day view.
-    static let agendaNow = Color(red: 1, green: 0x7A / 255, blue: 0x59 / 255)
+    static let agendaNow = Color.ink
 }
 
 /// "09:30" or "9:30 AM" for a minute of the day; its end, 24:00, in the 24-hour clock.

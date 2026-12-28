@@ -11,6 +11,9 @@ final class Connectivity {
 
     /// Online until the monitor says otherwise: a first answer that is late must not show the app as offline.
     private(set) var isOnline = true
+    /// Cellular or a hotspot, and Low Data Mode: what mail is downloaded ahead of its opening depends on them.
+    private(set) var isMetered = false
+    private(set) var isConstrained = false
     private let monitor = NWPathMonitor()
     @ObservationIgnored private var reconnected: [@MainActor () -> Void] = []
 
@@ -22,7 +25,12 @@ final class Connectivity {
         }
         monitor.pathUpdateHandler = { @Sendable path in
             let online = path.status == .satisfied
-            Task { @MainActor in Connectivity.shared.update(online) }
+            let (metered, constrained) = (path.isExpensive, path.isConstrained)
+            Task { @MainActor in
+                Connectivity.shared.isMetered = metered
+                Connectivity.shared.isConstrained = constrained
+                Connectivity.shared.update(online)
+            }
         }
         monitor.start(queue: DispatchQueue(label: "Connectivity"))
     }

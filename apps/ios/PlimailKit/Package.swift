@@ -3,6 +3,9 @@ import PackageDescription
 
 let package = Package(
     name: "PlimailKit",
+    // French is the language of the texts in the code; each library target that has texts holds a String Catalog in its
+    // Resources/ (read with `bundle: .module`).
+    defaultLocalization: "fr",
     platforms: [.iOS(.v17), .macOS(.v14)],
     products: [
         .library(name: "PlimailKit", targets: ["PlimailKit"]),
@@ -11,9 +14,12 @@ let package = Package(
         // What the Notification Service Extension needs, and nothing else (it runs in 24 MB): the Web Push decryption,
         // the push keys in the shared Keychain and the notification's wording.
         .library(name: "PlimailPush", targets: ["PlimailPush"]),
-        // What the widgets show (a snapshot in the App Group's container) and their links into the app: no dependency,
-        // for the widget extension and the Notification Service Extension.
+        // What the agenda widgets show (a snapshot in the App Group's container) and their link into the app: no
+        // dependency, for the widget extension.
         .library(name: "PlimailWidgetData", targets: ["PlimailWidgetData"]),
+        // What is shared to Plimail from another app: the jobs in the App Group's container, their rules and their sending.
+        // No dependency, for the share extension; it reads the shared session and never writes it.
+        .library(name: "PlimailShare", targets: ["PlimailShare"]),
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-openapi-generator", from: "1.14.4"),
@@ -29,7 +35,9 @@ let package = Package(
                 .product(name: "OpenAPIURLSession", package: "swift-openapi-urlsession"),
                 .product(name: "HTTPTypes", package: "swift-http-types"),
                 "PlimailWidgetData",
+                "PlimailShare",
             ],
+            resources: [.process("Resources")],
             plugins: [.plugin(name: "OpenAPIGenerator", package: "swift-openapi-generator")]
         ),
         .target(
@@ -40,8 +48,10 @@ let package = Package(
                 .product(name: "HTTPTypes", package: "swift-http-types"),
             ]
         ),
-        .target(name: "PlimailPush"),
+        .target(name: "PlimailPush", resources: [.process("Resources")]),
         .target(name: "PlimailWidgetData"),
+        .target(name: "PlimailShare", resources: [.process("Resources")]),
+        .testTarget(name: "PlimailShareTests", dependencies: ["PlimailShare"]),
         .testTarget(name: "PlimailWidgetDataTests", dependencies: ["PlimailWidgetData"]),
         .testTarget(name: "PlimailPushTests", dependencies: ["PlimailPush"]),
         .testTarget(
@@ -50,6 +60,7 @@ let package = Package(
                 "PlimailKit",
                 "PlimailKitTesting",
                 "PlimailWidgetData",
+                "PlimailShare",
                 .product(name: "OpenAPIRuntime", package: "swift-openapi-runtime"),
                 .product(name: "HTTPTypes", package: "swift-http-types"),
             ]

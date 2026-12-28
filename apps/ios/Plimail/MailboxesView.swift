@@ -1,12 +1,14 @@
 import PlimailKit
 import SwiftUI
 
-/// the mobile mockup Mailboxes: every account's mailboxes with their unread count, the folders the
-/// user left out of sync under "Dossiers masqués", and a red dot only when the account's sync failed.
+/// ios-mockups/Menu.png, full screen: "Toutes les boîtes", then every account (its colour dot) with its mailboxes and
+/// their unread count, the folders the user left out of sync under "Dossiers masqués", a red dot only when the
+/// account's sync failed. Réglages is in the profile sheet (the avatar of the tabs), no longer here.
 struct MailboxesSheet: View {
     @Environment(MailStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @Binding var scope: MailScope
+    var onNewsletters: () -> Void = {}
     @State private var mailboxes: [String: [Mailbox]] = [:]
     @State private var loading = true
     /// The accounts whose folders could not be read, from the server or this phone.
@@ -16,6 +18,8 @@ struct MailboxesSheet: View {
     @State private var nameText = ""
     @State private var deleting: Mailbox?
     @State private var moving: Mailbox?
+    @State private var markingRead: Mailbox?
+    @State private var showingScheduled = false
     /// What the last folder change says: the toast of the app is behind this sheet.
     @State private var notice: Notice?
 
@@ -34,74 +38,115 @@ struct MailboxesSheet: View {
         var undo: (@MainActor () -> Void)?
     }
 
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                ScreenTitle(text: String(localized: "Boîtes"))
-                Spacer()
-                Button("Terminé") { dismiss() }
-                    .plimailFont(15)
-                    .foregroundStyle(Color.info)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .accessibilityIdentifier("doneButton")
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 16)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    Card {
-                        MailboxRow(
-                            title: String(localized: "Toutes les boîtes"), symbol: "tray.2", count: allUnread,
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 0) {
+                // ios-mockups/Menu.png: a full screen, the close button on the margin, the title next to it.
+                HStack(spacing: 0) {
+                    IconButton(symbol: "xmark", label: String(localized: "Fermer")) { dismiss() }
+                        .accessibilityIdentifier("doneButton")
+                    Text("Boîtes")
+                        .plimailFont(22, weight: .semibold)
+                        .foregroundStyle(Color.ink)
+                        .padding(.leading, 4)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 4)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        MenuRow(
+                            title: String(localized: "Toutes les boîtes"), symbol: "tray", count: allUnread,
                             selected: scope == .all, identifier: "allMailboxes"
                         ) { choose(.all) }
-                    }
-                    ForEach(store.accounts) { account in
-                        accountSection(account)
-                    }
-                    if !store.labels.isEmpty {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("Étiquettes").plimailFont(13, weight: .medium).foregroundStyle(Color.ink2)
-                                .padding(.horizontal, 4)
+                        if let promotions = store.promotions {
+                            if promotions.showsEntry {
+                                MenuRow(
+                                    title: String(localized: "Promotions"), symbol: "megaphone", count: promotions.unread,
+                                    selected: scope == .promotions, identifier: "promotionsBox"
+                                ) { choose(.promotions) }
+                            }
+                            MenuRow(
+                                title: String(localized: "Newsletters"), symbol: "newspaper", count: nil, selected: false,
+                                identifier: "newslettersBox"
+                            ) {
+                                onNewsletters()
+                                dismiss()
+                            }
+                        }
+                        MenuRow(
+                            title: ScheduledText.title.text, symbol: "clock", count: nil, selected: false, identifier: "scheduledMails"
+                        ) { showingScheduled = true }
+                        ForEach(store.accounts) { account in
+                            accountSection(account)
+                        }
+                        if !store.labels.isEmpty {
+                            Text("Étiquettes")
+                                .plimailFont(13, weight: .medium)
+                                .foregroundStyle(Color.ink2)
+                                .padding(.horizontal, 20)
+                                .padding(.top, 20)
+                                .padding(.bottom, 4)
                                 .accessibilityAddTraits(.isHeader)
-                            Card {
-                                ForEach(store.labels) { label in
-                                    MailboxRow(
-                                        title: label.name, symbol: "tag", count: nil, selected: scope == .label(label),
-                                        identifier: "label-\(label.name)"
-                                    ) { choose(.label(label)) }
-                                }
+                            ForEach(store.labels) { label in
+                                MenuRow(
+                                    title: label.name, symbol: "tag", count: nil, selected: scope == .label(label),
+                                    identifier: "label-\(label.name)"
+                                ) { choose(.label(label)) }
                             }
                         }
                     }
+                    .padding(.top, 8)
+                    .padding(.bottom, 16)
                 }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 24)
             }
+            .background(Color.canvas.ignoresSafeArea())
+            .toolbar(.hidden, for: .navigationBar)
         }
-        .background(Color.canvas.ignoresSafeArea())
         .foregroundStyle(Color.ink)
+        .tint(Color.ink)
         .presentationBackground(Color.canvas)
         .task { await load() }
         .task { await store.loadLabels() }
+        .task { await store.loadPromotions() }
         .safeAreaInset(edge: .bottom) { noticeBar }
         .alert(
             nameTitle, isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } })
         ) {
             TextField("Nom", text: $nameText)
                 .textInputAutocapitalization(.sentences)
-            Button(naming?.rename == nil ? "Créer" : "Renommer") { Task { await submitName() } }
+            Button(naming?.rename == nil ? String(localized: "Créer") : String(localized: "Renommer")) { Task { await submitName() } }
             Button("Annuler", role: .cancel) {}
         } message: {
             if naming?.rename == nil { Text("Pour créer plusieurs niveaux d'un coup, séparez-les par une barre oblique : Projets/2027.") }
         }
-        .confirmationDialog(
+        .themedConfirmation(
             deleteTitle, isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
-            titleVisibility: .visible
+            message: deleteMessage
         ) {
-            Button("Supprimer le dossier", role: .destructive) { Task { await confirmDelete() } }
-            Button("Annuler", role: .cancel) {}
-        } message: {
-            Text(deleteMessage)
+            let folder = deleting
+            return [
+                MenuAction(title: String(localized: "Supprimer le dossier"), role: .destructive, identifier: "confirmDeleteFolder") {
+                    if let folder { Task { await confirmDelete(folder) } }
+                }
+            ]
+        }
+        .themedConfirmation(
+            String(localized: "Marquer tous les messages de « \(markingRead?.title ?? "") » comme lus ?"),
+            isPresented: Binding(get: { markingRead != nil }, set: { if !$0 { markingRead = nil } }),
+            message: String(localized: "Cela concerne tous les messages du dossier, y compris ceux qui ne sont pas affichés.")
+        ) {
+            let folder = markingRead
+            return [
+                MenuAction(title: String(localized: "Tout marquer comme lu"), identifier: "confirmMarkAllRead") {
+                    if let folder { Task { await confirmMarkAllRead(folder) } }
+                }
+            ]
+        }
+        .sheet(isPresented: $showingScheduled) {
+            // A mail taken back opens in the composer, which these screens would cover.
+            ScheduledMailsView { dismiss() }
         }
         .sheet(item: $moving) { folder in
             MoveFolderSheet(folder: folder, list: mailboxes[folder.accountId] ?? [], email: store.account(folder.accountId)?.email ?? "") {
@@ -161,87 +206,125 @@ struct MailboxesSheet: View {
         let all = mailboxes[account.id] ?? []
         let shown = all.filter { !$0.isHidden }
         let hidden = all.filter(\.isHidden)
-        return VStack(alignment: .leading, spacing: 6) {
+        return VStack(alignment: .leading, spacing: 0) {
+            // The account heads its folders: bigger and darker than the rows under it.
             HStack(spacing: 10) {
-                AccountChip(account: account, size: 24)
+                Circle().fill(Color(accountHex: account.color) ?? Color.info).frame(width: 12, height: 12)
                 Text(account.email)
-                    .plimailFont(13, weight: .medium)
-                    .foregroundStyle(Color.ink2)
+                    .plimailFont(17, weight: .semibold)
+                    .foregroundStyle(Color.ink)
                     .lineLimit(1)
                 Spacer()
                 if account.hasError {
                     Circle().fill(Color.warning).frame(width: 8, height: 8)
-                        .accessibilityLabel("Erreur de connexion")
+                        .accessibilityLabel(account.syncStatus?.lastErrorReason?.text ?? String(localized: "Erreur de connexion"))
                         .accessibilityIdentifier("accountError-\(account.initials)")
                 }
                 Button { ask(NameRequest(accountId: account.id)) } label: {
-                    Image(systemName: "plus").plimailFont(16).foregroundStyle(Color.ink2).frame(width: 44, height: 44)
+                    Image(systemName: "plus").plimailFont(14).foregroundStyle(Color.ink2).frame(width: 44, height: 28)
                         .contentShape(Rectangle())
                 }
                 .accessibilityLabel("Nouveau dossier")
                 .accessibilityIdentifier("newFolder-\(account.initials)")
+                .padding(.trailing, -12)
             }
-            .padding(.horizontal, 4)
-            Card {
-                if all.isEmpty, loading || failedAccounts.contains(account.id) {
-                    Group {
-                        if loading {
-                            ProgressView().tint(Color.ink2)
-                        } else {
-                            Text("Impossible de charger les dossiers de ce compte.")
-                                .plimailFont(14)
-                                .foregroundStyle(Color.ink2)
-                        }
-                    }
-                    .padding(.horizontal, 14)
-                    .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-                }
-                ForEach(shown + (showingHidden.contains(account.id) ? hidden : [])) { mailbox in
-                    MailboxRow(
-                        title: mailbox.title, symbol: nil, count: mailbox.unreadCount, selected: scope == .mailbox(mailbox),
-                        identifier: "mailbox-\(account.name)-\(mailbox.path)"
-                    ) { choose(.mailbox(mailbox)) }
-                    .contextMenu {
-                        Button { ask(NameRequest(accountId: account.id, parent: mailbox)) } label: {
-                            Label("Nouveau sous-dossier", systemImage: "folder.badge.plus")
-                        }
-                        // INBOX and the special folders keep their place and their name: only the others can change.
-                        if FolderRules.isOwn(mailbox) {
-                            Button { ask(NameRequest(accountId: account.id, rename: mailbox)) } label: {
-                                Label("Renommer", systemImage: "pencil")
-                            }
-                            Button { moving = mailbox } label: { Label("Déplacer vers…", systemImage: "folder") }
-                            Button(role: .destructive) { deleting = mailbox } label: {
-                                Label("Supprimer le dossier…", systemImage: "trash")
-                            }
-                        }
+            .padding(.horizontal, 20)
+            .padding(.top, 20)
+            .padding(.bottom, 4)
+            if all.isEmpty, loading || failedAccounts.contains(account.id) {
+                Group {
+                    if loading {
+                        ProgressView().tint(Color.ink2)
+                    } else {
+                        Text("Impossible de charger les dossiers de ce compte.")
+                            .plimailFont(14)
+                            .foregroundStyle(Color.ink2)
                     }
                 }
-                if !hidden.isEmpty {
-                    Button {
-                        if showingHidden.contains(account.id) {
-                            showingHidden.remove(account.id)
-                        } else {
-                            showingHidden.insert(account.id)
-                        }
-                    } label: {
-                        HStack {
-                            Text(
-                                showingHidden.contains(account.id)
-                                    ? String(localized: "Masquer les dossiers masqués")
-                                    : String(localized: "Dossiers masqués (\(hidden.count))"))
-                            Spacer()
-                        }
-                        .plimailFont(14)
-                        .foregroundStyle(Color.ink2)
-                        .padding(.horizontal, 14)
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("hiddenMailboxes-\(account.initials)")
+                .padding(.horizontal, 20)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            }
+            ForEach(shown + (showingHidden.contains(account.id) ? hidden : [])) { mailbox in
+                MenuRow(
+                    title: Self.menuTitle(mailbox), symbol: Self.symbol(mailbox.role), count: mailbox.unreadCount,
+                    selected: scope == .mailbox(mailbox), identifier: "mailbox-\(account.name)-\(mailbox.path)",
+                    quiet: true
+                ) { choose(.mailbox(mailbox)) }
+                .themedContextMenu {
+                    var first = [
+                        MenuAction(
+                            title: String(localized: "Tout marquer comme lu…"), symbol: "envelope.open",
+                            identifier: "markAllRead-\(mailbox.path)"
+                        ) { markingRead = mailbox },
+                        MenuAction(title: String(localized: "Nouveau sous-dossier"), symbol: "folder.badge.plus") {
+                            ask(NameRequest(accountId: account.id, parent: mailbox))
+                        },
+                    ]
+                    // INBOX and the special folders keep their place and their name: only the others can change.
+                    guard FolderRules.isOwn(mailbox) else { return [MenuSection(mailbox.title, first)] }
+                    first += [
+                        MenuAction(title: String(localized: "Renommer"), symbol: "pencil") {
+                            ask(NameRequest(accountId: account.id, rename: mailbox))
+                        },
+                        MenuAction(title: String(localized: "Déplacer vers…"), symbol: "folder") { moving = mailbox },
+                    ]
+                    return [
+                        MenuSection(mailbox.title, first),
+                        MenuSection([
+                            MenuAction(title: String(localized: "Supprimer le dossier…"), symbol: "trash", role: .destructive) {
+                                deleting = mailbox
+                            }
+                        ]),
+                    ]
                 }
             }
+            if !hidden.isEmpty {
+                Button {
+                    if showingHidden.contains(account.id) {
+                        showingHidden.remove(account.id)
+                    } else {
+                        showingHidden.insert(account.id)
+                    }
+                } label: {
+                    HStack {
+                        Text(
+                            showingHidden.contains(account.id)
+                                ? String(localized: "Masquer les dossiers masqués")
+                                : String(localized: "Dossiers masqués (\(hidden.count))"))
+                        Spacer()
+                    }
+                    .plimailFont(14)
+                    .foregroundStyle(Color.ink2)
+                    .padding(.horizontal, 20)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("hiddenMailboxes-\(account.initials)")
+            }
+        }
+    }
+
+    /// The short names of the menu ("Réception", "Spam"); the list's title keeps the long ones.
+    private static func menuTitle(_ mailbox: Mailbox) -> String {
+        switch mailbox.role {
+        case .inbox: String(localized: "Réception")
+        case .archive: String(localized: "Archive")
+        case .junk: String(localized: "Spam")
+        default: mailbox.title
+        }
+    }
+
+    /// The folder's glyph: the mailbox of the mockup's menu.
+    private static func symbol(_ role: Mailbox.Role) -> String {
+        switch role {
+        case .inbox: "tray"
+        case .drafts: "square.and.pencil"
+        case .sent: "paperplane"
+        case .archive: "archivebox"
+        case .junk: "exclamationmark.triangle"
+        case .trash: "trash"
+        case .other: "folder"
         }
     }
 
@@ -294,8 +377,25 @@ struct MailboxesSheet: View {
         }
     }
 
-    private func confirmDelete() async {
-        guard let folder = deleting else { return }
+    private func confirmMarkAllRead(_ folder: Mailbox) async {
+        markingRead = nil
+        guard store.requireOnline() else { return }
+        let store = self.store
+        do {
+            if store.sample == nil { try await store.client.markAllRead(accountId: folder.accountId, folder: folder.path) }
+            if let index = mailboxes[folder.accountId]?.firstIndex(where: { $0.id == folder.id }) {
+                mailboxes[folder.accountId]?[index].unreadCount = 0
+            }
+            // The open list reads again, and the app badge follows.
+            store.mailChanged()
+            if store.sample == nil { await PushCenter.shared.refreshBadge(client: store.client) }
+            notice = Notice(text: String(localized: "Dossier « \(folder.title) » marqué comme lu."))
+        } catch {
+            notice = Notice(text: failureText(error, fallback: String(localized: "Le dossier n'a pas pu être marqué comme lu.")), isError: true)
+        }
+    }
+
+    private func confirmDelete(_ folder: Mailbox) async {
         let store = self.store
         do {
             try await store.client.deleteFolder(accountId: folder.accountId, path: folder.path)
@@ -401,32 +501,43 @@ struct MailboxesSheet: View {
     }
 }
 
-private struct MailboxRow: View {
+/// A row of the menu: 44 pt, the glyph, the name, the unread count; the open one on a rounded fill.
+private struct MenuRow: View {
     let title: String
     let symbol: String?
     let count: Int?
     let selected: Bool
     let identifier: String
+    /// A folder row: the glyph grey, as in the mockup; "Toutes les boîtes" keeps the ink.
+    var quiet = false
     let action: () -> Void
 
+    // A tap gesture rather than a Button: a Button would also fire at the end of the long press that opens the
+    // folder's menu (themedContextMenu).
     var body: some View {
-        Button(action: action) {
+        Group {
             HStack(spacing: 12) {
-                if let symbol { Image(systemName: symbol).plimailFont(18).foregroundStyle(Color.ink2) }
-                Text(title).plimailFont(16, weight: selected ? .semibold : .regular)
+                if let symbol {
+                    Image(systemName: symbol).plimailFont(17)
+                        .foregroundStyle(quiet && !selected ? Color.ink2 : Color.ink).frame(width: 20)
+                }
+                Text(title).plimailFont(15, weight: selected ? .semibold : .regular).foregroundStyle(Color.ink)
                 Spacer()
                 if let count, count > 0 {
-                    Text("\(count)").plimailFont(14).foregroundStyle(Color.ink2)
+                    Text("\(count)").plimailFont(13).foregroundStyle(Color.ink2)
                 }
             }
-            .padding(.horizontal, 14)
-            .frame(minHeight: 48)
+            .padding(.horizontal, 12)
+            .frame(height: 44)
+            .background(selected ? Color.selected : Color.clear, in: RoundedRectangle(cornerRadius: 10))
+            .padding(.horizontal, 8)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        .onTapGesture(perform: action)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction { action() }
         .accessibilityIdentifier(identifier)
-        .overlay(alignment: .bottom) { RowDivider() }
     }
 }
 

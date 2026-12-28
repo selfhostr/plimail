@@ -23,38 +23,108 @@ type entity struct {
 	start     int
 	end       int
 	bodyStart int
+	// Its header block has one reading only. Another parser (the mail server's, which decides what is shown) could
+	// take another type or boundary from a block with a repeated Content-Type, a line that is no header or a sloppy
+	// boundary.
+	sure bool
 }
+
+var (
+	foldRe    = regexp.MustCompile(`\r?\n[ \t]+`)
+	headEndRe = regexp.MustCompile(`^\r?\n|\r?\n\r?\n`)
+	// A boundary as RFC 2046 writes it: quoted, or a plain token.
+	boundaryRe     = regexp.MustCompile(`^(?:"[\w'()+,\-./:=? ]{0,69}[\w'()+,\-./:=?]"|[\w'+\-.]{1,70})$`)
+	contentTypeRe  = regexp.MustCompile(`(?i)^content-type[ \t]*:`)
+	encodingRe     = regexp.MustCompile(`(?i)^content-transfer-encoding[ \t]*:`)
+	plainEncoding  = regexp.MustCompile(`(?i):\s*(?:7bit|8bit|binary)\s*$`)
+	headerLineRe   = regexp.MustCompile(`^[!-9;-~]+[ \t]*:`)
+	blankLineRe    = regexp.MustCompile(`\n[ \t]+\r?(?:\n|$)`)
+	quotedEscapeRe = regexp.MustCompile(`(?s)\\(.)`)
+)
 
 // readEntity is the entity between start and end: its Content-Type and where its body starts.
 func readEntity(raw []byte, start, end int) entity {
 	sub := raw[start:end]
-	crlf := bytes.Index(sub, []byte("\r\n\r\n"))
-	lf := bytes.Index(sub, []byte("\n\n"))
 	headEnd, bodyOffset := len(sub), len(sub)
-	switch {
-	case bytes.HasPrefix(sub, []byte("\r\n")):
-		headEnd, bodyOffset = 0, 2
-	case bytes.HasPrefix(sub, []byte("\n")):
-		headEnd, bodyOffset = 0, 1
-	case crlf >= 0 && (lf < 0 || crlf <= lf):
-		headEnd, bodyOffset = crlf, crlf+4
-	case lf >= 0:
-		headEnd, bodyOffset = lf, lf+2
+	if blank := headEndRe.FindIndex(sub); blank != nil {
+		headEnd, bodyOffset = blank[0], blank[1]
 	}
-	unfolded := foldRe.ReplaceAllString(string(sub[:headEnd]), " ")
-	value := "text/plain"
-	for _, line := range strings.Split(unfolded, "\n") {
-		line = strings.TrimRight(line, "\r")
-		if len(line) > 13 && strings.EqualFold(line[:13], "content-type:") {
-			value = line[13:]
-			break
+	head := string(sub[:headEnd])
+	var types, encodings []string
+	headers := true
+	for _, line := range strings.Split(foldRe.ReplaceAllString(head, " "), "\n") {
+		line = strings.TrimSuffix(line, "\r")
+		switch {
+		case contentTypeRe.MatchString(line):
+			types = append(types, line)
+		case encodingRe.MatchString(line):
+			encodings = append(encodings, line)
+		}
+		if line != "" && !headerLineRe.MatchString(line) {
+			headers = false
 		}
 	}
-	mediaType, params := parseContentType(value)
-	return entity{mediaType: mediaType, params: params, start: start, end: end, bodyStart: start + bodyOffset}
+	value := "text/plain"
+	if len(types) > 0 {
+		value = types[0][strings.Index(types[0], ":")+1:]
+	}
+	mediaType, params, sure := readContentType(value)
+	sure = sure && headers && len(types) <= 1 && len(encodings) <= 1 && !blankLineRe.MatchString(head)
+	if strings.HasPrefix(mediaType, "multipart/") {
+		for _, line := range encodings {
+			sure = sure && plainEncoding.MatchString(line)
+		}
+	}
+	return entity{mediaType: mediaType, params: params, start: start, end: end, bodyStart: start + bodyOffset, sure: sure}
 }
 
-var foldRe = regexp.MustCompile(`\r?\n[ \t]+`)
+// readContentType reads a Content-Type as the web does (params() of mime.ts), so that both say the same of a mail;
+// sure is false when its boundary has more than one reading.
+func readContentType(value string) (mediaType string, params map[string]string, sure bool) {
+	var parts []string
+	quoted, from := false, 0
+	for i := 0; i < len(value); i++ {
+		switch {
+		case value[i] == '"' && (i == 0 || value[i-1] != '\\'):
+			quoted = !quoted
+		case value[i] == ';' && !quoted:
+			parts = append(parts, value[from:i])
+			from = i + 1
+		}
+	}
+	parts = append(parts, value[from:])
+	params = map[string]string{}
+	// An escape in a quoted value is read in more than one way.
+	sure = !strings.Contains(value, "\\")
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		if mediaType == "" {
+			mediaType = strings.ToLower(part)
+			continue
+		}
+		name, v, ok := strings.Cut(part, "=")
+		if !ok {
+			continue
+		}
+		name, v = strings.ToLower(strings.TrimSpace(name)), strings.TrimSpace(v)
+		if strings.HasPrefix(name, "boundary") {
+			if _, again := params["boundary"]; again || name != "boundary" || !boundaryRe.MatchString(v) {
+				sure = false
+			}
+		}
+		if len(v) >= 2 && v[0] == '"' && v[len(v)-1] == '"' {
+			v = quotedEscapeRe.ReplaceAllString(v[1:len(v)-1], "$1")
+		}
+		params[name] = v
+	}
+	if mediaType == "" {
+		mediaType = "text/plain"
+	}
+	return mediaType, params, sure
+}
 
 func parseContentType(value string) (string, map[string]string) {
 	mediaType, params, err := mime.ParseMediaType(strings.TrimSpace(value))
@@ -111,6 +181,36 @@ func splitMultipart(raw []byte, start, end int, boundary string) [][2]int {
 	}
 }
 
+// onlyTwoParts says whether the multipart is its two parts and nothing else, for every parser: two delimiters then
+// the closing one (or the end), each alone on its line. A third part, a part after the closing delimiter, or a line
+// that only starts like the delimiter would be shown by one parser and not seen by another.
+func onlyTwoParts(raw []byte, start, end int, boundary string) bool {
+	delim := "--" + boundary
+	var seen []string
+	for at := indexFrom(raw, []byte(delim), start); at >= 0 && at < end; at = indexFrom(raw, []byte(delim), at+1) {
+		if at != start && raw[at-1] != '\n' {
+			continue
+		}
+		eol := indexFrom(raw, []byte("\n"), at)
+		if eol < 0 || eol > end {
+			eol = end
+		}
+		switch strings.TrimRight(string(raw[at:eol]), " \t\r") {
+		case delim:
+			seen = append(seen, "part")
+		case delim + "--":
+			seen = append(seen, "close")
+		default:
+			return false
+		}
+		if len(seen) > 3 {
+			return false
+		}
+	}
+	found := strings.Join(seen, ",")
+	return found == "part,part" || found == "part,part,close"
+}
+
 func indexFrom(b, sep []byte, from int) int {
 	if from > len(b) {
 		return -1
@@ -127,9 +227,9 @@ var (
 	armoredSignature = regexp.MustCompile(`(?s)-----BEGIN PGP SIGNATURE-----.*?-----END PGP SIGNATURE-----`)
 	// Inline PGP is a body that IS an armored block: one quoted or pasted in the middle of ordinary mail is that
 	// mail's text, not an encrypted or signed message.
-	wholeEncrypted   = regexp.MustCompile(`(?s)^-----BEGIN PGP MESSAGE-----.*?-----END PGP MESSAGE-----`)
-	cleartextSigned  = regexp.MustCompile(`(?s)-----BEGIN PGP SIGNED MESSAGE-----.*?-----END PGP SIGNATURE-----`)
-	lineBreak        = regexp.MustCompile(`\r?\n`)
+	wholeEncrypted  = regexp.MustCompile(`(?s)^-----BEGIN PGP MESSAGE-----.*?-----END PGP MESSAGE-----`)
+	cleartextSigned = regexp.MustCompile(`(?s)-----BEGIN PGP SIGNED MESSAGE-----.*?-----END PGP SIGNATURE-----`)
+	lineBreak       = regexp.MustCompile(`\r?\n`)
 )
 
 // Analysis is where the OpenPGP content of a message is. Kind is one of "encrypted", "signed",
@@ -174,6 +274,12 @@ func findPGPMIME(raw []byte, node entity) *Analysis {
 		if sig == nil {
 			return nil
 		}
+		whole := node.sure && onlyTwoParts(raw, node.bodyStart, node.end, boundary) && second.sure &&
+			second.mediaType == "application/pgp-signature" &&
+			bytes.Equal(bytes.TrimSpace(raw[second.bodyStart:second.end]), sig)
+		if !whole {
+			return &Analysis{Kind: "partlySigned"}
+		}
 		signed := lineBreak.ReplaceAll(raw[parts[0][0]:parts[0][1]], []byte("\r\n"))
 		return &Analysis{Kind: "signed", SignedData: signed, Signature: string(sig)}
 	}
@@ -181,8 +287,8 @@ func findPGPMIME(raw []byte, node entity) *Analysis {
 }
 
 // analyze is the OpenPGP content of a message's raw source, or nil. Only a signature over everything the reader
-// shows can say the message is signed; one over a part (a list footer added after it, a signed block quoted in a
-// reply) says nothing about the rest, so it is partlySigned.
+// shows can say the message is signed; one over a part (a list footer added after it, a third part beside it, a signed
+// block quoted in a reply) says nothing about the rest, so it is partlySigned. In doubt about what is shown, too.
 func analyze(raw []byte) *Analysis {
 	root := readEntity(raw, 0, len(raw))
 	if top := findPGPMIME(raw, root); top != nil {
@@ -191,7 +297,7 @@ func analyze(raw []byte) *Analysis {
 	if root.mediaType == "multipart/mixed" && root.params["boundary"] != "" {
 		parts := splitMultipart(raw, root.bodyStart, root.end, root.params["boundary"])
 		if len(parts) > 0 {
-			if first := findPGPMIME(raw, readEntity(raw, parts[0][0], parts[0][1])); first != nil && first.Kind == "signed" {
+			if first := findPGPMIME(raw, readEntity(raw, parts[0][0], parts[0][1])); first != nil && (first.Kind == "signed" || first.Kind == "partlySigned") {
 				return &Analysis{Kind: "partlySigned"}
 			}
 		}
@@ -206,7 +312,7 @@ func analyze(raw []byte) *Analysis {
 	}
 	if loc := cleartextSigned.FindStringIndex(text); loc != nil {
 		// Signed only when the signed text is all the reader shows: no HTML alternative, no other part.
-		if loc[0] == 0 && loc[1] == len(text) && !parsed.hasHTML && len(parsed.attachments) == 0 {
+		if root.sure && root.mediaType == "text/plain" && loc[0] == 0 && loc[1] == len(text) && !parsed.hasHTML && len(parsed.attachments) == 0 {
 			return &Analysis{Kind: "inlineSigned", Cleartext: text}
 		}
 		return &Analysis{Kind: "partlySigned"}

@@ -21,8 +21,12 @@ extension PlimailClient {
 
     public func message(id: String) async throws -> MessageDetail {
         try await signedIn {
-            switch try await client.mailGetMessage(path: .init(id: id)) {
-            case .ok(let ok): return MessageDetail(try ok.body.json)
+            let (output, signals) = try await withSignals { try await client.mailGetMessage(path: .init(id: id)) }
+            switch output {
+            case .ok(let ok):
+                var detail = MessageDetail(try ok.body.json)
+                detail.replyMarks = signals.marks[detail.id]
+                return detail
             case .unauthorized: throw PlimailError.unauthorized(nil)
             case let other: throw Self.rejection(other)
             }
@@ -33,8 +37,18 @@ extension PlimailClient {
     public func body(messageId: String, remoteImages: Bool = false) async throws -> MessageBody {
         try await signedIn {
             let query = Operations.MailGetBody.Input.Query(remoteImages: remoteImages ? "1" : nil)
-            switch try await client.mailGetBody(path: .init(id: messageId), query: query) {
-            case .ok(let ok): return MessageBody(try ok.body.json)
+            let (output, signals) = try await withSignals {
+                try await client.mailGetBody(path: .init(id: messageId), query: query)
+            }
+            switch output {
+            case .ok(let ok):
+                let row = try ok.body.json
+                var body = MessageBody(row)
+                body.trackers = TrackerCount(
+                    total: Int(row.trackersBlocked), pixels: signals.trackerKinds?.pixels,
+                    links: signals.trackerKinds?.links)
+                body.senderWarning = signals.senderWarning
+                return body
             case .noContent: return MessageBody(html: nil, text: nil)
             case .unauthorized: throw PlimailError.unauthorized(nil)
             case .serviceUnavailable(let r): throw PlimailError.rejected("serviceUnavailable", message: try? r.body.json.error)
@@ -66,10 +80,35 @@ extension PlimailClient {
             ) { request, body, baseURL in
                 try await transport.send(request, body: body, baseURL: baseURL, operationID: operation)
             }
+            try ApiShapeMiddleware.verify(response, operationID: operation)
             switch response.status.code {
             case 200:
                 guard let body else { throw PlimailError.rejected("emptyImage", message: nil) }
                 return try await Data(collecting: body, upTo: 20 << 20)
+            case 401: throw PlimailError.unauthorized(nil)
+            default: throw PlimailError.rejected("status\(response.status.code)", message: nil)
+            }
+        }
+    }
+
+    /// One of the user's uploaded signature images (`mailSend.getSignatureImage`), `id` being the uuid of its
+    /// `/api/signature-images/<uuid>` path: the composer shows it under the text, as the server will send it.
+    public func signatureImage(id: String) async throws -> Data {
+        guard SignatureImageSource.isUUID(id) else { throw PlimailError.rejected("badImageId", message: nil) }
+        let operation = "mailSend_getSignatureImage"
+        let path = "/api/signature-images/" + id.lowercased()
+        return try await signedIn {
+            let request = HTTPRequest(method: .get, scheme: nil, authority: nil, path: path)
+            let (response, body) = try await AuthMiddleware(store: store).intercept(
+                request, body: nil, baseURL: serverURL, operationID: operation
+            ) { request, body, baseURL in
+                try await transport.send(request, body: body, baseURL: baseURL, operationID: operation)
+            }
+            try ApiShapeMiddleware.verify(response, operationID: operation)
+            switch response.status.code {
+            case 200:
+                guard let body else { throw PlimailError.rejected("emptyImage", message: nil) }
+                return try await Data(collecting: body, upTo: 6 << 20)
             case 401: throw PlimailError.unauthorized(nil)
             default: throw PlimailError.rejected("status\(response.status.code)", message: nil)
             }
@@ -85,9 +124,18 @@ extension PlimailClient {
     public func attachment(messageId: String, part: String, maxBytes: Int = 100 << 20) async throws -> Data {
         try await signedIn {
             switch try await client.mailGetAttachment(path: .init(id: messageId, part: part)) {
-            case .ok(let ok): return try await Data(collecting: try ok.body.binary, upTo: maxBytes)
+            case .ok(let ok):
+                do {
+                    return try await Data(collecting: try ok.body.binary, upTo: maxBytes)
+                } catch {
+                    // The runtime's error for a body past the limit is private: told by its name.
+                    if String(describing: type(of: error)).contains("TooManyBytes") { throw FileFetchError.tooLarge }
+                    throw error
+                }
             case .unauthorized: throw PlimailError.unauthorized(nil)
-            case let other: throw Self.rejection(other)
+            case let other:
+                if case .rejected(let label, _) = Self.rejection(other) { throw FileFetchError.from(label: label) }
+                throw Self.rejection(other)
             }
         }
     }
@@ -95,6 +143,42 @@ extension PlimailClient {
     public func setRead(messageId: String, _ read: Bool) async throws {
         try await signedIn {
             switch try await client.mailSetRead(path: .init(id: messageId), body: .json(.init(read: read))) {
+            case .ok: return
+            case .unauthorized: throw PlimailError.unauthorized(nil)
+            case let other: throw Self.rejection(other)
+            }
+        }
+    }
+
+    /// Sets the read state of many messages; returns the ids the server updated. The server takes 500 ids a request.
+    @discardableResult
+    public func setRead(messageIds: [String], _ read: Bool) async throws -> [String] {
+        var updated: [String] = []
+        var start = 0
+        while start < messageIds.count {
+            let chunk = Array(messageIds[start..<min(start + 500, messageIds.count)])
+            start += 500
+            do {
+                updated += try await signedIn {
+                    switch try await client.mailBulkRead(body: .json(.init(ids: chunk, read: read))) {
+                    case .ok(let ok): return try ok.body.json.updated
+                    case .unauthorized: throw PlimailError.unauthorized(nil)
+                    case let other: throw Self.rejection(other)
+                    }
+                }
+            } catch {
+                // Report what was done; the caller puts back the rest.
+                if updated.isEmpty { throw error }
+                break
+            }
+        }
+        return updated
+    }
+
+    /// Marks every message of `folder` (an IMAP path) read; the whole account when `folder` is nil.
+    public func markAllRead(accountId: String, folder: String?) async throws {
+        try await signedIn {
+            switch try await client.mailMarkAllRead(body: .json(.init(accountId: accountId, folder: folder))) {
             case .ok: return
             case .unauthorized: throw PlimailError.unauthorized(nil)
             case let other: throw Self.rejection(other)
@@ -234,7 +318,9 @@ extension PlimailClient {
         message.forwarded.map { .init(messageId: $0.messageId, part: $0.part, contentId: $0.contentId) }
     }
 
-    public func send(_ message: OutgoingMessage) async throws -> SendOutcome {
+    /// `key`: `SendKey`'s, the same on a retry. A refusal, or no answer, is a `SendFailure`. `offline`: the phone had no network
+    /// when the user asked.
+    public func send(_ message: OutgoingMessage, key: String, offline: Bool = false) async throws -> SendOutcome {
         let files = message.files.map {
             Components.Schemas.UploadedAttachment(
                 filename: $0.filename, content: $0.data.base64EncodedString(), contentType: $0.contentType,
@@ -262,32 +348,31 @@ extension PlimailClient {
             undoSeconds: message.undoSeconds.map(Double.init),
             draft: message.draft.map { .init(uid: Double($0.uid), folder: $0.folder, accountId: $0.accountId) }
         )
-        return try await signedIn {
-            switch try await client.mailSendSend(body: .json(body)) {
-            case .ok(let ok):
-                let result = try ok.body.json
-                if let held = result.value1 { return .held(pendingId: held.pendingId, sendAt: Self.instant(held.sendAt)) }
-                return .sent(rejected: result.value2?.rejected ?? [])
-            case .accepted(let accepted):
-                let held = try accepted.body.json
-                return .held(pendingId: held.pendingId, sendAt: Self.instant(held.sendAt))
-            case .badRequest(let r): throw PlimailError.rejected("badRequest", message: try? r.body.json.error)
-            case .forbidden(let r): throw PlimailError.rejected("forbidden", message: try? r.body.json.error)
-            case .tooManyRequests(let r): throw PlimailError.rejected("tooManyRequests", message: try? r.body.json.error)
-            case .internalServerError(let r):
-                throw PlimailError.rejected("internalServerError", message: try? r.body.json.error)
-            case .badGateway(let r): throw PlimailError.rejected("badGateway", message: try? r.body.json.error)
-            case .serviceUnavailable(let r):
-                throw PlimailError.rejected("serviceUnavailable", message: try? r.body.json.error)
-            case let other: throw Self.rejection(other)
-            }
+        let status: Int
+        let data: Data
+        do {
+            (status, data) = try await rawJSON(
+                .post, "/api/mail/send", body: JSONEncoder().encode(body), headers: [HTTPField.Name("X-Idempotency-Key")!: key],
+                operation: "mailSend_send")
+        } catch PlimailError.unauthorized(let reason) {
+            throw PlimailError.unauthorized(reason)
+        } catch let error as CancellationError {
+            throw error
+        } catch {
+            throw SendFailure(noAnswer: error, offlineBefore: offline)
         }
+        let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        guard status == 200 || status == 202 else { throw SendFailure(status: status, json: json) }
+        if json?["pending"] as? Bool == true, let id = json?["pendingId"] as? String {
+            return .held(pendingId: id, sendAt: (json?["sendAt"] as? String).flatMap(Self.instant))
+        }
+        return .sent(rejected: json?["rejected"] as? [String] ?? [])
     }
 
-    /// Hands `message` to the server to leave at `date` (`mailSend.createScheduled`). `clientKey` is drawn once per
-    /// message: a retry after a lost answer gets the first answer instead of a second scheduled copy. The server
-    /// deletes the saved draft once the message is stored.
-    public func schedule(_ message: OutgoingMessage, at date: Date, timeZone: String, clientKey: String) async throws {
+    /// Hands `message` to the server to leave at `date` (`mailSend.createScheduled`). `clientKey` is `SendKey`'s: a retry
+    /// after a lost answer gets the first answer instead of a second scheduled copy. The server deletes the saved draft
+    /// once the message is stored. A refusal, or no answer, is a `SendFailure`. `offline`: as for `send`.
+    public func schedule(_ message: OutgoingMessage, at date: Date, timeZone: String, clientKey: String, offline: Bool = false) async throws {
         let files = message.files.map {
             Components.Schemas.UploadedAttachment(
                 filename: $0.filename, content: $0.data.base64EncodedString(), contentType: $0.contentType,
@@ -317,18 +402,20 @@ extension PlimailClient {
             clientKey: clientKey,
             draft: message.draft.map { .init(uid: Double($0.uid), folder: $0.folder, accountId: $0.accountId) }
         )
-        try await signedIn {
-            switch try await client.mailSendCreateScheduled(body: .json(body)) {
-            case .ok, .created: return
-            case .badRequest(let r):
-                throw PlimailError.rejected(
-                    (try? r.body.json.code) ?? "badRequest", message: try? r.body.json.error)
-            case .unprocessableContent(let r):
-                throw PlimailError.rejected(
-                    (try? r.body.json.code) ?? "unprocessableContent", message: try? r.body.json.error)
-            case .tooManyRequests(let r): throw PlimailError.rejected("tooManyRequests", message: try? r.body.json.error)
-            case let other: throw Self.rejection(other)
-            }
+        let status: Int
+        let data: Data
+        do {
+            (status, data) = try await rawJSON(
+                .post, "/api/mail/scheduled", body: JSONEncoder().encode(body), operation: "mailSend_createScheduled")
+        } catch PlimailError.unauthorized(let reason) {
+            throw PlimailError.unauthorized(reason)
+        } catch let error as CancellationError {
+            throw error
+        } catch {
+            throw SendFailure(noAnswer: error, offlineBefore: offline)
+        }
+        guard status == 200 || status == 201 else {
+            throw SendFailure(status: status, json: try? JSONSerialization.jsonObject(with: data) as? [String: Any])
         }
     }
 
@@ -348,6 +435,7 @@ extension PlimailClient {
     /// stored. Returns where the new copy is, or nil when the server could not tell its uid. The files are not
     /// sent: like the web composer, autosave waits while files are attached.
     public func saveDraft(_ message: OutgoingMessage, replacing previous: DraftPointer?) async throws -> DraftPointer? {
+        let forwarded = Self.forwardedParts(message)
         let body = Components.Schemas.SaveDraftBody(
             accountId: message.from.accountId,
             aliasId: message.from.aliasId,
@@ -363,7 +451,8 @@ extension PlimailClient {
             references: message.references,
             existingUid: previous.map { Double($0.uid) },
             existingFolder: previous?.folder,
-            existingAccountId: previous?.accountId
+            existingAccountId: previous?.accountId,
+            forwardedAttachments: forwarded.isEmpty ? nil : forwarded
         )
         return try await signedIn {
             switch try await client.mailSendSaveDraft(body: .json(body)) {
@@ -401,8 +490,9 @@ extension PlimailClient {
         let query = Operations.SearchMessages.Input.Query(
             q: text, accountId: accountId, folder: mailboxPath, limit: limit)
         return try await signedIn {
-            switch try await client.searchMessages(query: query) {
-            case .ok(let ok): return try ok.body.json.messages.map(MessageSummary.init)
+            let (output, signals) = try await withSignals { try await client.searchMessages(query: query) }
+            switch output {
+            case .ok(let ok): return signals.marked(try ok.body.json.messages.map(MessageSummary.init))
             case .unauthorized: throw PlimailError.unauthorized(nil)
             case .badRequest(let r): throw PlimailError.rejected("badRequest", message: try? r.body.json.error)
             case .tooManyRequests(let r): throw PlimailError.rejected("tooManyRequests", message: try? r.body.json.error)
@@ -411,16 +501,22 @@ extension PlimailClient {
         }
     }
 
+    /// The search in one place: every folder of one account by default, one folder, or every account.
+    public func search(_ text: String, in place: SearchPlace, limit: Int = 50) async throws -> [MessageSummary] {
+        try await search(text, accountId: place.accountId, mailboxPath: place.mailboxPath, limit: limit)
+    }
+
     // MARK: Agenda
 
     public func calendars() async throws -> [CalendarInfo] {
         try await signedIn {
-            switch try await client.calendarListCalendars() {
+            let (output, colors) = try await withEventColors { try await client.calendarListCalendars() }
+            switch output {
             case .ok(let ok):
                 return try ok.body.json.filter { $0.visible && !$0.ignored }.map {
                     CalendarInfo(
                         id: $0.id, accountId: $0.accountId, name: $0.displayName?.nilIfEmpty ?? $0.serverName.nilIfEmpty ?? $0.name, color: $0.color,
-                        readOnly: $0.readOnly)
+                        readOnly: $0.readOnly, eventColors: colors.eventColors[$0.id])
                 }
             case .unauthorized: throw PlimailError.unauthorized(nil)
             case let other: throw Self.rejection(other)
@@ -436,10 +532,16 @@ extension PlimailClient {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         return try await signedIn {
-            switch try await client.calendarListEvents(query: query) {
+            let (output, colors) = try await withEventColors { try await client.calendarListEvents(query: query) }
+            switch output {
             case .ok(let ok):
-                return try ok.body.json.events.compactMap { CalendarEvent($0, calendar: calendar) }
-                    .sorted { ($0.allDay ? 0 : 1, $0.start) < ($1.allDay ? 0 : 1, $1.start) }
+                let rows = try ok.body.json.events
+                return rows.compactMap { row -> CalendarEvent? in
+                    var event = CalendarEvent(row, calendar: calendar)
+                    event?.color = colors.colors[row.id]
+                    return event
+                }
+                .sorted { ($0.allDay ? 0 : 1, $0.start) < ($1.allDay ? 0 : 1, $1.start) }
             case .unauthorized: throw PlimailError.unauthorized(nil)
             case .badRequest(let r): throw PlimailError.rejected("badRequest", message: try? r.body.json.error)
             case let other: throw Self.rejection(other)
@@ -451,7 +553,7 @@ extension PlimailClient {
         let status = Operations.CalendarReplyEvent.Input.Body.JsonPayload.StatusPayload(rawValue: answer.rawValue)!
         try await signedIn {
             let body = Operations.CalendarReplyEvent.Input.Body.json(
-                .init(status: status, lang: "fr", timezone: TimeZone.current.identifier))
+                .init(status: status, lang: AppLanguage.current, timezone: TimeZone.current.identifier))
             switch try await client.calendarReplyEvent(path: .init(eventId: eventId), body: body) {
             case .ok: return
             case .unauthorized: throw PlimailError.unauthorized(nil)
@@ -462,11 +564,13 @@ extension PlimailClient {
         }
     }
 
-    public func create(_ event: NewEvent) async throws {
+    /// The new event's id: its reminders are written after it.
+    @discardableResult
+    public func create(_ event: NewEvent) async throws -> String {
         let dates = event.apiDates()
         let body = Components.Schemas.CreateEventBody(
             calendarId: event.calendarId,
-            lang: "fr",
+            lang: AppLanguage.current,
             timezone: event.allDay ? nil : TimeZone.current.identifier,
             summary: event.summary,
             location: event.location.nilIfEmpty,
@@ -474,11 +578,14 @@ extension PlimailClient {
             start: dates.start,
             end: dates.end
         )
-        try await signedIn {
-            switch try await client.calendarCreateEvent(body: .json(body)) {
-            case .ok: return
+        // On a new event null and absent are the same: nothing is sent for the calendar's colour.
+        let change: NewEvent.ColorChange = event.colorChange == .calendar ? .unchanged : event.colorChange
+        return try await signedIn {
+            let (output, _) = try await withEventColors(change) { try await client.calendarCreateEvent(body: .json(body)) }
+            switch output {
+            case .ok(let ok): return try ok.body.json.eventId
             case .unauthorized: throw PlimailError.unauthorized(nil)
-            case .badRequest(let r): throw PlimailError.rejected("badRequest", message: try? r.body.json.error)
+            case .badRequest(let r): throw Self.eventRejection(try? r.body.json)
             case .forbidden(let r): throw PlimailError.rejected("forbidden", message: try? r.body.json.error)
             case let other: throw Self.rejection(other)
             }
@@ -489,7 +596,7 @@ extension PlimailClient {
     public func update(eventId: String, _ event: NewEvent) async throws {
         let dates = event.apiDates()
         let body = Components.Schemas.UpdateEventBody(
-            lang: "fr",
+            lang: AppLanguage.current,
             timezone: event.allDay ? nil : TimeZone.current.identifier,
             summary: event.summary,
             location: event.location,
@@ -499,10 +606,13 @@ extension PlimailClient {
             calendarId: event.calendarId
         )
         try await signedIn {
-            switch try await client.calendarUpdateEvent(path: .init(eventId: eventId), body: .json(body)) {
+            let (output, _) = try await withEventColors(event.colorChange) {
+                try await client.calendarUpdateEvent(path: .init(eventId: eventId), body: .json(body))
+            }
+            switch output {
             case .ok: return
             case .unauthorized: throw PlimailError.unauthorized(nil)
-            case .badRequest(let r): throw PlimailError.rejected("badRequest", message: try? r.body.json.error)
+            case .badRequest(let r): throw Self.eventRejection(try? r.body.json)
             case .forbidden(let r): throw PlimailError.rejected("forbidden", message: try? r.body.json.error)
             case .notFound(let r): throw PlimailError.rejected("notFound", message: try? r.body.json.error)
             case .conflict(let r): throw PlimailError.rejected("conflict", message: try? r.body.json.error)
@@ -511,9 +621,17 @@ extension PlimailClient {
         }
     }
 
+    /// A 400 of a create or an update: `colorUnavailable` for a colour the calendar does not offer (any more).
+    private static func eventRejection(_ failure: Components.Schemas.CodedError?) -> PlimailError {
+        if failure?.code == "color_unavailable" {
+            return .rejected(PlimailError.colorUnavailable, message: failure?.error)
+        }
+        return .rejected("badRequest", message: failure?.error)
+    }
+
     public func deleteEvent(eventId: String) async throws {
         try await signedIn {
-            let body = Operations.CalendarDeleteEvent.Input.Body.json(.init(lang: "fr", timezone: TimeZone.current.identifier))
+            let body = Operations.CalendarDeleteEvent.Input.Body.json(.init(lang: AppLanguage.current, timezone: TimeZone.current.identifier))
             switch try await client.calendarDeleteEvent(path: .init(eventId: eventId), body: body) {
             case .ok: return
             case .unauthorized: throw PlimailError.unauthorized(nil)
@@ -661,6 +779,9 @@ extension MessageDetail {
             to: addresses(row.toAddresses), cc: addresses(row.ccAddresses), replyTo: addresses(row.replyTo),
             date: row.date, isRead: row.isRead, isStarred: row.isStarred, labels: row.labels,
             listUnsubscribe: row.listUnsubscribe, unsubscribed: row.unsubscribedAt != nil)
+        threadId = row.threadId?.nilIfEmpty
+        senderVerified = row.senderVerified
+        deliveryAddresses = row.deliveryAddresses
     }
 }
 
@@ -685,7 +806,8 @@ extension CalendarEvent {
         self.init(
             id: row.id, eventId: row.eventId, calendarId: row.calendarId, summary: row.summary,
             location: row.location, allDay: row.allDay, start: start, end: end, readOnly: row.readOnly,
-            awaitsAnswer: !row.organizerIsMe && row.myStatus == "NEEDS-ACTION" && !row.readOnly)
+            awaitsAnswer: !row.organizerIsMe && row.myStatus == "NEEDS-ACTION" && !row.readOnly,
+            isRecurring: row.isRecurring)
     }
 }
 
@@ -726,6 +848,7 @@ extension MessageSummary {
         self.init(
             id: row.id, accountId: row.accountId, subject: row.subject, fromName: row.fromName, fromEmail: row.fromEmail,
             date: row.date, snippet: row.snippet, isRead: row.isRead, isStarred: row.isStarred,
-            hasAttachments: row.hasAttachments, to: Self.addresses(row.toAddresses), labels: row.labels)
+            hasAttachments: row.hasAttachments, to: Self.addresses(row.toAddresses), labels: row.labels,
+            senderVerified: row.senderVerified, folder: row.folder)
     }
 }

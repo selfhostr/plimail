@@ -25,6 +25,8 @@ public struct MailAccount: Sendable, Hashable, Codable, Identifiable {
     public var color: String
     /// The last sync failed (the red dot of the mailbox list).
     public var hasError: Bool
+    /// The server's live view of the account's sync (`sync_status`); nil from a server that does not send it.
+    public var syncStatus: AccountSyncStatus?
     /// The name on outgoing mail (`sender_name`), when the account has one.
     public var senderName: String?
     /// The other addresses the account sends from.
@@ -39,8 +41,9 @@ public struct MailAccount: Sendable, Hashable, Codable, Identifiable {
     public init(
         id: String, name: String, email: String, color: String, hasError: Bool = false, senderName: String? = nil,
         aliases: [SenderAlias] = [], signatureId: String? = nil, signatureHtml: String? = nil,
-        signatureEnabled: Bool? = nil
+        signatureEnabled: Bool? = nil, syncStatus: AccountSyncStatus? = nil
     ) {
+        self.syncStatus = syncStatus
         self.signatureHtml = signatureHtml
         self.signatureEnabled = signatureEnabled
         self.signatureId = signatureId
@@ -120,22 +123,30 @@ public struct MessageSummary: Sendable, Hashable, Codable, Identifiable {
     public var to: [MailAddress]?
     /// The ids of its labels; nil in a list this phone kept before labels existed.
     public var labels: [String]?
-    /// The conversation the message belongs to, and how many mails it holds (a list read with `threaded`).
-    public var threadId: String?
-    public var messageCount: Int?
-    /// The IMAP path of the folder the row was read in; known for conversation rows, which archive by it.
+    /// The conversation the row belongs to, from a list read with `conversations=true`; nil for a mail on its own and
+    /// from a server that does not say.
+    public var conversation: ConversationInfo?
+    /// Replied, replied to all, forwarded; nil from a server that does not say (or a row kept before it did).
+    public var replyMarks: ReplyMarks?
+    /// Whether the server that received the mail vouches for its sender (`sender_verified`,
+    /// specs/api/mail-sender-verified.md). Only `true` allows anything to be drawn for the sender; nil from a server
+    /// that does not say, from a mail not looked at yet, and in a row kept before the field existed.
+    public var senderVerified: Bool?
+    /// The IMAP path of the folder it sits in: a search spans every folder, Junk too. Nil in a row kept before the field.
     public var folder: String?
 
     public init(
         id: String, accountId: String, subject: String?, fromName: String?, fromEmail: String?, date: Date?,
         snippet: String?, isRead: Bool, isStarred: Bool = false, hasAttachments: Bool = false, to: [MailAddress]? = nil,
-        labels: [String]? = nil, threadId: String? = nil, messageCount: Int? = nil, folder: String? = nil
+        labels: [String]? = nil, conversation: ConversationInfo? = nil, replyMarks: ReplyMarks? = nil,
+        senderVerified: Bool? = nil, folder: String? = nil
     ) {
+        self.folder = folder
+        self.senderVerified = senderVerified
+        self.replyMarks = replyMarks
         self.to = to
         self.labels = labels
-        self.threadId = threadId
-        self.messageCount = messageCount
-        self.folder = folder
+        self.conversation = conversation
         self.id = id
         self.accountId = accountId
         self.subject = subject
@@ -150,19 +161,35 @@ public struct MessageSummary: Sendable, Hashable, Codable, Identifiable {
 
     public var sender: String { fromName?.nilIfEmpty ?? fromEmail ?? "" }
 
-    /// A row that stands for several mails of one conversation: archiving or deleting it takes them all.
-    public var isConversation: Bool { threadId != nil && folder != nil && (messageCount ?? 1) > 1 }
+    /// The mail as a row on its own, whatever conversation it was read in: a list kept while conversations were kept
+    /// together, shown after the user turned that off, goes through this.
+    public var standalone: MessageSummary {
+        var row = self
+        row.conversation = nil
+        return row
+    }
 
-    /// The name a list row shows: the sender, or for mail the user sent, who it went to ("Mathieu, Sophie"), as
-    /// the web's list does: in Envoyés every row would otherwise read the user's own name. Mail sent only to the
-    /// user's own addresses keeps the sender. `ownAddresses` are lower case.
-    public func listName(ownAddresses: Set<String>) -> String {
-        guard let from = fromEmail?.trimmingCharacters(in: .whitespaces).lowercased(), ownAddresses.contains(from)
-        else { return sender }
-        let others = (to ?? []).filter {
-            !ownAddresses.contains($0.email.trimmingCharacters(in: .whitespaces).lowercased())
-        }
-        return others.isEmpty ? sender : others.map(\.label).joined(separator: ", ")
+    /// Who a list row names when the mail is the user's own: the recipients other than the user, or nil when the row
+    /// names its sender. Mail from one of the user's addresses counts, and so does every row of a Sent or Drafts
+    /// box (`inSentBox`), whatever address it was written from (an alias the app does not know). Mail sent only to
+    /// the user's own addresses keeps the sender, except in a Sent or Drafts box where the recipients are shown
+    /// as they are. `ownAddresses` are lower case.
+    public func listRecipients(ownAddresses: Set<String>, inSentBox: Bool = false) -> [MailAddress]? {
+        let from = fromEmail?.trimmingCharacters(in: .whitespaces).lowercased() ?? ""
+        guard inSentBox || ownAddresses.contains(from) else { return nil }
+        let all = to ?? []
+        let others = all.filter { !ownAddresses.contains($0.email.trimmingCharacters(in: .whitespaces).lowercased()) }
+        if !others.isEmpty { return others }
+        return inSentBox && !all.isEmpty ? all : nil
+    }
+
+    /// The name a list row shows: the sender, or for mail the user sent, who it went to ("Mathieu, Sophie +2": two
+    /// names, then how many more), as the web's list does: in Envoyés every row would otherwise read the user's own
+    /// name.
+    public func listName(ownAddresses: Set<String>, inSentBox: Bool = false) -> String {
+        guard let recipients = listRecipients(ownAddresses: ownAddresses, inSentBox: inSentBox) else { return sender }
+        let shown = recipients.prefix(2).map(\.label).joined(separator: ", ")
+        return recipients.count > 2 ? "\(shown) +\(recipients.count - 2)" : shown
     }
 
     /// The first letter of the sender, for the avatar.

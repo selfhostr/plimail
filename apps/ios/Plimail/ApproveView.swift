@@ -1,7 +1,7 @@
 import PlimailKit
 import SwiftUI
 
-/// the mobile mockup Approve, with the wording specs/api/auth.md requires: the address and place in large
+/// docs/design/mobile/Approve.dc.html, with the wording specs/api/auth.md requires: the address and place in large
 /// text, the time of the request, the account, and the warning against codes sent by someone else. Nothing is
 /// approved without a tap; the PIN is asked when the account has one. "Refuser" also answers "this was not me".
 struct ApproveView: View {
@@ -89,18 +89,20 @@ struct ApproveView: View {
             .foregroundStyle(Color.ink2)
             .tint(Color.ink2)
         }
-        if request.pinRequired {
-            FieldBox(label: "Votre code PIN") {
-                SecureField("", text: $pin)
-                    .keyboardType(.numberPad)
-                    .textContentType(.oneTimeCode)
-                    .accessibilityIdentifier("approvePinField")
-            }
-        }
     }
 
+    /// The PIN with them: at the end of the page it slid under the buttons, and « Approuver » stayed grey for no visible
+    /// reason.
     private var buttons: some View {
         VStack(spacing: 12) {
+            if request?.pinRequired == true {
+                FieldBox(label: "Votre code PIN") {
+                    SecureField("", text: $pin)
+                        .keyboardType(.numberPad)
+                        .textContentType(.oneTimeCode)
+                        .accessibilityIdentifier("approvePinField")
+                }
+            }
             Button {
                 Task { await approve() }
             } label: {

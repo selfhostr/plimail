@@ -62,6 +62,12 @@
     "last_sync": "2026-12-03T08:00:00.000Z",
     "sync_error": "Authentification refusée par le serveur IMAP",
     "sync_error_code": "auth_failed",
+    "sync_status": {
+      "last_success_at": "2026-12-02T18:30:00.000Z",
+      "last_error_at": "2026-12-03T08:00:00.000Z",
+      "last_error_reason": "auth_refused",
+      "last_error_message": "The server refused the login: check the user name and password."
+    },
     "sort_order": 1,
     "folder_mappings": {},
     "signature": null,

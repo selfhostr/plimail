@@ -254,17 +254,69 @@ private func signedInWithToken() async throws -> (PlimailClient, FixtureTranspor
         #expect(LockSettings(hasPin: true, minutes: 5, pinLength: 9).pinLength == nil, "only 4 to 6 digits")
     }
 
-    @Test func theMailScreensFollowTheSenderAddressPreference() async throws {
-        let (client, _, _) = try await signedInWithToken()
-        #expect(try await client.mailPreferences().showSenderAddress == false)
-    }
-
     @Test func theClockComesFromThePreferencesAndIsWrittenBack() async throws {
         let (client, transport, _) = try await signedInWithToken()
         #expect(try await client.mailPreferences().timeFormat == .twelveHour)
         try await client.setTimeFormat(.twentyFourHour)
         #expect(transport.requests.last?.method == .patch)
         #expect(transport.lastBody?["timeFormat"] as? String == "24")
+    }
+
+    @Test func theConversationSettingAndTheWorkingHoursComeFromThePreferencesAndAreWrittenBack() async throws {
+        let (client, transport, _) = try await signedInWithToken()
+        let read = try await client.mailPreferences()
+        #expect(!read.keepConversationsTogether)
+        #expect(read.workingHours == WorkingHours(start: 9, end: 17))
+        try await client.setKeepConversationsTogether(true)
+        #expect(transport.requests.last?.method == .patch)
+        #expect(transport.lastBody?["keepConversationsTogether"] as? Bool == true)
+        try await client.setWorkingHours(WorkingHours(start: 7, end: 19))
+        let hours = transport.lastBody?["workingHours"] as? [String: Int]
+        #expect(hours == ["start": 7, "end": 19])
+    }
+
+    @Test func theDefaultReminderComesFromThePreferencesAndIsWrittenBack() async throws {
+        let (client, transport, _) = try await signedInWithToken()
+        #expect(try await client.mailPreferences().eventReminderMinutes == 15)
+        try await client.setEventReminderMinutes(0)
+        #expect(transport.requests.last?.method == .patch)
+        #expect(transport.lastBody?["eventReminderMinutes"] as? Int == 0)
+        #expect(MailPreferences.eventReminderChoices == [0, 5, 10, 15, 30, 60, 120, 1440])
+        #expect(MailPreferences.eventReminderLabel(0) == "Aucun")
+        #expect(MailPreferences.eventReminderLabel(60) == "1 h avant")
+        #expect(MailPreferences.eventReminderLabel(1440) == "1 jour avant")
+    }
+
+    @Test func aServerThatDoesNotSayKeepsConversationsTogetherAndEightToSix() {
+        #expect(MailPreferences().eventReminderMinutes == 60)
+        let none = MailPreferences()
+        #expect(none.keepConversationsTogether)
+        #expect(none.workingHours == WorkingHours(start: 8, end: 18))
+    }
+
+    /// `Calendar.component(.weekday)`: 1 is Sunday, 2 Monday, 7 Saturday.
+    @Test func theGridTintsOutsideTheHoursAndAllDayAtTheWeekend() {
+        let hours = WorkingHours(start: 9, end: 17)
+        #expect(hours.offHours(weekday: 2) == [0..<9, 17..<24])
+        #expect(hours.limits(weekday: 2) == [9, 17])
+        for weekend in [1, 7] {
+            #expect(hours.offHours(weekday: weekend) == [0..<24], "Saturday and Sunday, all day")
+            #expect(hours.limits(weekday: weekend).isEmpty)
+        }
+        let wide = WorkingHours(start: 0, end: 24)
+        #expect(wide.offHours(weekday: 3).isEmpty)
+        #expect(wide.limits(weekday: 3).isEmpty, "no line at the top or the bottom of the day")
+        #expect(WorkingHours(start: 6, end: 24).offHours(weekday: 4) == [0..<6])
+        #expect(WorkingHours(start: 6, end: 24).limits(weekday: 4) == [6])
+    }
+
+    @Test func workingHoursStayInsideEachOther() {
+        #expect(WorkingHours(start: 9, end: 17).startChoices == 0...16)
+        #expect(WorkingHours(start: 9, end: 17).endChoices == 10...24)
+        #expect(WorkingHours(start: 0, end: 24).startChoices == 0...23)
+        for (start, end) in [(18, 8), (8, 8), (-1, 5), (3, 25), (24, 24)] {
+            #expect(WorkingHours(start: start, end: end) == .standard, "\(start)-\(end) is refused")
+        }
     }
 
     @Test func theDelayIsTheAccountsChoiceElseTwentyMinutes() {
@@ -322,6 +374,16 @@ private func signedInWithToken() async throws -> (PlimailClient, FixtureTranspor
         #expect(transport.lastBody?["previews"] as? Bool == false)
         try await client.unregisterPushDevice(id: id)
         #expect(transport.requests.last?.method == .delete)
+    }
+
+    @Test func everyRegistrationDeclaresThePushesItCanShow() async throws {
+        let (client, transport, _) = try await signedInWithToken()
+        _ = try await client.registerPushDevice(
+            endpoint: "https://push.example.org/push/abc", p256dh: "BKey", auth: "secret", appVersion: "0.1.19",
+            locale: "fr-CH", previews: true)
+        // A registration without `features` clears the list on the instance: the install would get no reminder.
+        #expect(transport.lastBody?["features"] as? [String] == ["calendar_reminder", "chat"])
+        #expect(PushFeatures.supported == ["calendar_reminder", "chat"])
     }
 
     @Test func theXWingKeyGoesWithTheWebPushKeysWhenThereIsOne() async throws {

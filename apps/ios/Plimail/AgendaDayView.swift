@@ -2,22 +2,27 @@ import PlimailKit
 import PlimailWidgetData
 import SwiftUI
 
-/// The "Jour" view: one day over the whole width. A week strip to jump between days, a thin bar of the day from
-/// 08:00 to 20:00 with what is free, then the hour grid in a single column. A horizontal swipe on the grid goes
-/// to the day before or after; a tap on a card opens the event, a tap on an empty slot starts a new one.
+/// The "Jour" view: one day over the whole width, on the hour grid in a single column (the week strip above it is
+/// AgendaView's). A horizontal swipe on the grid goes to the day before or after; a tap on a card opens the
+/// event, a tap on an empty slot starts a new one.
 struct AgendaDayView: View {
     let events: [CalendarEvent]
     @Binding var day: Date
     /// Bumped by "Aujourd'hui": brings the current hour back into view.
     let scrollRequest: Int
     let canCreate: Bool
+    /// Réglages › Agenda: the hours outside them are tinted.
+    let workingHours: WorkingHours
     let tint: (CalendarEvent) -> EventTint
     let open: (CalendarEvent) -> Void
     let create: (Date) -> Void
     let refresh: () async -> Void
 
     private let hourHeight: CGFloat = 60
+    /// The gutter: the hours end at 46, the lines start at 52, the events at 56.
     private let timeWidth: CGFloat = 56
+    private let gutter: CGFloat = 52
+    private let trailingMargin: CGFloat = 16
     private let minimumMinutes = 30
     private let morning = 7
 
@@ -38,8 +43,6 @@ struct AgendaDayView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            weekStrip
-            summaryBar
             Rectangle().fill(Color.line).frame(height: 1)
             GeometryReader { geometry in
                 let width = max(geometry.size.width, 1)
@@ -50,124 +53,28 @@ struct AgendaDayView: View {
                             ZStack(alignment: .topLeading) {
                                 hourLines
                                 hourAnchors
-                                pager(width: width) { page in column(page, width: width - timeWidth - 8) }
+                                pager(width: width) { page in column(page, width: width - timeWidth - trailingMargin) }
                                     .frame(height: hourHeight * 24)
                                 hourLabels
                             }
                             .padding(.top, 8)
-                            // Room for the end of the day under the last hour.
-                            .padding(.bottom, 40)
+                            // The day ends at 24:00: only the docked bar's height under it, so the last hour clears the bar and the
+                            // scroll stops there.
+                            .padding(.bottom, ShellBar.contentHeight + 4)
                         }
                         .refreshable { await refresh() }
+                        .reportsScroll()
                         .onAppear { scrollToStart(proxy) }
                         .onChange(of: scrollRequest) { scrollToStart(proxy) }
                     }
                 }
                 .contentShape(Rectangle())
-                .simultaneousGesture(swipe(width: width - timeWidth - 8))
+                .simultaneousGesture(swipe(width: width - timeWidth - trailingMargin))
             }
         }
         .accessibilityElement(children: .contain)
         .accessibilityAction(named: Text("Jour suivant")) { move(by: 1) }
         .accessibilityAction(named: Text("Jour précédent")) { move(by: -1) }
-    }
-
-    // MARK: The week
-
-    private var weekStrip: some View {
-        let days = Week.days(around: day, calendar: calendar)
-        let marked = WeekStrip.daysWithEvents(events, among: days, calendar: calendar)
-        return HStack(spacing: 0) {
-            ForEach(Array(days.enumerated()), id: \.element) { index, date in
-                let selected = calendar.isDate(date, inSameDayAs: day)
-                let weekend = index >= 5
-                Button {
-                    day = calendar.startOfDay(for: date)
-                } label: {
-                    VStack(spacing: 4) {
-                        Text(date.formatted(.dateTime.weekday(.narrow)))
-                            .plimailFont(11)
-                            .foregroundStyle(Color.ink3)
-                        Text(date.formatted(.dateTime.day()))
-                            .plimailFont(17, weight: selected ? .semibold : .regular, digits: true)
-                            .foregroundStyle(selected ? Color.canvas : weekend ? Color.ink3 : Color.ink)
-                            .frame(width: selected ? 38 : 32, height: 32)
-                            .background(selected ? Color.ink : Color.clear, in: RoundedRectangle(cornerRadius: 10))
-                        Circle()
-                            .fill(marked.contains(calendar.startOfDay(for: date)) ? Color.ink3 : Color.clear)
-                            .frame(width: 5, height: 5)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(date.formatted(.dateTime.weekday(.wide).day().month(.wide)))
-                .accessibilityAddTraits(selected ? [.isButton, .isSelected] : [.isButton])
-                .accessibilityIdentifier("weekDay-\(index)")
-            }
-        }
-        .padding(.horizontal, 8)
-        .padding(.top, 12)
-    }
-
-    // MARK: The bar of the day
-
-    private var summaryBar: some View {
-        let segments = DayTimeline.segments(events, on: day, calendar: calendar)
-        let free = DayTimeline.freeRanges(events, on: day, calendar: calendar)
-        let count = DayTimeline.count(events, on: day, calendar: calendar)
-        let byId = Dictionary(events.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        return VStack(alignment: .leading, spacing: 4) {
-            GeometryReader { geometry in
-                let width = geometry.size.width
-                ZStack(alignment: .topLeading) {
-                    RoundedRectangle(cornerRadius: 4).fill(Color.ink.opacity(0.07))
-                    ForEach(segments) { segment in
-                        let event = byId[segment.id]
-                        RoundedRectangle(cornerRadius: 3)
-                            .fill(event.map { tint($0).solid } ?? Color.info)
-                            .opacity(event?.awaitsAnswer == true ? 0.45 : 0.85)
-                            .frame(width: max(width * CGFloat(segment.length), 2), height: 8)
-                            .offset(x: width * CGFloat(segment.start))
-                    }
-                    if isToday {
-                        TimelineView(.everyMinute) { context in
-                            if let position = DayTimeline.position(ofMinute: minuteOfDay(context.date)) {
-                                RoundedRectangle(cornerRadius: 1)
-                                    .fill(Color.agendaNow)
-                                    .frame(width: 2, height: 14)
-                                    .offset(x: min(max(width * CGFloat(position) - 1, 0), width - 2), y: -3)
-                            }
-                        }
-                    }
-                }
-            }
-            .frame(height: 8)
-            .padding(.vertical, 3)
-            .accessibilityHidden(true)
-            HStack(spacing: 8) {
-                Text(agendaDaySummary(count: count, free: free, format: timeFormat))
-                    .plimailFont(12)
-                    .foregroundStyle(Color.ink2)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
-                    .accessibilityIdentifier("daySummary")
-                Spacer(minLength: 0)
-                if !isToday {
-                    Button("Aujourd'hui") {
-                        day = calendar.startOfDay(for: .now)
-                    }
-                    .plimailFont(12, weight: .semibold)
-                    .foregroundStyle(Color.ink)
-                    .frame(minHeight: 28)
-                    .accessibilityIdentifier("todayButton")
-                }
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 10)
-        .padding(.bottom, 12)
     }
 
     // MARK: The pager
@@ -177,12 +84,12 @@ struct AgendaDayView: View {
         HStack(spacing: 0) {
             ForEach(Array(pages.enumerated()), id: \.element) { index, page in
                 content(page)
-                    .frame(width: width - timeWidth - 8)
+                    .frame(width: width - timeWidth - trailingMargin)
                     .accessibilityHidden(index != 1)
             }
         }
-        .offset(x: -(width - timeWidth - 8) + dragOffset)
-        .frame(width: width - timeWidth - 8, alignment: .leading)
+        .offset(x: -(width - timeWidth - trailingMargin) + dragOffset)
+        .frame(width: width - timeWidth - trailingMargin, alignment: .leading)
         .clipped()
         .contentShape(Rectangle())
         .padding(.leading, timeWidth)
@@ -203,7 +110,7 @@ struct AgendaDayView: View {
                     let items = perPage[page] ?? []
                     VStack(spacing: 3) {
                         ForEach(items.prefix(3)) { event in
-                            AllDayPill(event: event, tint: tint(event), size: 13)
+                            AllDayPill(event: event, tint: tint(event))
                                 .onTapGesture { open(event) }
                                 .accessibilityElement(children: .ignore)
                                 .accessibilityLabel(agendaTitle(event))
@@ -224,6 +131,8 @@ struct AgendaDayView: View {
                 }
                 Text("journée")
                     .plimailFont(10)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                     .foregroundStyle(Color.ink3)
                     .frame(width: timeWidth - 6, alignment: .trailing)
                     .padding(.top, 5)
@@ -246,7 +155,7 @@ struct AgendaDayView: View {
                 .frame(height: hourHeight)
             }
         }
-        .padding(.leading, timeWidth)
+        .padding(.leading, gutter)
         .accessibilityHidden(true)
     }
 
@@ -260,34 +169,38 @@ struct AgendaDayView: View {
         .accessibilityHidden(true)
     }
 
-    /// "08:00" on the lines, over a plain ground that keeps the neighbouring days out of the time column; the
-    /// time now in coral when the day is today.
+    /// "08:00" on the lines, over a plain ground that keeps the neighbouring days out of the gutter; the time now in
+    /// bold when the day is today, and the hour it would overlap left out.
     private var hourLabels: some View {
-        ZStack(alignment: .topTrailing) {
-            Color.canvas
-            ForEach(0..<24, id: \.self) { hour in
-                Text(agendaHourLabel(hour, format: timeFormat))
-                    .plimailFont(11, digits: true)
-                    .foregroundStyle(Color.ink3)
-                    .padding(.trailing, 8)
-                    .offset(y: CGFloat(hour) * hourHeight - 7)
-            }
-            if isToday {
-                TimelineView(.everyMinute) { context in
+        TimelineView(.everyMinute) { context in
+            let now = isToday ? y(ofMinute: minuteOfDay(context.date)) : nil
+            ZStack(alignment: .topTrailing) {
+                Color.canvas
+                ForEach(0..<24, id: \.self) { hour in
+                    let top = CGFloat(hour) * hourHeight
+                    if now.map({ abs($0 - top) >= 14 }) ?? true {
+                        Text(agendaHourLabel(hour, format: timeFormat))
+                            .plimailFont(11, digits: true)
+                            .monospacedDigit()
+                            .lineLimit(1)
+                            .fixedSize()
+                            .foregroundStyle(Color.ink2)
+                            .padding(.trailing, 6)
+                            .offset(y: top - 7)
+                    }
+                }
+                if let now {
                     Text(agendaClock(context.date, calendar: calendar, format: timeFormat))
                         .plimailFont(11, weight: .semibold, digits: true)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.8)
+                        .fixedSize()
                         .foregroundStyle(Color.agendaNow)
-                        .padding(.vertical, 1)
-                        .padding(.trailing, 8)
-                        .frame(width: timeWidth, alignment: .trailing)
-                        .background(Color.canvas)
-                        .offset(y: y(ofMinute: minuteOfDay(context.date)) - 8)
+                        .padding(.trailing, 6)
+                        .offset(y: now - 7)
                 }
             }
+            .frame(width: gutter, height: hourHeight * 24, alignment: .topTrailing)
         }
-        .frame(width: timeWidth, height: hourHeight * 24, alignment: .topTrailing)
         .accessibilityHidden(true)
     }
 
@@ -299,16 +212,18 @@ struct AgendaDayView: View {
         return ZStack(alignment: .topLeading) {
             Color.clear
                 .contentShape(Rectangle())
-                .onTapGesture(coordinateSpace: .local) { location in tapped(page, at: location.y) }
+                .onHold { location in tapped(page, at: location.y) }
                 .accessibilityHidden(true)
+            WorkingHoursShade(day: page, hours: workingHours, hourHeight: hourHeight)
             ForEach(blocks) { block in card(block, width: width) }
             if today {
                 TimelineView(.everyMinute) { context in
                     HStack(spacing: 0) {
-                        Circle().fill(Color.agendaNow).frame(width: 7, height: 7)
-                        Rectangle().fill(Color.agendaNow).frame(height: 1.5)
+                        Circle().fill(Color.agendaNow).frame(width: 8, height: 8)
+                        Rectangle().fill(Color.agendaNow).frame(height: 2)
                     }
-                    .offset(x: -3.5, y: y(ofMinute: minuteOfDay(context.date)) - 3.5)
+                    .frame(width: width + trailingMargin + 4, alignment: .leading)
+                    .offset(x: -8, y: y(ofMinute: minuteOfDay(context.date)) - 4)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
                 }
@@ -323,27 +238,26 @@ struct AgendaDayView: View {
         let slot = width / CGFloat(max(block.columns, 1))
         let minutes = max(block.endMinute - block.startMinute, minimumMinutes)
         let height = CGFloat(minutes) / 60 * hourHeight
-        return HStack(alignment: .top, spacing: 6) {
-            RoundedRectangle(cornerRadius: 2).fill(tint.solid).frame(width: 3)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(agendaTitle(event))
-                    .plimailFont(13, weight: .semibold)
-                    .foregroundStyle(tint.ink)
-                    .lineLimit(height >= 56 ? 2 : 1)
-                if height >= 40 {
-                    Text(event.timeLabel(in: calendar))
-                        .plimailFont(12, digits: true)
-                        .foregroundStyle(tint.ink.opacity(0.85))
-                        .lineLimit(1)
-                }
+        return VStack(alignment: .leading, spacing: 0) {
+            Text(agendaTitle(event))
+                .plimailFont(12, weight: .semibold)
+                .foregroundStyle(Color.ink)
+                .lineLimit(slot < 64 || height < 56 ? 1 : 3)
+                .multilineTextAlignment(.leading)
+            if height >= 40 {
+                Text(event.timeLabel(in: calendar, format: timeFormat))
+                    .plimailFont(11, digits: true)
+                    .foregroundStyle(Color.ink2)
+                    .lineLimit(1)
             }
-            Spacer(minLength: 0)
         }
-        .padding(.leading, 4)
-        .padding(.trailing, 8)
-        .padding(.vertical, 4)
+        .padding(.leading, 8)
+        .padding(.trailing, 5)
+        .padding(.vertical, 3)
         .frame(width: max(slot - 2, 1), height: max(height - 1, 1), alignment: .topLeading)
-        .background(tint.solid.opacity(0.22), in: RoundedRectangle(cornerRadius: 6))
+        .background(tint.fill)
+        .overlay(alignment: .leading) { Rectangle().fill(tint.solid).frame(width: 3) }
+        .clipShape(RoundedRectangle(cornerRadius: 6))
         .overlay {
             // An invitation not answered yet: a dashed edge, as in the other views.
             if event.awaitsAnswer {
@@ -354,7 +268,7 @@ struct AgendaDayView: View {
         .onTapGesture { open(event) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(agendaTitle(event))
-        .accessibilityValue(event.timeLabel(in: calendar))
+        .accessibilityValue(event.timeLabel(in: calendar, format: timeFormat))
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { open(event) }
         .accessibilityIdentifier("event-\(event.id)")
@@ -434,4 +348,18 @@ struct AgendaDayView: View {
 /// The id of an hour's row for `scrollTo`, a type of its own so it never matches the hours' `ForEach` ids.
 private struct DayHourAnchor: Hashable {
     let hour: Int
+}
+
+extension View {
+    /// Creating an event on an empty slot takes a short hold, as in Calendar: a tap lands there by mistake too
+    /// easily while scrolling. The tick says the hold was taken; the event starts where the finger first touched.
+    func onHold(perform action: @escaping (CGPoint) -> Void) -> some View {
+        gesture(
+            LongPressGesture(minimumDuration: 0.4)
+                .onEnded { _ in UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
+                .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .local))
+                .onEnded { value in
+                    if case .second(true, let drag?) = value { action(drag.startLocation) }
+                })
+    }
 }

@@ -61,10 +61,10 @@ public actor MailCache {
 
     /// Where this user's mail on this server is kept, under the cache's root.
     public nonisolated let directory: URL
-    private let root: URL
-    private let limits: Limits
+    let root: URL
+    let limits: Limits
     /// The purges done when this cache was opened: one more, and it is closed.
-    private let generation: Int
+    let generation: Int
 
     public init(root: URL, serverURL: URL, userId: String, limits: Limits = Limits()) {
         directory = root.appendingPathComponent(Self.key("\(serverURL.absoluteString)|\(userId)"), isDirectory: true)
@@ -114,6 +114,24 @@ public actor MailCache {
         return kept.mailboxes
     }
 
+    // MARK: Newsletters and Promotions
+
+    public func save(newsletters: NewsletterList) {
+        write(newsletters, to: file("newsletters.json"))
+    }
+
+    public func newsletters() -> NewsletterList? {
+        Self.read(NewsletterList.self, from: file("newsletters.json"))
+    }
+
+    public func save(promotions: PromotionsState) {
+        write(promotions, to: file("promotions.json"))
+    }
+
+    public func promotions() -> PromotionsState? {
+        Self.read(PromotionsState.self, from: file("promotions.json"))
+    }
+
     // MARK: Lists
 
     /// Keeps, for each mailbox of a feed the server answered, its newest messages as the list holds them now. A feed
@@ -124,7 +142,8 @@ public actor MailCache {
         // A message names its account, not its mailbox: a feed reading two mailboxes of one account cannot tell
         // which holds what, so it keeps nothing for them.
         for source in feed.sources where perAccount[source.accountId]?.count == 1 {
-            let messages = feed.messages.filter { $0.accountId == source.accountId }.prefix(limits.messagesPerMailbox)
+            let mine = source == .promotions ? feed.messages : feed.messages.filter { $0.accountId == source.accountId }
+            let messages = mine.prefix(limits.messagesPerMailbox)
             write(List(source: source, messages: Array(messages)), to: listURL(source))
         }
     }
@@ -166,13 +185,16 @@ public actor MailCache {
     }
 
     public func message(id: String) -> OpenedMessage? {
-        guard let kept = Self.read(OpenedMessage.self, from: bodyURL(id)), kept.detail.id == id else { return nil }
+        if let kept = Self.read(OpenedMessage.self, from: bodyURL(id)), kept.detail.id == id { return kept }
+        // Not opened here, but downloaded ahead (`keep`).
+        guard let found = keptFile(id: id), let kept = Self.read(OpenedMessage.self, from: found), kept.detail.id == id
+        else { return nil }
         return kept
     }
 
     // MARK: Files
 
-    private func file(_ name: String) -> URL {
+    func file(_ name: String) -> URL {
         directory.appendingPathComponent(name, isDirectory: false)
     }
 
@@ -190,16 +212,19 @@ public actor MailCache {
         file("bodies").appendingPathComponent(Self.key(id) + ".json")
     }
 
-    private func write(_ value: some Encodable, to url: URL) {
+    func write(_ value: some Encodable, to url: URL) {
         guard let data = try? JSONEncoder().encode(value) else { return }
         write(encoded: data, to: url)
     }
 
-    private func write(encoded data: Data, to url: URL) {
-        Self.purges.run(root, ifStill: generation) { Self.write(encoded: data, to: url, root: root) }
+    func write(encoded data: Data, to url: URL, protection: Protection = .complete, modified: Date? = nil) {
+        Self.purges.run(root, ifStill: generation) {
+            Self.write(encoded: data, to: url, root: root, protection: protection)
+            if let modified { try? FileManager.default.setAttributes([.modificationDate: modified], ofItemAtPath: url.path) }
+        }
     }
 
-    private func remove(_ url: URL) {
+    func remove(_ url: URL) {
         Self.purges.run(root, ifStill: generation) { try? FileManager.default.removeItem(at: url) }
     }
 
@@ -215,7 +240,7 @@ public actor MailCache {
         return String(repeating: "0", count: 16 - hex.count) + hex
     }
 
-    private static func read<T: Decodable>(_ type: T.Type, from url: URL) -> T? {
+    static func read<T: Decodable>(_ type: T.Type, from url: URL) -> T? {
         guard let data = try? Data(contentsOf: url) else { return nil }
         return try? JSONDecoder().decode(type, from: data)
     }
@@ -226,19 +251,26 @@ public actor MailCache {
         write(encoded: data, to: url, root: root)
     }
 
-    private static func write(encoded data: Data, to url: URL, root: URL) {
+    private static func write(encoded data: Data, to url: URL, root: URL, protection: Protection = .complete) {
         let manager = FileManager.default
         do {
             if !manager.fileExists(atPath: root.path) { try createRoot(root) }
             try manager.createDirectory(
-                at: url.deletingLastPathComponent(), withIntermediateDirectories: true, attributes: directoryAttributes)
-            try data.write(to: url, options: writeOptions)
+                at: url.deletingLastPathComponent(), withIntermediateDirectories: true,
+                attributes: directoryAttributes(protection))
+            try data.write(to: url, options: writeOptions(protection))
         } catch {}
     }
 
+    /// How a file is protected on iOS. `complete`: unreadable and unwritable while the phone is locked. `unlessOpen`: a
+    /// file can be created while it is locked (a download in the background) and is readable again once unlocked;
+    /// nothing weaker is used. What the user opened here stays `complete`.
+    enum Protection { case complete, unlessOpen }
+
     /// Out of the iCloud and computer backups: the server has the mail, a backup has no need of a copy.
     private static func createRoot(_ root: URL) throws {
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true, attributes: directoryAttributes)
+        try FileManager.default.createDirectory(
+            at: root, withIntermediateDirectories: true, attributes: directoryAttributes(.complete))
         #if os(iOS)
         var root = root
         var values = URLResourceValues()
@@ -247,10 +279,10 @@ public actor MailCache {
         #endif
     }
 
-    private static let purges = Purges()
+    static let purges = Purges()
 
     /// Writes and purges take turns, and count the purges of each root.
-    private final class Purges: @unchecked Sendable {
+    final class Purges: @unchecked Sendable {
         private let lock = NSLock()
         private var done: [String: Int] = [:]
 
@@ -272,10 +304,14 @@ public actor MailCache {
     }
 
     #if os(iOS)
-    private static var writeOptions: Data.WritingOptions { [.atomic, .completeFileProtection] }
-    private static var directoryAttributes: [FileAttributeKey: Any]? { [.protectionKey: FileProtectionType.complete] }
+    private static func writeOptions(_ protection: Protection) -> Data.WritingOptions {
+        [.atomic, protection == .complete ? .completeFileProtection : .completeFileProtectionUnlessOpen]
+    }
+    private static func directoryAttributes(_ protection: Protection) -> [FileAttributeKey: Any]? {
+        [.protectionKey: protection == .complete ? FileProtectionType.complete : FileProtectionType.completeUnlessOpen]
+    }
     #else
-    private static var writeOptions: Data.WritingOptions { [.atomic] }
-    private static var directoryAttributes: [FileAttributeKey: Any]? { nil }
+    private static func writeOptions(_ protection: Protection) -> Data.WritingOptions { [.atomic] }
+    private static func directoryAttributes(_ protection: Protection) -> [FileAttributeKey: Any]? { nil }
     #endif
 }

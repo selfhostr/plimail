@@ -2,7 +2,7 @@ import LocalAuthentication
 import PlimailKit
 import SwiftUI
 
-/// the mobile mockup Lock: the account's PIN when the app comes back after the account's delay, checked
+/// docs/design/mobile/Lock.dc.html: the account's PIN when the app comes back after the account's delay, checked
 /// by the server (`auth.unlock`: five wrong ones sign this device out), or Face ID / Touch ID on this device.
 /// A PIN has 4 to 6 digits, and the server says how many (`lockPinLength`): that many boxes, and the last digit
 /// sends it by itself, as on the web. While the length is unknown (a PIN set before the server counted them, until
@@ -12,6 +12,7 @@ import SwiftUI
 /// With Face ID or Touch ID, the request opens by itself once the app is active (iOS cancels one made while it is
 /// inactive), at a launch as on a return. Once per stay in the foreground: cancelled, it leaves the button and the
 /// PIN, and the system's own sheet making the app inactive then active again does not bring it back.
+/// A face or a finger added on the phone since the PIN was last accepted does not open the app: the PIN first, once (BiometryGuard).
 struct LockView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
@@ -20,6 +21,8 @@ struct LockView: View {
     @State private var message: String?
     @State private var checking = false
     @State private var biometry: LABiometryType = .none
+    /// The faces or fingers of the phone are not those of the last accepted PIN.
+    @State private var biometryChanged = false
     /// A Face ID / Touch ID request is open: never two at once.
     @State private var authenticating = false
     /// The automatic request was made since the app came to the foreground.
@@ -41,7 +44,7 @@ struct LockView: View {
                 .padding(.top, 16)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("lockTitle")
-            Text(message ?? String(localized: "Saisissez votre code PIN"))
+            Text(message ?? (biometryChanged ? Self.changedText : String(localized: "Saisissez votre code PIN")))
                 .plimailFont(14)
                 .foregroundStyle(message == nil ? Color.ink2 : Color.warningInk)
                 .padding(.top, 6)
@@ -69,10 +72,6 @@ struct LockView: View {
         .background(Color.canvas.ignoresSafeArea())
         .foregroundStyle(Color.ink)
         .task {
-            let context = LAContext()
-            if context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil) {
-                biometry = context.biometryType
-            }
             await promptBiometrics()
         }
         .onChange(of: scenePhase) { _, phase in
@@ -98,7 +97,7 @@ struct LockView: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
-            length.map { String(localized: "\(pin.count) chiffres saisis sur \($0)") }
+            length.map { limit in String(localized: "\(pin.count) chiffres saisis sur \(limit)") }
                 ?? String(localized: "\(pin.count) chiffres saisis"))
     }
 
@@ -107,7 +106,7 @@ struct LockView: View {
             ForEach(keys, id: \.self) { key in
                 KeyButton(text: key) { type(key) }
             }
-            if biometry == .none {
+            if biometry == .none || biometryChanged {
                 Color.clear.frame(height: 72)
             } else {
                 Button { Task { await unlockWithBiometrics() } } label: {
@@ -154,7 +153,8 @@ struct LockView: View {
 
     /// The automatic request: only while active, once per stay in the foreground, and not over one already open.
     private func promptBiometrics() async {
-        guard scenePhase == .active, biometry != .none, !prompted, !authenticating, !checking else { return }
+        guard !authenticating else { return }
+        guard mayAskBiometry(LAContext()), scenePhase == .active, !prompted, !checking else { return }
         prompted = true
         await unlockWithBiometrics()
     }
@@ -164,18 +164,57 @@ struct LockView: View {
         authenticating = true
         defer { authenticating = false }
         let context = LAContext()
+        guard mayAskBiometry(context) else { return }
         let reason = String(localized: "Déverrouiller Plimail")
         if (try? await context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason)) == true {
-            model.unlockWithBiometrics()
+            // Looked at again: one may have been added meanwhile.
+            if mayAskBiometry(LAContext()) { model.unlockWithBiometrics() }
         }
     }
+
+    /// What this phone can ask for now, and whether its faces and fingers are still the known ones.
+    private func mayAskBiometry(_ context: LAContext) -> Bool {
+        let kind: LABiometryType =
+            context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil) ? context.biometryType : .none
+        let changed = kind != .none && AppModel.biometryGuard.verdict(context.evaluatedPolicyDomainState) == .changed
+        biometry = kind
+        biometryChanged = changed
+        return kind != .none && !changed
+    }
+
+    private static var changedText: String {
+        String(localized: "Les visages ou les empreintes de cet iPhone ont changé. Saisissez votre code PIN.")
+    }
+}
+
+/// The faces and fingers this phone knows now, as iOS sums them up; nil when it cannot ask for one.
+enum Biometry {
+    static func state() -> Data? {
+        let context = LAContext()
+        guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil) else { return nil }
+        return context.evaluatedPolicyDomainState
+    }
+}
+
+/// A key that shows no press, for a screen that others see.
+private struct QuietKeyStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { configuration.label }
 }
 
 private struct KeyButton: View {
     let text: String
     let action: () -> Void
+    @Environment(\.isSceneCaptured) private var isCaptured
 
     var body: some View {
+        if isCaptured || UITestCapture.on {
+            key.buttonStyle(QuietKeyStyle()).accessibilityValue(UITestCapture.on ? "quiet" : "")
+        } else {
+            key
+        }
+    }
+
+    private var key: some View {
         Button(action: action) {
             Text(text).plimailFont(26, weight: .medium)
                 .frame(maxWidth: .infinity, minHeight: 72)

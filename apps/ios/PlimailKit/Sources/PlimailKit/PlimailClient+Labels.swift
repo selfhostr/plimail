@@ -49,12 +49,13 @@ extension PlimailClient {
     }
 
     /// Unsubscribes from the mailing list of a message (`mail.unsubscribe`).
-    public func unsubscribe(messageId: String) async throws -> UnsubscribeOutcome {
+    public func unsubscribe(messageId: String, manual: Bool = false) async throws -> UnsubscribeOutcome {
         try await signedIn {
-            switch try await client.mailUnsubscribe(path: .init(id: messageId)) {
+            switch try await client.mailUnsubscribe(path: .init(id: messageId), query: .init(manual: manual ? "1" : nil)) {
             case .ok(let ok):
                 let result = try ok.body.json
                 if let sent = result.value1 {
+                    if sent.oneClickFailed == true { return .failed }
                     if let text = sent.url, let url = URL(string: text) { return .page(url) }
                     if let mailto = sent.mailto { return .mailto(mailto) }
                     return .unavailable

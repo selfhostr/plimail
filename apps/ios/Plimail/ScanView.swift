@@ -3,7 +3,7 @@ import PlimailKit
 import SwiftUI
 import UIKit
 
-/// the mobile mockup Scan: the camera, the frame to aim with, the torch. It accepts only the QR it is
+/// docs/design/mobile/Scan.dc.html: the camera, the frame to aim with, the torch. It accepts only the QR it is
 /// opened for: a browser's pairing code to sign this phone in, or a browser's sign-in request of this server to
 /// approve. Anything else says why and keeps scanning.
 struct ScanView: View {
@@ -116,7 +116,7 @@ struct ScanView: View {
     private var hint: String {
         switch purpose {
         case .pair:
-            String(localized: "Sur ordinateur : Réglages › Sécurité › Appareils › Connecter un téléphone.")
+            String(localized: "Le QR code s'affiche dans Plimail sur ordinateur :\nRéglages › Sécurité › Appareils.")
         case .login:
             String(localized: "Sur ordinateur : « Se connecter avec le téléphone » sur la page de connexion de Plimail.")
         }

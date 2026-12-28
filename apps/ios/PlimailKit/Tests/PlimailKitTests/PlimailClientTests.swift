@@ -67,6 +67,19 @@ private func signedInClient() async throws -> (PlimailClient, FixtureTransport, 
         let client = PlimailClient(serverURL: server, store: InMemoryCredentialStore(), transport: FixtureTransport())
         try await client.probe()
     }
+
+    /// The token of this phone belongs to the server it was signed in to: another address, typed or scanned, never gets it.
+    @Test func anotherServerIsAskedWithoutTheTokenOfThisPhone() async throws {
+        let transport = FixtureTransport()
+        let elsewhere = try #require(URL(string: "https://other.example"))
+        try await PlimailClient.signedOut(elsewhere, transport: transport).probe()
+        #expect(transport.requests.count == 1)
+        #expect(transport.requests.allSatisfy { $0.headerFields[.authorization] == nil && $0.headerFields[.cookie] == nil })
+        // What the sign-in used to do, with the store of this phone.
+        let held = InMemoryCredentialStore(.deviceToken("plmd_old", origin: .signIn))
+        try? await PlimailClient(serverURL: elsewhere, store: held, transport: transport).probe()
+        #expect(transport.requests.last?.headerFields[.authorization] != nil)
+    }
 }
 
 @Suite struct Mail {

@@ -1,0 +1,8 @@
+// The share extension: the app's identity and switches (Plimail.xcconfig, then Local.xcconfig), its own bundle
+// identifier under the app's, and its own entitlements (the App Group and the Keychain group of the session).
+#include "Plimail.xcconfig"
+
+PRODUCT_BUNDLE_IDENTIFIER = $(PLIMAIL_BUNDLE_ID).share
+PLIMAIL_ENTITLEMENTS_NO_YES = ShareExtension/ShareExtension.entitlements
+PLIMAIL_ENTITLEMENTS_YES_NO = ShareExtension/ShareExtension.entitlements
+PLIMAIL_ENTITLEMENTS_YES_YES = ShareExtension/ShareExtension.entitlements

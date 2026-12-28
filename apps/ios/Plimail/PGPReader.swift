@@ -28,6 +28,8 @@ final class PGPReader {
     private(set) var phase: Phase = .checking
     /// The decrypted message, when `ready`.
     private(set) var plain: PGPOpened?
+    /// Of an inline message with a good signature: the signed text, shown in place of the body.
+    private(set) var signedText: String?
     /// The signature of the decrypted message.
     private(set) var plainVerdict: PGPVerdict = .unsigned
     /// The key whose passphrase the prompt asks for, while it is open.
@@ -69,6 +71,7 @@ final class PGPReader {
                 phase = .signed(PGPVerdict(state: v.state, fingerprint: v.fingerprint, senderKeys: senderKeys))
             case "inlineSigned":
                 let v = await PGPEngine.verifyCleartext(analysis.cleartext ?? "", keys: armored)
+                signedText = v.text
                 phase = .signed(PGPVerdict(state: v.state, fingerprint: v.fingerprint, senderKeys: senderKeys))
             case "partlySigned":
                 phase = .signed(.partial)
@@ -117,7 +120,8 @@ final class PGPReader {
             do {
                 let result = try await PGPEngine.decrypt(armored, with: opened, senderKeys: senderKeys.map(\.armored))
                 plainVerdict = PGPVerdict(
-                    state: result.signature.state, fingerprint: result.signature.fingerprint, senderKeys: senderKeys)
+                    state: result.signature.state, fingerprint: result.signature.fingerprint, senderKeys: senderKeys,
+                    partly: result.partlySigned == true)
                 plain = result
                 phase = .ready
                 return

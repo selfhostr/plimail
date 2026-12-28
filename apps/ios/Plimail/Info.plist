@@ -2,10 +2,19 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>fr</string>
 	<key>CFBundleDisplayName</key>
 	<string>Plimail</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>fr</string>
+		<string>en</string>
+		<string>de</string>
+		<string>it</string>
+	</array>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -23,7 +32,10 @@
 	<!-- The Keychain access group shared with the Notification Service Extension (PushKeyStore). -->
 	<key>PlimailAppGroup</key>
 	<string>$(PLIMAIL_APP_GROUP)</string>
-	<!-- The links of the widgets (WidgetLink): a message, the inbox or the agenda. -->
+	<!-- The Keychain group of the session, the app's and the share extension's only (SharedSessionItem). -->
+	<key>PlimailSessionGroup</key>
+	<string>$(AppIdentifierPrefix)$(PLIMAIL_BUNDLE_ID).session</string>
+	<!-- The link of the agenda widgets (WidgetLink). -->
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -34,21 +46,52 @@
 				<string>plimail-widget</string>
 			</array>
 		</dict>
+		<!-- A mailto: link opens the composer (MailtoRoute). To be offered as the default mail app, Apple must also grant
+		     the com.apple.developer.mail-client entitlement: see README.md, « Application mail par défaut ». -->
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER).mailto</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>mailto</string>
+			</array>
+		</dict>
 	</array>
 	<key>NSCameraUsageDescription</key>
-	<string>Plimail lit les QR codes de connexion affichés par Plimail sur ordinateur.</string>
+	<string>Plimail utilise la caméra pour lire les QR codes de connexion affichés par Plimail sur ordinateur et pour montrer votre image dans les salons vocaux, quand vous activez la caméra.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Plimail utilise le micro pour enregistrer les notes vocales de la messagerie et pour parler dans les salons vocaux.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Plimail utilise Face ID pour se déverrouiller sans votre code PIN.</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSAppTransportSecurity</key>
 	<dict>
-		<!-- HTTPS everywhere except a server on this machine (the UI test's mock API). -->
+		<!-- HTTPS everywhere except a server of the local network, asked about before the sign-in (UnencryptedServerQuestion). -->
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<!-- remote-notification: the silent push that takes the notifications of mail read, moved or deleted elsewhere off the screen.
+	     audio: a call in a voice room goes on with the screen locked or another app in front (CallAudioSession). -->
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+		<string>remote-notification</string>
+		<!-- fetch: the refresh in which the last days of mail are downloaded ahead of their opening (OfflineKeep). -->
+		<string>fetch</string>
+	</array>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>$(PRODUCT_BUNDLE_IDENTIFIER).offline</string>
+	</array>
+	<!-- The launch screen holds the mark where the launching view draws it, on the app's own canvas colour, so nothing jumps. -->
 	<key>UILaunchScreen</key>
-	<dict/>
+	<dict>
+		<key>UIColorName</key>
+		<string>LaunchBackground</string>
+		<key>UIImageName</key>
+		<string>LaunchLogo</string>
+	</dict>
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>

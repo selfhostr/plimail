@@ -35,6 +35,8 @@ filter:
     - mail_setStar
     - mail_deleteMessage
     - mail_bulkArchive
+    - mail_bulkRead
+    - mail_markAllRead
     - mail_bulkMove
     - mail_bulkMoveToAccount
     - mail_getThread
@@ -43,6 +45,18 @@ filter:
     - mail_markSpam
     - mail_markHam
     - mail_unsubscribe
+    - mail_unsubscribeDone
+    - mail_newsletters
+    - mail_newsletterMessages
+    - mail_bulkDelete
+    - blockList_add
+    - promotions_state
+    - promotions_setMode
+    - promotions_recent
+    - promotions_fileRecent
+    - promotions_putBack
+    - promotions_notPromotion
+    - promotions_undoNotPromotion
     - mail_unsnooze
     - mail_snooze
     - mail_deleteFolder
@@ -67,8 +81,12 @@ filter:
     - calendar_listEvents
     - calendar_createEvent
     - calendar_replyEvent
-    - tasks_listLists
-    - tasks_listTasks
+    - calendar_getEventReminders
+    - calendar_setEventReminders
+    - calendar_listReminderDefaults
+    - calendar_dueReminders
+    - calendar_listInvitations
+    - calendar_replyInvitation
     - contacts_list
     - contacts_create
     - contacts_update

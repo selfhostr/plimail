@@ -60,6 +60,14 @@ public struct RelayRegistration: Sendable, Codable, Equatable {
     }
 }
 
+/// The pushes this app can show beyond a new mail, declared at each registration: the instance sends an install only
+/// these (it would otherwise show one it cannot read as "Nouveau message"), and each registration replaces the list.
+public enum PushFeatures {
+    public static let calendarReminder = "calendar_reminder"
+    public static let chat = "chat"
+    public static let supported = [calendarReminder, chat]
+}
+
 extension PlimailClient {
     public func pushConfig() async throws -> PushConfig {
         try await signedIn {
@@ -79,11 +87,11 @@ extension PlimailClient {
     /// layer). Returns the install's id, to unregister it.
     public func registerPushDevice(
         endpoint: String, p256dh: String, auth: String, xwing: String? = nil, appVersion: String, locale: String,
-        previews: Bool
+        previews: Bool, features: [String] = PushFeatures.supported
     ) async throws -> String {
         let body = Components.Schemas.RegisterPushDeviceBody(
             platform: .ios, endpoint: endpoint, keys: .init(p256dh: p256dh, auth: auth, xwing: xwing),
-            appVersion: appVersion, locale: locale, previews: previews)
+            appVersion: appVersion, locale: locale, previews: previews, features: features)
         return try await signedIn {
             switch try await client.pushRegisterDevice(body: .json(body)) {
             case .ok(let ok): return try ok.body.json.device.id
@@ -119,16 +127,19 @@ public struct PushRelay: Sendable {
         self.session = session
     }
 
-    /// `apnsToken` in hex; `sandbox` for a development build (the APNs sandbox gateway).
-    public func register(apnsToken: String, applicationServerKey: String, sandbox: Bool) async throws
+    /// `apnsToken` in hex; `sandbox` for a development build (the APNs sandbox gateway); `bundleId` the app's own
+    /// identifier, which the relay needs when it serves several apps (the token belongs to one of them).
+    public func register(apnsToken: String, applicationServerKey: String, sandbox: Bool, bundleId: String? = nil) async throws
         -> RelayRegistration
     {
         var request = URLRequest(url: origin.appendingPathComponent("register"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONSerialization.data(withJSONObject: [
+        var body: [String: Any] = [
             "platform": "apns", "deviceToken": apnsToken, "applicationServerKey": applicationServerKey, "sandbox": sandbox,
-        ])
+        ]
+        if let bundleId, !bundleId.isEmpty { body["bundleId"] = bundleId }
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
         let (data, response) = try await session.data(for: request)
         // The relay answers 201 Created; any 2xx is a registration.
         guard let status = (response as? HTTPURLResponse)?.statusCode, (200..<300).contains(status),

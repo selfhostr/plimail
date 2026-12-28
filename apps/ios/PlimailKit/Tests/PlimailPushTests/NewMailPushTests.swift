@@ -24,7 +24,7 @@ import Testing
     @Test func theSenderIsTheTitleAndTheCountGoesUnderIt() throws {
         let shown = MailNotification(try #require(push(#","from":"  Alice  ","subject":"Bonjour""#, count: 2)))
         #expect(shown.title == "Alice")
-        #expect(shown.subtitle == "2 nouveaux messages")
+        #expect(shown.subtitle == "Mail · 2 nouveaux messages")
         #expect(shown.body == "Bonjour")
     }
 
@@ -33,7 +33,7 @@ import Testing
         #expect(MailNotification(try #require(push(count: 0))).title == "Nouveau message")
         let three = MailNotification(try #require(push(#","from":" ""#, count: 3)))
         #expect(three.title == "3 nouveaux messages")
-        #expect(three.subtitle.isEmpty)
+        #expect(three.subtitle == "Mail")
     }
 
     @Test func notificationsOfOneAccountShareAThreadAndOpenTheirMessage() throws {

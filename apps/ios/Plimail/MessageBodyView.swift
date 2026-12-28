@@ -33,10 +33,12 @@ enum BodyDocument {
     /// `server`: the proxy URLs the server writes with its own address (`https://host/api/mail/...`) are
     /// brought onto the body's scheme, so that the app's client, with its credential, is what loads them.
     static func html(_ body: MessageBody, dark: Bool, server: URL? = nil) -> String {
-        let useDark = dark && !body.lightOnly
+        // A recolored email is laid out as sent (light, hidden) and darkened by `BodyDarkening` once it is.
+        let recolor = BodyDarkening.applies(body, dark: dark)
+        let useDark = dark && !body.lightOnly && !recolor
         let palette = useDark ? Palette.dark : Palette.light
-        let background = dark && body.lightOnly ? palette.background : "transparent"
-        let darkCss = useDark ? body.darkCss.flatMap { $0.range(of: "</style", options: .caseInsensitive) == nil ? $0 : nil } : nil
+        let background = dark && body.lightOnly && !recolor ? palette.background : "transparent"
+        let darkCss = useDark ? BodyDarkening.usableDarkCss(body) : nil
         let content: String
         if let html = body.html {
             content = server.map { fromServer(html, server: $0) } ?? html
@@ -51,13 +53,14 @@ enum BodyDocument {
         page += "<meta name=\"referrer\" content=\"no-referrer\">"
         page += "<meta name=\"viewport\" content=\"\(viewport(width: nil, scale: 1))\">"
         page += "<meta name=\"color-scheme\" content=\"\(scheme)\">"
-        page += "<style>html{color-scheme:\(scheme);background:\(background);-webkit-text-size-adjust:100%}"
+        page += "<style id=\"pl-light\">html{color-scheme:\(scheme);background:\(background);-webkit-text-size-adjust:100%}"
         page += "body{margin:0;padding:\(background == "transparent" ? "0" : "12px");color:\(palette.text);"
         page += "font:16px/1.55 -apple-system,system-ui,sans-serif;overflow-wrap:anywhere}"
-        page += "img{max-width:100%;height:auto}table{max-width:100%}a{color:\(palette.link)}"
+        page += "img{max-width:100%!important;height:auto!important}table{max-width:100%!important}a{color:\(palette.link)}"
         page += "blockquote{margin:0 0 0 4px;padding-left:12px;border-left:2px solid \(palette.quote)}"
         page += "pre,.plimail-text{white-space:pre-wrap}</style>"
         if let darkCss { page += "<style>\(darkCss)</style>" }
+        if recolor { page += BodyDarkening.styles(Palette.dark) }
         page += "</head><body>\(content)</body></html>"
         return page
     }
@@ -163,7 +166,9 @@ struct MessageBodyView: UIViewRepresentable {
         coordinator.openURL = context.environment.openURL
         let binding = $height
         coordinator.onHeight = { binding.wrappedValue = $0 }
-        let html = BodyDocument.html(content, dark: context.environment.colorScheme == .dark, server: client?.serverURL)
+        let dark = context.environment.colorScheme == .dark
+        let html = BodyDocument.html(content, dark: dark, server: client?.serverURL)
+        coordinator.darkening = BodyDarkening.applies(content, dark: dark) ? BodyDarkening.script(.dark) : nil
         if coordinator.loadedHTML != html {
             coordinator.loadedHTML = html
             coordinator.fitted = false
@@ -203,6 +208,8 @@ final class BodyCoordinator: NSObject, WKNavigationDelegate, WKURLSchemeHandler 
     var onMailto: (URL) -> Void = { _ in }
     var onHeight: (CGFloat) -> Void = { _ in }
     var openURL: OpenURLAction?
+    /// The script that darkens the email once it is laid out (see `BodyDarkening`), nil when it is not recolored.
+    var darkening: String?
     /// The page was wider than the screen and has been set to fit it.
     var fitted = false
     private var sizeObservation: NSKeyValueObservation?
@@ -237,8 +244,18 @@ final class BodyCoordinator: NSObject, WKNavigationDelegate, WKURLSchemeHandler 
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        let darkening = darkening
         // The layout can settle after the load: measure again a little later.
         Task {
+            if let darkening {
+                do {
+                    _ = try await webView.evaluateJavaScript(darkening, in: nil, contentWorld: .defaultClient)
+                } catch {
+                    // The email stays as sent rather than hidden.
+                    _ = try? await webView.evaluateJavaScript(
+                        BodyDarkening.reveal, in: nil, contentWorld: .defaultClient)
+                }
+            }
             for delay in [0, 150, 500, 1500] {
                 try? await Task.sleep(for: .milliseconds(delay))
                 await measure(webView)
@@ -272,6 +289,10 @@ final class BodyCoordinator: NSObject, WKNavigationDelegate, WKURLSchemeHandler 
         let height = max(scrollView.contentSize.height, documentHeight * scrollView.zoomScale)
         guard height > 1 else { return }
         onHeight(ceil(height))
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        Task { _ = try? await webView.evaluateJavaScript(BodyDarkening.reveal, in: nil, contentWorld: .defaultClient) }
     }
 
     func webView(_ webView: WKWebView, start urlSchemeTask: any WKURLSchemeTask) {

@@ -25,16 +25,24 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(Appearance.key) private var appearance = Appearance.system
 
+    /// The signed-in user while the app is locked, else nil: what the lock window shows.
+    private func lockedUser() -> User? {
+        if case .mail(let user) = model.screen, model.locked { return user }
+        return nil
+    }
+
     var body: some View {
         Group {
             switch model.screen {
             case .launching:
-                VStack(spacing: 20) {
-                    PlimailMark()
-                    ProgressView().tint(Color.ink2)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color.canvas.ignoresSafeArea())
+                // The mark sits at the middle of the screen, as in the launch screen (Info.plist); the spinner hangs below it.
+                PlimailMark(size: 104, radius: 26)
+                    .overlay(alignment: .bottom) {
+                        ProgressView().tint(Color.ink2).offset(y: 44)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.canvas)
+                    .ignoresSafeArea()
             case .server:
                 ServerView()
             case .signIn:
@@ -51,28 +59,90 @@ struct RootView: View {
                 if let client = model.client {
                     MainView(client: client, user: user)
                         .id(user.id)
-                        .overlay {
-                            if model.locked {
-                                LockView(user: user).transition(.opacity)
-                            } else if scenePhase != .active, model.lockSettings?.hasPin == true {
-                                // The app switcher's picture shows no mail of a locked account.
-                                PrivacyCover()
-                            }
-                        }
+                        // Under the lock nothing can be touched or read, not even by a tap that goes through.
+                        .allowsHitTesting(!model.locked)
+                        .accessibilityHidden(model.locked)
                 }
             }
         }
         .preferredColorScheme(appearance.colorScheme)
         .tint(Color.ink)
-        // A tapped widget (plimail-widget://).
-        .onOpenURL { url in WidgetRoute.shared.open(url) }
+        .onAppear {
+            // The app switcher's picture shows no mail of an account with a PIN.
+            SecrecyCover.shared.start { [model] in
+                guard case .mail = model.screen else { return false }
+                // Locked, the lock's own window hides everything already.
+                return !model.locked && model.lockSettings?.hasPin == true
+            }
+        }
+        .onChange(of: lockedUser(), initial: true) { _, user in
+            LockWindow.shared.show(user, model: model, scheme: appearance.colorScheme)
+        }
+        // A tapped widget (plimail-widget://) or a mailto: link, also at a cold start: a link that comes before the sign-in or
+        // the unlock waits in MailtoRoute.
+        .onOpenURL { url in MailtoRoute.handle(url) }
+        // UI tests: `-mailtoURL <url>` is a link received at launch (the simulator's mailto: belongs to Mail).
+        .task {
+            let arguments = ProcessInfo.processInfo.arguments
+            if let index = arguments.firstIndex(of: "-mailtoURL"), index + 1 < arguments.count, let url = URL(string: arguments[index + 1]) {
+                MailtoRoute.handle(url)
+            }
+        }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
-            case .background: model.didLeave()
-            case .active: Task { await model.didReturn(); await PushCenter.shared.refreshBadge() }
+            case .background:
+                model.didLeave()
+                OfflineKeep.schedule()
+            case .active:
+                Task {
+                    await model.didReturn()
+                    await PushCenter.shared.clearStale()
+                    await PushCenter.shared.refreshBadge()
+                }
             default: break
             }
         }
+    }
+}
+
+/// The lock screen, in a window above everything the app shows. Drawn as an overlay of the mail it stayed under the
+/// screens UIKit puts on top (Réglages, a message opened from the list, a sheet): a phone locked while one was open
+/// showed that screen, readable and touchable, with the lock behind it.
+@MainActor
+final class LockWindow {
+    static let shared = LockWindow()
+    private var window: UIWindow?
+    private var shownFor: String?
+    private var previous: UIWindow?
+
+    func show(_ user: User?, model: AppModel, scheme: ColorScheme?, attempt: Int = 0) {
+        guard let user else {
+            window?.isHidden = true
+            window = nil
+            shownFor = nil
+            previous?.makeKey()
+            previous = nil
+            return
+        }
+        guard window == nil || shownFor != user.id else { return }
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else {
+            // At a cold start the scene can come a moment after the first body.
+            guard attempt < 20 else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                self.show(user, model: model, scheme: scheme, attempt: attempt + 1)
+            }
+            return
+        }
+        previous = scene.windows.first { $0.isKeyWindow && $0 !== window }
+        let host = UIHostingController(
+            rootView: LockView(user: user).environment(model).preferredColorScheme(scheme).tint(Color.ink))
+        let lock = UIWindow(windowScene: scene)
+        lock.windowLevel = .lock
+        lock.rootViewController = host
+        lock.makeKeyAndVisible()
+        SecrecyCover.shared.lift()
+        window = lock
+        shownFor = user.id
     }
 }
 

@@ -1,109 +1,103 @@
 import PlimailKit
 import SwiftUI
 
-/// the mobile mockup Main: the server, then "Scanner un QR code" or "Identifiant et mot de passe".
+/// docs/design/mobile/Main.dc.html: the welcome screen, "Scanner le QR code" or "Se connecter avec mes identifiants".
+/// No server here: the QR holds it, and the credentials form asks for it.
 struct ServerView: View {
     @Environment(AppModel.self) private var model
-    @State private var address = ""
     @State private var scanning = false
-    @FocusState private var editing: Bool
+    @State private var scanned: QrPayload?
 
     var body: some View {
-        // Scrolls when the screen is too short for it (landscape, the keyboard, large text); else the buttons
-        // sit at the bottom.
+        // Scrolls when the screen is too short for it (landscape, large text); else the buttons sit at the bottom.
         GeometryReader { proxy in
             ScrollView {
                 VStack(spacing: 0) {
+                    // The brand block is centred in the room above the buttons, a little above the optical middle.
                     VStack(spacing: 16) {
-                        PlimailMark()
+                        PlimailMark(size: 104, radius: 26)
                         Text("Plimail")
                             .kerning(-0.28)
                             .plimailFont(28, weight: .semibold)
-                        Text("Connectez-vous à votre serveur Plimail.")
-                            .plimailFont(15)
-                            .foregroundStyle(Color.ink2)
+                        Text("Bienvenue")
+                            .plimailFont(22, weight: .medium)
+                            .foregroundStyle(Color.ink)
                             .multilineTextAlignment(.center)
                     }
-                    .padding(.top, 40)
-
-                    FieldBox(label: "Serveur") {
-                        TextField("", text: $address, prompt: Text(verbatim: "mail.exemple.org").foregroundStyle(Color.ink3))
-                            .keyboardType(.URL)
-                            .textContentType(.URL)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .submitLabel(.continue)
-                            .onSubmit(connect)
-                            .focused($editing)
-                            .accessibilityIdentifier("serverField")
-                    }
-                    .padding(.top, 48)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(.top, 24)
+                    .padding(.bottom, 40)
 
                     ErrorText(message: model.errorMessage)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.top, 12)
-
-                    Spacer(minLength: 24)
+                        .padding(.bottom, 16)
 
                     VStack(spacing: 12) {
                         // Pairing with a signed-in computer: the QR holds the server, no address to type.
                         Button { scanning = true } label: {
-                            Label("Scanner un QR code", systemImage: "qrcode.viewfinder")
+                            if model.busy { ProgressView().tint(Color.onPrimary) } else {
+                                Label("Scanner le QR code", systemImage: "qrcode.viewfinder")
+                            }
                         }
                         .buttonStyle(PrimaryButtonStyle())
                         .disabled(model.busy)
                         .accessibilityIdentifier("scanQRButton")
 
-                        Button(action: connect) {
-                            if model.busy { ProgressView().tint(Color.ink) } else { Text("Identifiant et mot de passe") }
+                        Button(action: model.showCredentials) {
+                            Text("Se connecter avec mes identifiants")
                         }
                         .buttonStyle(SecondaryButtonStyle())
-                        .disabled(model.busy || address.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .disabled(model.busy)
                         .accessibilityIdentifier("credentialsButton")
-
-                        Text("Le QR code s'affiche dans Plimail sur ordinateur :\nRéglages › Sécurité › Appareils.")
-                            .plimailFont(13)
-                            .lineSpacing(3)
-                            .foregroundStyle(Color.ink2)
-                            .multilineTextAlignment(.center)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.top, 8)
                     }
                 }
                 .padding(.horizontal, 24)
                 .padding(.bottom, 16)
                 .frame(minHeight: proxy.size.height)
-                .contentShape(Rectangle())
-                .onTapGesture { editing = false }
             }
             .scrollBounceBehavior(.basedOnSize)
         }
         .background(Color.canvas.ignoresSafeArea())
         .foregroundStyle(Color.ink)
-        .onAppear { address = model.savedAddress }
-        .fullScreenCover(isPresented: $scanning) {
-            ScanView(purpose: .pair) { payload in
-                scanning = false
+        // Once the scanner is gone: the question about a server without encryption could not open over a closing screen.
+        .fullScreenCover(
+            isPresented: $scanning,
+            onDismiss: {
+                guard let payload = scanned else { return }
+                scanned = nil
                 Task { await model.pair(with: payload) }
             }
+        ) {
+            ScanView(purpose: .pair) { payload in
+                scanned = payload
+                scanning = false
+            }
         }
-    }
-
-    private func connect() {
-        Task { await model.connect(to: address) }
+        .asksForUnencryptedServer()
     }
 }
 
-/// The step after "Identifiant et mot de passe", in the same style.
+/// "Se connecter avec mes identifiants": the server, then the account. The server is contacted on "Se connecter".
 struct SignInView: View {
     @Environment(AppModel.self) private var model
+    @State private var address = ""
     @State private var username = ""
     @State private var password = ""
 
     var body: some View {
         StepScreen(
-            back: "Serveur", backAction: model.backToServer, title: "Connexion", subtitle: model.serverHost
+            back: String(localized: "Retour"), backAction: model.backToWelcome, title: "Connexion",
+            subtitle: ""
         ) {
+            FieldBox(label: "Serveur") {
+                TextField("", text: $address, prompt: Text(verbatim: "mail.exemple.org").foregroundStyle(Color.ink3))
+                    .keyboardType(.URL)
+                    .textContentType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(.next)
+                    .accessibilityIdentifier("serverField")
+            }
             FieldBox(label: "Identifiant") {
                 TextField("", text: $username)
                     .textContentType(.username)
@@ -123,15 +117,41 @@ struct SignInView: View {
                 if model.busy { ProgressView().tint(Color.onPrimary) } else { Text("Se connecter") }
             }
             .buttonStyle(PrimaryButtonStyle())
-            .disabled(model.busy || username.isEmpty || password.isEmpty)
+            .disabled(model.busy || address.trimmingCharacters(in: .whitespaces).isEmpty || username.isEmpty || password.isEmpty)
             .accessibilityIdentifier("signInButton")
         }
+        .onAppear { if address.isEmpty { address = model.savedAddress } }
+        .asksForUnencryptedServer()
     }
 
     private func signIn() {
-        guard !username.isEmpty, !password.isEmpty else { return }
-        Task { await model.signIn(username: username, password: password) }
+        guard !address.trimmingCharacters(in: .whitespaces).isEmpty, !username.isEmpty, !password.isEmpty else { return }
+        Task { await model.signIn(address: address, username: username, password: password) }
     }
+}
+
+/// Asked before a password or a pairing code goes to a server reached without encryption (`http`, on the local network).
+private struct UnencryptedServerQuestion: ViewModifier {
+    @Environment(AppModel.self) private var model
+
+    func body(content: Content) -> some View {
+        content.themedConfirmation(
+            String(localized: "Cette connexion n'est pas chiffrée"),
+            isPresented: Binding(get: { model.unencryptedServer != nil }, set: { if !$0 { model.answerUnencrypted(false) } }),
+            message: String(
+                localized: "Sur ce réseau, d'autres personnes pourraient lire votre mot de passe et vos mails envoyés à \(model.unencryptedServer ?? "").")
+        ) {
+            [
+                MenuAction(title: String(localized: "Continuer quand même"), role: .destructive, identifier: "continueUnencrypted") {
+                    model.answerUnencrypted(true)
+                }
+            ]
+        }
+    }
+}
+
+extension View {
+    fileprivate func asksForUnencryptedServer() -> some View { modifier(UnencryptedServerQuestion()) }
 }
 
 struct TOTPView: View {
@@ -141,7 +161,7 @@ struct TOTPView: View {
 
     var body: some View {
         StepScreen(
-            back: "Annuler", backAction: model.cancelTOTP, title: "Double authentification",
+            back: String(localized: "Annuler"), backAction: model.cancelTOTP, title: "Double authentification",
             subtitle: model.codeHint.map { String(localized: "Entrez le code envoyé à \($0).") }
                 ?? String(localized: "Entrez le code à 6 chiffres de votre application d'authentification.")
         ) {
@@ -175,7 +195,7 @@ struct TOTPView: View {
 /// A sign-in step: back, title, fields, the error, and the button at the bottom.
 private struct StepScreen<Fields: View, Action: View>: View {
     @Environment(AppModel.self) private var model
-    let back: LocalizedStringKey
+    let back: String
     let backAction: () -> Void
     let title: LocalizedStringKey
     let subtitle: String
@@ -187,20 +207,20 @@ private struct StepScreen<Fields: View, Action: View>: View {
         GeometryReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    Button(action: backAction) {
-                        Label(back, systemImage: "chevron.left").plimailFont(16)
-                    }
-                    .foregroundStyle(Color.info)
-                    .frame(minHeight: 44)
-                    .padding(.leading, -4)
+                    // The app's own back button, as in Réglages: the chevron alone, at the screen's edge.
+                    IconButton(symbol: "chevron.left", label: back, action: backAction)
+                        .accessibilityIdentifier("backButton")
+                        .padding(.leading, -24)
 
                     Text(title)
                         .plimailFont(28, weight: .semibold)
                         .padding(.top, 16)
-                    Text(subtitle)
-                        .plimailFont(15)
-                        .foregroundStyle(Color.ink2)
-                        .padding(.top, 6)
+                    if !subtitle.isEmpty {
+                        Text(subtitle)
+                            .plimailFont(15)
+                            .foregroundStyle(Color.ink2)
+                            .padding(.top, 6)
+                    }
 
                     VStack(spacing: 16) { fields }
                         .padding(.top, 32)
@@ -308,6 +328,7 @@ struct EnrollmentView: View {
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityIdentifier("enrollmentSecret")
+                        .hiddenWhileCaptured()
                     Button {
                         Clipboard.copy(setup.secret)
                         copied = true
@@ -334,6 +355,7 @@ struct EnrollmentView: View {
                     .background(Color.white, in: RoundedRectangle(cornerRadius: 12))
                     .frame(maxWidth: .infinity)
                     .accessibilityLabel("QR code de la clé")
+                    .hiddenWhileCaptured()
             }
 
             FieldBox(label: "Code") {
@@ -385,15 +407,16 @@ struct RecoveryCodesView: View {
                     .padding(16)
                     .background(Color.surfaceRaised, in: RoundedRectangle(cornerRadius: 12))
                     .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.line, lineWidth: 1))
-                    .padding(.top, 28)
                     .accessibilityIdentifier("recoveryCodes")
+                    .hiddenWhileCaptured()
+                    .padding(.top, 28)
 
                     HStack(spacing: 12) {
                         Button {
                             Clipboard.copy(text)
                             copied = true
                         } label: {
-                            Label(copied ? "Copié" : "Copier", systemImage: copied ? "checkmark" : "doc.on.doc")
+                            Label(copied ? String(localized: "Copié") : String(localized: "Copier"), systemImage: copied ? "checkmark" : "doc.on.doc")
                         }
                         .buttonStyle(SecondaryButtonStyle())
                         ShareLink(item: text) {
@@ -422,10 +445,10 @@ struct RecoveryCodesView: View {
 }
 
 @MainActor enum Clipboard {
-    /// Secrets stay on this phone (no Universal Clipboard) and leave the pasteboard after two minutes.
-    static func copy(_ text: String) {
+    /// Secrets stay on this phone (no Universal Clipboard) and leave the pasteboard after two minutes, or `seconds`.
+    static func copy(_ text: String, for seconds: TimeInterval = 120) {
         UIPasteboard.general.setItems(
             [[UIPasteboard.typeAutomatic: text]],
-            options: [.localOnly: true, .expirationDate: Date(timeIntervalSinceNow: 120)])
+            options: [.localOnly: true, .expirationDate: Date(timeIntervalSinceNow: seconds)])
     }
 }

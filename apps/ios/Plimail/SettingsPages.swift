@@ -4,10 +4,10 @@ import SwiftUI
 import UIKit
 
 // The settings pages the API lets a phone manage: signatures, notifications (preview, per account, quiet hours),
-// the lock and the PGP keys. the mobile mockup Settings.
+// the lock and the PGP keys. docs/design/mobile/Settings.dc.html.
 
 /// A grouped page of the settings: the canvas, a title in the bar, rows in cards.
-private struct SettingsPage<Content: View>: View {
+struct SettingsPage<Content: View>: View {
     let title: String
     @ViewBuilder let content: Content
 
@@ -23,7 +23,7 @@ private struct SettingsPage<Content: View>: View {
     }
 }
 
-private struct Footnote: View {
+struct Footnote: View {
     let text: String
 
     var body: some View {
@@ -69,12 +69,10 @@ struct SignaturesView: View {
                                 AccountChip(account: account, size: 28)
                                 Text(account.email).plimailFont(15).foregroundStyle(Color.ink).lineLimit(1)
                                 Spacer(minLength: 8)
-                                Picker("Signature", selection: assigned(account, signatures)) {
-                                    Text("Aucune").tag(String?.none)
-                                    ForEach(signatures) { Text($0.name).tag(String?.some($0.id)) }
-                                }
-                                .labelsHidden()
-                                .tint(Color.ink2)
+                                ThemedPicker(
+                                    title: String(localized: "Signature"), selection: assigned(account, signatures),
+                                    options: [(String?.none, String(localized: "Aucune"))]
+                                        + signatures.map { (String?.some($0.id), $0.name) })
                             }
                             .padding(.horizontal, 14)
                             .frame(minHeight: 52)
@@ -202,8 +200,10 @@ private struct SignatureEditor: View {
                     .accessibilityIdentifier("saveSignatureButton")
             }
         }
-        .confirmationDialog("Supprimer cette signature ?", isPresented: $confirmingDelete, titleVisibility: .visible) {
-            Button("Supprimer", role: .destructive) { Task { await delete() } }
+        .themedConfirmation(String(localized: "Supprimer cette signature ?"), isPresented: $confirmingDelete) {
+            [MenuAction(title: String(localized: "Supprimer"), role: .destructive, identifier: "confirmDeleteSignature") {
+                Task { await delete() }
+            }]
         }
     }
 
@@ -255,8 +255,14 @@ struct NotificationsView: View {
     @State private var loaded = false
     @State private var failure: String?
     @State private var preview = PushCenter.shared.preview
-    /// The accounts whose notifications are off (`notifications_muted`, shared with the web).
-    @State private var muted: Set<String> = []
+    @State private var reactivating = false
+    /// Where each account notifies, the computer and the phone apart (`notifications`; on an older server only on or off,
+    /// `notifications_muted`, shared with the web).
+    @State private var places: [String: AccountNotification] = [:]
+    /// The same as the server last said: what the switches go back to after a refusal.
+    @State private var heldPlaces: [String: AccountNotification] = [:]
+    @State private var placeWrites = ChoiceQueue()
+    @State private var placeRefused = false
     @State private var mutedLoaded = false
 
     var body: some View {
@@ -265,12 +271,10 @@ struct NotificationsView: View {
                 HStack {
                     Text("Aperçu des notifications").plimailFont(16).foregroundStyle(Color.ink)
                     Spacer()
-                    Picker("Aperçu des notifications", selection: $preview) {
-                        ForEach(NotificationPreview.allCases, id: \.self) { Text(Self.label($0)).tag($0) }
-                    }
-                    .labelsHidden()
-                    .tint(Color.ink2)
-                    .accessibilityIdentifier("notificationPreviewPicker")
+                    ThemedPicker(
+                        title: String(localized: "Aperçu des notifications"), selection: $preview,
+                        options: NotificationPreview.allCases.map { ($0, Self.label($0)) },
+                        identifier: "notificationPreviewPicker")
                 }
                 .padding(.horizontal, 14)
                 .frame(minHeight: 50)
@@ -279,6 +283,7 @@ struct NotificationsView: View {
                 Task { await PushCenter.shared.setPreview(choice) }
             }
             Footnote(text: Self.explanation(preview))
+            if let problem = PushCenter.shared.problem { pushProblem(problem) }
             if !store.accounts.isEmpty {
                 Text("Par compte")
                     .plimailFont(13, weight: .medium)
@@ -288,17 +293,28 @@ struct NotificationsView: View {
                     .accessibilityAddTraits(.isHeader)
                 Card {
                     ForEach(store.accounts) { account in
-                        HStack(spacing: 12) {
-                            AccountChip(account: account, size: 28)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(account.name).plimailFont(16).foregroundStyle(Color.ink)
-                                Text(account.email).plimailFont(13).foregroundStyle(Color.ink2)
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack(spacing: 12) {
+                                AccountChip(account: account, size: 28)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(account.name).plimailFont(16).foregroundStyle(Color.ink)
+                                    Text(account.email).plimailFont(13).foregroundStyle(Color.ink2)
+                                }
+                                Spacer()
+                                if places[account.id]?.knowsPlaces != true {
+                                    Toggle(String(localized: "Notifications de \(account.name)"), isOn: notifies(account.id))
+                                        .labelsHidden()
+                                        .tint(Color.info)
+                                        .accessibilityIdentifier("accountNotifications-\(account.id)")
+                                }
                             }
-                            Spacer()
-                            Toggle(String(localized: "Notifications de \(account.name)"), isOn: notifies(account.id))
-                                .labelsHidden()
-                                .tint(Color.info)
-                                .accessibilityIdentifier("accountNotifications-\(account.id)")
+                            if let place = places[account.id], place.knowsPlaces {
+                                PlaceSwitches(
+                                    name: account.name, choice: place.choice, identifier: "accountNotifications-\(account.id)"
+                                ) { phone, computer in
+                                    Task { await setPlace(account.id, phone: phone, computer: computer) }
+                                }
+                            }
                         }
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
@@ -306,10 +322,9 @@ struct NotificationsView: View {
                     }
                 }
                 .disabled(!mutedLoaded)
-                Footnote(
-                    text: String(
-                        localized: "Un compte coupé ne notifie plus, ni sur l'iPhone ni sur l'ordinateur. Un nouveau compte notifie."))
+                Footnote(text: accountsNote)
             }
+            if store.chat.phase == .ready { ChatPlacesSection() }
             Card {
                 HStack {
                     Text("Heures calmes").plimailFont(16).foregroundStyle(Color.ink)
@@ -331,6 +346,18 @@ struct NotificationsView: View {
         }
         .task { await load() }
         .task { await loadMuted() }
+        // The Messagerie was not opened yet in this session: its conversations are read for their switches.
+        .task { if store.chat.phase != .ready { await store.chat.refresh() } }
+    }
+
+    /// An older server turns an account on or off everywhere.
+    private var accountsNote: String {
+        if places.values.contains(where: { $0.knowsPlaces }) {
+            return String(
+                localized: "Chaque compte notifie sur l'ordinateur, sur l'iPhone ou sur les deux. Sans aucun des deux, il ne notifie plus. Un nouveau compte notifie partout.")
+        }
+        return String(
+            localized: "Un compte coupé ne notifie plus, ni sur l'iPhone ni sur l'ordinateur. Un nouveau compte notifie.")
     }
 
     static func label(_ preview: NotificationPreview) -> String {
@@ -350,6 +377,27 @@ struct NotificationsView: View {
         let system = String(
             localized: "Pour les masquer quand l'iPhone est verrouillé : Réglages de l'iPhone › Notifications › Afficher les aperçus.")
         return "\(shown) \(system)"
+    }
+
+    /// This phone gets nothing: why, and the way back.
+    private func pushProblem(_ problem: PushMemory.Problem) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(problem.text.text)
+                .plimailFont(14)
+                .foregroundStyle(Color.warningInk)
+                .accessibilityIdentifier("pushProblem")
+            Button(PushMemory.Problem.reactivate.text) { Task { await reactivate() } }
+                .buttonStyle(SecondaryButtonStyle())
+                .disabled(reactivating)
+                .accessibilityIdentifier("pushReactivate")
+        }
+        .padding(.horizontal, 4)
+    }
+
+    private func reactivate() async {
+        reactivating = true
+        defer { reactivating = false }
+        failure = await PushCenter.shared.register(client: store.client) ? nil : PushMemory.Problem.notReactivated.text
     }
 
     private func timeRow(_ title: String, _ keyPath: WritableKeyPath<QuietHours, String>) -> some View {
@@ -418,38 +466,59 @@ struct NotificationsView: View {
         let store = self.store
         let model = self.model
         guard store.sample == nil else {
+            places = Dictionary(
+                store.accounts.map { ($0.id, AccountNotification(id: $0.id, choice: .all, knowsPlaces: true)) },
+                uniquingKeysWith: { _, last in last })
             mutedLoaded = true
             return
         }
         do {
-            muted = try await store.client.mutedAccountIds()
+            try await readPlaces()
             mutedLoaded = true
         } catch {
             failure = model.failure(error)
         }
     }
 
-    private func notifies(_ id: String) -> Binding<Bool> {
-        Binding(
-            get: { !muted.contains(id) },
-            set: { on in
-                if on { muted.remove(id) } else { muted.insert(id) }
-                Task { await setNotifications(id, on: on) }
-            })
+    private func readPlaces() async throws {
+        let list = try await store.client.accountNotifications()
+        store.chat.learn(from: list)
+        heldPlaces = Dictionary(list.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
+        // A switch moved meanwhile is newer than this answer; it shows what is held once written.
+        if placeWrites.pending == 0 { places = heldPlaces }
     }
 
-    private func setNotifications(_ id: String, on: Bool) async {
+    /// The one switch of an older server, on or off.
+    private func notifies(_ id: String) -> Binding<Bool> {
+        Binding(
+            get: { places[id]?.choice != .off },
+            set: { on in Task { await setPlace(id, phone: on, computer: nil) } })
+    }
+
+    /// Sets one place of an account: shown at once, then written after the taps before it. The other place is read from the
+    /// server just before the write, so that what the computer changed meanwhile stays. Once the last write is done the
+    /// switches show what the server holds: a refused one goes back.
+    private func setPlace(_ id: String, phone: Bool?, computer: Bool?) async {
         let store = self.store
         let model = self.model
+        let shown = places[id] ?? AccountNotification(id: id, choice: .all, knowsPlaces: false)
+        places[id] = shown.applying(phone: phone, computer: computer)
         guard store.sample == nil else { return }
-        do {
-            try await store.client.setNotifications(accountId: id, on: on)
+        if placeWrites.pending == 0 {
+            placeRefused = false
             failure = nil
-        } catch {
-            // The switch goes back to what the server holds.
-            if on { muted.insert(id) } else { muted.remove(id) }
-            failure = model.failure(error)
         }
+        let refusal = await placeWrites.run {
+            heldPlaces[id] = try await store.client.setAccountNotifications(id: id, phone: phone, computer: computer)
+        }
+        if let refusal {
+            placeRefused = true
+            failure = model.failure(refusal)
+        }
+        guard placeWrites.pending == 0 else { return }
+        places = heldPlaces
+        // What the server holds now, when it can be read; else what it last said, shown already.
+        if placeRefused { try? await readPlaces() }
     }
 
     private func save() async {
@@ -487,12 +556,9 @@ struct LockSettingsView: View {
                 HStack {
                     Text("Verrouiller après").plimailFont(16).foregroundStyle(Color.ink)
                     Spacer()
-                    Picker("Verrouiller après", selection: delay) {
-                        ForEach(Self.delays, id: \.self) { Text(label($0)).tag($0) }
-                    }
-                    .labelsHidden()
-                    .tint(Color.ink2)
-                    .accessibilityIdentifier("autoLockPicker")
+                    ThemedPicker(
+                        title: String(localized: "Verrouiller après"), selection: delay,
+                        options: Self.delays.map { ($0, label($0)) }, identifier: "autoLockPicker")
                 }
                 .padding(.horizontal, 14)
                 .frame(minHeight: 50)
@@ -540,7 +606,7 @@ struct LockSettingsView: View {
             }
             Footnote(
                 text: String(
-                    localized: "Les widgets n'affichent alors que le nombre de messages non lus, sans expéditeur, événement ni tâche. Pour que l'écran verrouillé n'affiche aucun widget tant que l'iPhone est verrouillé : Réglages de l'iPhone › Face ID et code › Widgets de l'écran verrouillé."))
+                    localized: "Les widgets d'agenda n'affichent alors aucun événement, seulement « Contenu masqué ». Pour que l'écran verrouillé n'affiche aucun widget tant que l'iPhone est verrouillé : Réglages de l'iPhone › Face ID et code › Widgets de l'écran verrouillé."))
         }
         .task { await load() }
     }
@@ -615,6 +681,8 @@ struct LockSettingsView: View {
         do {
             if store.sample == nil {
                 try await store.client.setLockPin(newPin, currentPin: currentPin.nilIfEmpty)
+                // The server took it: the phone's own check follows at once, the old PIN no longer opens it offline.
+                model.pinAccepted(newPin)
                 await model.loadLock()
             }
             newPin = ""
@@ -633,6 +701,7 @@ struct LockSettingsView: View {
         do {
             if store.sample == nil {
                 try await store.client.removeLockPin(currentPin: currentPin.nilIfEmpty)
+                model.pinRemoved()
                 await model.loadLock()
             }
             currentPin = ""
@@ -727,20 +796,21 @@ struct PGPKeysView: View {
                 FingerprintText(fingerprint: key.fingerprint)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Menu {
-                Button {
-                    Task { await setVerified(key, !key.verified) }
-                } label: {
-                    Label(
-                        key.verified ? "Marquer comme non vérifiée" : "Marquer comme vérifiée",
-                        systemImage: key.verified ? "xmark.seal" : "checkmark.seal")
-                }
-                Button(role: .destructive) {
-                    Task { await remove(key) }
-                } label: {
-                    Label("Retirer du trousseau", systemImage: "trash")
-                }
-            } label: {
+            ThemedMenu(sections: {
+                [
+                    MenuSection([
+                        MenuAction(
+                            title: key.verified ? String(localized: "Marquer comme non vérifiée") : String(localized: "Marquer comme vérifiée"),
+                            symbol: key.verified ? "xmark.seal" : "checkmark.seal"
+                        ) { Task { await setVerified(key, !key.verified) } }
+                    ]),
+                    MenuSection([
+                        MenuAction(title: String(localized: "Retirer du trousseau"), symbol: "trash", role: .destructive) {
+                            Task { await remove(key) }
+                        }
+                    ]),
+                ]
+            }) {
                 Image(systemName: "ellipsis").plimailFont(16).foregroundStyle(Color.ink2)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())

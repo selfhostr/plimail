@@ -62,6 +62,22 @@ private var utc: Calendar {
         #expect(!body.remoteImagesBlocked)
     }
 
+    /// A mail of a conversation archives, moves by its id: the request names that message and no thread.
+    @Test func aConversationMailActsOnItsOwnMessageOnly() async throws {
+        let (client, transport) = try await signedIn()
+        let row = MessageSummary(
+            id: camille, accountId: "a1", subject: "Dîner", fromName: nil, fromEmail: nil, date: nil, snippet: nil,
+            isRead: true, conversation: ConversationInfo(threadId: "thread-of-three", count: 3, subject: "Dîner", role: .folder))
+        #expect(try await client.archive(messageIds: [row.id]) == [camille])
+        #expect(transport.requests.last?.path?.hasSuffix("/api/mail/messages/bulk-archive") == true)
+        #expect(transport.lastBody?["ids"] as? [String] == [camille])
+        #expect(transport.lastBody?["threads"] == nil)
+        #expect(try await client.move(rows: [row], to: Mailbox(
+            id: "a1/Voyages", accountId: "a1", path: "Voyages", name: "Voyages", role: .other)) == [camille])
+        #expect(transport.requests.last?.path?.hasSuffix("/api/mail/messages/bulk-move") == true)
+        #expect(transport.lastBody?["ids"] as? [String] == [camille])
+    }
+
     @Test func actionsSendTheMessageIds() async throws {
         let (client, transport) = try await signedIn()
         try await client.setRead(messageId: camille, true)
@@ -69,6 +85,11 @@ private var utc: Calendar {
         try await client.setStarred(messageId: camille, true)
         #expect(transport.lastBody?["starred"] as? Bool == true)
         #expect(try await client.archive(messageIds: [camille]) == [camille])
+        #expect(try await client.setRead(messageIds: [camille], false) == [camille])
+        #expect(transport.lastBody?["read"] as? Bool == false)
+        #expect(transport.lastBody?["ids"] as? [String] == [camille])
+        try await client.markAllRead(accountId: "a1", folder: "INBOX")
+        #expect(transport.lastBody?["folder"] as? String == "INBOX")
         #expect(try await client.move(messageIds: [camille], to: "Voyages") == [camille])
         #expect(transport.lastBody?["folder"] as? String == "Voyages")
         try await client.delete(messageId: camille)
@@ -137,6 +158,51 @@ private var utc: Calendar {
 
     @Test func typedTextBecomesBlocks() {
         #expect(MailSignature.html(fromPlain: "A <b>\n\nB") == "<div>A &lt;b&gt;</div><div><br></div><div>B</div>")
+    }
+
+    /// The composer shows the signature's images where they stand, as the web does: an upload, a raster
+    /// `data:` picture and an `https:` one; any other image (a relative path, SVG) is left out.
+    @Test func partsKeepTheImagesThePreviewMayDraw() throws {
+        let id = "0b5c7a3e-1f2d-4c6b-9a8e-7d6c5b4a3f21"
+        let png = FixtureTransport.pixel.base64EncodedString()
+        let html = "<div>Noé Martin</div><div><img src=\"/api/signature-images/\(id.uppercased())\" alt=\"Logo\" "
+            + "width=\"120px\"></div><div>+41 79 &amp; co</div><p><img src='data:image/png;base64,\(png)' height=40>"
+            + "<img src=\"https://example.org/a.png?x=1&amp;y=2\"><img src=\"/x.png\">"
+            + "<img src=\"data:image/svg+xml;base64,PHN2Zz4=\"></p>"
+        let parts = MailSignature(id: "s", name: "", html: html).parts
+        #expect(parts.count == 5)
+        #expect(parts.first == .text("Noé Martin"))
+        #expect(parts[1] == .image(.uploaded(id: id), alt: "Logo", width: 120, height: nil))
+        #expect(parts[2] == .text("+41 79 & co"))
+        #expect(parts[3] == .image(.data(FixtureTransport.pixel), alt: "", width: nil, height: 40))
+        let remote = try #require(URL(string: "https://example.org/a.png?x=1&y=2"))
+        #expect(parts[4] == .image(.remote(remote), alt: "", width: nil, height: nil))
+    }
+
+    @Test func aSignatureWithoutImagesIsItsText() {
+        let parts = MailSignature(id: "s", name: "", html: "<div>Alex</div><div><br></div><div>+41 79</div>").parts
+        #expect(parts == [.text("Alex\n\n+41 79")])
+        #expect(MailSignature(id: "s", name: "", html: "<img src=\"http://e.org/a.png\">").parts.isEmpty)
+    }
+
+    @Test func imageSourcesAreCheckedLikeTheWeb() {
+        #expect(SignatureImageSource(src: "/api/signature-images/not-a-uuid") == nil)
+        #expect(SignatureImageSource(src: "/api/signature-images/0b5c7a3e-1f2d-4c6b-9a8e-7d6c5b4a3f21/x") == nil)
+        #expect(SignatureImageSource(src: "//cdn.example.org/a.png") == nil)
+        #expect(SignatureImageSource(src: "javascript:alert(1)") == nil)
+        #expect(SignatureImageSource(src: "data:text/html;base64,PGI+") == nil)
+    }
+
+    /// An uploaded image is fetched with the app's credential, at its own path.
+    @Test func signatureImageIsFetchedWithTheCredential() async throws {
+        let (client, transport) = try await signedIn()
+        let data = try await client.signatureImage(id: "0B5C7A3E-1F2D-4C6B-9A8E-7D6C5B4A3F21")
+        #expect(data == FixtureTransport.pixel)
+        let request = try #require(transport.requests.last)
+        #expect(request.method == .get)
+        #expect(request.path == "/api/signature-images/0b5c7a3e-1f2d-4c6b-9a8e-7d6c5b4a3f21")
+        #expect(request.headerFields[.cookie]?.hasPrefix("connect.sid=") == true)
+        await #expect(throws: PlimailError.self) { try await client.signatureImage(id: "../mail/messages") }
     }
 }
 
@@ -258,7 +324,7 @@ private var utc: Calendar {
             OutgoingMessage(
                 from: from, to: ["camille@example.net"], cc: ["lea@example.net"], subject: "Re: Dîner", body: "Oui",
                 quotedBody: "> Salut", inReplyTo: "<m1@example.net>", references: "<m1@example.net>",
-                priority: .high, files: [file]))
+                priority: .high, files: [file]), key: "k")
         #expect(outcome == .sent(rejected: []))
         let body = try #require(transport.lastBody)
         #expect(body["accountId"] as? String == "acc")
@@ -279,7 +345,7 @@ private var utc: Calendar {
         let (client, transport) = try await signedIn()
         let from = SenderIdentity(accountId: "acc", name: "Alex", email: "alex@example.org")
         let outcome = try await client.send(
-            OutgoingMessage(from: from, to: ["camille@example.net"], subject: "A", body: "B", undoSeconds: 6))
+            OutgoingMessage(from: from, to: ["camille@example.net"], subject: "A", body: "B", undoSeconds: 6), key: "k")
         #expect(transport.lastBody?["undoSeconds"] as? Int == 6)
         guard case .held(let pendingId, let sendAt) = outcome else {
             Issue.record("not held")
@@ -363,7 +429,7 @@ private var utc: Calendar {
         let (client, _) = try await signedIn()
         let from = SenderIdentity(accountId: "acc", name: "Alex", email: "alex@example.org")
         await #expect(
-            throws: PlimailError.rejected("too_soon", message: "The scheduled time must be at least a minute from now.")
+            throws: SendFailure(code: "too_soon", isCertain: true)
         ) {
             try await client.schedule(
                 OutgoingMessage(from: from, to: ["camille@example.net"], subject: "A", body: "B"), at: .now,
@@ -371,11 +437,11 @@ private var utc: Calendar {
         }
     }
 
-    @Test func sendWithoutRecipientIsRefusedWithTheServerMessage() async throws {
+    @Test func sendWithoutRecipientIsACertainRefusal() async throws {
         let (client, _) = try await signedIn()
         let from = SenderIdentity(accountId: "acc", name: "Alex", email: "alex@example.org")
-        await #expect(throws: PlimailError.rejected("badRequest", message: "At least one recipient is required")) {
-            try await client.send(OutgoingMessage(from: from, to: [], subject: "", body: ""))
+        await #expect(throws: SendFailure(code: nil, isCertain: true)) {
+            try await client.send(OutgoingMessage(from: from, to: [], subject: "", body: ""), key: "k")
         }
     }
 }

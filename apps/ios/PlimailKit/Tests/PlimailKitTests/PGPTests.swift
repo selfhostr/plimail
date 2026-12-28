@@ -79,6 +79,13 @@ private func key(_ id: String, _ emails: [String]) -> PGPOwnKey {
         #expect(try await client.pgpKdfSalt() == "q83vEjRWeJq83vEjRWeJqw==")
     }
 
+    @Test func aSignatureOverAPartOfADecryptedMessageIsPartial() {
+        #expect(PGPVerdict(state: "none", fingerprint: nil, senderKeys: [], partly: true) == .partial)
+        // The signature of the OpenPGP message itself covers everything.
+        #expect(PGPVerdict(state: "bad", fingerprint: nil, senderKeys: [], partly: true) == .bad)
+        #expect(PGPVerdict(state: "good", fingerprint: "a", senderKeys: [], partly: true) == .good)
+    }
+
     @Test func theVerdictWeighsTheTrustInTheKey() {
         let keys = [
             PGPSenderKey(fingerprint: "AAAA", armored: "", verified: true),

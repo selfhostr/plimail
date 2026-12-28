@@ -173,7 +173,10 @@ public final class FixtureTransport: ClientTransport, @unchecked Sendable {
             return try reply(200, ["ok": true])
         case "GET /api/auth/preferences":
             return try reply(
-                200, ["autoLockMinutes": "1", "theme": "dark", "showSenderAddress": false, "timeFormat": "12"])
+                200, [
+                    "autoLockMinutes": "1", "theme": "dark", "timeFormat": "12", "keepConversationsTogether": false,
+                    "workingHours": ["start": 9, "end": 17], "eventReminderMinutes": 15,
+                ])
         case "PATCH /api/auth/preferences":
             return try reply(200, ["ok": true])
         case "POST /api/auth/unlock":
@@ -236,6 +239,23 @@ public final class FixtureTransport: ClientTransport, @unchecked Sendable {
             let all = lists[key]?["messages"] as? [Any] ?? []
             let start = min(all.count, Int(query["cursor"] ?? "") ?? 0)
             let end = min(all.count, start + (Int(query["limit"] ?? "") ?? 50))
+            if query["conversations"] == "true" {
+                // The first two mails are one conversation of three (the third, the user's reply, is not in this
+                // folder); every other mail stands alone.
+                let rows = all[start..<end].enumerated().map { n, row -> [String: Any] in
+                    var row = row as? [String: Any] ?? [:]
+                    if start + n < 2 {
+                        row["conversation"] = [
+                            "thread_id": "thread-of-three", "count": 3, "subject": "Dîner", "role": "folder", "more": false,
+                        ]
+                    }
+                    return row
+                }
+                return try reply(200, [
+                    "messages": rows, "total": all.count, "groups": rows.count - 1,
+                    "nextCursor": end < all.count ? String(end) as Any : NSNull(),
+                ])
+            }
             return try reply(200, [
                 "messages": Array(all[start..<end]), "total": all.count,
                 "nextCursor": end < all.count ? String(end) as Any : NSNull(),
@@ -261,6 +281,11 @@ public final class FixtureTransport: ClientTransport, @unchecked Sendable {
             return try reply(200, ["ok": true])
         case "POST /api/mail/messages/bulk-archive":
             return try reply(200, ["ok": true, "archived": json["ids"] ?? [], "noArchiveFolder": []])
+        case "POST /api/mail/messages/bulk-read":
+            return try reply(200, ["ok": true, "updated": json["ids"] ?? []])
+        case "POST /api/mail/mark-all-read":
+            guard json["accountId"] is String else { return try reply(400, ["error": "accountId required"]) }
+            return try reply(200, ["ok": true])
         case "POST /api/mail/messages/bulk-move":
             return try reply(200, ["ok": true, "moved": json["ids"] ?? []])
         case "POST /api/mail/send":
@@ -324,10 +349,29 @@ public final class FixtureTransport: ClientTransport, @unchecked Sendable {
         case "GET /api/calendar/events":
             return try reply(200, ["events": try Self.calendar("events")])
         case "POST /api/calendar/events":
+            // A colour the calendar does not offer is refused, as the server does (400 `color_unavailable`).
+            if let color = json["color"] as? String {
+                let calendars = try Self.calendar("calendars") as? [[String: Any]] ?? []
+                let offered = calendars.first { $0["id"] as? String == json["calendarId"] as? String }?["eventColors"]
+                if (offered as? [String])?.contains(color) != true {
+                    return try reply(400, [
+                        "error": "This colour is not available for this calendar", "code": "color_unavailable",
+                    ])
+                }
+            }
             return try reply(200, ["ok": true, "eventId": "new-event"])
-        case "GET /api/tasks/lists":
-            let tasks = try Self.fixture("tasks") as? [String: Any] ?? [:]
-            return try reply(200, ["lists": tasks["lists"] ?? [], "errors": tasks["errors"] ?? []])
+        case "GET /api/calendar/reminder-defaults":
+            return try reply(200, ["defaults": try Self.calendar("reminderDefaults")])
+        case "GET /api/calendar/reminders/due":
+            return try reply(200, ["reminders": try Self.calendar("due")])
+        case "GET /api/calendar/invitations":
+            return try reply(200, ["invitations": try Self.calendar("invitations"), "answered": []])
+        case "POST /api/calendar/invitations/reply":
+            let open = (try Self.calendar("invitations") as? [[String: Any]] ?? []).map { $0["uid"] as? String }
+            guard open.contains(json["uid"] as? String) else {
+                return try reply(404, ["error": "This invitation is no longer open", "code": "gone"])
+            }
+            return try reply(200, ["ok": true, "invitesSent": 1])
         case "GET /api/contacts":
             let all = try Self.fixture("contacts") as? [[String: Any]] ?? []
             let q = (query["q"] ?? "").lowercased()
@@ -419,20 +463,24 @@ public final class FixtureTransport: ClientTransport, @unchecked Sendable {
             let folders = try Self.fixture("folders") as? [String: Any] ?? [:]
             return try reply(200, folders[parts[2]] ?? [])
         }
-        if request.method == .get, parts.count == 5, parts[1] == "tasks", parts[2] == "lists", parts[4] == "tasks" {
-            let lists = (try Self.fixture("tasks") as? [String: Any])?["tasks"] as? [String: Any] ?? [:]
-            let id = parts[3].removingPercentEncoding ?? parts[3]
-            guard let tasks = lists[id] else { return try reply(404, ["error": "Not found"]) }
-            return try reply(200, ["tasks": tasks, "invalid": 0])
-        }
         if parts.count == 5, parts[1] == "calendar", parts[2] == "accounts", parts[4] == "sync" {
             return try reply(200, ["ok": true, "account": (try Self.calendar("accounts") as? [Any])?.first ?? [:]])
+        }
+        if parts.count == 5, parts[1] == "calendar", parts[2] == "events", parts[4] == "reminders" {
+            if request.method == .put { return try reply(200, ["ok": true]) }
+            let all = try Self.calendar("reminders") as? [String: Any] ?? [:]
+            return try reply(200, ["reminders": all[parts[3]] ?? []])
         }
         if parts.count == 5, parts[1] == "calendar", parts[2] == "events", parts[4] == "reply" {
             return try reply(200, ["ok": true, "invitesSent": 1])
         }
         if request.method == .delete, parts.count == 4, parts[1] == "mail", parts[2] == "draft" {
             return try reply(200, ["ok": true])
+        }
+        if request.method == .get, parts.count == 3, parts[1] == "signature-images" {
+            var fields = HTTPFields()
+            fields[.contentType] = "image/png"
+            return (HTTPResponse(status: .ok, headerFields: fields), HTTPBody(Self.pixel))
         }
         if parts.count >= 4, parts[1] == "mail", parts[2] == "messages" {
             return try message(parts[3], action: parts.dropFirst(4).joined(separator: "/"), method: request.method, json)
@@ -472,13 +520,15 @@ public final class FixtureTransport: ClientTransport, @unchecked Sendable {
         case (.get, "image"), (.get, _) where action.hasPrefix("attachments/"):
             var fields = HTTPFields()
             fields[.contentType] = "application/octet-stream"
+            // The server always names a downloaded attachment; a captive Wi-Fi's page never does.
+            if action.hasPrefix("attachments/") { fields[.contentDisposition] = "attachment; filename=\"file.bin\"" }
             return (HTTPResponse(status: .ok, headerFields: fields), HTTPBody(Self.pixel))
         default:
             return try reply(404, ["error": "Not found"])
         }
     }
 
-    /// A 1×1 PNG, the answer of the image proxy and of an attachment download.
+    /// A 1×1 PNG, the answer of the image proxy, of a signature image and of an attachment download.
     public static let pixel = Data(
         base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=")!
 

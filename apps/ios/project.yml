@@ -5,29 +5,48 @@ options:
   deploymentTarget:
     iOS: "17.0"
   developmentLanguage: fr
+  # The languages the app is translated into (the String Catalogs). Left out, the app stays in French.
+  knownRegions: [fr, en, de, it]
   createIntermediateGroups: true
 packages:
   PlimailKit:
     path: PlimailKit
+  # The media client of the voice rooms (Apache-2.0), imported only in Plimail/CallMediaLiveKit.swift. Pinned to 2.13.0: the
+  # last release whose manifest asks only for Xcode 15 (iOS 13 and later), and the source that file was checked against.
+  LiveKit:
+    url: https://github.com/livekit/client-sdk-swift
+    exactVersion: 2.13.0
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: "0.1.8"
-    CURRENT_PROJECT_VERSION: "8"
+    # Nothing uses the generated symbols, and two texts that differ by a sign only (« Connexion », « Connexion… ») clash.
+    STRING_CATALOG_GENERATE_SYMBOLS: NO
+    MARKETING_VERSION: "0.1.38"
+    CURRENT_PROJECT_VERSION: "38"
 targets:
   Plimail:
     type: application
     platform: iOS
-    sources: [Plimail]
+    sources:
+      - Plimail
+      # The list of channels and people, the same in the share extension and in the app.
+      - path: ShareExtension/SharePlacePicker.swift
+        group: ShareExtension
     dependencies:
       - package: PlimailKit
         product: PlimailKit
       - package: PlimailKit
+        product: PlimailShare
+      - package: PlimailKit
         product: PlimailPush
       - package: PlimailKit
         product: PlimailWidgetData
+      - package: LiveKit
+        product: LiveKit
       - target: NotificationService
       - target: PlimailWidgets
+      - target: PlimailBroadcast
+      - target: ShareExtension
       # OpenPGP (PGPCore/ on GopenPGP), built by scripts/build-pgpcore.sh: a static framework, linked, not embedded.
       - framework: Vendor/Pgpcore.xcframework
         embed: false
@@ -51,6 +70,7 @@ targets:
     dependencies:
       - package: PlimailKit
         product: PlimailPush
+      # The app's clock choice (24 h or 12 h) in the App Group, for a reminder's time.
       - package: PlimailKit
         product: PlimailWidgetData
     configFiles:
@@ -60,8 +80,8 @@ targets:
       base:
         INFOPLIST_FILE: NotificationService/Info.plist
         TARGETED_DEVICE_FAMILY: "1,2"
-  # The home and lock screen widgets (Widgets/): Non lus, Derniers mails, À venir. They read the snapshot the app
-  # writes into the App Group's container (PlimailWidgetData), never the network.
+  # The home screen widgets (Widgets/): the agenda's Aujourd'hui and Semaine. They read the snapshot the app writes
+  # into the App Group's container (PlimailWidgetData), never the network.
   PlimailWidgets:
     type: app-extension
     platform: iOS
@@ -75,6 +95,39 @@ targets:
     settings:
       base:
         INFOPLIST_FILE: Widgets/Info.plist
+        TARGETED_DEVICE_FAMILY: "1,2"
+  # The screen sharing of the voice rooms: iOS's broadcast sheet starts this extension, which sends the images to the app
+  # (LiveKit's LKSampleHandler, a socket in the App Group). Bundle `<PLIMAIL_BUNDLE_ID>.broadcast` and the group
+  # `group.<PLIMAIL_BUNDLE_ID>`, which LiveKit looks for by itself.
+  PlimailBroadcast:
+    type: app-extension
+    platform: iOS
+    sources: [Broadcast]
+    dependencies:
+      - package: LiveKit
+        product: LiveKit
+    configFiles:
+      Debug: Broadcast.xcconfig
+      Release: Broadcast.xcconfig
+    settings:
+      base:
+        INFOPLIST_FILE: Broadcast/Info.plist
+        TARGETED_DEVICE_FAMILY: "1,2"
+  # « Partager » from another app (ShareExtension/ShareViewController.swift says how): it sends to a conversation
+  # itself, with the session it reads in a Keychain group of the app's, and leaves the rest to the app in the App Group's container. Bundle `<PLIMAIL_BUNDLE_ID>.share`.
+  ShareExtension:
+    type: app-extension
+    platform: iOS
+    sources: [ShareExtension]
+    dependencies:
+      - package: PlimailKit
+        product: PlimailShare
+    configFiles:
+      Debug: ShareExtension.xcconfig
+      Release: ShareExtension.xcconfig
+    settings:
+      base:
+        INFOPLIST_FILE: ShareExtension/Info.plist
         TARGETED_DEVICE_FAMILY: "1,2"
   PlimailUITests:
     type: bundle.ui-testing

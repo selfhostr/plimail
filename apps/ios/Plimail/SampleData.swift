@@ -2,7 +2,7 @@ import Foundation
 import PlimailKit
 import SwiftUI
 
-/// The example data of the previews (`#Preview`), close to the mockups of the mobile mockups. A `MailStore`
+/// The example data of the previews (`#Preview`), close to the mockups of docs/design/mobile. A `MailStore`
 /// holding it answers from it instead of the server.
 struct SampleData {
     var user = User(id: "u", username: "alex", displayName: "Alex Martin")
@@ -22,7 +22,11 @@ struct SampleData {
         let today = Calendar.current.startOfDay(for: now)
         let accounts = [
             MailAccount(id: "a1", name: "Personnel", email: "alex@example.org", color: "#7da9ff", senderName: "Alex Martin"),
-            MailAccount(id: "a2", name: "Projets", email: "hello@example.org", color: "#2fd17c", hasError: true),
+            MailAccount(
+                id: "a2", name: "Projets", email: "hello@example.org", color: "#2fd17c", hasError: true,
+                syncStatus: AccountSyncStatus(
+                    lastSuccessAt: now.addingTimeInterval(-5 * hour), lastErrorAt: now.addingTimeInterval(-hour / 4),
+                    lastErrorReason: .authRefused)),
             MailAccount(id: "a3", name: "Association", email: "admin@example.org", color: "#f2b033"),
         ]
         let mailboxes: [String: [Mailbox]] = [
@@ -52,7 +56,8 @@ struct SampleData {
             MessageSummary(
                 id: "m3", accountId: "a1", subject: "Re: Photos du week-end", fromName: "Léa Martin",
                 fromEmail: "lea.martin@example.org", date: now.addingTimeInterval(-3 * hour),
-                snippet: "Merci ! Je vous envoie le reste ce soir.", isRead: true, isStarred: true),
+                snippet: "Merci ! Je vous envoie le reste ce soir.", isRead: true, isStarred: true,
+                replyMarks: ReplyMarks(answered: true)),
             MessageSummary(
                 id: "m4", accountId: "a3", subject: "[selfhostr/plimail] PR #430 prête", fromName: "GitHub",
                 fromEmail: "notifications@example.com", date: now.addingTimeInterval(-26 * hour),
@@ -71,11 +76,17 @@ struct SampleData {
                 + "pièce jointe.</p><p>Bonne journée,<br>Camille</p>",
             text: nil,
             attachments: [Attachment(part: "2", filename: "Plan-salle-2.pdf", type: "application/pdf", size: 188_416)],
-            remoteImagesBlocked: true)
+            remoteImagesBlocked: true, trackers: TrackerCount(total: 2, pixels: 1, links: 1))
         let calendars = [
-            CalendarInfo(id: "c1", accountId: "k", name: "Travail", color: "#7da9ff"),
-            CalendarInfo(id: "c2", accountId: "k", name: "Réunions", color: "#f2b033"),
-            CalendarInfo(id: "c3", accountId: "k", name: "Sport", color: "#2fd17c"),
+            CalendarInfo(
+                id: "c1", accountId: "k", name: "Travail", color: "#7da9ff",
+                eventColors: ["#4b6bff", "#ef5b5b", "#a36bff", "#2cc4d6", "#ff7ab8", "#c9cdd3"]),
+            CalendarInfo(
+                id: "c2", accountId: "k", name: "Réunions", color: "#f2b033",
+                eventColors: ["#4b6bff", "#f2b033", "#ef5b5b", "#a36bff", "#2cc4d6", "#ff7ab8", "#c9cdd3"]),
+            CalendarInfo(
+                id: "c3", accountId: "k", name: "Sport", color: "#2fd17c",
+                eventColors: ["#4b6bff", "#2fd17c", "#ef5b5b", "#a36bff", "#2cc4d6", "#ff7ab8", "#c9cdd3"]),
         ]
         let events = [
             CalendarEvent(
@@ -86,7 +97,7 @@ struct SampleData {
                 start: today.addingTimeInterval(14 * hour), end: today.addingTimeInterval(15 * hour), awaitsAnswer: true),
             CalendarEvent(
                 id: "e3", eventId: "e3", calendarId: "c3", summary: "Sport",
-                start: today.addingTimeInterval(18.5 * hour), end: today.addingTimeInterval(19.5 * hour)),
+                start: today.addingTimeInterval(18.5 * hour), end: today.addingTimeInterval(19.5 * hour), color: "#ff7ab8"),
             CalendarEvent(
                 id: "e4", eventId: "e4", calendarId: "c1", summary: "Revue du trimestre",
                 start: today.addingTimeInterval(33 * hour), end: today.addingTimeInterval(34 * hour)),

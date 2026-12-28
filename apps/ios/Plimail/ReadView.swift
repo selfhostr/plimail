@@ -3,7 +3,7 @@ import PlimailWidgetData
 import QuickLook
 import SwiftUI
 
-/// the mobile mockup Read: the subject, the sender with their address always visible, the banner of
+/// docs/design/mobile/Read.dc.html: the subject, the sender with their address always visible, the banner of
 /// the hidden images, the body, the attachments, and the action bar (archive, delete, move, reply, more). Offline,
 /// a message opened before shows as this phone kept it.
 struct ReadView: View {
@@ -11,17 +11,18 @@ struct ReadView: View {
     @Environment(MailStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @Environment(\.timeFormat) private var timeFormat
-    let neighbours: [MessageSummary]
     let scope: MailScope
     // Main-actor callbacks: the "Annuler" of a toast may call them after this screen is gone.
     let onRead: @MainActor (String, Bool) -> Void
     let onStar: @MainActor (String, Bool) -> Void
     let onRemove: @MainActor (MessageSummary, Removal) -> Void
+    /// The mail open (expanded): the actions of the bar are this mail's, by its id.
     @State private var current: MessageSummary
-    /// The row of the list the reader was opened on or stepped to: `current` may be another mail of its conversation.
-    @State private var row: MessageSummary
-    /// The mails of the conversation, newest first; empty for a single mail.
-    @State private var thread: [MessageSummary] = []
+    /// The mails of the open mail's conversation, in the list's order (newest first), the open one among them; empty
+    /// for a mail alone. Each can be opened in place by a tap.
+    @State private var mails: [ReaderMail]
+    /// The folders of the account's mailboxes, to name where a mail of the conversation sits.
+    @State private var mailboxes: [Mailbox] = []
     @State private var detail: MessageDetail?
     @State private var content: MessageBody?
     @State private var bodyHeight: CGFloat = 1
@@ -30,10 +31,14 @@ struct ReadView: View {
     @State private var moving = false
     @State private var labelling = false
     @State private var confirmingUnsubscribe = false
+    /// The sender's unsubscribe page, asked about before it opens.
+    @State private var senderPage: URL?
     @State private var snoozing = false
     @State private var moveTarget: Mailbox?
     @State private var confirmingDelete = false
-    @State private var preview: URL?
+    @State private var preview: SharedFile?
+    /// The copy the preview shows, to remove once it closes.
+    @State private var previewed: URL?
     @State private var shared: SharedFile?
     @State private var downloading: String?
     /// The OpenPGP reading of a signed or encrypted message.
@@ -41,18 +46,17 @@ struct ReadView: View {
     /// The task that reads it: stopped when the message changes or the reader goes.
     @State private var pgpTask: Task<Void, Never>?
     /// The sender's address shown with a tap on the name, when the user turned it off beside the name.
-    @State private var revealsAddress = false
     @State private var assisting = false
     @State private var aiReply: String?
 
     init(
-        summary: MessageSummary, neighbours: [MessageSummary], scope: MailScope,
+        summary: MessageSummary, conversation: [MessageSummary], scope: MailScope,
         onRead: @escaping @MainActor (String, Bool) -> Void, onStar: @escaping @MainActor (String, Bool) -> Void,
         onRemove: @escaping @MainActor (MessageSummary, Removal) -> Void
     ) {
         _current = State(initialValue: summary)
-        _row = State(initialValue: summary)
-        self.neighbours = neighbours
+        // The mails the list shows of the conversation, at once; the server completes them.
+        _mails = State(initialValue: conversation.count > 1 ? conversation.map { ReaderMail(summary: $0, folder: nil) } : [])
         self.scope = scope
         self.onRead = onRead
         self.onStar = onStar
@@ -60,79 +64,48 @@ struct ReadView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                Text(subject)
-                    .plimailFont(22, weight: .semibold)
-                    .lineSpacing(3)
-                    .foregroundStyle(Color.ink)
-                    .textSelection(.enabled)
-                    .accessibilityAddTraits(.isHeader)
-                    .accessibilityIdentifier("readSubject")
-                if thread.count > 1 {
-                    ThreadStrip(messages: thread, selected: current.id, ownAddresses: store.ownAddresses) { current = $0 }
-                }
-                sender
-                LabelChips(labels: store.labels(of: detail?.labels ?? current.labels))
-                if let pgp {
-                    PGPBanner(reader: pgp) {
-                        let client = store.client
-                        Task { await pgp.decrypt(client: client, interactive: true) }
+        VStack(spacing: 0) {
+            header
+            ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    if mails.count > 1 {
+                        conversationView
+                    } else {
+                        participants
+                        subjectText
+                        mailContent
                     }
                 }
-                if content?.remoteImagesBlocked == true { imagesBanner }
-                bodyArea
-                // An encrypted message's parts on the server are its ciphertext: the decrypted files show instead.
-                if pgp?.isEncrypted != true, let attachments = content?.attachments, !attachments.isEmpty {
-                    VStack(spacing: 8) {
-                        ForEach(attachments) { attachment in
-                            AttachmentRow(
-                                attachment: attachment, downloading: downloading == attachment.part,
-                                action: { Task { await open(attachment) } },
-                                share: { Task { await share(attachment) } })
-                        }
-                    }
-                }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, 24)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 4)
-            .padding(.bottom, 24)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            // The open mail comes into view when another is opened in place or its conversation has loaded.
+            .onChange(of: current.id) { _, id in withAnimation { proxy.scrollTo(id, anchor: .top) } }
+            .onChange(of: mails.count) { if mails.count > 1 { proxy.scrollTo(current.id, anchor: .top) } }
+            }
         }
         .background(Color.canvas.ignoresSafeArea())
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(Color.canvas, for: .navigationBar)
+        .navigationBarBackButtonHidden(true)
+        .toolbar(.hidden, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
-        .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                Button { step(-1) } label: { Image(systemName: "chevron.up") }
-                    .foregroundStyle(Color.ink2)
-                    .disabled(neighbour(-1) == nil)
-                    .accessibilityLabel("Mail précédent")
-                Button { step(1) } label: { Image(systemName: "chevron.down") }
-                    .foregroundStyle(Color.ink2)
-                    .disabled(neighbour(1) == nil)
-                    .accessibilityLabel("Mail suivant")
-                Menu {
-                    Button { Task { await setRead(false) } } label: {
-                        Label("Marquer comme non lu", systemImage: "envelope.badge")
-                    }
-                    Button { Task { await toggleStar() } } label: {
-                        Label(
-                            detail?.isStarred == true ? "Ne plus suivre" : "Suivre",
-                            systemImage: detail?.isStarred == true ? "star.slash" : "star")
-                    }
-                } label: {
-                    Image(systemName: "ellipsis.circle").foregroundStyle(Color.ink)
-                }
-                .disabled(detail == nil)
-                .accessibilityLabel("Plus d'actions")
-            }
-        }
+        .background(PopGestureEnabler())
         .safeAreaInset(edge: .bottom, spacing: 0) { actionBar }
         .task(id: current.id) { await load() }
-        .task(id: current.threadId) { await loadThread() }
+        .task(id: ConversationKey(thread: current.conversation?.threadId ?? detail?.threadId)) { await loadConversation() }
+        .task { mailboxes = (try? await store.mailboxes(accountId: current.accountId)) ?? [] }
+        .task { if store.promotions == nil { await store.loadPromotions() } }
         .onDisappear { pgpTask?.cancel() }
+        // A reply or a forward that left (here or on another device), a read or a star: the headers follow.
+        .onChange(of: store.flagsRevision) {
+            for change in store.liveFlags {
+                if detail?.id == change.id { detail?.apply(change) }
+                if current.id == change.id { current.apply(change) }
+                if let index = mails.firstIndex(where: { $0.id == change.id }) { mails[index].summary.apply(change) }
+            }
+        }
         // The reader closes once the sheet is gone: popping it while the sheet still animates out can be ignored.
         .sheet(
             isPresented: $moving,
@@ -149,24 +122,37 @@ struct ReadView: View {
                 }
             }
         }
-        .confirmationDialog(
-            "Supprimer définitivement ce message ?", isPresented: $confirmingDelete, titleVisibility: .visible
-        ) {
-            Button("Supprimer", role: .destructive) { remove(.trash) }
+        .themedConfirmation(String(localized: "Supprimer définitivement ce message ?"), isPresented: $confirmingDelete) {
+            [MenuAction(title: String(localized: "Supprimer"), role: .destructive, identifier: "confirmDeleteMessage") { remove(.trash) }]
         }
-        .quickLookPreview($preview)
+        // The copy goes with its preview. A shared one stays until the next launch: another app may still be reading it.
+        .sheet(item: $preview, onDismiss: { previewed.map(AttachmentFile.remove); previewed = nil }) { file in
+            QuickLookSheet(url: file.url).ignoresSafeArea()
+        }
         .sheet(item: $shared) { file in ActivitySheet(url: file.url).presentationDetents([.medium, .large]) }
         .sheet(isPresented: $labelling) {
             LabelPickerSheet(current: [detail?.labels ?? current.labels ?? []]) { add, remove in
                 Task { await applyLabels(add: add, remove: remove) }
             }
         }
-        .confirmationDialog(
-            "Se désabonner de cette liste ?", isPresented: $confirmingUnsubscribe, titleVisibility: .visible
+        .themedConfirmation(
+            String(localized: "Se désabonner de cette liste ?"), isPresented: $confirmingUnsubscribe,
+            message: String(localized: "L'expéditeur sera prévenu que vous ne souhaitez plus recevoir ses mails.")
         ) {
-            Button("Se désabonner") { Task { await unsubscribe() } }
-        } message: {
-            Text("L'expéditeur sera prévenu que vous ne souhaitez plus recevoir ses mails.")
+            [MenuAction(title: String(localized: "Se désabonner"), identifier: "confirmUnsubscribe") { Task { await unsubscribe() } }]
+        }
+        // The sender's site is shown before the browser opens it.
+        .themedConfirmation(
+            String(localized: "Ouvrir la page de \(senderPage?.host() ?? "") ?"),
+            isPresented: Binding(get: { senderPage != nil }, set: { if !$0 { senderPage = nil } }),
+            message: String(localized: "Vous terminez le désabonnement chez eux.")
+        ) {
+            let page = senderPage
+            return [
+                MenuAction(title: String(localized: "Ouvrir la page"), identifier: "openSenderPage") {
+                    if let page { UIApplication.shared.open(page) }
+                }
+            ]
         }
         .sheet(isPresented: $snoozing) {
             SnoozeSheet { date in remove(.snooze(date)) }
@@ -191,6 +177,120 @@ struct ReadView: View {
         }
     }
 
+    private var subjectText: some View {
+        Text(subject)
+            .plimailFont(20, weight: .semibold)
+            .lineSpacing(3)
+            .foregroundStyle(Color.ink)
+            .textSelection(.enabled)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("readSubject")
+    }
+
+    /// What the open mail shows under its sender: labels, what the server knows of it, attachments, OpenPGP, the
+    /// banner of the hidden images, the body.
+    @ViewBuilder private var mailContent: some View {
+        if filedAsPromotion { promotionBanner }
+        LabelChips(labels: store.labels(of: detail?.labels ?? current.labels))
+        signalsLine
+        // An encrypted message's parts on the server are its ciphertext: the decrypted files show instead.
+        if pgp?.isEncrypted != true, let attachments = content?.attachments, !attachments.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(attachments) { attachment in
+                    AttachmentRow(
+                        attachment: attachment, downloading: downloading == attachment.part,
+                        action: { Task { await open(attachment) } },
+                        share: { Task { await share(attachment) } })
+                }
+            }
+        }
+        if let pgp {
+            PGPBanner(reader: pgp) {
+                let client = store.client
+                Task { await pgp.decrypt(client: client, interactive: true) }
+            }
+        }
+        if content?.remoteImagesBlocked == true { imagesBanner }
+        bodyArea
+    }
+
+    /// The conversation: its subject, how many mails, then every mail in the list's order, the open one expanded in
+    /// place and the others as one line each.
+    @ViewBuilder private var conversationView: some View {
+        // The opener's subject (the oldest mail), as the list's frame says it.
+        let opener = mails.last?.summary.subject?.trimmingCharacters(in: .whitespaces)
+        Text(opener?.isEmpty == false ? opener! : subject)
+            .plimailFont(20, weight: .semibold)
+            .lineSpacing(3)
+            .foregroundStyle(Color.ink)
+            .textSelection(.enabled)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("readSubject")
+        Text(String(localized: "Conversation de \(mails.count) mails"))
+            .plimailFont(13)
+            .foregroundStyle(Color.ink2)
+            .accessibilityIdentifier("conversationOf")
+        ForEach(mails) { mail in
+            if mail.id == current.id {
+                VStack(alignment: .leading, spacing: 14) {
+                    if let place = placeLabel(mail) {
+                        FolderTag(text: place)
+                    }
+                    participants
+                    mailContent
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.lineStrong, lineWidth: 1))
+                .id(mail.id)
+                .accessibilityIdentifier("openMail")
+            } else {
+                ReaderMailRow(
+                    mail: mail.summary, place: placeLabel(mail), ownSent: isOwnSent(mail), ownAddresses: store.ownAddresses
+                ) { current = mail.summary }
+                .id(mail.id)
+            }
+        }
+    }
+
+    /// Where a mail sits when it is not in the folder the list shows: « Archives », « Envoyés ». Nil in the list's folder.
+    private func placeLabel(_ mail: ReaderMail) -> String? {
+        if mail.summary.isContext { return String(localized: "Envoyés") }
+        guard let folder = mail.folder, folder != listPath else { return nil }
+        return mailboxes.first { $0.accountId == mail.summary.accountId && $0.path == folder }?.title
+            ?? folder.split(whereSeparator: { "/.".contains($0) }).last.map(String.init) ?? folder
+    }
+
+    /// The folder the list was reading when the mail was opened.
+    private var listPath: String {
+        if case .mailbox(let mailbox) = scope { return mailbox.path }
+        return "INBOX"
+    }
+
+    /// The user's own reply, in a Sent folder: shown with the conversation, never moved or deleted from here.
+    private func isOwnSent(_ mail: ReaderMail) -> Bool {
+        if mail.summary.isContext { return true }
+        guard let folder = mail.folder else { return false }
+        return mailboxes.first { $0.accountId == mail.summary.accountId && $0.path == folder }?.role == .sent
+    }
+
+    /// The open mail is already in the account's Archives: archiving it again would do nothing.
+    private var currentIsArchived: Bool {
+        guard let detail else { return false }
+        return mailboxes.first { $0.accountId == detail.accountId && $0.path == detail.folder }?.role == .archive
+    }
+
+    /// The open mail is the user's own sent reply: its Archiver, Supprimer, Déplacer and Indésirable stay off.
+    private var currentIsOwnSent: Bool {
+        mails.first { $0.id == current.id }.map(isOwnSent) ?? false
+            || detail.map { detail in
+                mailboxes.first { $0.accountId == detail.accountId && $0.path == detail.folder }?.role == .sent
+            } ?? false
+    }
+
+    /// `detail` when it is the open mail's: when another mail takes its place, the last one's stays for a moment.
+    private var openDetail: MessageDetail? { detail?.id == current.id ? detail : nil }
+
     /// The prompt for a key's passphrase is open while the reader asks for one; closing it cancels.
     private var unlocking: Binding<Bool> {
         Binding(
@@ -204,59 +304,154 @@ struct ReadView: View {
         return text.isEmpty ? String(localized: "(sans objet)") : text
     }
 
-    private var sender: some View {
+    /// The top line: back, the sender's avatar, name and "À mailbox · time", and the summary capsule.
+    private var header: some View {
+        let name = openDetail?.from?.label ?? current.sender
+        return HStack(spacing: 0) {
+            Button { dismiss() } label: {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 19, weight: .semibold))
+                    .foregroundStyle(Color.ink)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.leading, 4)
+            .accessibilityLabel("Retour")
+            .accessibilityIdentifier("backButton")
+            HStack(spacing: 10) {
+                SenderAvatar(
+                    initial: current.senderInitial, background: Color.selected, domain: current.faviconDomain,
+                    client: store.sample == nil ? store.client : nil, chosen: false)
+                    // Another mail: another avatar, with nothing left of the last sender's icon.
+                    .id(current.id)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(name)
+                        .plimailFont(15, weight: .semibold)
+                        .foregroundStyle(Color.ink)
+                        .lineLimit(1)
+                        .accessibilityIdentifier("senderName")
+                    Text(recipientsLine)
+                        .plimailFont(13)
+                        .foregroundStyle(Color.ink2)
+                        .lineLimit(1)
+                }
+            }
+            Spacer(minLength: 8)
+            if AIAvailability.shared.ready || store.sample != nil {
+                Button { assisting = true } label: {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 21, weight: .regular))
+                        .foregroundStyle(Color.ink)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.trailing, 8)
+                .accessibilityLabel("Assistant")
+                .accessibilityIdentifier("summaryButton")
+            }
+        }
+        .frame(height: 52)
+    }
+
+    private var senderEmail: String { detail?.from?.email ?? current.fromEmail ?? "" }
+
+    private var senderHasAddress: Bool {
         let name = detail?.from?.label ?? current.sender
-        let email = detail?.from?.email ?? current.fromEmail ?? ""
-        let hasAddress = !email.isEmpty && email.caseInsensitiveCompare(name) != .orderedSame
-        // The address beside the name, so that a display name cannot pass for someone else's, as on the web; turned
-        // off in the preferences, the name alone, the address a tap away. On a second line when both do not fit.
-        let showsAddress = hasAddress && (store.preferences.showSenderAddress || revealsAddress)
-        let nameText = Text(name)
-            .plimailFont(15, weight: .semibold)
-            .foregroundStyle(Color.ink)
-            .accessibilityValue(hasAddress && !showsAddress ? email : "")
-            .accessibilityIdentifier("senderName")
-        let emailText = Text(email)
-            .plimailFont(13)
-            .foregroundStyle(Color.ink2)
-            .lineLimit(1)
-            .truncationMode(.middle)
-            .textSelection(.enabled)
-            .accessibilityIdentifier("senderEmail")
-        return HStack(alignment: .center, spacing: 12) {
-            InitialAvatar(initial: current.senderInitial)
-            VStack(alignment: .leading, spacing: 2) {
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        nameText.lineLimit(1)
-                        if showsAddress { emailText }
-                    }
-                    VStack(alignment: .leading, spacing: 2) {
-                        nameText.lineLimit(2)
-                        if showsAddress { emailText }
-                    }
-                }
-                .contentShape(Rectangle())
-                .onTapGesture {
-                    if hasAddress, !store.preferences.showSenderAddress { revealsAddress.toggle() }
-                }
-                Text(recipientsLine)
+        return !senderEmail.isEmpty && senderEmail.caseInsensitiveCompare(name) != .orderedSame
+    }
+
+    /// Always shown: the name alone cannot tell two people apart, nor stop a display name from passing for someone
+    /// else's, so the sender, the recipients and the copies each carry their address.
+
+
+    private var participants: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if senderHasAddress {
+                let from = detail?.from ?? current.fromEmail.map { MailAddress(name: current.fromName ?? "", email: $0) }
+                if let from { participantLine(String(localized: "De"), [from]).accessibilityIdentifier("senderEmail") }
+            }
+            if let to = detail?.to, !to.isEmpty { participantLine(String(localized: "À"), to) }
+            if let cc = detail?.cc, !cc.isEmpty { participantLine(String(localized: "Cc"), cc) }
+            // As on the web: said of the user's own address too, the easiest one to write as a sender.
+            if content?.senderWarning == true {
+                Text(MailWarning.senderNotConfirmed.text)
                     .plimailFont(13)
-                    .foregroundStyle(Color.ink2)
-                    .lineLimit(2)
+                    .foregroundStyle(Color.inkBody)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("senderWarning")
             }
         }
     }
 
-    /// "À moi · aujourd'hui 10:42".
+    /// "À  Anna Rey <anna@example.ch>, bob@x.ch": the name, then its address in the quieter colour.
+    private func participantLine(_ label: String, _ people: [MailAddress]) -> some View {
+        var text = AttributedString(label + "  ")
+        text.foregroundColor = Color.ink2
+        for (index, person) in people.enumerated() {
+            if index > 0 { text += AttributedString(", ") }
+            let name = person.name.trimmingCharacters(in: .whitespaces)
+            if name.isEmpty {
+                var email = AttributedString(person.email)
+                email.foregroundColor = Color.inkBody
+                text += email
+            } else {
+                var shown = AttributedString(name + " ")
+                shown.foregroundColor = Color.inkBody
+                var email = AttributedString("<\(person.email)>")
+                email.foregroundColor = Color.ink2
+                text += shown + email
+            }
+        }
+        return Text(text)
+            .plimailFont(13)
+            .textSelection(.enabled)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// "À Perso · aujourd'hui 10:42": never "moi", the mailbox that received the mail says more.
     private var recipientsLine: String {
         let own = store.ownAddresses
-        let names = ((detail?.to ?? []) + (detail?.cc ?? [])).map {
-            own.contains($0.email.lowercased()) ? String(localized: "moi") : $0.label
+        let mailbox = store.account(detail?.accountId ?? current.accountId)?.name
+        var names: [String] = []
+        for recipient in (detail?.to ?? []) + (detail?.cc ?? []) {
+            let name = own.contains(recipient.email.lowercased()) ? (mailbox ?? recipient.label) : recipient.label
+            if !names.contains(name) { names.append(name) }
         }
         let to = names.isEmpty ? nil : String(localized: "À \(names.joined(separator: ", "))")
         let date = (detail?.date ?? current.date)?.readLabel(timeFormat)
         return [to, date].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// "Répondu à tous · 3 traceurs bloqués": what the server knows of the mail, quiet, under its labels.
+    @ViewBuilder private var signalsLine: some View {
+        let marks = (detail?.replyMarks ?? current.replyMarks).flatMap { $0.isEmpty ? nil : $0 }
+        let trackers = content?.trackers.flatMap { $0.label == nil ? nil : $0 }
+        if marks != nil || trackers != nil {
+            HStack(spacing: 12) {
+                if let marks, let label = marks.label {
+                    HStack(spacing: 4) {
+                        ForEach(marks.symbols, id: \.self) { Image(systemName: $0).accessibilityHidden(true) }
+                        Text(label)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("readReplyMarks")
+                }
+                if let trackers, let label = trackers.label {
+                    HStack(spacing: 4) {
+                        Image(systemName: "eye.slash").accessibilityHidden(true)
+                        Text(label)
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Text(trackers.detail.map { "\(label) : \($0)" } ?? label))
+                    .accessibilityIdentifier("readTrackers")
+                }
+            }
+            .plimailFont(13)
+            .foregroundStyle(Color.ink2)
+            .lineLimit(1)
+        }
     }
 
     private var imagesBanner: some View {
@@ -293,6 +488,9 @@ struct ReadView: View {
         if let pgp, pgp.isEncrypted {
             // Never the server's body of an encrypted message: it is the ciphertext's wrapper.
             if let plain = pgp.plain { PGPPlainView(plain: plain) }
+        } else if let signed = pgp?.signedText {
+            // A good signature inside the text: what it covers, and nothing else of the message.
+            PGPPlainText(text: signed)
         } else if let content {
             MessageBodyView(
                 messageId: current.id, content: content, client: store.sample == nil ? store.client : nil,
@@ -315,103 +513,121 @@ struct ReadView: View {
         }
     }
 
+    /// "Plus": the state of the message, then where it goes and what is done with it.
+    private func moreSections() -> [MenuSection] {
+        let read = detail?.isRead == true
+        let starred = detail?.isStarred == true
+        var state = [
+            MenuAction(
+                title: read ? String(localized: "Marquer non lu") : String(localized: "Marquer lu"),
+                symbol: read ? "envelope.badge" : "envelope.open", identifier: "readToggleButton"
+            ) { Task { await setRead(!read) } },
+            MenuAction(
+                title: starred ? String(localized: "Retirer l'étoile") : String(localized: "Étoile"),
+                symbol: starred ? "star.slash" : "star", identifier: "starToggleButton"
+            ) { Task { await toggleStar() } },
+        ]
+        if detail?.folder.lowercased() == "snoozed" {
+            state.append(
+                MenuAction(
+                    title: String(localized: "Remettre dans la boîte maintenant"), symbol: "tray.and.arrow.down",
+                    identifier: "wakeButton"
+                ) { remove(.wake) })
+        } else {
+            state.append(MenuAction(title: String(localized: "Plus tard…"), symbol: "clock", identifier: "snoozeButton") { snoozing = true })
+        }
+        var more: [MenuAction] = []
+        if AIAvailability.shared.ready {
+            more.append(MenuAction(title: String(localized: "Assistant"), symbol: "sparkles", identifier: "aiButton") { assisting = true })
+        }
+        more.append(
+            MenuAction(title: String(localized: "Étiquettes…"), symbol: "tag", identifier: "labelsButton") {
+                if store.requireOnline() { labelling = true }
+            })
+        more.append(
+            MenuAction(
+                title: inJunk ? String(localized: "Pas indésirable") : String(localized: "Indésirable"),
+                symbol: inJunk ? "tray.and.arrow.down" : "xmark.bin", enabled: !currentIsOwnSent, identifier: "junkButton"
+            ) { remove(inJunk ? .notSpam : .spam) })
+        if detail?.listUnsubscribe?.isEmpty == false {
+            let done = detail?.unsubscribed == true
+            more.append(
+                MenuAction(
+                    title: done ? String(localized: "Désabonné") : String(localized: "Se désabonner"),
+                    symbol: "envelope.badge.shield.half.filled", enabled: !done, identifier: "unsubscribeButton"
+                ) { confirmingUnsubscribe = true })
+        }
+        return [MenuSection(state), MenuSection(more)]
+    }
+
     private var actionBar: some View {
         HStack(spacing: 0) {
             ActionButton(symbol: "archivebox", title: String(localized: "Archiver")) { remove(.archive) }
+                .disabled(currentIsOwnSent || currentIsArchived)
                 .accessibilityIdentifier("archiveButton")
             ActionButton(symbol: "trash", title: String(localized: "Supprimer")) {
                 if !scope.deletesPermanently { remove(.trash) } else if store.requireOnline() { confirmingDelete = true }
             }
+            .disabled(currentIsOwnSent)
             .accessibilityIdentifier("deleteButton")
             ActionButton(symbol: "folder", title: String(localized: "Déplacer")) { if store.requireOnline() { moving = true } }
+                .disabled(currentIsOwnSent)
                 .accessibilityIdentifier("moveButton")
             // One "Répondre" that offers the three answers, as Apple Mail does.
-            Menu {
-                Button { answer(.reply) } label: { Label("Répondre", systemImage: "arrowshape.turn.up.left") }
-                    .accessibilityIdentifier("replyMenuReply")
-                Button { answer(.replyAll) } label: { Label("Répondre à tous", systemImage: "arrowshape.turn.up.left.2") }
-                    .accessibilityIdentifier("replyMenuAll")
-                Button { answer(.forward) } label: { Label("Transférer", systemImage: "arrowshape.turn.up.right") }
-                    .accessibilityIdentifier("replyMenuForward")
-            } label: {
+            ThemedMenu(actions: {
+                [
+                    MenuAction(title: String(localized: "Répondre"), symbol: "arrowshape.turn.up.left", identifier: "replyMenuReply") {
+                        answer(.reply)
+                    },
+                    MenuAction(
+                        title: String(localized: "Répondre à tous"), symbol: "arrowshape.turn.up.left.2", identifier: "replyMenuAll"
+                    ) { answer(.replyAll) },
+                    MenuAction(
+                        title: String(localized: "Transférer"), symbol: "arrowshape.turn.up.right", identifier: "replyMenuForward"
+                    ) { answer(.forward) },
+                ]
+            }) {
                 ActionLabel(symbol: "arrowshape.turn.up.left", title: String(localized: "Répondre"))
             }
             .accessibilityIdentifier("replyButton")
-            Menu {
-                Button { Task { await setRead(detail?.isRead != true) } } label: {
-                    Label(
-                        detail?.isRead == true ? "Marquer comme non lu" : "Marquer comme lu",
-                        systemImage: detail?.isRead == true ? "envelope.badge" : "envelope.open")
-                }
-                Button { Task { await toggleStar() } } label: {
-                    Label(
-                        detail?.isStarred == true ? "Ne plus suivre" : "Suivre",
-                        systemImage: detail?.isStarred == true ? "star.slash" : "star")
-                }
-                if detail?.folder.lowercased() == "snoozed" {
-                    Button { remove(.wake) } label: {
-                        Label("Remettre dans la boîte maintenant", systemImage: "tray.and.arrow.down")
-                    }
-                    .accessibilityIdentifier("wakeButton")
-                } else {
-                    Button { snoozing = true } label: { Label("Plus tard…", systemImage: "clock") }
-                        .accessibilityIdentifier("snoozeButton")
-                }
-                if AIAvailability.shared.ready {
-                    Button { assisting = true } label: { Label("Assistant IA", systemImage: "sparkles") }
-                        .accessibilityIdentifier("aiButton")
-                }
-                Button { if store.requireOnline() { labelling = true } } label: {
-                    Label("Étiquettes…", systemImage: "tag")
-                }
-                .accessibilityIdentifier("labelsButton")
-                Button { remove(inJunk ? .notSpam : .spam) } label: {
-                    Label(inJunk ? "Pas un spam" : "Indésirable", systemImage: inJunk ? "tray.and.arrow.down" : "xmark.bin")
-                }
-                .accessibilityIdentifier("junkButton")
-                if detail?.listUnsubscribe?.isEmpty == false {
-                    Button { confirmingUnsubscribe = true } label: {
-                        Label(
-                            detail?.unsubscribed == true ? "Désabonné" : "Se désabonner",
-                            systemImage: "envelope.badge.shield.half.filled")
-                    }
-                    .disabled(detail?.unsubscribed == true)
-                    .accessibilityIdentifier("unsubscribeButton")
-                }
-            } label: {
-                ActionLabel(symbol: "ellipsis", title: String(localized: "Plus"))
+            ThemedMenu(sections: moreSections) {
+                ActionLabel(symbol: "ellipsis.circle", title: String(localized: "Plus"))
             }
             .accessibilityIdentifier("moreButton")
         }
         .disabled(detail == nil)
-        .padding(.horizontal, 12)
-        .padding(.top, 6)
-        .background(Color.surface.ignoresSafeArea(edges: .bottom))
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(Color.surfaceRaised.ignoresSafeArea(edges: .bottom))
         .overlay(alignment: .top) { RowDivider() }
     }
 
     // MARK: Actions
 
-    private func neighbour(_ offset: Int) -> MessageSummary? {
-        guard let index = neighbours.firstIndex(where: { $0.id == row.id }) else { return nil }
-        let next = index + offset
-        return neighbours.indices.contains(next) ? neighbours[next] : nil
+    /// What the conversation view follows: the thread the open mail names.
+    private struct ConversationKey: Equatable {
+        let thread: String?
     }
 
-    private func step(_ offset: Int) {
-        if let next = neighbour(offset) {
-            row = next
-            current = next
+    /// The conversation's mails, from every folder: those the list showed keep their row, the others (in Archives,
+    /// Envoyés, or behind « Voir les N autres ») join in date order, each with its folder. A failure leaves what the
+    /// list gave, or the mail alone.
+    private func loadConversation() async {
+        guard store.sample == nil, let id = current.conversation?.threadId ?? detail?.threadId else { return }
+        let opened = current.id
+        guard let found = try? await store.client.conversation(id: id, unified: scope == .all), !Task.isCancelled else { return }
+        // In one account's list the conversation is that account's; the unified inbox spans them.
+        let account = current.accountId
+        let mine = found.filter { scope == .all || $0.message.accountId == account }
+        guard mine.count > 1, mine.contains(where: { $0.message.id == opened }) else { return }
+        let known = Dictionary(mails.map { ($0.id, $0.summary) }, uniquingKeysWith: { first, _ in first })
+        mails = mine.map { mail in
+            var row = known[mail.message.id] ?? mail.message
+            return ReaderMail(summary: row, folder: mail.folder)
         }
-    }
-
-    /// The conversation's mails, for a row that holds several; a failure leaves the single mail.
-    private func loadThread() async {
-        thread = []
-        guard let id = current.threadId, (row.messageCount ?? 0) > 1, store.sample == nil else { return }
-        let found = try? await store.client.thread(id: id, unified: scope == .all)
-        guard !Task.isCancelled, current.threadId == id, let found else { return }
-        thread = found
+        // The summaries the list gave carry their conversation and role; the others are the user's own sent mail by
+        // the folder they sit in (`isOwnSent`).
+        await store.learnFolders(of: mine.map(\.message.accountId))
     }
 
     private func load() async {
@@ -424,13 +640,14 @@ struct ReadView: View {
         pgp = nil
         pgpTask?.cancel()
         pgpTask = nil
-        revealsAddress = false
         bodyHeight = 1
         if let sample = store.sample {
             detail = sample.detail
             content = sample.body
             return
         }
+        store.whileWaitingBegan()
+        defer { store.whileWaitingEnded() }
         let client = store.client
         let id = current.id
         if store.isOffline, let kept = await store.keptMessage(id: id) {
@@ -459,6 +676,7 @@ struct ReadView: View {
             if !loadedDetail.isRead {
                 try await client.setRead(messageId: id, true)
                 detail?.isRead = true
+                if let index = mails.firstIndex(where: { $0.id == id }) { mails[index].summary.isRead = true }
                 onRead(id, true)
                 await PushCenter.shared.refreshBadge(client: client)
             }
@@ -508,13 +726,15 @@ struct ReadView: View {
         let store = self.store
         let model = self.model
         guard let id = detail?.id else { return }
+        // Shown at once, in the reader and in the list; put back if the server refuses.
+        let before = detail?.isRead ?? !read
+        detail?.isRead = read
+        onRead(id, read)
         do {
             if store.sample == nil {
                 try await store.client.setRead(messageId: id, read)
                 await PushCenter.shared.refreshBadge(client: store.client)
             }
-            detail?.isRead = read
-            onRead(id, read)
             let shown = $detail
             let onRead = self.onRead
             store.show(
@@ -525,6 +745,8 @@ struct ReadView: View {
                     if store.sample == nil { Task { try? await store.client.setRead(messageId: id, !read) } }
                 })
         } catch {
+            detail?.isRead = before
+            onRead(id, before)
             if let message = model.failure(error) { store.show(message, isError: true) }
         }
     }
@@ -536,27 +758,32 @@ struct ReadView: View {
         guard let detail else { return }
         let id = detail.id
         let starred = !detail.isStarred
+        self.detail?.isStarred = starred
+        onStar(id, starred)
         do {
             if store.sample == nil { try await store.client.setStarred(messageId: id, starred) }
-            self.detail?.isStarred = starred
-            onStar(id, starred)
             let shown = $detail
             let onStar = self.onStar
             store.show(
-                starred ? String(localized: "Message suivi") : String(localized: "Message plus suivi"),
+                starred ? String(localized: "Message avec étoile") : String(localized: "Étoile retirée"),
                 undo: {
                     shown.wrappedValue?.isStarred = !starred
                     onStar(id, !starred)
                     if store.sample == nil { Task { try? await store.client.setStarred(messageId: id, !starred) } }
                 })
         } catch {
+            self.detail?.isStarred = !starred
+            onStar(id, !starred)
             if let message = model.failure(error) { store.show(message, isError: true) }
         }
     }
 
-    /// The message sits in a Junk folder: « Pas un spam » puts it back.
+    /// The message sits in a Junk folder: « Pas indésirable » puts it back.
     private var inJunk: Bool {
         if case .mailbox(let mailbox) = scope, mailbox.role == .junk { return true }
+        if let detail, store.folders[detail.accountId]?.contains(where: { $0.path == detail.folder && $0.role == .junk }) == true {
+            return true
+        }
         let folder = detail?.folder.lowercased() ?? ""
         return folder == "junk" || folder == "spam" || folder.hasSuffix(".junk") || folder.hasSuffix("/junk")
     }
@@ -584,23 +811,24 @@ struct ReadView: View {
         store.mailChanged()
     }
 
-    /// One click when the sender offers it; otherwise the sender's page opens, or its address is given.
+    /// One click when the sender offers it; else their page, asked about first, or a mail to send, written from the
+    /// address that receives theirs.
     private func unsubscribe() async {
-        guard store.requireOnline(), let id = detail?.id else { return }
+        guard store.requireOnline(), let detail else { return }
+        let id = detail.id
         do {
             let outcome = try await store.client.unsubscribe(messageId: id)
             switch outcome {
             case .oneClick:
-                detail?.unsubscribed = true
+                self.detail?.unsubscribed = true
                 store.show(String(localized: "Désabonnement demandé à l'expéditeur."))
             case .page(let url):
-                detail?.unsubscribed = true
-                store.show(String(localized: "Page de désabonnement ouverte."))
-                _ = await UIApplication.shared.open(url)
+                senderPage = url
             case .mailto(let address):
-                let shown = address.replacingOccurrences(of: "mailto:", with: "", options: .caseInsensitive)
-                    .split(separator: "?").first.map(String.init) ?? address
-                store.show(String(localized: "Pour vous désabonner, écrivez à \(shown)."))
+                let recipients = (detail.to + detail.cc).map(\.email) + (detail.deliveryAddresses ?? [])
+                store.writeUnsubscribe(mailto: address, accountId: detail.accountId, recipients: recipients)
+            case .failed:
+                store.show(String(localized: "La demande en un clic n'a pas marché. Réessayez depuis Newsletters."), isError: true)
             case .unavailable:
                 store.show(String(localized: "Ce message n'a pas de lien de désabonnement."), isError: true)
             }
@@ -609,10 +837,69 @@ struct ReadView: View {
         }
     }
 
+    // MARK: Promotions
+
+    private var filedAsPromotion: Bool {
+        guard let detail, detail.id == current.id else { return false }
+        return store.promotions?.isPromotions(folder: detail.folder, accountId: detail.accountId) == true
+    }
+
+    private var promotionBanner: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Button {
+                Task { await notPromotion() }
+            } label: {
+                Label("Ce n'est pas une promotion", systemImage: "tray.and.arrow.down")
+                    .plimailFont(15, weight: .medium)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(store.isOffline ? Color.ink3 : Color.ink)
+            .disabled(store.isOffline)
+            .accessibilityIdentifier("notPromotionButton")
+            if store.isOffline {
+                Text("Hors ligne").plimailFont(13).foregroundStyle(Color.ink2).frame(maxWidth: .infinity)
+            }
+        }
+        .padding(.horizontal, 12)
+        .background(Color.surface2, in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    /// Back to the inbox, and its sender stays there; « Annuler » puts both back.
+    private func notPromotion() async {
+        guard store.requireOnline(), let id = detail?.id else { return }
+        let store = self.store
+        let model = self.model
+        do {
+            let result = try await store.client.notPromotion(messageId: id)
+            // A mail that moved under an id the server did not give cannot be named by the undo.
+            let undoId = result.id ?? (result.moved ? nil : id)
+            var undo: (@MainActor () -> Void)?
+            if let undoId {
+                undo = {
+                    Task {
+                        do {
+                            try await store.client.undoNotPromotion(messageId: undoId, refile: result.moved)
+                        } catch {
+                            if let text = model.failure(error) { store.show(text, isError: true) }
+                        }
+                        store.mailChanged()
+                    }
+                }
+            }
+            store.show(String(localized: "Remis dans la Réception."), undo: undo)
+            store.mailChanged()
+            dismiss()
+        } catch {
+            if let text = model.failure(error) { store.show(text, isError: true) }
+        }
+    }
+
     private func remove(_ removal: Removal) {
         guard store.requireOnline() else { return }
-        // Archiving or deleting acts on the whole conversation: through its row, not the mail shown.
-        onRemove(removal == .archive || removal == .trash ? row : current, removal)
+        // The open mail alone, by its id: never its conversation, never another mail of it.
+        onRemove(current, removal)
         dismiss()
     }
 
@@ -630,32 +917,78 @@ struct ReadView: View {
     }
 
     private func open(_ attachment: Attachment) async {
-        preview = await download(attachment)
+        let file = await download(attachment)
+        previewed = file
+        preview = file.map(SharedFile.init)
     }
 
     private func share(_ attachment: Attachment) async {
         shared = await download(attachment).map(SharedFile.init)
     }
 
-    /// The attachment as a file in the temporary folder; nil in the previews or when the download failed.
+    /// The attachment as a file in the temporary folder, named with its extension; nil in the previews or when the
+    /// download failed (the failure is always shown: a tap must never end in silence). One download at a time, so a
+    /// second tap cannot present a second sheet over the first.
     private func download(_ attachment: Attachment) async -> URL? {
         let store = self.store
         let model = self.model
-        guard store.sample == nil else { return nil }
+        guard store.sample == nil, downloading == nil, preview == nil, shared == nil else { return nil }
         downloading = attachment.part
-        defer { downloading = nil }
+        store.whileWaitingBegan()
+        defer {
+            downloading = nil
+            store.whileWaitingEnded()
+        }
         do {
+            // The copy this phone kept comes first: it opens with no network, or with a server that does not answer.
+            if let kept = await store.cache?.keptAttachment(messageId: current.id, part: attachment.part), !kept.isEmpty {
+                return try AttachmentFile.write(
+                    kept, for: attachment, messageId: current.id, in: FileManager.default.temporaryDirectory)
+            }
+            if store.isOffline {
+                store.show(String(localized: "Cette pièce jointe n'est pas gardée sur le téléphone."), isError: true)
+                return nil
+            }
             let data = try await store.client.attachment(messageId: current.id, part: attachment.part)
-            let folder = FileManager.default.temporaryDirectory
-                .appending(path: "attachments/\(current.id)", directoryHint: .isDirectory)
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let name = attachment.filename.replacingOccurrences(of: "/", with: "_")
-            let file = folder.appending(path: name.isEmpty ? "piece-jointe" : name, directoryHint: .notDirectory)
-            try data.write(to: file, options: [.atomic, .completeFileProtection])
-            return file
+            guard !data.isEmpty else { throw URLError(.zeroByteResource) }
+            return try AttachmentFile.write(
+                data, for: attachment, messageId: current.id, in: FileManager.default.temporaryDirectory)
         } catch {
-            if let message = model.failure(error) { store.show(message, isError: true) }
+            // `failure` is nil for a cancelled task or an ended session, which the app already handles.
+            if let message = model.failure(error) {
+                store.show(message, isError: true)
+            } else if case PlimailError.unauthorized = error {
+            } else if !(error is CancellationError) {
+                store.show(String(localized: "Impossible d'ouvrir la pièce jointe."), isError: true)
+            }
             return nil
+        }
+    }
+}
+
+/// QuickLook on a downloaded file, in a sheet with its own Done button.
+struct QuickLookSheet: UIViewControllerRepresentable {
+    let url: URL
+    @Environment(\.dismiss) private var dismiss
+
+    func makeCoordinator() -> Coordinator { Coordinator(url: url) }
+
+    func makeUIViewController(context: Context) -> UINavigationController {
+        let controller = QLPreviewController()
+        controller.dataSource = context.coordinator
+        controller.navigationItem.leftBarButtonItem = UIBarButtonItem(
+            systemItem: .done, primaryAction: UIAction { _ in dismiss() })
+        return UINavigationController(rootViewController: controller)
+    }
+
+    func updateUIViewController(_ controller: UINavigationController, context: Context) {}
+
+    final class Coordinator: NSObject, QLPreviewControllerDataSource {
+        let item: URL
+        init(url: URL) { item = url }
+        func numberOfPreviewItems(in controller: QLPreviewController) -> Int { 1 }
+        func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> any QLPreviewItem {
+            item as NSURL
         }
     }
 }
@@ -676,19 +1009,32 @@ struct SharedFile: Identifiable {
     var id: URL { url }
 }
 
-/// An icon over its label, in the action bar.
+/// An icon alone, in the action bar; the title is its accessibility label.
 private struct ActionLabel: View {
     let symbol: String
     let title: String
 
     var body: some View {
-        VStack(spacing: 3) {
-            Image(systemName: symbol).plimailFont(19).foregroundStyle(Color.ink)
-                .frame(height: 24)
-            Text(title).plimailFont(11).foregroundStyle(Color.ink2).lineLimit(1).minimumScaleFactor(0.6)
+        Image(systemName: symbol)
+            .font(.system(size: 22, weight: .regular))
+            .foregroundStyle(Color.ink)
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .contentShape(Rectangle())
+            .accessibilityLabel(title)
+    }
+}
+
+/// Lets the edge swipe pop the reader: the system bar that carries the gesture is hidden.
+private struct PopGestureEnabler: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> UIViewController { Probe() }
+    func updateUIViewController(_ controller: UIViewController, context: Context) {}
+
+    private final class Probe: UIViewController {
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            navigationController?.interactivePopGestureRecognizer?.delegate = nil
+            navigationController?.interactivePopGestureRecognizer?.isEnabled = true
         }
-        .frame(maxWidth: .infinity, minHeight: 48)
-        .contentShape(Rectangle())
     }
 }
 
@@ -729,15 +1075,15 @@ struct AttachmentRow: View {
 
     private var open: some View {
         Button(action: action) {
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
                 Text(attachment.badge)
-                    .plimailFont(11, weight: .semibold)
+                    .font(.system(size: 9, weight: .semibold))
                     .foregroundStyle(isPDF ? Color.warningInk : Color.ink2)
-                    .frame(width: 40, height: 40)
-                    .background(isPDF ? Color.warning.opacity(0.12) : Color.surface2, in: RoundedRectangle(cornerRadius: 8))
-                VStack(alignment: .leading, spacing: 2) {
+                    .frame(width: 28, height: 32)
+                    .background(isPDF ? Color.warning.opacity(0.12) : Color.lineStrong, in: RoundedRectangle(cornerRadius: 4))
+                VStack(alignment: .leading, spacing: 0) {
                     Text(attachment.filename.isEmpty ? String(localized: "Pièce jointe") : attachment.filename)
-                        .plimailFont(14)
+                        .plimailFont(13)
                         .foregroundStyle(Color.ink)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -745,10 +1091,11 @@ struct AttachmentRow: View {
                         .plimailFont(12)
                         .foregroundStyle(Color.ink2)
                 }
-                Spacer(minLength: 0)
                 if downloading { ProgressView().controlSize(.small) }
             }
-            .padding(12)
+            .padding(.horizontal, 12)
+            .frame(height: 52)
+            .background(Color.surface2, in: RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.line, lineWidth: 1))
             .contentShape(Rectangle())
         }
@@ -874,7 +1221,7 @@ struct MoveSheet: View {
 #Preview("Lecture") {
     NavigationStack {
         ReadView(
-            summary: SampleData.preview.messages[0], neighbours: SampleData.preview.messages, scope: .all,
+            summary: SampleData.preview.messages[0], conversation: [], scope: .all,
             onRead: { _, _ in }, onStar: { _, _ in }, onRemove: { _, _ in })
     }
     .previewEnvironment()

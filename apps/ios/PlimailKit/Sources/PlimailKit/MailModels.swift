@@ -80,6 +80,8 @@ public enum UnsubscribeOutcome: Sendable, Equatable {
     case page(URL)
     /// The sender wants a mail to this address.
     case mailto(String)
+    /// The one-click request was due and did not work.
+    case failed
     /// The mail has nothing to unsubscribe with.
     case unavailable
 }
@@ -112,13 +114,23 @@ public struct MessageDetail: Sendable, Hashable, Codable, Identifiable {
     public var listUnsubscribe: String?
     /// The user already unsubscribed from this mail's list.
     public var unsubscribed: Bool?
+    /// The addresses it was delivered to, beside To and Cc: which of the user's addresses receives it.
+    public var deliveryAddresses: [String]?
+    /// Replied, replied to all, forwarded; nil from a server that does not say.
+    public var replyMarks: ReplyMarks?
+    /// The key of its conversation (`mail.getThread`); nil from a server that does not say, or for a lone mail.
+    public var threadId: String?
+    /// As `MessageSummary.senderVerified`; nil from a server that does not say, or in a message kept before it did.
+    public var senderVerified: Bool?
 
     public init(
         id: String, accountId: String, accountEmail: String, folder: String, uid: String = "", messageId: String? = nil,
         inReplyTo: String? = nil, references: String? = nil, subject: String?, from: MailAddress?, to: [MailAddress],
         cc: [MailAddress] = [], replyTo: [MailAddress] = [], date: Date?, isRead: Bool, isStarred: Bool = false,
-        labels: [String]? = nil, listUnsubscribe: String? = nil, unsubscribed: Bool? = nil
+        labels: [String]? = nil, listUnsubscribe: String? = nil, unsubscribed: Bool? = nil,
+        replyMarks: ReplyMarks? = nil
     ) {
+        self.replyMarks = replyMarks
         self.labels = labels
         self.listUnsubscribe = listUnsubscribe
         self.unsubscribed = unsubscribed
@@ -180,11 +192,19 @@ public struct MessageBody: Sendable, Hashable, Codable {
     public var bcc: [MailAddress]
     /// An OpenPGP message: the server cannot read it, the app does (PGPCore).
     public var pgp: PGPKind?
+    /// The trackers the server kept from the reader; nil in a body this phone kept before it knew them.
+    public var trackers: TrackerCount?
+    /// The server that received the mail reports a failure for its sender: said in one plain line. Nil or false (a server
+    /// before it, a body kept before it): nothing is said.
+    public var senderWarning: Bool?
 
     public init(
         html: String?, text: String?, darkCss: String? = nil, lightOnly: Bool = false, attachments: [Attachment] = [],
-        remoteImagesBlocked: Bool = false, bcc: [MailAddress] = [], pgp: PGPKind? = nil
+        remoteImagesBlocked: Bool = false, bcc: [MailAddress] = [], pgp: PGPKind? = nil, trackers: TrackerCount? = nil,
+        senderWarning: Bool? = nil
     ) {
+        self.senderWarning = senderWarning
+        self.trackers = trackers
         self.bcc = bcc
         self.pgp = pgp
         self.html = html
@@ -193,6 +213,16 @@ public struct MessageBody: Sendable, Hashable, Codable {
         self.lightOnly = lightOnly
         self.attachments = attachments
         self.remoteImagesBlocked = remoteImagesBlocked
+    }
+}
+
+extension MessageSummary {
+    /// The start of the text a list shows. The server keeps the first line of an OpenPGP message for an encrypted one:
+    /// that is said in words.
+    public func shownSnippet(inDrafts: Bool = false) -> String? {
+        guard let snippet, !snippet.isEmpty else { return nil }
+        guard snippet.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("-----BEGIN PGP MESSAGE-----") else { return snippet }
+        return (inDrafts ? MailWarning.encryptedDraftPreview : MailWarning.encryptedPreview).text
     }
 }
 
@@ -222,7 +252,7 @@ extension MessageBody {
 
 /// What the composer sends (`SendBody`), the body as plain text.
 public struct OutgoingMessage: Sendable, Hashable {
-    public enum Priority: String, Sendable, Hashable, CaseIterable {
+    public enum Priority: String, Sendable, Hashable, CaseIterable, Codable {
         case high, normal, low
     }
 
@@ -288,7 +318,7 @@ public struct OutgoingMessage: Sendable, Hashable {
 }
 
 /// Where a saved draft is: what the next save replaces and what a send deletes.
-public struct DraftPointer: Sendable, Hashable {
+public struct DraftPointer: Sendable, Hashable, Codable {
     public var uid: Int
     public var folder: String
     public var accountId: String
@@ -309,7 +339,7 @@ public enum SendOutcome: Sendable, Equatable {
 
 /// A part of another message that the server attaches to the one sent (`forwardedAttachments`): a file of a
 /// forward, or an inline image of the quote when `contentId` is set (no chip: it cannot be removed alone).
-public struct ForwardedPart: Sendable, Hashable, Identifiable {
+public struct ForwardedPart: Sendable, Hashable, Identifiable, Codable {
     public var messageId: String
     public var part: String
     public var filename: String?
@@ -327,9 +357,38 @@ public struct ForwardedPart: Sendable, Hashable, Identifiable {
     }
 }
 
+/// The files the user chose that could not be attached: the message does not go without them before they are asked.
+public struct MissedFiles: Sendable, Hashable, Codable {
+    private var names: [String]
+    /// Those the phone gives no name for: a photo that did not download.
+    private var unnamed = 0
+
+    public init(_ names: [String] = []) { self.names = names }
+
+    public var isEmpty: Bool { names.isEmpty && unnamed == 0 }
+
+    public mutating func miss(_ name: String?) {
+        guard let name else { return unnamed += 1 }
+        if !names.contains(name) { names.append(name) }
+    }
+
+    /// The same file was attached after all. A photo has no name to tell that it is the same: a missed one stays missed.
+    public mutating func attached(_ name: String?) {
+        if let name { names.removeAll { $0 == name } }
+    }
+
+    /// What is asked before sending.
+    public var question: String {
+        let count = names.count + unnamed
+        if count > 1 { return String(localized: "\(count) fichiers n'ont pas pu être joints. Envoyer le message sans eux ?", bundle: .module) }
+        if let name = names.first { return String(localized: "« \(name) » n'a pas pu être joint. Envoyer le message sans ce fichier ?", bundle: .module) }
+        return String(localized: "Un fichier n'a pas pu être joint. Envoyer le message sans lui ?", bundle: .module)
+    }
+}
+
 /// What a reply or a forward starts with.
-public struct Draft: Sendable, Hashable {
-    public enum Kind: Sendable, Hashable {
+public struct Draft: Sendable, Hashable, Codable {
+    public enum Kind: String, Sendable, Hashable, Codable {
         case new, reply, replyAll, forward
     }
 
@@ -358,6 +417,16 @@ public struct Draft: Sendable, Hashable {
     public var quoteResolved = false
     public var quotedBodyHtml: String?
     public var forwarded: [ForwardedPart] = []
+    /// The saved copy has pictures in its text, which this app, writing plain text, would drop.
+    public var losesPictures = false
+    /// The options of a message that comes back from a send: no saved draft holds them.
+    public var priority = OutgoingMessage.Priority.normal
+    public var readReceipt = false
+    /// The signature was removed from it.
+    public var signatureOff = false
+    /// The files of the original that go with it (`ForwardedPart.id`), when its quote was too large for the phone to keep and is
+    /// fetched again: one the user removed must not come back.
+    public var onlyParts: [String]?
 
     public init(
         to: [String] = [], cc: [String] = [], bcc: [String] = [], subject: String = "", body: String = "",
@@ -379,15 +448,36 @@ public struct Draft: Sendable, Hashable {
     }
 
     /// A draft from the Drafts folder, opened again: its recipients, subject and text as saved, the signature
-    /// included, and its uid so that the next save replaces it. Nil when the server gave no uid to replace.
+    /// included, its files, and its uid so that the next save replaces it. Nil when the server gave no uid to replace.
     public static func resuming(_ message: MessageDetail, body: MessageBody?) -> Draft? {
         guard let uid = Int(message.uid), uid > 0 else { return nil }
-        return Draft(
+        var draft = Draft(
             to: message.to.map(\.email), cc: message.cc.map(\.email), bcc: (body?.bcc ?? []).map(\.email),
             subject: message.subject ?? "", body: body?.plainText ?? "", inReplyTo: message.inReplyTo,
             references: message.references, accountId: message.accountId,
             saved: DraftPointer(uid: uid, folder: message.folder, accountId: message.accountId),
             bodyHasSignature: true)
+        // The server takes them from the saved copy, which goes only once the message has left.
+        draft.forwarded = (body?.attachments ?? []).map {
+            ForwardedPart(messageId: message.id, part: $0.part, filename: $0.filename, size: $0.size)
+        }
+        draft.losesPictures = body?.html?.range(of: "<img\\b", options: [.regularExpression, .caseInsensitive]) != nil
+        return draft
+    }
+
+    /// What opening a message of the Drafts folder does.
+    public enum Opening: Sendable, Hashable {
+        /// The composer, where it is saved again in place.
+        case compose(Draft)
+        /// It was saved encrypted (`pgp` of its body): the composer would show it empty and a save would take it away.
+        case encrypted
+        /// The reader: nothing to save in place.
+        case read
+    }
+
+    public static func opening(_ message: MessageDetail, body: MessageBody?) -> Opening {
+        if body?.pgp == .encrypted { return .encrypted }
+        return resuming(message, body: body).map(Opening.compose) ?? .read
     }
 
     /// A `mailto:` link: its addresses, and the subject, body and copies it names.
@@ -401,8 +491,10 @@ public struct Draft: Sendable, Hashable {
             switch item.name.lowercased() {
             case "to": to += Recipients.split(value)
             case "cc": cc += Recipients.split(value)
+            case "bcc": bcc += Recipients.split(value)
             case "subject": subject = value
-            case "body": body = value
+            // Line breaks come as %0D%0A: the composer wants plain \n.
+            case "body": body = value.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
             default: break
             }
         }
@@ -456,15 +548,15 @@ public struct Draft: Sendable, Hashable {
         let date = message.date.map { $0.formatted(date: .long, time: .shortened) } ?? ""
         if forward {
             let header = [
-                "---------- Message transféré ----------",
-                "De : \(sender)",
-                date.isEmpty ? nil : "Date : \(date)",
-                "Objet : \(message.subject ?? "")",
-                "À : \(message.to.map(\.email).joined(separator: ", "))",
+                String(localized: "---------- Message transféré ----------", bundle: .module),
+                String(localized: "De : \(sender)", bundle: .module),
+                date.isEmpty ? nil : String(localized: "Date : \(date)", bundle: .module),
+                String(localized: "Objet : \(message.subject ?? "")", bundle: .module),
+                String(localized: "À : \(message.to.map(\.email).joined(separator: ", "))", bundle: .module),
             ].compactMap { $0 }
             return header
         }
-        return [date.isEmpty ? "\(sender) a écrit :" : "Le \(date), \(sender) a écrit :"]
+        return [date.isEmpty ? String(localized: "\(sender) a écrit :", bundle: .module) : String(localized: "Le \(date), \(sender) a écrit :", bundle: .module)]
     }
 
     /// The HTML of the quote, as the web builds it: the header, then the sanitized original (a reply puts it in a
@@ -502,5 +594,30 @@ extension String {
     /// Case-insensitive, after leading spaces.
     func startsCaseInsensitively(with prefix: String) -> Bool {
         drop(while: \.isWhitespace).lowercased().hasPrefix(prefix.lowercased())
+    }
+}
+
+/// Where a search looks (`search.messages` takes an account, a folder of it, or neither): the folder open, every
+/// folder of its account, or every account.
+public enum SearchPlace: Sendable, Hashable {
+    case folder(accountId: String, path: String)
+    case account(String)
+    case everywhere
+
+    public var accountId: String? {
+        switch self {
+        case .folder(let id, _), .account(let id): id
+        case .everywhere: nil
+        }
+    }
+
+    public var mailboxPath: String? {
+        if case .folder(_, let path) = self { return path }
+        return nil
+    }
+
+    /// Every folder of the account on screen; every account from the unified list.
+    public static func standard(accountId: String?) -> SearchPlace {
+        accountId.map(SearchPlace.account) ?? .everywhere
     }
 }

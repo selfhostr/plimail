@@ -1,13 +1,15 @@
 import PhotosUI
 import PlimailKit
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
-/// the mobile mockup Compose: De, À (Cc, Cci on demand), Objet, the text, and the bar at the bottom
+/// docs/design/mobile/Compose.dc.html: De, À (Cc, Cci on demand), Objet, the text, and the bar at the bottom
 /// (attach a file, a photo, the options). Addresses become chips when a separator or Return is typed, with the
 /// contacts suggested as you type. The body is sent as plain text, the original of a reply quoted after it.
 /// The message is saved as a draft a few seconds after each change (not while files are attached, as on the
-/// web), each save replacing the previous copy; sending deletes the saved copy once delivered.
+/// web), each save replacing the previous copy; sending deletes the saved copy once delivered. The phone keeps its own copy a
+/// moment after each change, files included, and before each send (`LocalDraftStore`): it outlives the app and the network.
 struct ComposeView: View {
     enum Field: Hashable {
         case to, cc, bcc, subject, body
@@ -19,16 +21,21 @@ struct ComposeView: View {
     @Environment(AppModel.self) private var model
     @Environment(MailStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     let draft: Draft
+    /// The name of its copy on the phone.
+    let keptId: String
+    /// Back from a send: closing it asks, though nothing was typed since.
+    let reopened: Bool
     @State private var fromId: String?
     /// The signature was removed from this message (the web's "Retirer la signature").
-    @State private var signatureOff = false
+    @State private var signatureOff: Bool
     @State private var to: [String]
     @State private var cc: [String]
     @State private var bcc: [String]
-    @State private var toText = ""
-    @State private var ccText = ""
-    @State private var bccText = ""
+    @State private var toText: String
+    @State private var ccText: String
+    @State private var bccText: String
     @State private var showsCopies: Bool
     @State private var subject: String
     @State private var text: String
@@ -38,18 +45,31 @@ struct ComposeView: View {
     @State private var forwarded: [ForwardedPart]
     /// The original as HTML, nil while it is not fetched or when the original has no HTML.
     @State private var quoteHtml: String?
+    /// The files `forwarded` started with, to tell when one was removed.
+    @State private var startingFiles: [ForwardedPart]
     @State private var quoteResolved: Bool
     @State private var resolvingQuote = false
     @State private var templates: [MailTemplate] = []
-    @State private var highPriority = false
-    @State private var readReceipt = false
+    @State private var highPriority: Bool
+    @State private var readReceipt: Bool
     @State private var sending = false
     @State private var choosingTime = false
-    /// One per message, the same on a retry: a lost answer does not schedule it twice.
-    @State private var scheduleKey = UUID().uuidString
+    @State private var showingScheduled = false
+    /// The same for the send and for « Envoyer plus tard »: what is known of the last message handed to the server.
+    @State private var sendKey: SendKey
+    /// Asked when another version may have left already; `againAt` for « Envoyer plus tard ».
+    @State private var confirmingAgain = false
+    @State private var question: SendQuestion?
+    @State private var againAt: Date?
     @State private var failure: String?
     @State private var importing = false
     @State private var photos: [PhotosPickerItem] = []
+    @State private var addingPhotos = false
+    @State private var missed: MissedFiles
+    /// Asked before the message goes without a missed file: `later` for « Envoyer plus tard ».
+    @State private var confirmingMissed = false
+    @State private var later = false
+    @State private var assisting = false
     @State private var confirmingDiscard = false
     @State private var suggestions: [Contact] = []
     /// The copy on the server: the one the draft was opened from, then each save.
@@ -57,14 +77,40 @@ struct ComposeView: View {
     /// What `saved` holds, to know whether there is anything new to save.
     @State private var savedContent: String?
     @State private var saving = false
+    /// The last save failed because the server was not reached.
+    @State private var unreached = false
+    /// The phone has a copy.
+    @State private var isKept = false
+    /// Said once: the phone has no room for a copy.
+    @State private var saidNoRoom = false
+    /// Said once: too many messages are kept, with their list.
+    @State private var saidTooMany = false
+    @State private var showingKept = false
+    /// The composer closes: what becomes of the copy is settled.
+    @State private var closing = false
     @FocusState private var focus: Field?
 
-    init(draft: Draft, files: [OutgoingMessage.File] = []) {
+    init(
+        draft: Draft, files: [OutgoingMessage.File] = [], missed: MissedFiles = MissedFiles(), reopened: Bool = false,
+        failure: String? = nil, sendKey: SendKey = SendKey(), keptId: String = UUID().uuidString, typed: [String] = ["", "", ""]
+    ) {
+        self.keptId = keptId
+        _toText = State(initialValue: typed.first ?? "")
+        _ccText = State(initialValue: typed.dropFirst().first ?? "")
+        _bccText = State(initialValue: typed.dropFirst(2).first ?? "")
         self.draft = draft
+        self.reopened = reopened
+        _missed = State(initialValue: missed)
+        _sendKey = State(initialValue: sendKey)
+        _signatureOff = State(initialValue: draft.signatureOff)
+        _highPriority = State(initialValue: draft.priority == .high)
+        _readReceipt = State(initialValue: draft.readReceipt)
+        _startingFiles = State(initialValue: draft.forwarded.filter { $0.contentId == nil })
+        _failure = State(initialValue: failure ?? (draft.losesPictures ? Self.losesPictures : nil))
         _to = State(initialValue: draft.to)
         _cc = State(initialValue: draft.cc)
         _bcc = State(initialValue: draft.bcc)
-        _showsCopies = State(initialValue: !draft.cc.isEmpty || !draft.bcc.isEmpty)
+        _showsCopies = State(initialValue: !draft.cc.isEmpty || !draft.bcc.isEmpty || typed.dropFirst().contains { !$0.isEmpty })
         _subject = State(initialValue: draft.subject)
         _text = State(initialValue: draft.body)
         _files = State(initialValue: files)
@@ -77,7 +123,8 @@ struct ComposeView: View {
     /// Seconds without a change before the draft is saved.
     static let autosaveDelay = 3.0
 
-    var body: some View {
+    /// The screen and what follows it. Apart from `body`, whose chain of modifiers would be too long for the compiler.
+    private var page: some View {
         VStack(spacing: 0) {
             header
             if let failure {
@@ -96,8 +143,18 @@ struct ComposeView: View {
         .onAppear(perform: chooseSender)
         .task(id: suggestionQuery) { await suggest() }
         .task(id: content) { await autosave() }
+        .task(id: keptState) { await keepSoon() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active, !sending { Task { await keepNow() } }
+        }
+        // The accounts can come after the composer, at a launch.
+        .onChange(of: store.identities) { chooseSender() }
         .task { await resolveQuote() }
         .task { await loadTemplates() }
+    }
+
+    var body: some View {
+        page
         .onChange(of: focus) { previous, _ in
             // Leaving a recipient field turns what was typed into chips.
             if let previous { commit(previous) }
@@ -108,18 +165,53 @@ struct ComposeView: View {
         .fileImporter(isPresented: $importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             addFiles(result)
         }
+        .sheet(isPresented: $assisting) {
+            AIDraftSheet(client: store.client, draftText: text) { text = $0 }
+        }
         .sheet(isPresented: $choosingTime) {
             SendLaterSheet { date in Task { await schedule(at: date) } }
         }
-        .confirmationDialog("Fermer ce message ?", isPresented: $confirmingDiscard, titleVisibility: .visible) {
-            Button("Enregistrer le brouillon") { Task { await saveAndClose() } }
-            if saved != nil {
-                Button("Supprimer le brouillon", role: .destructive) { Task { await deleteAndClose() } }
-            } else {
-                Button("Abandonner", role: .destructive) { dismiss() }
-            }
-            Button("Continuer l'écriture", role: .cancel) {}
+        .sheet(isPresented: $showingScheduled) { ScheduledMailsView() }
+        .sheet(isPresented: $showingKept) { KeptMessagesView(isCrowded: true) }
+        .themedConfirmation(
+            String(localized: "Fermer ce message ?"), isPresented: $confirmingDiscard,
+            cancel: String(localized: "Continuer l'écriture")
+        ) {
+            [
+                MenuAction(title: String(localized: "Enregistrer le brouillon"), identifier: "saveDraftAndClose") {
+                    Task { await saveAndClose() }
+                },
+                saved != nil
+                    ? MenuAction(title: String(localized: "Supprimer le brouillon"), role: .destructive, identifier: "deleteDraftAndClose") {
+                        Task { await deleteAndClose() }
+                    }
+                    : MenuAction(title: String(localized: "Abandonner"), role: .destructive, identifier: "discardAndClose") { abandon() },
+            ]
         }
+        .themedConfirmation(
+            missed.question, isPresented: $confirmingMissed, cancel: String(localized: "Continuer l'écriture")
+        ) {
+            [
+                MenuAction(title: String(localized: "Envoyer quand même"), identifier: "sendWithoutMissed") {
+                    missed = MissedFiles()
+                    if later { choosingTime = true } else { Task { await send() } }
+                }
+            ]
+        }
+        .themedConfirmation(
+            question?.title.text, isPresented: $confirmingAgain, message: question?.detail?.text,
+            cancel: String(localized: "Continuer l'écriture")
+        ) { againActions }
+    }
+
+    /// The way to the scheduled mails when an earlier version is there, then sending this one all the same.
+    private var againActions: [MenuAction] {
+        guard let question else { return [] }
+        let send = MenuAction(title: question.action.text, identifier: "sendAgain") {
+            Task { if let againAt { await schedule(at: againAt, again: true) } else { await send(again: true) } }
+        }
+        guard question.showsScheduled else { return [send] }
+        return [MenuAction(title: SendQuestion.seeScheduled.text, symbol: "clock", identifier: "seeScheduled") { showingScheduled = true }, send]
     }
 
     private var form: some View {
@@ -146,10 +238,11 @@ struct ComposeView: View {
                     field: .bcc, identifier: "bccField")
             }
             if !suggestions.isEmpty, focus == .to || focus == .cc || focus == .bcc {
-                suggestionList
+                suggestionList.padding(.horizontal, 16)
             }
             subjectRow
-            if !files.isEmpty || !forwardedChips.isEmpty { fileList }
+            if !files.isEmpty || !forwardedChips.isEmpty { fileList.padding(.horizontal, 16) }
+            VStack(alignment: .leading, spacing: 0) {
             TextField("", text: $text, prompt: Text("Votre message").foregroundStyle(Color.ink3), axis: .vertical)
                 .plimailFont(16)
                 .lineSpacing(5)
@@ -170,78 +263,44 @@ struct ComposeView: View {
                     .padding(.bottom, 24)
                     .accessibilityLabel("Message cité")
             }
+            }
+            .padding(.horizontal, 16)
         }
-        .padding(.horizontal, 16)
     }
 
     private var header: some View {
-        HStack {
-            // Always there: closing with something written offers to keep the draft.
-            Button {
-                if hasContent { confirmingDiscard = true } else { dismiss() }
-            } label: {
-                Image(systemName: "xmark")
-                    .plimailFont(16, weight: .semibold)
-                    .foregroundStyle(Color.ink)
-                    .frame(width: 36, height: 36)
-                    .background(Color.surface2, in: Circle())
-                    .frame(width: 44, height: 44)
-            }
-            .accessibilityLabel("Fermer")
-            .accessibilityIdentifier("cancelComposeButton")
-            Spacer()
+        // Always there: closing with something written offers to keep the draft.
+        EditorHeader(
+            close: { if hasContent { confirmingDiscard = true } else { dismiss() } },
+            closeIdentifier: "cancelComposeButton", confirmSymbol: "arrow.up",
+            confirmLabel: String(localized: "Envoyer"), confirmIdentifier: "sendButton", canConfirm: hasRecipient,
+            busy: sending, confirm: { Task { await send() } }
+        ) {
             VStack(spacing: 1) {
-                Text(draft.inReplyTo == nil ? "Nouveau message" : "Réponse")
-                    .plimailFont(17, weight: .semibold)
-                    .foregroundStyle(Color.ink)
+                EditorTitle(text: draft.inReplyTo == nil ? String(localized: "Nouveau message") : String(localized: "Réponse"))
                 if saving || (saved != nil && savedContent == content) {
-                    Text(saving ? "Enregistrement…" : "Brouillon enregistré")
+                    Text(saving ? String(localized: "Enregistrement…") : String(localized: "Brouillon enregistré"))
                         .plimailFont(12)
                         .foregroundStyle(Color.ink3)
                         .accessibilityIdentifier("draftStatus")
                 }
             }
-            Spacer()
-            Button {
-                Task { await send() }
-            } label: {
-                Group {
-                    if sending {
-                        ProgressView().tint(Color.onPrimary)
-                    } else {
-                        Image(systemName: "arrow.up").plimailFont(18, weight: .semibold)
-                    }
-                }
-                .foregroundStyle(Color.onPrimary)
-                .frame(width: 44, height: 44)
-                .background(Color.primaryFill, in: Circle())
-            }
-            .disabled(sending || !hasRecipient)
-            .opacity(hasRecipient ? 1 : 0.4)
-            .accessibilityLabel("Envoyer")
-            .accessibilityIdentifier("sendButton")
         }
-        .padding(.horizontal, 8)
-        .padding(.top, 12)
-        .padding(.bottom, 6)
     }
 
     private var fromRow: some View {
         HStack(spacing: 10) {
-            Text("De").plimailFont(15).foregroundStyle(Color.ink2).frame(minWidth: 44, alignment: .leading)
-            Menu {
-                ForEach(store.identities) { identity in
-                    Button {
-                        fromId = identity.id
-                    } label: {
-                        if identity.id == fromId {
-                            Label("\(identity.name) <\(identity.email)>", systemImage: "checkmark")
-                        } else {
-                            Text("\(identity.name) <\(identity.email)>")
-                        }
-                    }
+            Text("De").plimailFont(15).foregroundStyle(Color.ink3).frame(minWidth: 44, alignment: .leading)
+            ThemedMenu(actions: {
+                store.identities.map { identity in
+                    MenuAction(
+                        title: identity.name.isEmpty ? identity.email : identity.name,
+                        subtitle: identity.name.isEmpty ? nil : identity.email,
+                        dot: store.account(identity.accountId).flatMap { Color(accountHex: $0.color) },
+                        checked: identity.id == sender?.id, identifier: "from-\(identity.email)"
+                    ) { fromId = identity.id }
                 }
-            } label: {
+            }) {
                 HStack {
                     Text(sender?.email ?? "")
                         .plimailFont(15)
@@ -257,13 +316,14 @@ struct ComposeView: View {
             .accessibilityLabel("De : \(sender?.email ?? "")")
             .accessibilityIdentifier("fromMenu")
         }
+        .padding(.horizontal, 16)
         .overlay(alignment: .bottom) { RowDivider() }
     }
 
     private var subjectRow: some View {
         HStack(spacing: 10) {
-            Text("Objet").plimailFont(15).foregroundStyle(Color.ink2).frame(minWidth: 44, alignment: .leading)
-            TextField("", text: $subject)
+            Text("Objet").plimailFont(15).foregroundStyle(Color.ink3).frame(minWidth: 44, alignment: .leading)
+            TextField("", text: $subject, prompt: Text("Objet du message").foregroundStyle(Color.ink3))
                 .plimailFont(15)
                 .foregroundStyle(Color.ink)
                 .focused($focus, equals: .subject)
@@ -273,6 +333,11 @@ struct ComposeView: View {
                 .accessibilityIdentifier("subjectField")
         }
         .frame(minHeight: 48)
+        .padding(.horizontal, 16)
+        // The whole row is the field: a tap beside the text still lands in it.
+        .background(focus == .subject ? Color.surface : Color.clear)
+        .contentShape(Rectangle())
+        .onTapGesture { focus = .subject }
         .overlay(alignment: .bottom) { RowDivider() }
     }
 
@@ -353,6 +418,38 @@ struct ComposeView: View {
     /// The files of the original that go with the message: those that have a chip (an inline image does not).
     private var forwardedChips: [ForwardedPart] { forwarded.filter { $0.contentId == nil } }
 
+    /// "Options": the two switches, ticked when on, sending later, then the templates to insert.
+    private func optionSections() -> [MenuSection] {
+        var sections = [
+            MenuSection([
+                MenuAction(
+                    title: String(localized: "Priorité haute"), symbol: "exclamationmark", checked: highPriority,
+                    identifier: "highPriorityOption"
+                ) { highPriority.toggle() },
+                MenuAction(
+                    title: String(localized: "Demander un accusé de lecture"), symbol: "checkmark.message",
+                    checked: readReceipt, identifier: "readReceiptOption"
+                ) { readReceipt.toggle() },
+                MenuAction(
+                    title: String(localized: "Envoyer plus tard"), symbol: "clock", enabled: !sending && hasRecipient,
+                    identifier: "sendLaterOption"
+                ) {
+                    if stopsForMissed(later: true) { return }
+                    choosingTime = true
+                },
+            ])
+        ]
+        sections.append(
+            MenuSection(
+                String(localized: "Modèles"),
+                templates.isEmpty
+                    ? [MenuAction(title: String(localized: "Aucun modèle"), symbol: "doc.text", enabled: false) {}]
+                    : templates.map { template in
+                        MenuAction(title: template.name, symbol: "doc.text") { insert(template) }
+                    }))
+        return sections
+    }
+
     private var toolbar: some View {
         HStack(spacing: 2) {
             ToolButton(symbol: "paperclip", label: String(localized: "Joindre un fichier")) { importing = true }
@@ -363,24 +460,11 @@ struct ComposeView: View {
                     .contentShape(Rectangle())
             }
             .accessibilityLabel("Photo")
+            if AIAvailability.shared.ready {
+                ToolButton(symbol: "sparkles", label: String(localized: "Assistant")) { assisting = true }
+            }
             Spacer()
-            Menu {
-                Toggle("Priorité haute", isOn: $highPriority)
-                Toggle("Demander un accusé de lecture", isOn: $readReceipt)
-                Button("Envoyer plus tard") { choosingTime = true }
-                    .disabled(sending || !hasRecipient)
-                Menu {
-                    if templates.isEmpty {
-                        Text("Aucun modèle")
-                    } else {
-                        ForEach(templates) { template in
-                            Button(template.name) { insert(template) }
-                        }
-                    }
-                } label: {
-                    Label("Modèles", systemImage: "doc.text")
-                }
-            } label: {
+            ThemedMenu(sections: optionSections) {
                 Image(systemName: "ellipsis").plimailFont(19)
                     .foregroundStyle(Color.inkSoft)
                     .frame(width: 44, height: 44)
@@ -422,11 +506,9 @@ struct ComposeView: View {
                 .padding(.bottom, 8)
             } else {
                 HStack(alignment: .top, spacing: 8) {
-                    Text(MailSignature(id: "", name: "", html: html).plainText)
-                        .plimailFont(14)
-                        .foregroundStyle(Color.ink2)
-                        .lineSpacing(3)
+                    SignaturePreview(parts: MailSignature(id: "", name: "", html: html).parts)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityElement(children: .combine)
                         .accessibilityLabel("Signature")
                     Button { signatureOff = true } label: {
                         Image(systemName: "xmark").plimailFont(12, weight: .semibold).foregroundStyle(Color.ink2)
@@ -446,13 +528,14 @@ struct ComposeView: View {
 
     /// Something the user would lose by closing.
     private var hasContent: Bool {
-        to != draft.to || cc != draft.cc || subject != draft.subject || text != draft.body || !files.isEmpty
-            || !(toText + ccText + bccText).isEmpty || bcc != draft.bcc
+        reopened || to != draft.to || cc != draft.cc || subject != draft.subject || text != draft.body || !files.isEmpty
+            || !(toText + ccText + bccText).isEmpty || bcc != draft.bcc || forwardedChips != startingFiles
     }
 
     /// Everything a draft saves, to tell when it changed.
     private var content: String {
-        [fromId ?? "", to.joined(separator: ","), cc.joined(separator: ","), bcc.joined(separator: ","), subject, text]
+        [fromId ?? "", to.joined(separator: ","), cc.joined(separator: ","), bcc.joined(separator: ","), subject, text,
+         forwardedChips.map(\.id).joined(separator: ",")]
             .joined(separator: "\u{1F}")
     }
 
@@ -468,8 +551,8 @@ struct ComposeView: View {
 
     /// The account the draft names (a reply leaves from the account it arrived in), else the first.
     private func chooseSender() {
-        guard fromId == nil else { return }
         let identities = store.identities
+        guard fromId == nil, !identities.isEmpty else { return }
         if let account = draft.accountId {
             fromId = identities.first { $0.accountId == account && $0.aliasId == draft.aliasId }?.id
                 ?? identities.first { $0.accountId == account }?.id
@@ -528,6 +611,7 @@ struct ComposeView: View {
             urls = picked
         case .failure(let error):
             if (error as? CocoaError)?.code != .userCancelled {
+                missed.miss(nil)
                 failure = String(localized: "Impossible d'ouvrir ce fichier.")
             }
             return
@@ -539,10 +623,11 @@ struct ComposeView: View {
             defer { if access { url.stopAccessingSecurityScopedResource() } }
             guard let data = try? Data(contentsOf: url) else {
                 unreadable.append(url.lastPathComponent)
+                missed.miss(url.lastPathComponent)
                 continue
             }
             let type = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
-            attach(OutgoingMessage.File(filename: url.lastPathComponent, contentType: type, data: data))
+            attach(OutgoingMessage.File(filename: url.lastPathComponent, contentType: type, data: data), named: url.lastPathComponent)
         }
         if !unreadable.isEmpty {
             failure = String(localized: "Impossible de lire \(unreadable.joined(separator: ", ")).")
@@ -551,11 +636,14 @@ struct ComposeView: View {
 
     private func addPhotos(_ items: [PhotosPickerItem]) async {
         guard !items.isEmpty else { return }
+        addingPhotos = true
+        defer { addingPhotos = false }
         // A photo kept in iCloud may not download: say so rather than let the message go without it.
-        var missed = 0
+        var lost = 0
         for item in items {
             guard let data = try? await item.loadTransferable(type: Data.self) else {
-                missed += 1
+                lost += 1
+                missed.miss(nil)
                 continue
             }
             let type = item.supportedContentTypes.first
@@ -563,12 +651,12 @@ struct ComposeView: View {
             attach(
                 OutgoingMessage.File(
                     filename: "Photo-\(number).\(type?.preferredFilenameExtension ?? "jpg")",
-                    contentType: type?.preferredMIMEType ?? "image/jpeg", data: data))
+                    contentType: type?.preferredMIMEType ?? "image/jpeg", data: data), named: nil)
         }
-        if missed > 0 {
-            failure = missed == 1
+        if lost > 0 {
+            failure = lost == 1
                 ? String(localized: "Une photo n'a pas pu être ajoutée.")
-                : String(localized: "\(missed) photos n'ont pas pu être ajoutées.")
+                : String(localized: "\(lost) photos n'ont pas pu être ajoutées.")
         }
         photos = []
     }
@@ -611,7 +699,10 @@ struct ComposeView: View {
                     ForwardedPart(messageId: id, part: $0.part, filename: $0.filename, size: $0.size)
                 }
             }
+            // Those the user had removed before the phone left the quote out of its copy.
+            if let only = draft.onlyParts { parts.removeAll { $0.contentId == nil && !only.contains($0.id) } }
             forwarded = parts
+            startingFiles = forwardedChips
             quoteResolved = true
         } catch {
             quoteHtml = nil
@@ -625,14 +716,17 @@ struct ComposeView: View {
         }
     }
 
-    private func attach(_ file: OutgoingMessage.File) {
+    /// `name`: as the user knows the file, nil for a photo.
+    private func attach(_ file: OutgoingMessage.File, named name: String?) {
         let total = files.reduce(0) { $0 + $1.data.count } + file.data.count
         guard total <= Self.maxAttachmentBytes else {
             failure = String(localized: "Les pièces jointes dépassent 25 Mo.")
+            missed.miss(name)
             return
         }
         failure = nil
         files.append(file)
+        missed.attached(name)
     }
 
     /// What the composer holds, to open it again after a cancelled send.
@@ -643,12 +737,17 @@ struct ComposeView: View {
         next.bcc = bcc
         next.subject = subject
         next.body = text
-        next.accountId = sender?.accountId
-        next.aliasId = sender?.aliasId
+        if let sender {
+            next.accountId = sender.accountId
+            next.aliasId = sender.aliasId
+        }
         next.saved = saved
         next.forwarded = forwarded
         next.quotedBodyHtml = quoteHtml
         next.quoteResolved = quoteResolved
+        next.priority = highPriority ? .high : .normal
+        next.readReceipt = readReceipt
+        next.signatureOff = signatureOff
         return next
     }
 
@@ -660,14 +759,27 @@ struct ComposeView: View {
             inReplyTo: draft.inReplyTo, references: draft.references, bodyHasSignature: suppressesSignature)
     }
 
+    /// A forward whose files are not here (yet) would be saved without them.
+    private var lacksFiles: Bool { draft.kind == .forward && !quoteResolved }
+
+    private static var losesPictures: String {
+        String(localized: "Ce brouillon a des images dans son texte, que l'iPhone ne garde pas. Pour les garder, continuez-le sur le web.")
+    }
+
+    /// Not with files: every save would send them again. Nor in place of a draft whose pictures it would drop: only when asked.
+    /// Nor one that may have left: the server's copy would know nothing of the doubt, and the phone has it.
+    private var canAutosave: Bool {
+        hasContent && !draft.losesPictures && files.isEmpty && forwardedChips.isEmpty && !lacksFiles && !sending && !sendKey.mayHaveLeft
+    }
+
     private func autosave() async {
-        guard hasContent, files.isEmpty, forwardedChips.isEmpty, savedContent != content, store.sample == nil else { return }
+        guard canAutosave, savedContent != content, store.sample == nil else { return }
         do {
             try await Task.sleep(for: .seconds(Self.autosaveDelay))
         } catch {
             return
         }
-        guard !sending else { return }
+        guard canAutosave else { return }
         _ = await saveDraft()
     }
 
@@ -681,13 +793,17 @@ struct ComposeView: View {
         let snapshot = content
         guard savedContent != snapshot || saved == nil else { return true }
         saving = true
+        unreached = false
         defer { saving = false }
         do {
-            saved = try await store.client.saveDraft(outgoing(sender), replacing: saved)
+            var message = outgoing(sender)
+            message.forwarded = forwardedChips
+            saved = try await store.client.saveDraft(message, replacing: saved)
             savedContent = snapshot
             store.mailChanged()
             return true
         } catch {
+            unreached = PlimailClient.networkError(error) != nil
             failure = model.failure(error).map { String(localized: "Brouillon non enregistré : \($0)") }
             return false
         }
@@ -696,14 +812,89 @@ struct ComposeView: View {
     private func saveAndClose() async {
         let store = self.store
         if store.sample == nil {
-            guard files.isEmpty, forwardedChips.isEmpty else {
-                failure = String(localized: "Un brouillon ne garde pas les pièces jointes : retirez-les ou envoyez.")
+            // The app saves no file in the server's drafts: the phone keeps the message whole.
+            // So does it one that may have left: a server draft would forget the doubt, and send it again without a question.
+            guard files.isEmpty, !lacksFiles, !sendKey.mayHaveLeft else { return await putAside() }
+            guard await saveDraft() else {
+                if unreached { await putAside() }
                 return
             }
-            guard await saveDraft() else { return }
+            if !sending { store.forgetKept(keptId) }
         }
+        closing = true
         dismiss()
         store.show(String(localized: "Brouillon enregistré"))
+    }
+
+    /// Closes and leaves the message on the phone, offered at the top of the app. Under way, it is the send that says what it became.
+    private func putAside() async {
+        let store = self.store
+        if !sending {
+            closing = true
+            let kept = await store.putAside(request)
+            guard kept.isWhole else {
+                closing = false
+                failure = LocalDraft.noRoom.text
+                return
+            }
+            if kept == .crowded {
+                dismiss()
+                return store.show(LocalDraft.tooMany.text, isError: true)
+            }
+        }
+        dismiss()
+        store.show(LocalDraft.putAside.text)
+    }
+
+    private func abandon() {
+        if !sending { store.forgetKept(keptId) }
+        closing = true
+        dismiss()
+    }
+
+    // MARK: The phone's copy
+
+    /// The message as it stands, to be opened again.
+    private var request: MailStore.ComposeRequest {
+        MailStore.ComposeRequest(
+            draft: currentDraft, files: files, missed: missed, reopened: true, failure: failure, sendKey: sendKey, keptId: keptId,
+            typed: [toText, ccText, bccText])
+    }
+
+    /// The server's draft holds all of it.
+    private var isSaved: Bool { saved != nil && savedContent == content && files.isEmpty }
+
+    /// Everything the phone's copy holds, to tell when it changed.
+    private var keptState: String {
+        [content, toText, ccText, bccText, files.map(\.id.uuidString).joined(separator: ","), String(missed.hashValue),
+         "\(highPriority) \(readReceipt) \(signatureOff) \(quoteResolved) \(isSaved) \(saved?.uid ?? 0)"]
+            .joined(separator: "\u{1E}")
+    }
+
+    private func keepSoon() async {
+        guard store.sample == nil else { return }
+        do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+        // A send writes its own.
+        if !sending { await keepNow() }
+    }
+
+    private func keepNow() async {
+        let store = self.store
+        guard !closing, store.sample == nil else { return }
+        guard hasContent else {
+            if isKept { store.eraseKept(keptId) }
+            isKept = false
+            return
+        }
+        isKept = true
+        let kept = await store.keep(request, isSaved: isSaved)
+        if kept == .crowded, !saidTooMany, !closing {
+            saidTooMany = true
+            showingKept = true
+        }
+        guard !kept.isWhole, !saidNoRoom, !closing else { return }
+        saidNoRoom = true
+        if failure == nil { failure = LocalDraft.noRoom.text }
     }
 
     private func deleteAndClose() async {
@@ -719,8 +910,22 @@ struct ComposeView: View {
                 return
             }
         }
+        if !sending { store.forgetKept(keptId) }
+        closing = true
         dismiss()
         store.show(String(localized: "Brouillon supprimé"))
+    }
+
+    private static var filesNotLoaded: String {
+        String(localized: "Les pièces jointes du message d'origine ne sont pas chargées : fermez et rouvrez le message.")
+    }
+
+    /// Asks first when a file the user chose is not in the message.
+    private func stopsForMissed(later: Bool) -> Bool {
+        guard !missed.isEmpty else { return false }
+        self.later = later
+        confirmingMissed = true
+        return true
     }
 
     /// The message as it stands, or nil (with `failure` set) when it cannot go yet.
@@ -747,8 +952,12 @@ struct ComposeView: View {
             failure = String(localized: "Le message d'origine se charge, réessayez dans un instant.")
             return nil
         }
+        guard !addingPhotos else {
+            failure = String(localized: "Les photos se chargent, réessayez dans un instant.")
+            return nil
+        }
         guard quoteResolved || store.sample != nil else {
-            failure = String(localized: "Les pièces jointes du message d'origine ne sont pas chargées : fermez et rouvrez le message.")
+            failure = Self.filesNotLoaded
             return nil
         }
         var message = OutgoingMessage(
@@ -760,10 +969,10 @@ struct ComposeView: View {
         return message
     }
 
-    private func send() async {
+    private func send(again: Bool = false) async {
         let store = self.store
         let model = self.model
-        guard var message = readyMessage() else { return }
+        guard var message = readyMessage(), !stopsForMissed(later: false) else { return }
         if store.sample != nil {
             dismiss()
             return
@@ -776,8 +985,27 @@ struct ComposeView: View {
         message.bodyHasSignature = suppressesSignature
         // The server holds it a little longer than the toast shows "Annuler", so that a late tap still stops it.
         message.undoSeconds = Int(MailStore.undoSeconds) + 2
+        if !again, asksFirst(message, at: nil) { return }
+        // The composer can be closed while the files are still on their way.
+        let opened = store.compose?.id
+        var reopen = MailStore.ComposeRequest(draft: currentDraft, files: files, reopened: true, keptId: keptId)
+        let offline = store.isOffline
+        let value = sendKey.key(for: message)
+        let sent = sendKey
+        // On the phone before it leaves, with its key and the doubt: an app killed from here on cannot send it twice.
+        reopen.sendKey = sent
+        await store.keep(reopen, mustReplace: true)
         do {
-            let outcome = try await store.client.send(message)
+            let outcome = try await store.client.send(message, key: value, offline: offline)
+            if case .held(let pendingId, _) = outcome {
+                await store.keep(reopen, pendingId: pendingId)
+            } else {
+                store.forgetKept(keptId)
+            }
+            // Cancelled or refused for certain, it goes under a new key.
+            reopen.sendKey = nil
+            let again = reopen
+            closing = true
             dismiss()
             store.mailChanged()
             switch outcome {
@@ -788,22 +1016,38 @@ struct ComposeView: View {
                     String(localized: "Envoyé, mais refusé pour : \(rejected.joined(separator: ", "))"), isError: true)
             case .held(let pendingId, _):
                 // The closure outlives this view: it holds the store, not the environment.
-                let reopen = MailStore.ComposeRequest(draft: currentDraft, files: files)
                 store.show(
                     String(localized: "Message envoyé"),
                     undo: {
-                        Task { await Self.cancel(pendingId, store: store, reopen: reopen) }
+                        Task { await Self.cancel(pendingId, store: store, reopen: again) }
                     })
+                Task { await store.watchSend(pendingId, held: .seconds(message.undoSeconds ?? 0), reopen: again, key: sent) }
             }
-        } catch PlimailError.rejected(_, let reason?) {
-            failure = String(localized: "L'envoi a échoué : \(reason)")
+        } catch let refusal as SendFailure {
+            guard store.compose?.id == opened else {
+                var key = sent
+                key.failed(refusal)
+                return store.doubt(reopen, key: key, failure: refusal.textAfterClosing(later: false))
+            }
+            sendKey.failed(refusal)
+            await keepNow()
+            if !refusal.isAnotherMessage || !asksFirst(message, at: nil) { failure = refusal.text }
         } catch {
             failure = model.failure(error)
         }
     }
 
+    /// Asks when another message than this one may have left already, `date` for « Envoyer plus tard ».
+    private func asksFirst(_ message: OutgoingMessage, at date: Date?) -> Bool {
+        guard let next = sendKey.question(before: message, at: date) else { return false }
+        question = next
+        againAt = date
+        confirmingAgain = true
+        return true
+    }
+
     /// "Envoyer plus tard": the server keeps the message and sends it at `date`.
-    private func schedule(at date: Date) async {
+    private func schedule(at date: Date, again: Bool = false) async {
         let store = self.store
         let model = self.model
         guard var message = readyMessage() else { return }
@@ -816,18 +1060,42 @@ struct ComposeView: View {
         while saving, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(100)) }
         message.draft = saved
         message.bodyHasSignature = suppressesSignature
+        // « Dans 1 heure », once more after a lost answer, is the same time.
+        let date = sendKey.sameChoice(date, for: message)
+        if !again, asksFirst(message, at: date) { return }
+        // As in `send`: the composer can be closed before the answer.
+        let opened = store.compose?.id
+        var reopen = MailStore.ComposeRequest(draft: currentDraft, files: files, reopened: true, keptId: keptId)
+        let offline = store.isOffline
+        let value = sendKey.key(for: message, at: date)
+        let sent = sendKey
+        reopen.sendKey = sent
+        await store.keep(reopen, mustReplace: true)
         do {
             try await store.client.schedule(
-                message, at: date, timeZone: TimeZone.current.identifier, clientKey: scheduleKey)
+                message, at: date, timeZone: TimeZone.current.identifier, clientKey: value, offline: offline)
+            store.forgetKept(keptId)
+            closing = true
             dismiss()
             store.mailChanged()
             store.show(String(localized: "Envoi programmé \(SendLaterLabel.text(for: date, format: store.preferences.timeFormat))"))
-        } catch PlimailError.rejected("too_soon", _) {
-            failure = String(localized: "Choisissez une heure au moins une minute plus tard.")
-        } catch PlimailError.rejected("too_far", _) {
-            failure = String(localized: "Choisissez une date dans l'année qui vient.")
-        } catch PlimailError.rejected("too_many", _) {
-            failure = String(localized: "Vous avez déjà 100 envois programmés. Annulez-en avant d'en programmer un autre.")
+        } catch let refusal as SendFailure {
+            guard store.compose?.id == opened else {
+                var key = sent
+                key.failed(refusal)
+                return store.doubt(reopen, key: key, failure: refusal.textAfterClosing(later: true))
+            }
+            sendKey.failed(refusal)
+            await keepNow()
+            // An earlier version is there already: said as such, not as a failure to try again.
+            if refusal.isAnotherMessage, asksFirst(message, at: date) { return }
+            switch refusal.code {
+            case "too_soon": failure = String(localized: "Choisissez une heure au moins une minute plus tard.")
+            case "too_far": failure = String(localized: "Choisissez une date dans l'année qui vient.")
+            case "too_many":
+                failure = String(localized: "Vous avez déjà 100 envois programmés. Annulez-en avant d'en programmer un autre.")
+            default: failure = refusal.scheduleText
+            }
         } catch {
             failure = model.failure(error)
         }
@@ -837,7 +1105,9 @@ struct ComposeView: View {
         do {
             if try await store.client.cancelSend(pendingId: pendingId) {
                 store.show(String(localized: "Envoi annulé"))
-                store.compose = reopen
+                await store.keep(reopen)
+                // Never in place of a message begun meanwhile.
+                await store.bringBack(reopen)
             } else {
                 store.show(String(localized: "Le message était déjà parti."), isError: true)
             }
@@ -861,7 +1131,7 @@ private struct RecipientField<Accessory: View>: View {
         HStack(alignment: .top, spacing: 10) {
             Text(label)
                 .plimailFont(15)
-                .foregroundStyle(Color.ink2)
+                .foregroundStyle(Color.ink3)
                 .frame(minWidth: 44, alignment: .leading)
                 .frame(minHeight: 48)
             FlowLayout(spacing: 6) {
@@ -884,7 +1154,8 @@ private struct RecipientField<Accessory: View>: View {
                     .accessibilityLabel(address)
                     .accessibilityHint("Retire ce destinataire")
                 }
-                TextField("", text: $text)
+                TextField("", text: $text, prompt: addresses.isEmpty && text.isEmpty
+                    ? Text("Destinataires").foregroundStyle(Color.ink3) : nil)
                     .plimailFont(15)
                     .foregroundStyle(Color.ink)
                     .keyboardType(.emailAddress)
@@ -904,6 +1175,11 @@ private struct RecipientField<Accessory: View>: View {
             .padding(.vertical, 2)
             accessory
         }
+        .padding(.horizontal, 16)
+        // The whole row is the field: a tap beside the chips still lands in it.
+        .background(focus.wrappedValue == field ? Color.surface : Color.clear)
+        .contentShape(Rectangle())
+        .onTapGesture { focus.wrappedValue = field }
         .overlay(alignment: .bottom) { RowDivider() }
     }
 
@@ -976,6 +1252,82 @@ struct FlowLayout: Layout {
         let natural = subview.sizeThatFits(.unspecified)
         guard natural.width > width else { return natural }
         return subview.sizeThatFits(ProposedViewSize(width: width, height: nil))
+    }
+}
+
+/// The signature under the text as it will go out: its lines, and its images where they stand (the web's
+/// preview). The server adds the signature itself on send and puts its images in the message; this only shows it.
+private struct SignaturePreview: View {
+    let parts: [SignaturePart]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
+                switch part {
+                case .text(let text):
+                    Text(text)
+                        .plimailFont(14)
+                        .foregroundStyle(Color.ink2)
+                        .lineSpacing(3)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                case .image(let source, let alt, let width, let height):
+                    SignatureImageView(source: source, alt: alt, width: width, height: height)
+                }
+            }
+        }
+    }
+}
+
+/// One image of the signature: an upload through the app's credential, a `data:` picture as is, an `https:` one
+/// with an ephemeral session (no cookie, nothing kept). Its `width` and `height` attributes bound it, as in the
+/// message; without them it goes at its own size, at most 300 points wide, never wider than the screen.
+private struct SignatureImageView: View {
+    @Environment(MailStore.self) private var store
+    let source: SignatureImageSource
+    let alt: String
+    let width: Int?
+    let height: Int?
+    @State private var image: UIImage?
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: maxWidth(image), maxHeight: height.map { CGFloat($0) }, alignment: .leading)
+                    .accessibilityLabel(alt.isEmpty ? String(localized: "Image") : alt)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .task(id: source) { image = await load() }
+    }
+
+    private func maxWidth(_ image: UIImage) -> CGFloat {
+        if let width { return CGFloat(width) }
+        // Only a height given: the aspect ratio gives the width.
+        if let height, image.size.height > 0 { return CGFloat(height) * image.size.width / image.size.height }
+        return min(image.size.width, 300)
+    }
+
+    private func load() async -> UIImage? {
+        switch source {
+        case .data(let data):
+            return UIImage(data: data)
+        case .uploaded(let id):
+            guard store.sample == nil, let data = try? await store.client.signatureImage(id: id) else { return nil }
+            return UIImage(data: data)
+        case .remote(let url):
+            guard store.sample == nil else { return nil }
+            var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+            request.httpShouldHandleCookies = false
+            let session = URLSession(configuration: .ephemeral)
+            defer { session.finishTasksAndInvalidate() }
+            guard let answer = try? await session.data(for: request),
+                (answer.1 as? HTTPURLResponse)?.statusCode == 200, answer.0.count <= 6 << 20
+            else { return nil }
+            return UIImage(data: answer.0)
+        }
     }
 }
 

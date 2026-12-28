@@ -81,20 +81,6 @@ public struct AccountForm: Sendable, Hashable {
     public init() {}
 }
 
-/// The IMAP and SMTP settings the server guesses from an address (`POST /api/accounts/autodiscover`).
-public struct DiscoveredServers: Sendable, Hashable {
-    public var imapHost: String
-    public var imapPort: Int
-    public var imapSecurity: String
-    public var smtpHost: String
-    public var smtpPort: Int
-    public var smtpSecurity: String
-    public var username: String
-    public var smtpUsername: String?
-    /// `google` or `microsoft` when the provider asks for OAuth, which the phone does not do.
-    public var oauth: String?
-}
-
 /// A line of an account the form edits, from `GET /api/accounts`.
 public struct AccountDetails: Sendable, Hashable {
     public var id: String
@@ -110,7 +96,7 @@ public struct AccountDetails: Sendable, Hashable {
     public var authUser: String?
     public var smtpAuthUser: String?
     public var skipTLSVerify: Bool
-    /// `google` or `microsoft`: connected by OAuth, edited on the computer.
+    /// `google` or `microsoft`: connected by OAuth; its servers are edited on the computer.
     public var oauthProvider: String?
 
     public var form: AccountForm {
@@ -196,18 +182,41 @@ public struct AutoReply: Sendable, Hashable {
     public init() {}
 }
 
-private struct APIFailure: Decodable { var error: String? }
+private struct APIFailure: Decodable {
+    var error: String?
+    var code: String?
+    /// `decoration_taken`: who has it (`{ userId }`, or null); never fails the decoding of the rest.
+    var takenBy: TakenBy?
+
+    struct TakenBy: Decodable { var userId: String? }
+
+    private enum Keys: String, CodingKey { case error, code, takenBy }
+
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        error = (try? c.decodeIfPresent(String.self, forKey: .error)) ?? nil
+        code = (try? c.decodeIfPresent(String.self, forKey: .code)) ?? nil
+        takenBy = (try? c.decodeIfPresent(TakenBy.self, forKey: .takenBy)) ?? nil
+    }
+}
 
 extension PlimailClient {
     /// One JSON call with the credential; returns the body of a 2xx, throws the server's message otherwise.
-    func manageCall(_ method: String, _ path: [String], body: (any Encodable & Sendable)? = nil) async throws -> Data {
+    func manageCall(
+        _ method: String, _ path: [String], query: [URLQueryItem] = [], body: (any Encodable & Sendable)? = nil,
+        raw: RawBody? = nil, accept: String = "application/json", coded: Bool = false
+    ) async throws -> Data {
         try await signedIn {
             guard let credential = store.load() else { throw PlimailError.unauthorized(nil) }
             var url = serverURL
             for part in ["api"] + path { url.appendPathComponent(part) }
+            if !query.isEmpty, var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+                parts.queryItems = query
+                url = parts.url ?? url
+            }
             var request = URLRequest(url: url)
             request.httpMethod = method
-            request.setValue("application/json", forHTTPHeaderField: "Accept")
+            request.setValue(accept, forHTTPHeaderField: "Accept")
             switch credential {
             case .sessionCookie(let value):
                 request.setValue("\(AuthMiddleware.sessionCookieName)=\(value)", forHTTPHeaderField: "Cookie")
@@ -219,15 +228,55 @@ extension PlimailClient {
                 request.setValue("application/json", forHTTPHeaderField: "Content-Type")
                 request.httpBody = try JSONEncoder().encode(body)
             }
-            let (data, response) = try await Self.manageSession.data(for: request)
+            let data: Data
+            let response: URLResponse
+            if let raw {
+                // A file or a photo: the bytes as they are, with their own type and headers.
+                request.setValue(raw.contentType, forHTTPHeaderField: "Content-Type")
+                for (name, value) in raw.headers { request.setValue(value, forHTTPHeaderField: name) }
+                request.timeoutInterval = 300
+                (data, response) = try await Self.manageSession.upload(
+                    for: request, from: raw.data, delegate: raw.progress.map(UploadProgress.init))
+            } else {
+                (data, response) = try await Self.manageSession.data(for: request)
+            }
             guard let http = response as? HTTPURLResponse else { throw PlimailError.rejected("response", message: nil) }
+            try ApiShapeMiddleware.verify(code: http.statusCode, type: http.value(forHTTPHeaderField: "Content-Type"), operationID: "file")
             switch http.statusCode {
             case 200..<300: return data
             case 401: throw PlimailError.unauthorized((try? JSONDecoder().decode(APIFailure.self, from: data))?.error)
             default:
-                let message = (try? JSONDecoder().decode(APIFailure.self, from: data))?.error
-                throw PlimailError.rejected("status\(http.statusCode)", message: message)
+                let failure = try? JSONDecoder().decode(APIFailure.self, from: data)
+                // The chat's calls read the server's `code` to say what went wrong.
+                if coded {
+                    throw ChatAPIError(
+                        status: http.statusCode, code: failure?.code, message: failure?.error,
+                        takenBy: failure?.takenBy?.userId)
+                }
+                throw PlimailError.rejected("status\(http.statusCode)", message: failure?.error)
             }
+        }
+    }
+
+    /// The bytes of an upload (a chat file, a profile photo) with the type and headers it goes with, and a callback for
+    /// the share sent so far (0 to 1).
+    struct RawBody: Sendable {
+        var data: Data
+        var contentType: String
+        var headers: [String: String] = [:]
+        var progress: (@Sendable (Double) -> Void)?
+    }
+
+    private final class UploadProgress: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+        let report: @Sendable (Double) -> Void
+        init(_ report: @escaping @Sendable (Double) -> Void) { self.report = report }
+
+        func urlSession(
+            _ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64, totalBytesSent: Int64,
+            totalBytesExpectedToSend: Int64
+        ) {
+            guard totalBytesExpectedToSend > 0 else { return }
+            report(Double(totalBytesSent) / Double(totalBytesExpectedToSend))
         }
     }
 
@@ -263,26 +312,11 @@ extension PlimailClient {
         }
     }
 
+    /// The servers of an address and how it signs in (`DiscoveredServers.route`).
     public func discoverServers(email: String) async throws -> DiscoveredServers {
         struct Body: Encodable { var email: String }
-        struct Side: Decodable {
-            var host: String
-            var port: Int
-            var tls: String
-        }
-        struct Reply: Decodable {
-            var imap: Side
-            var smtp: Side
-            var username: String
-            var smtpUsername: String?
-            var oauth: String?
-        }
-        let data = try await manageCall("POST", ["accounts", "autodiscover"], body: Body(email: email))
-        let r = try JSONDecoder().decode(Reply.self, from: data)
-        return DiscoveredServers(
-            imapHost: r.imap.host, imapPort: r.imap.port, imapSecurity: r.imap.tls, smtpHost: r.smtp.host,
-            smtpPort: r.smtp.port, smtpSecurity: r.smtp.tls, username: r.username, smtpUsername: r.smtpUsername,
-            oauth: r.oauth)
+        return try DiscoveredServers.decode(
+            try await manageCall("POST", ["accounts", "autodiscover"], body: Body(email: email)))
     }
 
     /// Tries the IMAP and SMTP login; `accountId` to test a saved account with the password it holds.

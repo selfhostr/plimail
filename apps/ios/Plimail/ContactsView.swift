@@ -1,8 +1,9 @@
 import PlimailKit
 import SwiftUI
 
-/// the mobile mockup Contacts: the search over every contact, the filters "Tous", "Contacts" (entered by
-/// the user) and "Collectés" (from sent mail), and the list by letter. A contact opens on its addresses and
+/// docs/design/mobile/Contacts.dc.html, pushed from the icon at the right of Courrier's search capsule: the title and the search button, the list by letter with the index on
+/// the right, "Nouveau contact". The search (its own line, with the filters "Tous", "Contacts" (entered by the
+/// user) and "Collectés" (from sent mail)) opens from the button. A contact opens on its addresses and
 /// numbers; an address starts a message. Its "…" menu edits it (the creation form, filled in) or deletes it, with
 /// "Annuler" in the toast.
 struct ContactsView: View {
@@ -29,23 +30,38 @@ struct ContactsView: View {
     /// The search and filter `contacts` answers.
     @State private var shown: Key?
     @State private var creating = false
-    @State private var path: [Contact] = []
+    @State private var opened: Contact?
+    @State private var page = ShellPage(hasBar: false)
+    @Environment(\.dismiss) private var dismiss
+    @State private var searching = false
+    @FocusState private var searchFocused: Bool
 
     var body: some View {
-        NavigationStack(path: $path) {
-            VStack(alignment: .leading, spacing: 0) {
-                header
-                list
-            }
-            .background(Color.canvas.ignoresSafeArea())
-            .toolbar(.hidden, for: .navigationBar)
-            .navigationTitle("Contacts")
-            .navigationDestination(for: Contact.self) { contact in
-                ContactDetailView(contact: contact, onSaved: replace, onDelete: remove)
-            }
+        VStack(alignment: .leading, spacing: 0) {
+            header
+            list
+        }
+        .background(Color.canvas.ignoresSafeArea())
+        .overlay(alignment: .bottomTrailing) {
+            FloatingButton(
+                symbol: "plus", title: String(localized: "Nouveau contact"), label: String(localized: "Nouveau contact")
+            ) { creating = true }
+            .accessibilityIdentifier("newContactButton")
+        }
+        // Its own page: reading this list down shrinks its button, not the bar of the tab under it.
+        .environment(page)
+        .toolbar(.hidden, for: .navigationBar)
+        .navigationTitle("Contacts")
+        .navigationDestination(item: $opened) { contact in
+            ContactDetailView(contact: contact, onSaved: replace, onDelete: remove)
         }
         .tint(Color.ink)
-        .task(id: Key(query: query, filter: filter)) { await load() }
+        .task(id: Key(query: query, filter: filter)) {
+            // Back from a contact the list is not read again: a contact deleted there is still on the server until
+            // its toast has gone, and would reappear. A pull reads it.
+            if loaded, shown == Key(query: query, filter: filter) { return }
+            await load()
+        }
         .sheet(isPresented: $creating) {
             ContactFormSheet { contact in
                 contacts.append(contact)
@@ -62,7 +78,8 @@ struct ContactsView: View {
     /// The contact leaves the list now; the server hears of it once the toast has gone, so "Annuler" has nothing
     /// to put back on the server.
     private func remove(_ contact: Contact) {
-        path.removeAll()
+        // After the confirmation has closed: a pop in the same pass as its dismissal can be lost.
+        Task { @MainActor in opened = nil }
         let index = contacts.firstIndex(where: { $0.id == contact.id })
         if index != nil {
             contacts.removeAll { $0.id == contact.id }
@@ -97,27 +114,46 @@ struct ContactsView: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                ScreenTitle(text: String(localized: "Contacts"))
-                Spacer()
-                IconButton(symbol: "person.badge.plus", label: String(localized: "Nouveau contact")) { creating = true }
-                    .padding(.trailing, -10)
-                    .accessibilityIdentifier("newContactButton")
-            }
-            SearchField(text: $query, prompt: searchPrompt, identifier: "contactSearchField")
-            HStack(spacing: 8) {
-                FilterChip(title: String(localized: "Tous"), selected: filter == .all, height: 30) { filter = .all }
-                FilterChip(title: String(localized: "Contacts"), selected: filter == .saved, height: 30) { filter = .saved }
-                    .accessibilityIdentifier("filter-saved")
-                FilterChip(title: String(localized: "Collectés"), selected: filter == .collected, height: 30) {
-                    filter = .collected
+        VStack(alignment: .leading, spacing: 8) {
+            if !searching {
+                HStack(spacing: 0) {
+                    Button { dismiss() } label: {
+                        Image(systemName: "chevron.left").plimailFont(20, weight: .medium)
+                            .foregroundStyle(Color.ink)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("Retour")
+                    .accessibilityIdentifier("contactsBack")
+                    ScreenTitle(text: String(localized: "Contacts"), identifier: "contactsTitle", size: 24)
                 }
-                .accessibilityIdentifier("filter-collected")
+                .padding(.leading, 8)
+                .padding(.top, 4)
+            }
+            SearchCapsule(
+                prompt: searching ? searchPrompt : String(localized: "Rechercher dans les contacts"), hasMenu: false,
+                tapIdentifier: "contactSearchButton",
+                fieldIdentifier: "contactSearchField", text: $query, active: searching, focus: $searchFocused,
+                onMenu: {}, onOpen: { searching = true; searchFocused = true },
+                onBack: {
+                    searchFocused = false
+                    searching = false
+                    query = ""
+                    filter = .all
+                })
+            if searching {
+                HStack(spacing: 8) {
+                    FilterChip(title: String(localized: "Tous"), selected: filter == .all) { filter = .all }
+                    FilterChip(title: String(localized: "Contacts"), selected: filter == .saved) { filter = .saved }
+                        .accessibilityIdentifier("filter-saved")
+                    FilterChip(title: String(localized: "Collectés"), selected: filter == .collected) {
+                        filter = .collected
+                    }
+                    .accessibilityIdentifier("filter-collected")
+                }
+                .padding(.horizontal, 16)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 8)
         .padding(.bottom, 4)
     }
 
@@ -127,46 +163,56 @@ struct ContactsView: View {
     }
 
     private var list: some View {
-        List {
-            ForEach(Contact.grouped(contacts)) { group in
-                Text(group.letter)
-                    .plimailFont(13, weight: .semibold)
-                    .foregroundStyle(Color.ink2)
-                    .padding(.horizontal, 16)
-                    .padding(.top, 10)
-                    .padding(.bottom, 4)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityAddTraits(.isHeader)
-                    .listRowStyle()
-                ForEach(group.contacts) { contact in
-                    // A tap rather than a link: no disclosure chevron, the row drawn as in the mockup.
-                    ContactRow(contact: contact)
-                        .onTapGesture { path.append(contact) }
-                        .accessibilityAction(named: Text("Ouvrir")) { path.append(contact) }
+        let groups = Contact.grouped(contacts)
+        return ScrollViewReader { proxy in
+            List {
+                ForEach(groups) { group in
+                    Text(group.letter)
+                        .plimailFont(13, weight: .medium)
+                        .foregroundStyle(Color.ink2)
+                        .padding(.horizontal, 16)
+                        .padding(.top, group.id == groups.first?.id ? 0 : 12)
+                        .padding(.bottom, 4)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityAddTraits(.isHeader)
+                        .id(group.letter)
                         .listRowStyle()
-                }
-            }
-        }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        .scrollDismissesKeyboard(.immediately)
-        .environment(\.defaultMinListRowHeight, 0)
-        .refreshable { await load() }
-        .overlay {
-            if !loaded {
-                ProgressView().tint(Color.ink2)
-            } else if contacts.isEmpty {
-                if failed {
-                    EmptyState(
-                        text: String(localized: "Impossible de charger les contacts."), symbol: "exclamationmark.triangle"
-                    ) {
-                        loaded = false
-                        Task { await load() }
+                    ForEach(Array(group.contacts.enumerated()), id: \.element.id) { index, contact in
+                        // A tap rather than a link: no disclosure chevron, the row drawn as in the mockup.
+                        ContactRow(contact: contact, alternate: index.isMultiple(of: 2), last: index == group.contacts.count - 1)
+                            .onTapGesture { opened = contact }
+                            .accessibilityAction(named: Text("Ouvrir")) { opened = contact }
+                            .listRowStyle()
                     }
-                } else if query.isEmpty {
-                    EmptyState(text: String(localized: "Aucun contact."), symbol: "person.2")
-                } else {
-                    EmptyState(text: String(localized: "Aucun résultat."), symbol: "magnifyingglass")
+                }
+                // Room for the bar and "Nouveau contact" over the last row.
+                Color.clear.frame(height: 140).listRowStyle()
+            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .scrollDismissesKeyboard(.immediately)
+            .environment(\.defaultMinListRowHeight, 0)
+            .reportsScroll()
+            .refreshable { await Task { await load() }.value }
+            .overlay(alignment: .topTrailing) {
+                if groups.count > 1 { AlphabetIndex(letters: groups.map(\.letter)) { proxy.scrollTo($0, anchor: .top) } }
+            }
+            .overlay {
+                if !loaded {
+                    ProgressView().tint(Color.ink2)
+                } else if contacts.isEmpty {
+                    if failed {
+                        EmptyState(
+                            text: String(localized: "Impossible de charger les contacts."), symbol: "exclamationmark.triangle"
+                        ) {
+                            loaded = false
+                            Task { await load() }
+                        }
+                    } else if query.isEmpty {
+                        EmptyState(text: String(localized: "Aucun contact."), symbol: "person.2")
+                    } else {
+                        EmptyState(text: String(localized: "Aucun résultat."), symbol: "magnifyingglass")
+                    }
                 }
             }
         }
@@ -207,24 +253,68 @@ struct ContactsView: View {
 
 private struct ContactRow: View {
     let contact: Contact
+    var alternate = true
+    var last = false
 
     var body: some View {
         HStack(spacing: 12) {
-            InitialAvatar(initial: contact.initial)
-            VStack(alignment: .leading, spacing: 2) {
+            InitialAvatar(initial: contact.initial, background: alternate ? Color.selected : Color.lineStrong)
+            VStack(alignment: .leading, spacing: 0) {
                 Text(contact.name).plimailFont(15).foregroundStyle(Color.ink).lineLimit(1)
                 if let email = contact.email {
                     Text(email).plimailFont(13).foregroundStyle(Color.ink2).lineLimit(1)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.bottom, 10)
-            .overlay(alignment: .bottom) { RowDivider() }
-            .padding(.top, 10)
+            .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
+            .overlay(alignment: .bottom) { if !last { RowDivider() } }
         }
-        .padding(.horizontal, 16)
+        .padding(.leading, 16)
+        .padding(.trailing, 32)
         .background(Color.canvas)
         .contentShape(Rectangle())
+    }
+}
+
+/// The letters down the right edge, spread over the height of the list (above the bottom bar): a touch or a drag
+/// on one jumps the list to it (or to the next one that has contacts), with a tick each time the letter changes.
+private struct AlphabetIndex: View {
+    let letters: [String]
+    let jump: (String) -> Void
+    private static let all = (65...90).compactMap { Unicode.Scalar($0).map { String(Character($0)) } }
+    /// Free space kept above the letters and below them (the bottom bar and its button sit there).
+    private static let top: CGFloat = 8
+    private static let bottom: CGFloat = 110
+    @State private var last: String?
+
+    var body: some View {
+        GeometryReader { geo in
+            let step = max(14, min(24, (geo.size.height - Self.top - Self.bottom) / CGFloat(Self.all.count)))
+            VStack(spacing: 0) {
+                ForEach(Self.all, id: \.self) { letter in
+                    Text(letter)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(letter == last ? Color.ink : Color.ink2)
+                        .frame(width: 22, height: step)
+                }
+            }
+            .padding(.trailing, 2)
+            .padding(.top, Self.top)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0, coordinateSpace: .local).onChanged { value in
+                    let index = min(max(Int((value.location.y - Self.top) / step), 0), Self.all.count - 1)
+                    guard let target = Self.all[index...].first(where: letters.contains) ?? letters.last,
+                        target != last
+                    else { return }
+                    last = target
+                    jump(target)
+                }
+                .onEnded { _ in last = nil }
+            )
+            .sensoryFeedback(.selection, trigger: last) { _, new in new != nil }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+        .accessibilityHidden(true)
     }
 }
 
@@ -294,13 +384,22 @@ struct ContactDetailView: View {
         .toolbarBackground(Color.canvas, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Menu {
-                    Button("Modifier", systemImage: "pencil") { editing = true }
-                        .accessibilityIdentifier("editContactButton")
-                    Button("Supprimer", systemImage: "trash", role: .destructive) { confirmingDelete = true }
-                        .accessibilityIdentifier("deleteContactButton")
-                } label: {
-                    Image(systemName: "ellipsis.circle")
+                ThemedMenu(actions: {
+                    [
+                        MenuAction(title: String(localized: "Modifier"), symbol: "pencil", identifier: "editContactButton") {
+                            editing = true
+                        },
+                        MenuAction(
+                            title: String(localized: "Supprimer"), symbol: "trash", role: .destructive,
+                            identifier: "deleteContactButton"
+                        ) { confirmingDelete = true },
+                    ]
+                }) {
+                    Image(systemName: "ellipsis")
+                        .plimailFont(17, weight: .semibold)
+                        .foregroundStyle(Color.ink)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .accessibilityLabel("Actions du contact")
                 .accessibilityIdentifier("contactMenu")
@@ -312,8 +411,12 @@ struct ContactDetailView: View {
                 onSaved(saved)
             }
         }
-        .confirmationDialog("Supprimer ce contact ?", isPresented: $confirmingDelete, titleVisibility: .visible) {
-            Button("Supprimer", role: .destructive) { onDelete(contact) }
+        .themedConfirmation(String(localized: "Supprimer ce contact ?"), isPresented: $confirmingDelete) {
+            [
+                MenuAction(title: String(localized: "Supprimer"), role: .destructive, identifier: "confirmDeleteContact") {
+                    onDelete(contact)
+                }
+            ]
         }
     }
 }
@@ -367,46 +470,49 @@ private struct ContactFormSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    TextField("Nom", text: $name)
-                        .textContentType(.name)
-                        .accessibilityIdentifier("contactNameField")
-                    TextField("Organisation", text: $organization)
-                        .textContentType(.organizationName)
-                        .accessibilityIdentifier("contactOrganizationField")
+        VStack(spacing: 0) {
+            EditorHeader(
+                title: editing == nil ? String(localized: "Nouveau contact") : String(localized: "Modifier le contact"),
+                close: { dismiss() }, closeIdentifier: "cancelContactButton",
+                confirmLabel: editing == nil ? String(localized: "Ajouter") : String(localized: "Enregistrer"),
+                confirmIdentifier: "saveContactButton", canConfirm: canSave, busy: saving,
+                confirm: { Task { await save() } })
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    EditorRow(label: String(localized: "Nom"), labelWidth: 100) {
+                        EditorTextField(prompt: String(localized: "Nom"), text: $name)
+                            .textContentType(.name)
+                            .accessibilityIdentifier("contactNameField")
+                    }
+                    EditorRow(label: String(localized: "Organisation"), labelWidth: 100) {
+                        EditorTextField(prompt: String(localized: "Organisation"), text: $organization)
+                            .textContentType(.organizationName)
+                            .accessibilityIdentifier("contactOrganizationField")
+                    }
+                    EditorRow(label: String(localized: "E-mail"), labelWidth: 100) {
+                        EditorTextField(prompt: String(localized: "Adresse e-mail"), text: $email)
+                            .keyboardType(.emailAddress)
+                            .textContentType(.emailAddress)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .accessibilityIdentifier("contactEmailField")
+                    }
+                    EditorRow(label: String(localized: "Téléphone"), labelWidth: 100) {
+                        EditorTextField(prompt: String(localized: "Téléphone"), text: $phone)
+                            .keyboardType(.phonePad)
+                            .textContentType(.telephoneNumber)
+                            .accessibilityIdentifier("contactPhoneField")
+                    }
+                    if let failure {
+                        ErrorText(message: failure).padding(.vertical, 12)
+                    }
                 }
-                Section {
-                    TextField("Adresse e-mail", text: $email)
-                        .keyboardType(.emailAddress)
-                        .textContentType(.emailAddress)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .accessibilityIdentifier("contactEmailField")
-                    TextField("Téléphone", text: $phone)
-                        .keyboardType(.phonePad)
-                        .textContentType(.telephoneNumber)
-                }
-                if let failure {
-                    Section { ErrorText(message: failure) }
-                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 24)
             }
-            .scrollContentBackground(.hidden)
-            .background(Color.canvas)
-            .navigationTitle(editing == nil ? "Nouveau contact" : "Modifier le contact")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Annuler") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(editing == nil ? "Ajouter" : "Enregistrer") { Task { await save() } }
-                        .disabled(saving || !canSave)
-                        .accessibilityIdentifier("saveContactButton")
-                }
-            }
+            .scrollDismissesKeyboard(.interactively)
         }
+        .background(Color.canvas.ignoresSafeArea())
         .tint(Color.ink)
         .presentationBackground(Color.canvas)
     }

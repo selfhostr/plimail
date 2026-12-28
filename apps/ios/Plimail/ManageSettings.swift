@@ -2,17 +2,23 @@ import PlimailKit
 import SwiftUI
 
 // The settings the web alone had: mail accounts (add, edit, remove), sorting rules, labels and the out-of-office
-// reply. The same routes as apps/web/src/settings. OAuth accounts (Google, Microsoft) are added on the computer.
+// reply. The same routes as apps/web/src/settings. How a new account signs in is in AccountSignInViews.swift.
 
 /// The server's own sentence when it gave one (a refused address, a failed login), else the app's.
 @MainActor
-private func manageFailure(_ model: AppModel, _ error: any Error) -> String? {
-    if let known = error as? PlimailError, case .rejected(_, let message) = known, let message { return message }
+func manageFailure(_ model: AppModel, _ error: any Error) -> String? {
+    if let known = error as? PlimailError, case .rejected(let reason, let message) = known {
+        switch reason {
+        case "status423": return String(localized: "L'écran est verrouillé. Déverrouillez-le, puis réessayez.")
+        case "status429": return String(localized: "Trop de tentatives. Réessayez dans une minute.")
+        default: if let message { return message }
+        }
+    }
     return model.failure(error)
 }
 
 /// A form page on the canvas.
-private struct FormPage<Content: View>: View {
+struct FormPage<Content: View>: View {
     let title: String
     @ViewBuilder let content: Content
 
@@ -32,95 +38,15 @@ private struct Loading: View {
 
 // MARK: Accounts
 
-/// The mail accounts: the list, with the error of the last sync, and the form to add, edit or remove one.
-struct AccountsView: View {
-    @Environment(AppModel.self) private var model
-    @Environment(MailStore.self) private var store
-    @State private var details: [AccountDetails] = []
-    @State private var failure: String?
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                Card {
-                    ForEach(store.accounts) { account in
-                        if let detail = details.first(where: { $0.id == account.id }) {
-                            NavigationLink {
-                                AccountFormView(account: detail) { await reload() }
-                            } label: {
-                                accountRow(account, chevron: true)
-                            }
-                            .buttonStyle(.plain)
-                        } else {
-                            accountRow(account, chevron: false)
-                        }
-                    }
-                    NavigationLink {
-                        AccountFormView(account: nil) { await reload() }
-                    } label: {
-                        SettingsRow(symbol: "plus", title: String(localized: "Ajouter un compte"), value: nil)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("addAccountRow")
-                }
-                if let failure { ErrorText(message: failure) }
-                Text("Les comptes Google et Microsoft se connectent avec Plimail sur ordinateur.")
-                    .plimailFont(13)
-                    .foregroundStyle(Color.ink2)
-                    .padding(.horizontal, 4)
-            }
-            .padding(16)
-        }
-        .background(Color.canvas.ignoresSafeArea())
-        .navigationTitle("Comptes mail")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(Color.canvas, for: .navigationBar)
-        .task { await reload() }
-    }
-
-    private func accountRow(_ account: MailAccount, chevron: Bool) -> some View {
-        HStack(spacing: 12) {
-            AccountChip(account: account, size: 32)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(account.name).plimailFont(16).foregroundStyle(Color.ink)
-                Text(account.email).plimailFont(13).foregroundStyle(Color.ink2)
-                if account.hasError {
-                    Text("La dernière synchronisation a échoué.")
-                        .plimailFont(13)
-                        .foregroundStyle(Color.warningInk)
-                }
-            }
-            Spacer()
-            if chevron {
-                Image(systemName: "chevron.right").plimailFont(13, weight: .semibold).foregroundStyle(Color.ink3)
-            }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .overlay(alignment: .bottom) { RowDivider() }
-        .contentShape(Rectangle())
-    }
-
-    private func reload() async {
-        let store = self.store
-        let model = self.model
-        if store.sample != nil { return }
-        do {
-            try await store.loadAccounts()
-            details = try await store.client.accountDetails()
-            failure = nil
-        } catch {
-            failure = manageFailure(model, error)
-        }
-    }
-}
-
-/// An account's servers: guessed from the address, tried before saving, removed after a confirmation.
-private struct AccountFormView: View {
+/// An account's servers: found from the address (`AccountSignInFlow`), tried before saving, removed after a confirmation.
+struct AccountFormView: View {
     @Environment(AppModel.self) private var model
     @Environment(MailStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     let account: AccountDetails?
+    /// A new account: what the server found for its address (nil: nothing, the servers are typed).
+    let found: DiscoveredServers?
+    let changeAddress: () -> Void
     let saved: () async -> Void
     @State private var form: AccountForm
     @State private var imapPortText: String
@@ -129,19 +55,72 @@ private struct AccountFormView: View {
     @State private var confirmingDelete = false
     @State private var failure: String?
     @State private var result: String?
-    @State private var oauthNote: String?
+    /// The accounts there were before an « Ajouter » the server never answered: it may have added the account all the same.
+    @State private var unanswered: Set<String>?
 
-    init(account: AccountDetails?, saved: @escaping () async -> Void) {
+    init(
+        account: AccountDetails?, found: DiscoveredServers? = nil, email: String = "", changeAddress: @escaping () -> Void = {},
+        saved: @escaping () async -> Void
+    ) {
         self.account = account
+        self.found = found
+        self.changeAddress = changeAddress
         self.saved = saved
-        let initial = account?.form ?? AccountForm()
+        var initial = account?.form ?? found?.form(email: email) ?? AccountForm()
+        if account == nil, found == nil {
+            initial.email = email
+            initial.name = email
+        }
         _form = State(initialValue: initial)
         _imapPortText = State(initialValue: String(initial.imapPort))
         _smtpPortText = State(initialValue: String(initial.smtpPort))
     }
 
     private var isNew: Bool { account == nil }
+
+    /// What the server knows of the account's sync (`sync_status`); nil for a new account or an older server.
+    private var syncStatus: AccountSyncStatus? {
+        guard let id = account?.id else { return nil }
+        return store.accounts.first { $0.id == id }?.syncStatus
+    }
+
+    /// The last good sync and, while it lasts, the last failure in the app's words (never the server's text).
+    private func syncSection(_ status: AccountSyncStatus) -> some View {
+        Section("Synchronisation") {
+            LabeledContent(
+                "Dernière réussie",
+                value: status.lastSuccessAt.map { $0.formatted(.relative(presentation: .named)) }
+                    ?? String(localized: "Jamais"))
+            if let reason = status.lastErrorReason {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Circle().fill(Color.warning).frame(width: 8, height: 8).accessibilityHidden(true)
+                        Text(
+                            status.lastErrorAt.map {
+                                String(localized: "Échec \($0.formatted(.relative(presentation: .named)))")
+                            } ?? String(localized: "Échec de la dernière synchronisation")
+                        )
+                        .plimailFont(15, weight: .medium)
+                        .foregroundStyle(Color.ink)
+                    }
+                    Text(reason.text).plimailFont(13).foregroundStyle(Color.ink2)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("accountSyncError")
+            }
+        }
+    }
     private var isOAuth: Bool { account?.oauthProvider != nil }
+    /// Gmail with a password: an app password, with the steps to it. Its servers are known, a new account does not ask for them.
+    private var isGmail: Bool {
+        isNew ? found?.route == .gmail : !isOAuth && GmailPassword.isGmail(imapHost: account?.imapHost ?? "")
+    }
+
+    /// An older server that does not say how an address signs in.
+    private var oauthNote: String? {
+        guard isNew, let found, found.signIn == nil, found.oauth != nil else { return nil }
+        return String(localized: "Ce fournisseur demande une connexion OAuth, que le téléphone ne gère pas : ajoutez ce compte avec Plimail sur ordinateur.")
+    }
 
     private var valid: Bool {
         let hasEmail = form.email.contains("@")
@@ -153,48 +132,23 @@ private struct AccountFormView: View {
     var body: some View {
         FormPage(title: isNew ? String(localized: "Nouveau compte") : String(localized: "Modifier le compte")) {
             Section {
+                LabeledContent("Adresse", value: form.email)
                 if isNew {
-                    TextField("Adresse e-mail", text: $form.email)
-                        .textContentType(.emailAddress)
-                        .keyboardType(.emailAddress)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .accessibilityIdentifier("accountEmail")
-                    Button("Détecter les serveurs") { Task { await discover() } }
-                        .disabled(busy || !form.email.contains("@"))
-                } else {
-                    LabeledContent("Adresse", value: form.email)
+                    Button("Changer d'adresse") { changeAddress() }
+                        .disabled(busy)
+                        .accessibilityIdentifier("changeAddress")
                 }
                 TextField("Nom du compte", text: $form.name)
                 TextField("Nom d'expéditeur", text: $form.senderName)
             }
+            if let status = syncStatus { syncSection(status) }
+            if isGmail { gmailSection }
             if isOAuth {
-                Section {
-                    Text("Ce compte est connecté par Google ou Microsoft : ses serveurs se modifient avec Plimail sur ordinateur.")
-                        .plimailFont(13).foregroundStyle(Color.ink2)
-                }
-            } else {
-                Section("Réception (IMAP)") {
-                    TextField("Serveur", text: $form.imapHost)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
-                    TextField("Port", text: $imapPortText).keyboardType(.numberPad)
-                    TextField("Identifiant (par défaut l'adresse)", text: $form.user)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    SecureField(isNew ? "Mot de passe" : "Mot de passe (inchangé si vide)", text: $form.password)
-                    Toggle("Ne pas vérifier le certificat", isOn: $form.skipTLSVerify)
-                }
-                Section("Envoi (SMTP)") {
-                    TextField("Serveur", text: $form.smtpHost)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
-                    TextField("Port", text: $smtpPortText).keyboardType(.numberPad)
-                    Picker("Sécurité", selection: $form.smtpSecurity) {
-                        Text("SSL/TLS").tag("SSL")
-                        Text("STARTTLS").tag("STARTTLS")
-                    }
-                    TextField("Identifiant SMTP (si différent)", text: $form.smtpUser)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    SecureField("Mot de passe SMTP (si différent)", text: $form.smtpPassword)
-                }
+                providerSection
+            } else if !(isNew && isGmail) {
+                serverSections
+            }
+            if !isOAuth {
                 Section {
                     Button("Tester la connexion") { Task { await test() } }.disabled(busy || !valid)
                     if let result { Text(result).plimailFont(14).foregroundStyle(Color.ink2) }
@@ -205,7 +159,7 @@ private struct AccountFormView: View {
             }
             if let failure { Section { ErrorText(message: failure) } }
             Section {
-                Button(isNew ? "Ajouter le compte" : "Enregistrer") { Task { await save() } }
+                Button(isNew ? String(localized: "Ajouter le compte") : String(localized: "Enregistrer")) { Task { await save() } }
                     .disabled(busy || !valid)
                     .accessibilityIdentifier("saveAccount")
             }
@@ -218,48 +172,80 @@ private struct AccountFormView: View {
             }
         }
         .tint(Color.ink)
-        .confirmationDialog(
-            "Supprimer ce compte de Plimail ? Ses messages enregistrés ici seront effacés ; ceux du serveur restent.",
-            isPresented: $confirmingDelete, titleVisibility: .visible
+        .hiddenInAppSwitcher()
+        .themedConfirmation(
+            String(localized: "Supprimer ce compte de Plimail ?"), isPresented: $confirmingDelete,
+            message: String(localized: "Ses messages enregistrés ici seront effacés ; ceux du serveur restent.")
         ) {
-            Button("Supprimer le compte", role: .destructive) { Task { await remove() } }
+            [MenuAction(title: String(localized: "Supprimer le compte"), role: .destructive, identifier: "confirmDeleteAccount") {
+                Task { await remove() }
+            }]
+        }
+    }
+
+    private var gmailSection: some View {
+        Section("Gmail") {
+            GmailSteps()
+            SecureField(
+                isNew ? String(localized: "Mot de passe d'application") : String(localized: "Mot de passe d'application (inchangé si vide)"), text: $form.password
+            )
+            .accessibilityIdentifier("appPassword")
+        }
+    }
+
+    private var providerSection: some View {
+        Section {
+            Text("Ce compte est connecté par Google ou Microsoft : ses serveurs se modifient avec Plimail sur ordinateur.")
+                .plimailFont(13).foregroundStyle(Color.ink2)
+            NavigationLink("Se reconnecter") {
+                AccountSignInFlow(account: account, mailboxOnly: syncStatus?.lastErrorReason == .imapDisabled, saved: saved)
+            }
+            .accessibilityIdentifier("reconnectAccount")
+        }
+    }
+
+    @ViewBuilder
+    private var serverSections: some View {
+        Section("Réception (IMAP)") {
+            TextField("Serveur", text: $form.imapHost)
+                .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+            TextField("Port", text: $imapPortText).keyboardType(.numberPad)
+            TextField("Identifiant (par défaut l'adresse)", text: $form.user)
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+            if !isGmail {
+                SecureField(isNew ? String(localized: "Mot de passe") : String(localized: "Mot de passe (inchangé si vide)"), text: $form.password)
+                    .accessibilityIdentifier("accountPassword")
+            }
+            Toggle("Ne pas vérifier le certificat", isOn: $form.skipTLSVerify)
+        }
+        Section("Envoi (SMTP)") {
+            TextField("Serveur", text: $form.smtpHost)
+                .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+            TextField("Port", text: $smtpPortText).keyboardType(.numberPad)
+            HStack {
+                Text("Sécurité")
+                Spacer(minLength: 8)
+                ThemedPicker(
+                    title: String(localized: "Sécurité"), selection: $form.smtpSecurity,
+                    options: [("SSL", "SSL/TLS"), ("STARTTLS", "STARTTLS")],
+                    identifier: "smtpSecurityPicker")
+            }
+            TextField("Identifiant SMTP (si différent)", text: $form.smtpUser)
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+            SecureField("Mot de passe SMTP (si différent)", text: $form.smtpPassword)
         }
     }
 
     private func current() -> AccountForm {
         var out = form
+        out.password = GmailPassword.typed(form.password, imapHost: form.imapHost)
         out.imapPort = Int(imapPortText) ?? out.imapPort
         out.smtpPort = Int(smtpPortText) ?? out.smtpPort
         return out
     }
 
-    private func discover() async {
-        let client = store.client
-        let model = self.model
-        busy = true
-        defer { busy = false }
-        do {
-            let found = try await client.discoverServers(email: form.email.trimmingCharacters(in: .whitespaces))
-            form.imapHost = found.imapHost
-            imapPortText = String(found.imapPort)
-            form.imapSecurity = found.imapSecurity
-            form.smtpHost = found.smtpHost
-            smtpPortText = String(found.smtpPort)
-            form.smtpSecurity = found.smtpSecurity
-            form.user = found.username == form.email ? "" : found.username
-            form.smtpUser = found.smtpUsername ?? ""
-            if form.name.isEmpty { form.name = form.email }
-            oauthNote =
-                found.oauth == nil
-                ? nil
-                : String(localized: "Ce fournisseur demande une connexion OAuth, que le téléphone ne gère pas : ajoutez ce compte avec Plimail sur ordinateur.")
-            failure = nil
-        } catch {
-            failure = manageFailure(model, error)
-        }
-    }
-
     private func test() async {
+        guard !busy else { return }
         let client = store.client
         let model = self.model
         let values = current()
@@ -281,20 +267,41 @@ private struct AccountFormView: View {
     }
 
     private func save() async {
+        // Two taps can come before the button is drawn disabled, and the server takes the same address twice.
+        guard !busy else { return }
         let client = store.client
         let store = self.store
         let model = self.model
         let values = current()
         let id = account?.id
         busy = true
-        defer { busy = false }
+        failure = nil
         do {
-            if let id { try await client.updateAccount(id: id, values) } else { try await client.addAccount(values) }
+            if let id {
+                try await client.updateAccount(id: id, values)
+            } else if let before = unanswered,
+                try await client.accountDetails().contains(where: {
+                    !before.contains($0.id) && AccountAddress.same($0.email, values.email)
+                })
+            {
+                // Added by the request whose answer was lost.
+            } else {
+                let before: Set<String>
+                if let unanswered { before = unanswered } else { before = Set(try await client.accountDetails().map(\.id)) }
+                do {
+                    try await client.addAccount(values)
+                } catch {
+                    if PlimailClient.networkError(error) != nil { unanswered = before }
+                    throw error
+                }
+            }
             try? await store.loadAccounts()
             await saved()
+            // Still busy while the screen goes away: a last tap adds nothing.
             dismiss()
         } catch {
             failure = manageFailure(model, error)
+            busy = false
         }
     }
 
@@ -665,8 +672,10 @@ private struct RuleEditor: View {
             }
         }
         .tint(Color.ink)
-        .confirmationDialog("Supprimer cette règle ?", isPresented: $confirmingDelete, titleVisibility: .visible) {
-            Button("Supprimer la règle", role: .destructive) { Task { await remove() } }
+        .themedConfirmation(String(localized: "Supprimer cette règle ?"), isPresented: $confirmingDelete) {
+            [MenuAction(title: String(localized: "Supprimer la règle"), role: .destructive, identifier: "confirmDeleteRule") {
+                Task { await remove() }
+            }]
         }
     }
 
@@ -759,14 +768,15 @@ struct LabelsView: View {
                 await save(saved)
             }
         }
-        .confirmationDialog(
-            "Supprimer cette étiquette ? Elle est retirée de tous les messages.",
+        .themedConfirmation(
+            String(localized: "Supprimer cette étiquette ?"),
             isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
-            titleVisibility: .visible
+            message: String(localized: "Elle est retirée de tous les messages.")
         ) {
-            Button("Supprimer l'étiquette", role: .destructive) {
-                if let label = removing { Task { await remove(label) } }
-            }
+            let label = removing
+            return [MenuAction(title: String(localized: "Supprimer l'étiquette"), role: .destructive, identifier: "confirmDeleteLabel") {
+                if let label { Task { await remove(label) } }
+            }]
         }
     }
 

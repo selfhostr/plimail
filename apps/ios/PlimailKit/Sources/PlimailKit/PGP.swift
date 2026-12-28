@@ -98,15 +98,16 @@ public enum PGPVerdict: String, Sendable, Hashable {
     /// Not signed.
     case unsigned
 
-    /// The verdict of PGPCore's signature `state` (`good`, `bad`, `unknownKey`, `none`) made by `fingerprint`.
-    public init(state: String, fingerprint: String?, senderKeys: [PGPSenderKey]) {
+    /// The verdict of PGPCore's signature `state` (`good`, `bad`, `unknownKey`, `none`) made by `fingerprint`;
+    /// `partly`: the decrypted message holds a signature over a part of it only.
+    public init(state: String, fingerprint: String?, senderKeys: [PGPSenderKey], partly: Bool = false) {
         switch state {
         case "bad": self = .bad
         case "unknownKey": self = .unknown
         case "good":
             let row = senderKeys.first { $0.fingerprint.lowercased() == fingerprint?.lowercased() }
             self = row?.verified == true ? .verified : .good
-        default: self = .unsigned
+        default: self = partly ? .partial : .unsigned
         }
     }
 }
@@ -238,7 +239,7 @@ extension PlimailClient {
         try await rawGet("/api/mail/messages/\(Self.queryEscape(id))/raw.eml", operation: "mail_getRawMessage", maxBytes: maxBytes)
     }
 
-    private func rawGet(_ path: String, operation: String, maxBytes: Int) async throws -> Data {
+    func rawGet(_ path: String, operation: String, maxBytes: Int) async throws -> Data {
         try await signedIn {
             let request = HTTPRequest(method: .get, scheme: nil, authority: nil, path: path)
             let (response, body) = try await AuthMiddleware(store: store).intercept(
@@ -246,6 +247,7 @@ extension PlimailClient {
             ) { request, body, baseURL in
                 try await transport.send(request, body: body, baseURL: baseURL, operationID: operation)
             }
+            try ApiShapeMiddleware.verify(response, operationID: operation)
             switch response.status.code {
             case 200:
                 guard let body else { throw PlimailError.rejected("emptyBody", message: nil) }

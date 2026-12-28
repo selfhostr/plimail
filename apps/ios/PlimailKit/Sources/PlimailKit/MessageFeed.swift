@@ -44,15 +44,46 @@ public struct MessageFeed: Sendable {
     }
 
     /// Adds a source's page: its first one, or the one after its cursor.
-    public mutating func add(_ page: MessagePage, from source: Source) {
+    /// `excluding` are the messages the user removed and whose action waits for its toast: a page read meanwhile must
+    /// not bring them back.
+    public mutating func add(_ page: MessagePage, from source: Source, excluding: Set<String> = []) {
         loaded.insert(source)
         pages += 1
         cursors[source] = page.nextCursor
         let known = Set(messages.map(\.id))
-        messages += page.messages.filter { !known.contains($0.id) }
-        messages.sort { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }
-        let oldest = page.messages.map { $0.date ?? .distantPast }.min()
+        let fresh = page.messages.filter { !known.contains($0.id) && !excluding.contains($0.id) }
+        let combined = messages + fresh
+        // A conversation is placed by its newest mail of the folder, all its rows together: sorting the rows by their
+        // own dates would pull a sent reply or an old mail out of its frame.
+        let placed = Self.placements(combined)
+        messages = combined.enumerated().sorted { a, b in
+            let (x, y) = (placed[a.element.id] ?? .distantPast, placed[b.element.id] ?? .distantPast)
+            return x == y ? a.offset < b.offset : x > y
+        }.map(\.element)
+        let oldest = page.messages.map { placed[$0.id] ?? .distantPast }.min()
         if let oldest { reached[source] = min(reached[source] ?? .distantFuture, oldest) }
+    }
+
+    /// The date each message is placed by: its own, or for a row of a conversation the date of the conversation's
+    /// newest mail of the folder (every mail, when it holds none).
+    static func placements(_ rows: [MessageSummary]) -> [String: Date] {
+        var newest: [String: Date] = [:]
+        var newestAny: [String: Date] = [:]
+        for row in rows {
+            guard let key = ConversationLayout.key(row) else { continue }
+            let date = row.date ?? .distantPast
+            newestAny[key] = max(newestAny[key] ?? .distantPast, date)
+            if !row.isContext { newest[key] = max(newest[key] ?? .distantPast, date) }
+        }
+        var placed: [String: Date] = [:]
+        for row in rows {
+            if let key = ConversationLayout.key(row) {
+                placed[row.id] = newest[key] ?? newestAny[key]
+            } else {
+                placed[row.id] = row.date ?? .distantPast
+            }
+        }
+        return placed
     }
 
     /// The cursor of the next page of `source`, nil when it has none (or was never read).
@@ -72,7 +103,8 @@ public struct MessageFeed: Sendable {
     /// What the list shows: the loaded messages down to the frontier.
     public var visible: [MessageSummary] {
         guard let frontier else { return messages }
-        return messages.filter { ($0.date ?? .distantPast) >= frontier }
+        let placed = Self.placements(messages)
+        return messages.filter { (placed[$0.id] ?? .distantPast) >= frontier }
     }
 
     /// The sources to read next: those whose pages stop at the frontier.
@@ -89,6 +121,9 @@ extension MessageFeed.Source {
     public static func label(_ id: String) -> MessageFeed.Source {
         MessageFeed.Source(accountId: "", path: labelPrefix + id)
     }
+
+    /// The « Promotions » folders of every account, joined by the server (`folder=Promotions` without an account).
+    public static let promotions = MessageFeed.Source(accountId: "", path: "Promotions")
 
     /// The label this source lists; nil for a mailbox.
     public var labelId: String? {

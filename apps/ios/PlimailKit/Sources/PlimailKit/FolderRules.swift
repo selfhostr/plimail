@@ -7,6 +7,17 @@ public enum FolderRules {
     /// A folder that is not INBOX or special: the only ones that can be renamed, moved or deleted.
     public static func isOwn(_ mailbox: Mailbox) -> Bool { mailbox.role == .other }
 
+    /// Whether a mail in the folder `path` is in Junk: by the folder's role, else by its name, as the server tells them
+    /// (`SPAM_RULE`). Nil when nothing says: the account's folders are not known yet. Nothing that vouches for a sender is
+    /// drawn for a mail in Junk, so nil counts as Junk there.
+    public static func isJunk(_ path: String, in list: [Mailbox]?) -> Bool? {
+        if path.uppercased() == "INBOX" { return false }
+        if list?.contains(where: { $0.path == path && $0.role == .junk }) == true { return true }
+        let name = path.split(whereSeparator: { "/.".contains($0) }).last.map { $0.lowercased() } ?? ""
+        if ["spam", "junk", "bulk", "indesiderata", "courrier ind"].contains(where: { name.contains($0) }) { return true }
+        return list?.contains { $0.path == path } == true ? false : nil
+    }
+
     /// Whether `path` is `of` or inside it.
     public static func isUnder(_ path: String, of: String, delimiter: String?) -> Bool {
         if path == of { return true }

@@ -39,6 +39,28 @@ private func query(_ transport: FixtureTransport) -> [URLQueryItem] {
         #expect(second.nextCursor == nil)
     }
 
+    /// The list is flat unless conversations are asked for: a flat page has no conversation, one read with
+    /// `conversations=true` keeps what the server says of each row.
+    @Test func aFlatPageHasNoConversationAndAConversationPageKeepsIt() async throws {
+        let (client, transport) = try await signedIn()
+        let flat = try await client.messagePage(accountId: personnel, mailboxPath: "INBOX", limit: 4)
+        #expect(!(query(transport).contains { $0.name == "conversations" }))
+        #expect(flat.messages.allSatisfy { $0.conversation == nil })
+        let together = try await client.messagePage(accountId: personnel, mailboxPath: "INBOX", limit: 4, conversations: true)
+        #expect(query(transport).contains(URLQueryItem(name: "conversations", value: "true")))
+        #expect(together.messages.first?.conversation?.count == 3)
+        #expect(together.messages.first?.conversation?.role == .folder)
+        #expect(together.messages.first?.conversation?.threadId == "thread-of-three")
+        #expect(together.messages.last?.conversation == nil)
+    }
+
+    /// A label's list stays flat whatever the preference says.
+    @Test func aLabelListIsNeverAskedForConversations() async throws {
+        let (client, transport) = try await signedIn()
+        _ = try? await client.messagePage(accountId: "", mailboxPath: MessageFeed.Source.label("l1").path, limit: 4, conversations: true)
+        #expect(!(query(transport).contains { $0.name == "conversations" }))
+    }
+
     @Test func oneSourceShowsWhatItLoaded() {
         let source = MessageFeed.Source(accountId: "a", path: "INBOX")
         var feed = MessageFeed(sources: [source])
@@ -125,7 +147,7 @@ private func query(_ transport: FixtureTransport) -> [URLQueryItem] {
         let message = OutgoingMessage(
             from: from, to: ["jonas@example.com"], subject: "Vélo", body: "Départ 9 h\n--\nAlex",
             draft: DraftPointer(uid: 31, folder: "Drafts", accountId: "acc"), bodyHasSignature: true)
-        _ = try await client.send(message)
+        _ = try await client.send(message, key: "k")
         let draft = try #require(transport.lastBody?["draft"] as? [String: Any])
         #expect(draft["uid"] as? Int == 31)
         #expect(draft["folder"] as? String == "Drafts")
@@ -144,9 +166,51 @@ private func query(_ transport: FixtureTransport) -> [URLQueryItem] {
         #expect(draft.saved == DraftPointer(uid: 31, folder: "Drafts", accountId: personnel))
         #expect(draft.accountId == personnel)
         #expect(draft.bodyHasSignature)
+        #expect(draft.forwarded.isEmpty)
         var noUid = detail
         noUid.uid = ""
         #expect(Draft.resuming(noUid, body: body) == nil, "without a uid a save could not replace it")
+    }
+
+    @Test func aDraftKeepsItsFiles() async throws {
+        let (client, transport) = try await signedIn()
+        let detail = try await client.message(id: draftId)
+        var body = try await client.body(messageId: draftId)
+        body.attachments = [Attachment(part: "2", filename: "parcours.pdf", type: "application/pdf", size: 48213)]
+        let draft = try #require(Draft.resuming(detail, body: body))
+        #expect(draft.forwarded == [ForwardedPart(messageId: draftId, part: "2", filename: "parcours.pdf", size: 48213)])
+
+        var message = OutgoingMessage(from: from, to: draft.to, subject: draft.subject, body: draft.body)
+        message.forwarded = draft.forwarded
+        func sent() -> [String]? {
+            (transport.lastBody?["forwardedAttachments"] as? [[String: Any]])?.map { "\($0["messageId"] ?? "")/\($0["part"] ?? "")" }
+        }
+        _ = try await client.saveDraft(message, replacing: draft.saved)
+        #expect(sent() == ["\(draftId)/2"], "saved again")
+        _ = try await client.send(message, key: "k")
+        #expect(sent() == ["\(draftId)/2"], "sent")
+    }
+
+    /// The iPhone writes plain text: a draft of the web with pictures in its text says it would lose them.
+    @Test func aDraftSaysThatItWouldLoseItsPictures() async throws {
+        let (client, _) = try await signedIn()
+        let detail = try await client.message(id: draftId)
+        #expect(Draft.resuming(detail, body: MessageBody(html: "<p>Salut</p>", text: nil))?.losesPictures == false)
+        #expect(Draft.resuming(detail, body: MessageBody(html: "<p>Salut <IMG src=\"data:x\"></p>", text: "Salut"))?.losesPictures == true)
+    }
+
+    @Test func aMissedFileIsAskedAboutUntilItIsAttached() {
+        var missed = MissedFiles()
+        #expect(missed.isEmpty)
+        missed.miss("devis.pdf")
+        missed.attached("autre.pdf")
+        #expect(missed.question == "« devis.pdf » n'a pas pu être joint. Envoyer le message sans ce fichier ?")
+        missed.miss(nil)
+        #expect(missed.question == "2 fichiers n'ont pas pu être joints. Envoyer le message sans eux ?")
+        missed.attached("devis.pdf")
+        #expect(missed.question == "Un fichier n'a pas pu être joint. Envoyer le message sans lui ?")
+        missed.attached(nil)
+        #expect(!missed.isEmpty, "another photo is not the missed one")
     }
 }
 
@@ -164,6 +228,12 @@ private func query(_ transport: FixtureTransport) -> [URLQueryItem] {
         let mathieu = MailAddress(name: "Mathieu", email: "m@x.test")
         #expect(sent(to: [mathieu]).listName(ownAddresses: own) == "Mathieu")
         #expect(sent(to: [mathieu, MailAddress(email: "s@x.test")]).listName(ownAddresses: own) == "Mathieu, s@x.test")
+        let many = (1...4).map { MailAddress(name: "P\($0)", email: "p\($0)@x.test") }
+        #expect(sent(to: many).listName(ownAddresses: own) == "P1, P2 +2")
+        // a Sent box names recipients even from an address the app does not know
+        let alias = MessageSummary(id: "a", accountId: "a", subject: nil, fromName: "Me", fromEmail: "other@x.test", date: nil, snippet: nil, isRead: true, to: [mathieu])
+        #expect(alias.listName(ownAddresses: own) == "Me")
+        #expect(alias.listName(ownAddresses: own, inSentBox: true) == "Mathieu")
         #expect(sent(to: [MailAddress(name: "Alex", email: "ALEX@example.org")]).listName(ownAddresses: own) == "Alex Martin")
         #expect(sent(to: nil).listName(ownAddresses: own) == "Alex Martin")
         let received = MessageSummary(

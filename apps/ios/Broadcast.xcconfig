@@ -1,0 +1,8 @@
+#include "Plimail.xcconfig"
+
+// The broadcast extension takes `<PLIMAIL_BUNDLE_ID>.broadcast`, the name LiveKit looks for by itself, and the App Group
+// `group.<PLIMAIL_BUNDLE_ID>`, where the socket to the app lives.
+PRODUCT_BUNDLE_IDENTIFIER = $(PLIMAIL_BUNDLE_ID).broadcast
+PLIMAIL_ENTITLEMENTS_NO_YES = Broadcast/Broadcast.entitlements
+PLIMAIL_ENTITLEMENTS_YES_NO = Broadcast/Broadcast.entitlements
+PLIMAIL_ENTITLEMENTS_YES_YES = Broadcast/Broadcast.entitlements

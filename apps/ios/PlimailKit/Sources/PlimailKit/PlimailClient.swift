@@ -14,6 +14,8 @@ public final class PlimailClient: Sendable {
     let client: Client
     let refreshGate = RefreshGate()
     let transport: any ClientTransport
+    /// The session this client made for itself (none over a test transport): it keeps its delegate until it is invalidated.
+    private let ownSession: URLSession?
 
     /// Over the network (URLSession).
     public convenience init(serverURL: URL, store: any CredentialStore) {
@@ -28,30 +30,53 @@ public final class PlimailClient: Sendable {
     private init(serverURL: URL, store: any CredentialStore, optionalTransport transport: (any ClientTransport)?) {
         self.serverURL = serverURL
         self.store = store
-        let transport = transport ?? URLSessionTransport(configuration: .init(session: Self.urlSession()))
+        let session = transport == nil ? Self.urlSession() : nil
+        ownSession = session
+        let transport = transport ?? URLSessionTransport(configuration: .init(session: session!, httpBodyProcessingMode: .buffered))
         self.transport = transport
         client = Client(
             serverURL: serverURL,
             configuration: Configuration(dateTranscoder: FlexibleISO8601Transcoder()),
             transport: transport,
-            middlewares: [AuthMiddleware(store: store)]
+            // The signals and the colours first: they read the answer the credential's retry, if any, ended with.
+            middlewares: [
+                BusyMiddleware(), FileTypeMiddleware(), SignalsMiddleware(), EventColorMiddleware(), AuthMiddleware(store: store), ApiShapeMiddleware(),
+            ]
         )
     }
 
+    deinit { ownSession?.finishTasksAndInvalidate() }
+
     /// No shared cookie jar: the session cookie lives in the `CredentialStore` only.
     static func urlSession() -> URLSession {
+        URLSession(configuration: urlSessionConfiguration(), delegate: NoForeignRedirects(), delegateQueue: nil)
+    }
+
+    static func urlSessionConfiguration() -> URLSessionConfiguration {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpShouldSetCookies = false
         configuration.httpCookieAcceptPolicy = .never
         configuration.httpCookieStorage = nil
         configuration.timeoutIntervalForRequest = 30
-        return URLSession(configuration: configuration)
+        return configuration
     }
 
     public var hasCredential: Bool { store.load() != nil }
 
-    /// Whether `serverURL` answers like a Plimail server (signed in or not).
-    public func probe() async throws {
+    /// Whether `serverURL` answers like a Plimail server, asked with no credential at all: what this phone still holds
+    /// belongs to the server it was signed in to, not to one that was just typed or scanned.
+    public static func probe(_ serverURL: URL) async throws {
+        try await signedOut(serverURL).probe()
+    }
+
+    /// A client that holds nothing of this phone's.
+    static func signedOut(_ serverURL: URL, transport: (any ClientTransport)? = nil) -> PlimailClient {
+        let store = InMemoryCredentialStore()
+        guard let transport else { return PlimailClient(serverURL: serverURL, store: store) }
+        return PlimailClient(serverURL: serverURL, store: store, transport: transport)
+    }
+
+    func probe() async throws {
         switch try await client.authMe() {
         case .ok, .unauthorized: return
         case let other: throw Self.rejection(other)
@@ -109,17 +134,19 @@ public final class PlimailClient: Sendable {
 
     public func accounts() async throws -> [MailAccount] {
         try await signedIn {
-            switch try await client.accountsList() {
+            let (output, signals) = try await withSignals { try await client.accountsList() }
+            switch output {
             case .ok(let ok):
                 return try ok.body.json
                     .filter { $0.enabled != false }
                     .map {
                         MailAccount(
                             id: $0.id, name: $0.name, email: $0.emailAddress, color: $0.color,
-                            hasError: $0.syncError != nil, senderName: $0.senderName?.nilIfEmpty,
+                            hasError: $0.syncError != nil || signals.syncStatus[$0.id]?.hasError == true,
+                            senderName: $0.senderName?.nilIfEmpty,
                             aliases: $0.aliases.map { alias in SenderAlias(id: alias.id, name: alias.name, email: alias.email, signature: alias.signature) },
                             signatureId: $0.signatureId, signatureHtml: $0.signature,
-                            signatureEnabled: $0.signatureEnabled)
+                            signatureEnabled: $0.signatureEnabled, syncStatus: signals.syncStatus[$0.id])
                     }
             case .unauthorized: throw PlimailError.unauthorized(nil)
             case let other: throw Self.rejection(other)
@@ -144,26 +171,26 @@ public final class PlimailClient: Sendable {
 
     /// One page of a mailbox, newest first: the first one, or the one after `cursor`.
     public func messagePage(
-        accountId: String, mailboxPath: String, limit: Int = 50, cursor: String? = nil, threaded: Bool = false
+        accountId: String, mailboxPath: String, limit: Int = 50, cursor: String? = nil, conversations: Bool = false
     )
         async throws -> MessagePage
     {
         try await signedIn {
             // A label's list names no folder and no account: the server spans every folder but Trash and Junk.
-            let label = MessageFeed.Source(accountId: accountId, path: mailboxPath).labelId
+            let source = MessageFeed.Source(accountId: accountId, path: mailboxPath)
+            let label = source.labelId
+            let joined = source == .promotions
             let query = Operations.MailListMessages.Input.Query(
-                accountId: label == nil ? accountId : nil, folder: label == nil ? mailboxPath : nil, limit: limit,
-                threaded: threaded ? "true" : nil, label: label, cursor: cursor)
-            switch try await client.mailListMessages(query: query) {
+                accountId: label == nil && !joined ? accountId : nil, folder: label == nil ? mailboxPath : nil, limit: limit,
+                conversations: conversations && label == nil && !joined ? "true" : nil, label: label, cursor: cursor)
+            let (output, signals) = try await withSignals { try await client.mailListMessages(query: query) }
+            switch output {
             case .ok(let ok):
                 let list = try ok.body.json
-                // Without `threaded` the server answers the flat list; a threaded one is read the same way.
+                // Without `conversations` the server answers the flat list; with it, the same rows plus `conversation`.
+                // A server that does not know the parameter ignores it, and its rows carry no conversation.
                 if let flat = list.value2 {
-                    return MessagePage(messages: flat.messages.map(MessageSummary.init), nextCursor: flat.nextCursor)
-                }
-                if let threaded = list.value1 {
-                    return MessagePage(
-                        messages: threaded.messages.map(MessageSummary.init), nextCursor: threaded.nextCursor)
+                    return MessagePage(messages: signals.marked(flat.messages.map(MessageSummary.init)), nextCursor: flat.nextCursor)
                 }
                 return MessagePage(messages: [], nextCursor: nil)
             case .unauthorized: throw PlimailError.unauthorized(nil)
@@ -257,18 +284,31 @@ extension MessageSummary {
         self.init(
             id: row.id, accountId: row.accountId, subject: row.subject, fromName: row.fromName, fromEmail: row.fromEmail, date: row.date,
             snippet: row.snippet, isRead: row.isRead, isStarred: row.isStarred, hasAttachments: row.hasAttachments,
-            to: Self.addresses(row.toAddresses), labels: row.labels)
-    }
-
-    init(_ row: Components.Schemas.ThreadListItem) {
-        self.init(
-            id: row.id, accountId: row.accountId, subject: row.subject, fromName: row.fromName, fromEmail: row.fromEmail, date: row.date,
-            snippet: row.snippet, isRead: row.isRead, isStarred: row.isStarred, hasAttachments: row.hasAttachments,
-            to: Self.addresses(row.toAddresses), labels: row.labels, threadId: row.threadId,
-            messageCount: row.messageCount, folder: row.folder)
+            to: Self.addresses(row.toAddresses), labels: row.labels,
+            conversation: row.conversation.map {
+                ConversationInfo(
+                    threadId: $0.threadId, count: $0.count, subject: $0.subject,
+                    role: $0.role == .sent ? .sent : .folder, more: $0.more)
+            },
+            senderVerified: row.senderVerified, folder: row.folder)
     }
 
     static func addresses(_ list: [Components.Schemas.MailAddress]?) -> [MailAddress] {
         (list ?? []).map { MailAddress(name: $0.name, email: $0.email) }
+    }
+}
+
+/// A redirect to another host (a captive Wi-Fi's sign-in page) is not followed, so that the token never leaves for it; the
+/// answer is the redirect itself, which `ApiShapeMiddleware` takes for "no server". One on the same host and scheme
+/// goes on.
+final class NoForeignRedirects: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    func urlSession(
+        _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        let from = task.originalRequest?.url
+        let to = request.url
+        let same = from?.host() == to?.host() && from?.scheme == to?.scheme && from?.port == to?.port
+        completionHandler(same ? request : nil)
     }
 }

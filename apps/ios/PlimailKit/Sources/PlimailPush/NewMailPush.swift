@@ -11,6 +11,9 @@ public struct NewMailPush: Decodable, Equatable, Sendable {
     public var count: Int
     public var messageId: String
     public var unreadCount: Int?
+    /// The icon's number: unread mail plus unread chat, left out by a server that does not send it or could not read
+    /// a part. Wins over `unreadCount`, which counts the mail only.
+    public var badgeCount: Int?
     /// Only when the install registered with previews.
     public var from: String?
     public var subject: String?
@@ -33,6 +36,12 @@ public struct MailLink: Equatable, Hashable, Sendable {
 
     static let accountKey = "plimailAccountId"
     static let messageKey = "plimailMessageId"
+    public static let folderKey = "plimailFolder"
+
+    /// The folder a notification announced its message in, when the extension recorded it.
+    public static func folder(in userInfo: [AnyHashable: Any]) -> String? {
+        (userInfo[folderKey] as? String).flatMap { $0.isEmpty ? nil : $0 }
+    }
 
     public init?(accountId: String, messageId: String) {
         guard UUID(uuidString: accountId) != nil, UUID(uuidString: messageId) != nil else { return nil }
@@ -56,21 +65,28 @@ public struct MailNotification: Equatable, Sendable {
     public var body: String
     /// iOS groups the notifications of one mail account together.
     public var threadIdentifier: String
-    /// The unread INBOX count over the enabled accounts, when the server could read it.
+    /// The icon's number: the push's `badgeCount` (mail and chat), else its `unreadCount` (the unread INBOX mail), else nil
+    /// (the icon stays as it is).
     public var badge: Int?
     public var link: MailLink?
+    /// The folder the mail arrived in, kept in the notification so that a move can be told from a read later.
+    public var folder: String?
+    /// The kind's sound and words only for a push that was read; the generic fallback cannot know its kind, so it
+    /// stays neutral: the default sound, no kind in the subtitle.
+    public var kind: NotificationKind? = .mail
 
     /// `UNNotificationCategory` of a new mail: its "Marquer comme lu" action.
-    public static let category = "new_mail"
+    public static let category = NotificationKind.mail.category
     public static let markReadAction = "mark_read"
-    public static let markReadTitle = "Marquer comme lu"
+    public static let markReadTitle = String(localized: "Marquer comme lu", bundle: .module)
     /// What a locked screen shows when the system hides previews.
-    public static let hiddenPreview = "Nouveau message"
+    public static let hiddenPreview = String(localized: "Nouveau message", bundle: .module)
 
     /// When the push cannot be read (other keys, damaged, a payload this version does not know): the words of a
     /// new mail, nothing else.
     public static let generic = MailNotification(
-        title: "Nouveau message", subtitle: "", body: "", threadIdentifier: "plimail", badge: nil, link: nil)
+        title: String(localized: "Nouveau message", bundle: .module), subtitle: "", body: "", threadIdentifier: "plimail", badge: nil, link: nil,
+        kind: nil)
 
     /// The sender as title when the push carries it, else the count ("Nouveau message", "3 nouveaux messages");
     /// the subject as text, then the start of the message under it. The same choices as the Android app's
@@ -78,22 +94,29 @@ public struct MailNotification: Equatable, Sendable {
     /// `.sender`, everything of the mail with `.hidden`, whatever the push carries.
     public init(_ push: NewMailPush, preview: NotificationPreview = .standard) {
         let count = max(push.count, 1)
-        let countTitle = count == 1 ? "Nouveau message" : "\(count) nouveaux messages"
+        let countTitle = count == 1 ? String(localized: "Nouveau message", bundle: .module) : String(localized: "\(count) nouveaux messages", bundle: .module)
         let sender = preview == .hidden ? nil : push.from?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty
         title = sender ?? countTitle
-        subtitle = sender != nil && count > 1 ? countTitle : ""
+        // The kind first ("Mail"), then the count when the title is the sender and several mails came.
+        subtitle = NotificationKind.mail.subtitle(detail: sender != nil && count > 1 ? countTitle : "")
         if preview == .full {
             let lines = [push.subject, push.preview].compactMap { $0?.oneLine.nonEmpty }
             body = lines.joined(separator: "\n")
         } else {
             body = ""
         }
-        threadIdentifier = "account:\(push.accountId.lowercased())"
-        badge = push.unreadCount.map { max($0, 0) }
+        threadIdentifier = NotificationKind.mail.threadPrefix + push.accountId.lowercased()
+        badge = (push.badgeCount ?? push.unreadCount).map { max($0, 0) }
         link = MailLink(accountId: push.accountId, messageId: push.messageId)
+        folder = push.folder
     }
 
-    public init(title: String, subtitle: String, body: String, threadIdentifier: String, badge: Int?, link: MailLink?) {
+    public init(
+        title: String, subtitle: String, body: String, threadIdentifier: String, badge: Int?, link: MailLink?,
+        folder: String? = nil, kind: NotificationKind? = .mail
+    ) {
+        self.kind = kind
+        self.folder = folder
         self.title = title
         self.subtitle = subtitle
         self.body = body

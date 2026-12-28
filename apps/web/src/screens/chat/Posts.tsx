@@ -160,19 +160,45 @@ export function PostsPanel(props: {
   /** The open post (the header of the room carries its back arrow and its menu); null: the list. */
   open: string | null;
   onOpen: (postId: string | null) => void;
+  /** Changes each time the channel is entered, also from itself (its row in the column, a notification). */
+  visit: number;
   /** The message (the open post, or one of its replies) being edited where it stands; null: none. */
   editing: string | null;
   onEditing: (messageId: string | null) => void;
   /** « Modifier » on a row of the list: opens the post with its editor. */
   onEditPost: (postId: string) => void;
 }) {
-  // The post that was open last: the list puts the focus back on its row.
-  const last = useRef<string | null>(null);
+  // The post that was open last: the list comes back where it was, with the focus on that row. Entering the channel
+  // any other way, or coming back from a post just published here, shows the newest post.
+  const last = useRef<{ id: string; visit: number; published: boolean } | null>(null);
+  const shown = useRef<string | null>(null);
+  const published = useRef<string | null>(null);
+  const opened = shown.current !== props.open;
+  shown.current = props.open;
   if (props.open) {
-    last.current = props.open;
+    if (opened) {
+      last.current = {
+        id: props.open,
+        visit: props.visit,
+        published: published.current === props.open,
+      };
+      published.current = null;
+    }
     return <PostView {...props} postId={props.open} />;
   }
-  return <PostList {...props} restore={last.current} />;
+  const from = last.current;
+  const back = from !== null && from.visit === props.visit;
+  return (
+    <PostList
+      {...props}
+      restore={back ? from.id : null}
+      fresh={!back || from.published}
+      onPublished={(id) => {
+        published.current = id;
+        props.onOpen(id);
+      }}
+    />
+  );
 }
 
 /** What names a post: the server's heading, else (an older server) the title, the start of the text, the author. */
@@ -271,7 +297,11 @@ function PostList(props: {
   mineHooks: ReadonlySet<string>;
   /** The row that was open before: it gets the focus back. */
   restore: string | null;
+  /** The list opens on its newest post, not where it was left. */
+  fresh: boolean;
+  visit: number;
   onOpen: (id: string | null) => void;
+  onPublished: (id: string) => void;
   onEditPost: (postId: string) => void;
 }) {
   const posts = usePosts(props.conversationId);
@@ -281,7 +311,21 @@ function PostList(props: {
   const pane = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const ids = useMemo(() => list.map((p) => p.id), [list]);
-  const view = useScrollView({ key: `posts:${props.conversationId}`, scroller, attr: 'data-post', ids });
+  const view = useScrollView({
+    key: `posts:${props.conversationId}`,
+    scroller,
+    attr: 'data-post',
+    ids,
+    fresh: props.fresh,
+  });
+  // Entered again while it is on screen: the newest post.
+  const visited = useRef(props.visit);
+  const { toEnd } = view;
+  useEffect(() => {
+    if (visited.current === props.visit) return;
+    visited.current = props.visit;
+    toEnd();
+  }, [props.visit, toEnd]);
   const older = () => {
     if (!posts.hasNextPage || posts.isFetchingNextPage) return;
     view.beforeOlder();
@@ -376,7 +420,7 @@ function PostList(props: {
         conversationId={props.conversationId}
         name={props.name}
         members={props.members.filter((x) => x.id !== props.selfId)}
-        post={{ onPublished: props.onOpen }}
+        post={{ onPublished: props.onPublished }}
         onSent={() => undefined}
       />
       {deleting && (

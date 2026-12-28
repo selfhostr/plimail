@@ -347,3 +347,24 @@ export function formatWho(
   }
   return who.me && items.length === 1 ? out.charAt(0).toLocaleUpperCase(lang) + out.slice(1) : out;
 }
+
+/**
+ * While the post `openPost` covers the list of its channel, only it and its replies are in view: the last of them that
+ * can be marked read without marking a message of another post nobody saw. Null: nothing to mark.
+ */
+export function seenUpTo(
+  messages: readonly ChatMessage[],
+  lastReadSeq: string,
+  selfId: string,
+  openPost: string,
+): string | null {
+  let upTo: string | null = null;
+  for (const m of messages) {
+    if (BigInt(m.seq) <= BigInt(lastReadSeq)) continue;
+    const inView = m.id === openPost || m.parentId === openPost;
+    // One's own message and a deleted one are not unread.
+    if (!inView && m.authorId !== selfId && !m.deletedAt) break;
+    upTo = m.seq;
+  }
+  return upTo;
+}

@@ -13,6 +13,7 @@ import {
   plainText,
   reactionWho,
   repliedTo,
+  seenUpTo,
   shownAsOriginal,
   snippet,
   splitMentions,
@@ -279,5 +280,25 @@ describe('textParts', () => {
     expect(textParts('`https://a.ch` javascript:alert(1)', [])).toEqual([
       { text: '`https://a.ch` javascript:alert(1)' },
     ]);
+  });
+});
+
+describe('seenUpTo', () => {
+  const at = '2026-12-17T09:00:00.000Z';
+  const post = msg('10', at, 'lea');
+  const reply = msg('11', at, 'theo', { parentId: '10' });
+  const other = msg('12', at, 'theo');
+  const later = msg('13', at, 'theo', { parentId: '10' });
+  const mine = msg('12', at, 'me');
+  it('stops before the first message of another post', () => {
+    expect(seenUpTo([post, reply, other, later], '10', 'me', '10')).toBe('11');
+    expect(seenUpTo([post, other, later], '10', 'me', '10')).toBeNull();
+  });
+  it('passes over what is not unread: the own messages and the deleted ones', () => {
+    expect(seenUpTo([post, reply, mine, later], '10', 'me', '10')).toBe('13');
+    expect(seenUpTo([post, { ...other, deletedAt: at }, later], '10', 'me', '10')).toBe('13');
+  });
+  it('says nothing when everything is read', () => {
+    expect(seenUpTo([post, reply], '11', 'me', '10')).toBeNull();
   });
 });

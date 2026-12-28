@@ -182,6 +182,11 @@ async function seed(t: TestDb) {
       `INSERT INTO chat_conversation_members (org_id, conversation_id, user_id, last_read_seq) VALUES ($1, $2, $3, $4)`,
       [id.org, conv, user, read],
     );
+  // One channel its member has not opened yet (0112).
+  await q(
+    'UPDATE chat_conversation_members SET unopened = true WHERE conversation_id = $1 AND user_id = $2',
+    [id.posts, alice],
+  );
   await q(
     `INSERT INTO chat_conversation_settings (conversation_id, user_id, notifications, hidden) VALUES ($1, $2, 'none', true)`,
     [id.team, alice],
@@ -1073,6 +1078,18 @@ describe('the private conversations, without secrets', () => {
     });
     await restored(await admin(instance(b, KEY_B), await addUser(b, 'rox', true)), old);
     expect((await chatOf(b)).chat_messages).toEqual(before.chat_messages);
+  });
+
+  it('bring no channel back as new from a backup made before that was kept', async () => {
+    const ids = await seed(a);
+    const { file } = await backupOf(await admin(instance(a, KEY_A), ids.rox));
+    const old = await remade(file, (_, chat) => {
+      for (const l of chat) if (l.kind === 'chatConversationMember') delete l.data.unopened;
+    });
+    await restored(await admin(instance(b, KEY_B), await addUser(b, 'rox', true)), old);
+    const members = (await chatOf(b)).chat_conversation_members as { unopened: boolean }[];
+    expect(members.length).toBeGreaterThan(0);
+    expect(members.filter((m) => m.unopened)).toEqual([]);
   });
 
   it('are told apart in every table that has something of a conversation', async () => {

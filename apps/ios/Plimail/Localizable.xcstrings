@@ -1,6 +1,29 @@
 {
   "sourceLanguage" : "fr",
   "strings" : {
+    "Mail prêt : envoyez-le pour terminer." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Email ready: send it to finish."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "E-Mail bereit: Senden Sie sie zum Abschliessen."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Email pronta: inviala per completare."
+          }
+        }
+      }
+    },
     "« %@ » déplacé." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2637,13 +2660,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Call blocked"
+            "value" : "Call stuck"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Anruf blockiert"
+            "value" : "Anruf hängt"
           }
         },
         "it" : {
@@ -13001,7 +13024,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nachrichten, die"
+            "value" : "Zu erfüllen"
           }
         },
         "it" : {
@@ -16278,6 +16301,29 @@
         }
       }
     },
+    "Page ouverte : terminez chez eux." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Page opened: finish on their site."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seite geöffnet: dort abschliessen."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pagina aperta: completa sul loro sito."
+          }
+        }
+      }
+    },
     "Par compte" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -17342,19 +17388,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "For %@"
+            "value" : "Due: %@"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Für %@"
+            "value" : "Fällig: %@"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Per il %@"
+            "value" : "Scadenza: %@"
           }
         }
       }
@@ -17631,6 +17677,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Qualcuno ti ha inviato questo codice? Rifiuta."
+          }
+        }
+      }
+    },
+    "quietHours.end" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "À"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bis"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A"
           }
         }
       }

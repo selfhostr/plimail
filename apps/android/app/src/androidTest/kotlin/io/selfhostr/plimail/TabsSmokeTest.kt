@@ -13,6 +13,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
@@ -102,7 +103,8 @@ class TabsSmokeTest {
         compose.onAllNodes(hasSetTextAction())[0].performTextReplacement(server.url("/").toString())
         compose.onAllNodes(hasSetTextAction())[1].performTextInput("alice")
         compose.onAllNodes(hasSetTextAction())[2].performTextInput("secret")
-        compose.onNodeWithText("Se connecter").performClick()
+        // The keyboard's own button: it covers « Se connecter » on this screen, and a click there lands on the keys.
+        compose.onAllNodes(hasSetTextAction())[2].performImeAction()
 
         // The first account's inbox: « Toutes les boîtes » is only the title until the accounts are known.
         waitForText("Réunion de jeudi", timeoutMs = 30_000)

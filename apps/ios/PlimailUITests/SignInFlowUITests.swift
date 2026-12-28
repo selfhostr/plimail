@@ -63,6 +63,7 @@ final class SignInFlowUITests: XCTestCase {
         screenshot("2-identifiant")
         let code = app.textFields["totpField"]
         XCTAssertTrue(tap(app.buttons["signInButton"], in: app, until: code))
+        closeSavePasswordOffer(app)
         type("123456", into: code, in: app)
         screenshot("3-double-authentification")
         _ = tap(app.buttons["verifyButton"], in: app, until: app.staticTexts["Dîner samedi ?"])
@@ -423,6 +424,7 @@ final class SignInFlowUITests: XCTestCase {
         type("demo-password", into: password, in: app)
         let code = app.textFields["totpField"]
         XCTAssertTrue(tap(app.buttons["signInButton"], in: app, until: code))
+        closeSavePasswordOffer(app)
         type("123456", into: code, in: app)
         _ = tap(app.buttons["verifyButton"], in: app, until: app.staticTexts["Dîner samedi ?"])
         XCTAssertTrue(waitPastSavePasswordPrompt(app, until: app.staticTexts["Dîner samedi ?"]))
@@ -521,6 +523,17 @@ final class SignInFlowUITests: XCTestCase {
             guard element.exists, element.isHittable else { return target.exists }
         }
         return target.exists
+    }
+
+    /// Closes the offer to save the password, which slides in a few seconds after the password field went: over the
+    /// code field, between the check that it can be touched and the tap. Some systems never show it.
+    @MainActor
+    private func closeSavePasswordOffer(_ app: XCUIApplication) {
+        let labels = ["Not Now", "Plus tard", "Pas maintenant"]
+        let offer = app.buttons.matching(NSPredicate(format: "label IN %@", labels)).firstMatch
+        guard offer.waitForExistence(timeout: 10) else { return }
+        offer.tap()
+        _ = offer.waitForDisappearance()
     }
 
     /// Waits for `element` while closing the offer to save the password that iOS may show after a sign-in,

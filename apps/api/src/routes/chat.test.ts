@@ -152,8 +152,13 @@ describe('chat: teams, messages, unread, mentions', () => {
     const { message } = await jsonOf(posted);
     expect(message).toMatchObject({ authorId: m1, webhook: false, card: null, mentions: [m2] });
     expect(message.text).toBe(`hello @${m2Username}, and @${m3Username}\nsecond line`);
-    expect(w.sent.map(([u]) => u).sort()).toEqual([a.admin, m1, m2].sort());
+    const messages = w.sent.filter(([, e]) => e.type === 'chat' && e.kind === 'message');
+    expect(messages.map(([u]) => u).sort()).toEqual([a.admin, m1, m2].sort());
     expect(w.sent[0]?.[1]).toMatchObject({ type: 'chat', kind: 'message', conversationId: team.id });
+    // The team was new to who wrote (specs/api/chat.md#new-channels): their own tabs hear that it is not any more.
+    expect(w.sent.filter((s) => !messages.includes(s))).toEqual([
+      [m1, { type: 'chat', kind: 'conversations' }],
+    ]);
 
     const list = async (who: string) =>
       (await w.ok(who, 'GET', '/api/chat/conversations')).conversations as Row[];

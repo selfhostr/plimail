@@ -820,7 +820,8 @@ struct ReadView: View {
             let outcome = try await store.client.unsubscribe(messageId: id)
             switch outcome {
             case .oneClick:
-                self.detail?.unsubscribed = true
+                // Not on the mail opened in place while the request was away.
+                if self.detail?.id == id { self.detail?.unsubscribeState = .done }
                 store.show(String(localized: "Désabonnement demandé à l'expéditeur."))
             case .page(let url):
                 senderPage = url

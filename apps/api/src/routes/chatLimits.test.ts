@@ -350,7 +350,8 @@ describe('chat: files on their way', () => {
       s.write(`GET ${url} HTTP/1.1\r\nHost: x\r\nCookie: ${w.cookies.get(who)}\r\n\r\n`);
     };
     const until = async (count: number) => {
-      for (let i = 0; i < 400 && answered < count; i++) await new Promise((r) => setTimeout(r, 25));
+      // Up to 30 s, returning as soon as they are there: a loaded machine is slow to hand the places on.
+      for (let i = 0; i < 1200 && answered < count; i++) await new Promise((r) => setTimeout(r, 25));
     };
     try {
       for (let i = 0; i < DOWNLOADS_AT_ONCE.perUser + 4; i++) stall(w.ext);

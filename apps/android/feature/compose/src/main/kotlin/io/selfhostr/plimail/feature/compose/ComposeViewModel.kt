@@ -291,7 +291,13 @@ class ComposeViewModel @Inject constructor(
         val ref = copy.draft
         val id = copy.sourceId
         // This phone's own save, whose answer it did not live to read.
-        copy.unanswered?.let { repo.savedCopy(it) }?.let {
+        val left = try {
+            copy.unanswered?.let { repo.savedCopy(it) }
+        } catch (e: ApiException) {
+            if (e.meansNoServer()) throw e
+            null // It cannot be looked for: what follows is still asked.
+        }
+        left?.let {
             unanswered = null
             return Standing.Phone(it)
         }

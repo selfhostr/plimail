@@ -76,6 +76,7 @@ describe('search on 100 000 messages', () => {
       'idx_messages_search_order',
       'idx_messages_search_subject',
       'idx_messages_search_from',
+      'idx_messages_search_recipients',
     ]);
     await pool.query('ANALYZE messages');
   }, 300_000);

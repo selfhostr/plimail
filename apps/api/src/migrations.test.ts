@@ -496,6 +496,33 @@ describe('0111_create_keys', () => {
   });
 });
 
+describe('0113_untold_answers', () => {
+  let t: TestDb;
+  afterEach(() => t.close());
+
+  it('keeps what an older image wrote and writes, and runs again without error', async () => {
+    t = await createTestDb();
+    const { rows: users } = await t.pool.query(
+      "INSERT INTO users (username, password_hash) VALUES ('erin', 'x') RETURNING id",
+    );
+    const id = users[0].id;
+    await t.pool.query('ALTER TABLE calendar_untold_replies DROP COLUMN answers');
+    // The statement of the image before.
+    const old = `INSERT INTO calendar_untold_replies (user_id, uid) VALUES ($1, $2)
+      ON CONFLICT (user_id, uid) DO UPDATE SET at = now()`;
+    await t.pool.query(old, [id, 'before']);
+    const m = MIGRATIONS.find((x) => x.name === '0113_untold_answers');
+    expect(m).toBeDefined();
+    for (let i = 0; i < 2; i++) for (const s of m?.statements ?? []) await t.pool.query(s);
+    for (const uid of ['before', 'after', 'after']) await t.pool.query(old, [id, uid]);
+    const { rows } = await t.pool.query('SELECT uid, answers FROM calendar_untold_replies ORDER BY uid');
+    expect(rows).toEqual([
+      { uid: 'after', answers: { '': '' } },
+      { uid: 'before', answers: { '': '' } },
+    ]);
+  });
+});
+
 describe('0068_account_deletions', () => {
   let t: TestDb;
   afterEach(() => t.close());
@@ -682,6 +709,7 @@ describe('MIGRATIONS', () => {
     // 0106 adds a nullable column to `scheduled_messages`, which it never names, and to send_idempotency (0062).
     // 0108 adds a nullable column to `messages`, which the old backend never names either.
     // 0109 adds two more, a table of this backend and an index of `messages`: none of them is named by an older image.
+    // 0113 adds a column with a default to calendar_untold_replies (0111): an older image names neither it nor all columns.
     // 0092: one statement points the foreign keys of the chat tables at chat_org_people instead of chat_org_members.
     // It drops and adds constraints of tables of this backend, no column and no row; the rest of 0092 is held to the
     // list like any other.
@@ -693,7 +721,9 @@ describe('MIGRATIONS', () => {
     // 0101 adds a column with a constant default to chat_conversation_settings, a table of this backend (0095); 0102 adds two nullable columns.
     for (const m of MIGRATIONS.filter(
       (x) =>
-        !/^(000[34]|0063|0064|0066|0085|0089|0098|0100|0101|0102|0103|0105|0106|0108|0109)_/.test(x.name),
+        !/^(000[34]|0063|0064|0066|0085|0089|0098|0100|0101|0102|0103|0105|0106|0108|0109|0113)_/.test(
+          x.name,
+        ),
     )) {
       for (const s of m.statements) {
         if (m.name === '0092_chat_externals' && repoint(s)) repointed++;

@@ -1847,6 +1847,16 @@ const APP_MIGRATIONS: Migration[] = [
       )`,
     ],
   },
+  {
+    // specs/api/calendar.md#calendarreplyevent: which answer a note is about, as { occurrence ('' for the series): token },
+    // so that the end of one answer does not strike off the note of another. An older image does not name the column: its
+    // notes take the default, an answer to the series that only a later one strikes off.
+    name: '0113_untold_answers',
+    statements: [
+      `ALTER TABLE calendar_untold_replies
+         ADD COLUMN IF NOT EXISTS answers JSONB NOT NULL DEFAULT '{"": ""}'::jsonb`,
+    ],
+  },
 ];
 /**
  * Every migration, apps/api's and the mail engine's (@plimail/core: pending_flag_pushes, ...), run in the

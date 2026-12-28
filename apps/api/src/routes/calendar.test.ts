@@ -1494,6 +1494,29 @@ describe('invitations', () => {
     expect(listed.answered).toEqual([]);
   });
 
+  it('an answer mailed for a revision, and what the calendar copy still says of the one before', async () => {
+    kit = await createKit();
+    const account = await mailAccount(kit);
+    const cal = await kit.seedCalendar();
+    const { eventId } = await kit.seedEvent(cal, 'm1.ics', ics(meeting));
+    const onEvent = async (status: string) =>
+      json(await kit.call('POST', `/api/calendar/events/${eventId}/reply`, { status }));
+    const onMail = async (status: string) =>
+      json(await kit.call('POST', '/api/calendar/invitations/reply', { uid: 'm1', status }));
+    expect(await onEvent('ACCEPTED')).toEqual({ ok: true, invitesSent: 1 });
+    await mailedInvite(account, { ...meeting, sequence: 1 });
+    await opened();
+    // The refusal reaches the organizer, the calendar does not take it: its copy says accepted, which is no news to skip.
+    vi.stubEnv('CALDAV_READ_ONLY', '1');
+    expect(await onMail('DECLINED')).toMatchObject({ invitesSent: 1, calendarError: expect.any(String) });
+    expect(await onMail('DECLINED')).toEqual({ ok: true, unchanged: true });
+    vi.unstubAllEnvs();
+    expect(await onEvent('ACCEPTED')).toEqual({ ok: true, invitesSent: 1 });
+    // Written this time: nothing is left to say again.
+    expect(await onMail('TENTATIVE')).toMatchObject({ invitesSent: 1, eventId });
+    expect(await onEvent('TENTATIVE')).toEqual({ ok: true, unchanged: true });
+  });
+
   it('answers a mailed invitation with 503 while sending is off, recording nothing', async () => {
     kit = await createKit();
     const account = await mailAccount(kit);

@@ -103,6 +103,8 @@ export const DAV_TESTS_PER_MINUTE = 10;
 const notFound = (c: Context<AppEnv>) => c.json({ error: 'Not found' }, 404);
 const bad = (c: Context<AppEnv>, error: string) => c.json({ error }, 400);
 const fail = (c: Context<AppEnv>, f: Failure) => c.json(f.body, f.status);
+const beingAnswered = (c: Context<AppEnv>) =>
+  c.json({ error: 'This invitation is being answered', code: 'busy' }, 409);
 
 /**
  * Which occurrences of a series a write reaches: one, it and the ones after it, or all (absent). Null for
@@ -1204,11 +1206,18 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
       if (!event) return c.json({ error: 'Event not found' }, 404);
       if (event.read_only) return fail(c, readOnly());
       if (badZone(body)) return bad(c, 'Invalid time zone');
+      const unlock = invitations.lock(userId, event.uid ?? event.id);
+      if (!unlock) return beingAnswered(c);
       try {
-        const mailed = await writes.answerEvent(userId, event, body.status, mailOptions(body));
+        // Read again: another answer may have ended since.
+        const now = await writes.event(userId, event.id);
+        if (!now) return c.json({ error: 'Event not found' }, 404);
+        const mailed = await writes.answerEvent(userId, now, body.status, mailOptions(body));
         return c.json({ ok: true as const, ...mailed }, 200);
       } catch (err) {
         return fail(c, await writeFailure(deps, err, event.account_id));
+      } finally {
+        unlock();
       }
     },
     { onInvalid: invalidOnEvent },
@@ -1244,9 +1253,8 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
       if (off) return off;
       const userId = c.get('userId');
       const { uid, calendarId } = body;
-      const recurrenceId = body.recurrenceId ?? null;
-      const unlock = invitations.lock(userId, uid, recurrenceId);
-      if (!unlock) return c.json({ error: 'This invitation is being answered', code: 'busy' }, 409);
+      const unlock = invitations.lock(userId, uid);
+      if (!unlock) return beingAnswered(c);
       try {
         const inv = await invitations.find(userId, body);
         if (!inv) return c.json({ error: 'This invitation is no longer open', code: 'gone' }, 404);
@@ -1277,15 +1285,20 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
     async (c, { body }) => {
       const userId = c.get('userId');
       const { uid, status, calendarId } = body;
-      const recurrenceId = body.recurrenceId ?? null;
       if (calendarId != null && !UUID_RE.test(calendarId)) return bad(c, 'Invalid calendar');
       if (badZone(body)) return bad(c, 'Invalid time zone');
-      const unlock = invitations.lock(userId, uid, recurrenceId);
-      if (!unlock) return c.json({ error: 'This invitation is being answered', code: 'busy' }, 409);
+      const unlock = invitations.lock(userId, uid);
+      if (!unlock) return beingAnswered(c);
       try {
         const inv = await invitations.find(userId, body);
         if (!inv) return c.json({ error: 'This invitation is no longer open', code: 'gone' }, 404);
-        if (inv.status === status) return c.json({ ok: true as const, unchanged: true as const }, 200);
+        // The same answer again: the organizer has it, unless the calendar's copy holds one whose mail failed.
+        if (
+          inv.status === status &&
+          !(inv.source === 'calendar' && (await writes.untold(userId, inv.uid, inv.recurrenceId)))
+        ) {
+          return c.json({ ok: true as const, unchanged: true as const }, 200);
+        }
         if (inv.source === 'calendar') {
           const writesOff = calendarWritesOff(c);
           if (writesOff) return writesOff;

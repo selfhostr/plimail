@@ -147,7 +147,8 @@ jobs:
       - name: Build the app and its UI tests
         run: |
           xcodebuild build-for-testing -project Plimail.xcodeproj -scheme Plimail -destination "$SIMULATOR" \
-            -derivedDataPath build/dd -skipPackagePluginValidation -skipMacroValidation -quiet
+            -derivedDataPath build/dd -skipPackagePluginValidation -skipMacroValidation -quiet \
+            -IDEBuildingContinueBuildingAfterErrors=YES # every error in one run: this Xcode is older than the Macs'
       - name: Start the mock API
         run: |
           nohup node MockServer/server.mjs > build/mock.log 2>&1 &

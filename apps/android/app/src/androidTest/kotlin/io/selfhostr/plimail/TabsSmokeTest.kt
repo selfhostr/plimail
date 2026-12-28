@@ -3,10 +3,13 @@ package io.selfhostr.plimail
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isSelected
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -24,8 +27,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * On the emulator, against a local mock server: sign in, then every tab opens and keeps the bottom bar, and
- * Écrire opens a composer that takes text (retours 95, 96, 97). Each step leaves a screenshot in
+ * On the emulator, against a local mock server: sign in, then every tab and the contacts open and keep the bottom
+ * bar, « Nouveau message » opens the composer, and the settings sign out (retours 95, 96, 97). Each step leaves a screenshot in
  * /data/local/tmp/plimail-shots for the CI artifact.
  */
 @OptIn(ExperimentalTestApi::class)
@@ -60,9 +63,21 @@ class TabsSmokeTest {
     private fun waitForText(text: String, timeoutMs: Long = 10_000) =
         compose.waitUntil(timeoutMs) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
 
-    /** The bottom bar is there: its four labels. */
-    private fun assertTabBar() {
-        listOf("Courrier", "Agenda", "Contacts", "Réglages").forEach { compose.onAllNodesWithText(it).onFirst().assertIsDisplayed() }
+    private fun waitForTag(tag: String, timeoutMs: Long = 10_000) =
+        compose.waitUntil(timeoutMs) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+
+    /** The bottom bar is there with its three tabs. */
+    private fun assertTabBar() = TABS.forEach { compose.onNodeWithTag(it).assertIsDisplayed() }
+
+    /** Opens [tab] from the bar: it is the chosen one, and the bar stays. */
+    private fun open(tab: String) {
+        compose.onNodeWithTag(tab).performClick()
+        // The screen that leaves keeps its own bar while it fades out: one bar, with this tab chosen.
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithTag(tab).fetchSemanticsNodes().size == 1 &&
+                compose.onAllNodes(hasTestTag(tab) and isSelected()).fetchSemanticsNodes().size == 1
+        }
+        assertTabBar()
     }
 
     @Test
@@ -82,42 +97,44 @@ class TabsSmokeTest {
         shot("1-inbox")
 
         // 95: the agenda opens.
-        compose.onAllNodesWithText("Agenda").onFirst().performClick()
-        waitForText("Semaine")
-        assertTabBar()
+        open("tab-agenda")
+        compose.onNodeWithContentDescription("Agendas").assertIsDisplayed()
         shot("2-agenda")
 
-        // 96: the contacts keep the bottom bar.
-        compose.onAllNodesWithText("Contacts").onFirst().performClick()
-        waitForText("Collectés")
-        assertTabBar()
-        shot("3-contacts")
+        open("tab-chat")
+        shot("3-chat")
 
-        compose.onAllNodesWithText("Réglages").onFirst().performClick()
-        waitForText("Se déconnecter")
+        // 96: the contacts, behind the icon of the mail's capsule, keep the bottom bar.
+        open("tab-mail")
+        compose.onNodeWithTag("contactsButton").performClick()
+        waitForText("Nouveau contact")
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("contactsButton").fetchSemanticsNodes().isEmpty() }
         assertTabBar()
-        shot("4-settings")
+        shot("4-contacts")
 
-        // 97: back to the mail, Écrire opens the composer, which takes a recipient and text.
-        compose.onAllNodesWithText("Courrier").onFirst().performClick()
-        waitForText("Toutes les boîtes")
-        compose.onNodeWithText("Écrire").performClick()
-        waitForText("Nouveau message")
-        compose.onNodeWithContentDescription("Fermer").assertIsDisplayed()
+        // 97: back to the mail, « Nouveau message » opens the composer, which closes without a question when empty.
+        open("tab-mail")
+        compose.onNodeWithContentDescription("Nouveau message").performClick()
+        waitForTag("closeEditorButton")
+        compose.onNodeWithTag("closeEditorButton").assertIsDisplayed()
         shot("5-compose")
+        compose.onNodeWithTag("closeEditorButton").performClick()
+        waitForTag("profileButton")
 
-        // Signed out again, so the other tests start on the sign-in.
-        compose.onNodeWithContentDescription("Fermer").performClick()
-        waitForText("Toutes les boîtes")
-        compose.onAllNodesWithText("Réglages").onFirst().performClick()
-        waitForText("Se déconnecter")
-        compose.onAllNodesWithText("Se déconnecter").onFirst().performScrollTo().performClick()
+        // The settings, behind the user's button. Signed out there, so the other tests start on the sign-in.
+        compose.onNodeWithTag("profileButton").performClick()
+        waitForText("Réglages")
+        compose.onNodeWithText("Réglages").performClick()
+        waitForTag("signOutButton")
+        shot("6-settings")
+        compose.onNodeWithTag("signOutButton").performScrollTo().performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithText("Se déconnecter").fetchSemanticsNodes().size > 1 }
         compose.onAllNodesWithText("Se déconnecter").onLast().performClick()
         waitForText("Se connecter avec mes identifiants")
     }
 
     private companion object {
+        val TABS = listOf("tab-mail", "tab-agenda", "tab-chat")
         const val ACCOUNT = "aaaaaaaa-0000-4000-8000-000000000001"
         const val MESSAGE = "11111111-0000-4000-8000-000000000001"
 

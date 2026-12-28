@@ -564,9 +564,10 @@ extension PlimailClient {
         }
     }
 
-    /// The new event's id: its reminders are written after it.
+    /// The new event's id: its reminders are written after it. The app goes by `eventCreation`, which holds the `key` and knows
+    /// what to do of a `CreateRefusal`.
     @discardableResult
-    public func create(_ event: NewEvent) async throws -> String {
+    func create(_ event: NewEvent, key: String? = nil) async throws -> String {
         let dates = event.apiDates()
         let body = Components.Schemas.CreateEventBody(
             calendarId: event.calendarId,
@@ -581,15 +582,35 @@ extension PlimailClient {
         // On a new event null and absent are the same: nothing is sent for the calendar's colour.
         let change: NewEvent.ColorChange = event.colorChange == .calendar ? .unchanged : event.colorChange
         return try await signedIn {
-            let (output, _) = try await withEventColors(change) { try await client.calendarCreateEvent(body: .json(body)) }
+            let (output, _) = try await withEventColors(change) {
+                try await client.calendarCreateEvent(headers: .init(xIdempotencyKey: key), body: .json(body))
+            }
             switch output {
             case .ok(let ok): return try ok.body.json.eventId
             case .unauthorized: throw PlimailError.unauthorized(nil)
             case .badRequest(let r): throw Self.eventRejection(try? r.body.json)
             case .forbidden(let r): throw PlimailError.rejected("forbidden", message: try? r.body.json.error)
+            case .conflict(let r): throw Self.creationConflict(try? r.body.json)
+            // The calendar server did not answer, or it refused: only our server knows, and the next try learns it.
+            case .badGateway: throw CreateRefusal.doubt
+            // Without the code of a function switched off, a server too busy.
+            case .serviceUnavailable(let r) where (try? r.body.json.code) != .caldavReadOnly: throw CreateRefusal.doubt
+            case .undocumented(let status, _): throw Self.unexpected(status: status)
             case let other: throw Self.rejection(other)
             }
         }
+    }
+
+    /// A 409 of a creation: what became of its key, or another refusal.
+    private static func creationConflict(_ body: Components.Schemas.CreateRefusedBody?) -> any Error {
+        if let refusal = CreateRefusal(code: body?.code, id: body?.id) { return refusal }
+        return PlimailError.rejected("conflict", message: body?.error)
+    }
+
+    /// An answer the contract does not have: a 5xx says nothing of what was done, a 4xx is a refusal.
+    private static func unexpected(status: Int) -> any Error {
+        if status >= 500 || status == 408 { return CreateRefusal.doubt }
+        return PlimailError.rejected("refused", message: nil)
     }
 
     /// Rewrites an event with the form's values (the whole series for a recurring one).
@@ -681,7 +702,8 @@ extension PlimailClient {
         }
     }
 
-    public func create(_ contact: NewContact) async throws -> Contact {
+    /// The app goes by `contactCreation`, which holds the `key`.
+    func create(_ contact: NewContact, key: String? = nil) async throws -> Contact {
         let email = contact.email.trimmingCharacters(in: .whitespaces)
         let phone = contact.phone.trimmingCharacters(in: .whitespaces)
         let input = Components.Schemas.ContactInput(
@@ -691,11 +713,13 @@ extension PlimailClient {
             organization: contact.organization.trimmingCharacters(in: .whitespaces).nilIfEmpty
         )
         return try await signedIn {
-            switch try await client.contactsCreate(body: .json(input)) {
+            switch try await client.contactsCreate(headers: .init(xIdempotencyKey: key), body: .json(input)) {
             case .created(let created): return Contact(try created.body.json)
             case .unauthorized: throw PlimailError.unauthorized(nil)
             case .badRequest(let r): throw PlimailError.rejected("badRequest", message: try? r.body.json.error)
-            case .conflict(let r): throw PlimailError.rejected("conflict", message: try? r.body.json.error)
+            case .conflict(let r): throw Self.creationConflict(try? r.body.json)
+            case .serviceUnavailable: throw CreateRefusal.doubt
+            case .undocumented(let status, _): throw Self.unexpected(status: status)
             case let other: throw Self.rejection(other)
             }
         }
@@ -722,8 +746,24 @@ extension PlimailClient {
             input.phones = phones.map { .init(value: $0, _type: original.kinds["phone:\($0)"]) }
         }
         if organization != (original.organization ?? "") { input.organization = organization }
-        return try await signedIn {
-            switch try await client.contactsUpdate(path: .init(id: original.id), body: .json(input)) {
+        return try await patch(contactId: original.id, input)
+    }
+
+    /// Every field of the form, over a contact it made and whose content is not known.
+    func rewrite(contactId: String, as contact: NewContact) async throws -> Contact {
+        let email = contact.email.trimmingCharacters(in: .whitespaces)
+        let phone = contact.phone.trimmingCharacters(in: .whitespaces)
+        let input = Components.Schemas.ContactInput(
+            displayName: contact.name.trimmingCharacters(in: .whitespaces),
+            emails: email.isEmpty ? [] : [.init(value: email, primary: true)],
+            phones: phone.isEmpty ? [] : [.init(value: phone)],
+            organization: contact.organization.trimmingCharacters(in: .whitespaces))
+        return try await patch(contactId: contactId, input)
+    }
+
+    private func patch(contactId: String, _ input: Components.Schemas.ContactInput) async throws -> Contact {
+        try await signedIn {
+            switch try await client.contactsUpdate(path: .init(id: contactId), body: .json(input)) {
             case .ok(let ok): return Contact(try ok.body.json)
             case .unauthorized: throw PlimailError.unauthorized(nil)
             case .badRequest(let r): throw PlimailError.rejected("badRequest", message: try? r.body.json.error)

@@ -4,5 +4,6 @@
   "displayName": "Alex Martin",
   "avatar": null,
   "isAdmin": false,
-  "totpEnabled": true
+  "totpEnabled": true,
+  "createKeys": true
 }

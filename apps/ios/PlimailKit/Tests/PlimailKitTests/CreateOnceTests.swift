@@ -1,0 +1,282 @@
+import Foundation
+import HTTPTypes
+import OpenAPIRuntime
+import Testing
+
+@testable import PlimailKit
+
+/// A server that keeps the events and contacts it makes, with the keys of specs/api/calendar.md#create-keys, and loses its first
+/// `lose` answers to a creation.
+private final class CreatingServer: ClientTransport, @unchecked Sendable {
+    private struct Row {
+        var id: String
+        var content: Data
+    }
+
+    private let lock = NSLock()
+    private var rows: [String: Row] = [:]
+    private var made = 0
+    private var stored: [String: [String: Any]] = [:]
+    private var keysSent: [String?] = []
+    private var routes: [String] = []
+    private var losses: Int
+    /// The status of the creations that are not made; nil: they are.
+    private let status: Int?
+    /// What `auth.me` says at each question, the last one from then on.
+    private var takesKeys: [Bool]
+
+    init(lose: Int = 0, status: Int? = nil, takesKeys: [Bool] = [true]) {
+        losses = lose
+        self.status = status
+        self.takesKeys = takesKeys
+    }
+
+    var items: [String: [String: Any]] { lock.withLock { stored } }
+    var keys: [String?] { lock.withLock { keysSent } }
+    var asked: [String] { lock.withLock { routes } }
+
+    func deleteAll() { lock.withLock { stored = [:] } }
+
+    /// The same things under other ids, as after a sync.
+    func renumber() {
+        lock.withLock {
+            for (key, row) in rows {
+                let id = row.id + "-bis"
+                stored[id] = stored.removeValue(forKey: row.id)
+                rows[key]?.id = id
+            }
+        }
+    }
+
+    func send(_ request: HTTPRequest, body: HTTPBody?, baseURL: URL, operationID: String) async throws -> (HTTPResponse, HTTPBody?) {
+        var data = Data()
+        if let body { data = try await Data(collecting: body, upTo: 1 << 20) }
+        let json = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+        let header = request.headerFields[HTTPField.Name("X-Idempotency-Key")!]
+        let id = request.path?.split(separator: "?").first?.split(separator: "/").last.map(String.init) ?? ""
+        return try lock.withLock {
+            routes.append(operationID)
+            switch operationID {
+            case "auth_me":
+                let takes = takesKeys.count > 1 ? takesKeys.removeFirst() : takesKeys[0]
+                var user = Self.user
+                if takes { user["createKeys"] = true }
+                return try Self.answer(200, ["user": user])
+            case "calendar_createEvent", "contacts_create":
+                keysSent.append(header)
+                let answer = try create(json, data: data, key: header, isEvent: operationID == "calendar_createEvent")
+                if losses > 0 {
+                    losses -= 1
+                    throw URLError(.networkConnectionLost)
+                }
+                return answer
+            case "calendar_updateEvent", "contacts_update":
+                guard var item = stored[id] else { return try Self.answer(404, ["error": "Not found"]) }
+                if let calendar = json["calendarId"] as? String, calendar == "other", item["calendarId"] as? String != "other" {
+                    return try Self.answer(400, ["error": "An event cannot move to a calendar on another account"])
+                }
+                item.merge(json) { _, new in new }
+                stored[id] = item
+                return try Self.answer(200, operationID == "contacts_update" ? Self.contact(id, item) : ["ok": true])
+            case "calendar_deleteEvent":
+                stored[id] = nil
+                return try Self.answer(200, ["ok": true])
+            default:
+                return try Self.answer(404, ["error": "Not found"])
+            }
+        }
+    }
+
+    private func create(_ json: [String: Any], data: Data, key: String?, isEvent: Bool) throws -> (HTTPResponse, HTTPBody?) {
+        if let status { return try Self.answer(status, ["error": "x"]) }
+        let content = try JSONSerialization.data(withJSONObject: json, options: .sortedKeys)
+        let success = { (id: String) in
+            try Self.answer(isEvent ? 200 : 201, isEvent ? ["ok": true, "eventId": id] : Self.contact(id, json))
+        }
+        if let key, let row = rows[key] {
+            if stored[row.id] == nil { return try Self.answer(409, ["error": "x", "code": "create_gone"]) }
+            if row.content != content { return try Self.answer(409, ["error": "x", "code": "create_changed", "id": row.id]) }
+            return try success(row.id)
+        }
+        made += 1
+        let id = "item-\(made)"
+        stored[id] = json
+        if let key { rows[key] = Row(id: id, content: content) }
+        return try success(id)
+    }
+
+    private static var user: [String: Any] { [
+        "id": "u1", "username": "alex", "displayName": "Alex", "avatar": NSNull(), "avatarColor": 0, "isAdmin": false,
+        "totpEnabled": false, "hasPassword": true, "hasLockPin": false, "lockPinLength": NSNull(), "locked": false,
+    ] }
+
+    private static func contact(_ id: String, _ json: [String: Any]) -> [String: Any] {
+        [
+            "id": id, "uid": "u", "display_name": json["displayName"] ?? NSNull(), "first_name": NSNull(), "last_name": NSNull(),
+            "primary_email": NSNull(), "emails": json["emails"] ?? [], "phones": json["phones"] ?? [],
+            "organization": json["organization"] ?? NSNull(), "notes": NSNull(), "is_auto": false, "send_count": 0,
+            "last_sent": NSNull(), "etag": NSNull(), "created_at": "2026-01-01T00:00:00.000Z", "updated_at": "2026-01-01T00:00:00.000Z",
+        ]
+    }
+
+    private static func answer(_ status: Int, _ json: [String: Any]) throws -> (HTTPResponse, HTTPBody?) {
+        let body = try JSONSerialization.data(withJSONObject: json)
+        return (HTTPResponse(status: .init(code: status), headerFields: [.contentType: "application/json"]), HTTPBody(body))
+    }
+}
+
+@MainActor
+private func client(_ server: CreatingServer) -> PlimailClient {
+    PlimailClient(serverURL: URL(string: "https://mail.example.com")!, store: InMemoryCredentialStore(), transport: server)
+}
+
+private let calendars: [CalendarInfo] = [
+    CalendarInfo(id: "work", accountId: "a1", name: "Travail", color: "#4b6bff", readOnly: false, eventColors: nil),
+    CalendarInfo(id: "home", accountId: "a1", name: "Maison", color: "#2fd17c", readOnly: false, eventColors: nil),
+    CalendarInfo(id: "other", accountId: "a2", name: "Club", color: "#f2b033", readOnly: false, eventColors: nil),
+]
+
+private let short: [Duration] = [.milliseconds(1), .milliseconds(1)]
+
+@MainActor
+private func events(_ server: CreatingServer) -> CreateOnce<NewEvent, String> {
+    CreateOnce(steps: client(server).eventSteps(calendars: calendars), pauses: short)
+}
+
+private func event(_ summary: String, in calendar: String = "work", color: NewEvent.ColorChange = .unchanged) -> NewEvent {
+    let start = Date(timeIntervalSince1970: 1_796_000_000)
+    let end = start.addingTimeInterval(3600)
+    return NewEvent(calendarId: calendar, summary: summary, allDay: false, start: start, end: end, colorChange: color)
+}
+
+@MainActor
+@Suite struct CreateOnceTests {
+    @Test func aLostAnswerIsAskedAgainWithTheSameKeyAndMakesOneEvent() async throws {
+        let server = CreatingServer(lose: 2)
+        let id = try await events(server).save(event("Café"))
+        #expect(id == "item-1")
+        #expect(server.items.count == 1)
+        #expect(server.keys.count == 3 && Set(server.keys).count == 1)
+        let key = try #require(server.keys.first ?? nil)
+        #expect(UUID(uuidString: key) != nil)
+    }
+
+    @Test func afterThreeTriesTheNextSaveBringsTheSameEventToTheForm() async throws {
+        let server = CreatingServer(lose: 3)
+        let creation = events(server)
+        await #expect(throws: CreateProblem.noAnswer) { try await creation.save(event("Café", color: .color("#ef5b5b"))) }
+        #expect(server.keys.count == 3)
+        let id = try await creation.save(event("Café noir", in: "home"))
+        #expect(id == "item-1")
+        #expect(server.items.count == 1 && Set(server.keys).count == 1)
+        #expect(server.items["item-1"]?["summary"] as? String == "Café noir")
+        #expect(server.items["item-1"]?["calendarId"] as? String == "home")
+        // The colour of the first try is taken off.
+        #expect(server.items["item-1"]?["color"] is NSNull)
+    }
+
+    @Test func anotherAccountTakesANewEventAndTheFirstIsDeleted() async throws {
+        let server = CreatingServer(lose: 3)
+        let creation = events(server)
+        await #expect(throws: CreateProblem.noAnswer) { try await creation.save(event("Café")) }
+        let id = try await creation.save(event("Café", in: "other"))
+        #expect(id == "item-2")
+        #expect(Array(server.items.keys) == ["item-2"])
+        #expect(Set(server.keys).count == 2)
+    }
+
+    @Test func anEventDeletedMeanwhileIsSaidThenMadeAnew() async throws {
+        let server = CreatingServer(lose: 3)
+        let creation = events(server)
+        await #expect(throws: CreateProblem.noAnswer) { try await creation.save(event("Café")) }
+        server.deleteAll()
+        await #expect(throws: CreateProblem.gone) { try await creation.save(event("Café")) }
+        #expect(try await creation.save(event("Café")) == "item-2")
+    }
+
+    @Test func anIdThatChangedIsAskedForAgain() async throws {
+        let server = CreatingServer(lose: 3)
+        let steps = client(server).eventSteps(calendars: calendars)
+        var moving = steps
+        var first = true
+        moving.update = { id, wanted, tried in
+            if first {
+                first = false
+                server.renumber()
+            }
+            return try await steps.update(id, wanted, tried)
+        }
+        let creation = CreateOnce(steps: moving, pauses: short)
+        await #expect(throws: CreateProblem.noAnswer) { try await creation.save(event("Café")) }
+        #expect(try await creation.save(event("Thé")) == "item-1-bis")
+        #expect(server.items.count == 1)
+    }
+
+    @Test func aFailingServerIsAskedAgainAndARefusalIsNot() async throws {
+        for status in [500, 502, 504] {
+            let server = CreatingServer(status: status)
+            await #expect(throws: CreateProblem.noAnswer) { try await events(server).save(event("Café")) }
+            #expect(server.keys.count == 3)
+        }
+        for status in [400, 403, 409, 429] {
+            let server = CreatingServer(status: status)
+            await #expect(throws: PlimailError.self) { try await events(server).save(event("Café")) }
+            #expect(server.keys.count == 1)
+        }
+    }
+
+    @Test func whatTheServerSaysOfAKey() {
+        #expect(CreateRefusal(code: "busy", id: nil) == .doubt)
+        #expect(CreateRefusal(code: "create_changed", id: "e1") == .changed(id: "e1"))
+        #expect(CreateRefusal(code: "create_gone", id: nil) == .gone)
+        #expect(CreateRefusal(code: "conflict", id: nil) == nil)
+        #expect(CreateRefusal(code: nil, id: nil) == nil)
+    }
+
+    @Test func anOlderServerGetsNoKeyAndNoSecondTry() async throws {
+        let server = CreatingServer(lose: 1, takesKeys: [false])
+        let error = await #expect(throws: (any Error).self) { try await events(server).save(event("Café")) }
+        #expect(error.flatMap(PlimailClient.networkError)?.code == .networkConnectionLost)
+        #expect(server.keys == [nil])
+    }
+
+    @Test func aServerReplacedByAnOlderOneIsNotAskedAgain() async throws {
+        let server = CreatingServer(lose: 1, takesKeys: [true, false])
+        await #expect(throws: (any Error).self) { try await events(server).save(event("Café")) }
+        #expect(server.keys.count == 1)
+        #expect(server.asked == ["auth_me", "calendar_createEvent", "auth_me"])
+    }
+
+    @Test func aClosedFormSendsNothingMore() async throws {
+        let server = CreatingServer(lose: 1)
+        let opening = OpenForm<NewEvent, String>()
+        let creation = opening.creation {
+            CreateOnce(steps: client(server).eventSteps(calendars: calendars), pauses: [.milliseconds(300)])
+        }
+        #expect(opening.creation { events(server) } === creation, "one for the form, however many times it is saved")
+        let saving = Task { try await creation.save(event("Café")) }
+        while server.keys.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        opening.isOpen = false
+        await #expect(throws: CancellationError.self) { try await saving.value }
+        #expect(server.keys.count == 1)
+    }
+
+    @Test func aContactIsMadeOnceAndTakesEveryFieldOfTheForm() async throws {
+        let server = CreatingServer(lose: 3)
+        let creation = CreateOnce(steps: client(server).contactSteps(), pauses: short)
+        let first = NewContact(name: "Léa", email: "lea@example.com", phone: "+41 79 000 00 00", organization: "Exemple")
+        await #expect(throws: CreateProblem.noAnswer) { try await creation.save(first) }
+        let contact = try await creation.save(NewContact(name: "Léa Exemple", email: "lea@example.com"))
+        #expect(contact.id == "item-1" && contact.name == "Léa Exemple")
+        #expect(server.items.count == 1 && Set(server.keys).count == 1)
+        // What was taken out of the form is taken out of the contact.
+        #expect((server.items["item-1"]?["phones"] as? [Any])?.isEmpty == true)
+        #expect(server.items["item-1"]?["organization"] as? String == "")
+    }
+
+    @Test func theWordsSayWhatWasNotMadeTwice() {
+        #expect(CreateProblem.noAnswer.words(forContact: false).fr.contains("l'événement ne sera pas créé deux fois"))
+        #expect(CreateProblem.noAnswer.words(forContact: true).fr.contains("le contact ne sera pas créé deux fois"))
+        #expect(CreateProblem.gone.words(forContact: true) != CreateProblem.gone.words(forContact: false))
+    }
+}

@@ -834,6 +834,7 @@ private struct NewEventSheet: View {
     /// The user changed the list: a calendar's defaults no longer replace it.
     @State private var remindersTouched = false
     @State private var defaults: [String: [EventReminder]] = [:]
+    @State private var opening = OpenForm<NewEvent, String>()
     @Environment(\.timeFormat) private var timeFormat
 
     /// `start`: the time a tap on the grid chose; else the next full hour of `day`.
@@ -895,6 +896,8 @@ private struct NewEventSheet: View {
             keepOfferedColor()
         }
         .task { await loadReminders() }
+        .onAppear { opening.isOpen = true }
+        .onDisappear { opening.isOpen = false }
     }
 
     private var canSave: Bool {
@@ -1210,6 +1213,7 @@ private struct NewEventSheet: View {
     private func save() async {
         let store = self.store
         let model = self.model
+        let opening = self.opening
         saving = true
         defer { saving = false }
         let change = NewEvent.ColorChange.between(
@@ -1226,7 +1230,8 @@ private struct NewEventSheet: View {
                     try await store.client.update(eventId: editing.eventId, event)
                     eventId = editing.eventId
                 } else {
-                    eventId = try await store.client.create(event)
+                    let creation = opening.creation { store.client.eventCreation(calendars: calendars) }
+                    eventId = try await creation.save(event)
                 }
                 // The event is saved: its reminders go by their own route, for the whole series as the form edits
                 // it. Unchanged, or never read, they are left as they are.
@@ -1245,7 +1250,12 @@ private struct NewEventSheet: View {
             } else {
                 store.show(String(localized: "Événement enregistré, mais pas ses rappels."), isError: true)
             }
-            dismiss()
+            // Closed meanwhile, it would close the form opened since.
+            if opening.isOpen { dismiss() }
+        } catch let problem as CreateProblem {
+            failure = problem.text(forContact: false)
+            // It may be there already: the agenda under the form shows it.
+            created()
         } catch let error as PlimailError where error.isColorUnavailable {
             failure = String(localized: "Cette couleur n'est plus disponible pour cet agenda : choisissez-en une autre.")
             // Another calendar of the user took it meanwhile: the colours offered are read again.

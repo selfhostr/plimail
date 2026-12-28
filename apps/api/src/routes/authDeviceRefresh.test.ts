@@ -14,14 +14,16 @@ import {
   checkDevice,
   DEFAULT_DEVICE_LIFETIMES,
   deviceVerifier,
+  GRACE_NOT_STARTED,
   moveDeviceEpoch,
   pruneDeviceTokens,
+  rotateDeviceToken,
 } from '../auth/deviceTokens.ts';
 import { hashPassword } from '../auth/password.ts';
 import { bumpSessionEpoch } from '../auth/sessionEpoch.ts';
 import { backgroundIdle } from '../background.ts';
 import { PgSessionStore } from '../pgSessionStore.ts';
-import { createTestDb, type TestDb } from '../testing/db.ts';
+import { createTestDb, type TestDb, testDatabaseUrl } from '../testing/db.ts';
 import { createTestApp, createTestDeps, jsonOf, loginCookie, type TestDeps } from '../testing.ts';
 import { PgUserDirectory } from '../users.ts';
 
@@ -430,6 +432,36 @@ describe('a refresh whose answer never arrived', () => {
       // The one both replaced is over either way.
       expect(await me(old.token)).toBe(401);
     }
+  });
+
+  // On a server only: PGlite has one connection, nothing waits for a lock there.
+  it.skipIf(!testDatabaseUrl())('a refresh that waited for another one is dated after it', async () => {
+    await user('ann');
+    const old = await signIn();
+    const hash = createHash('sha256').update(old.token).digest('hex');
+    const at = Date.now();
+    const waiting = async () =>
+      (
+        await t.pool.query(
+          "SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
+        )
+      ).rows.length;
+    let second: ReturnType<typeof rotateDeviceToken> | undefined;
+    await t.db.transaction().execute(async (trx) => {
+      // The first refresh, held open: it retires the sign-in token a second after the other one's clock.
+      await sql`SELECT 1 FROM device_tokens WHERE id = ${old.id} FOR UPDATE`.execute(trx);
+      second = rotateDeviceToken(t.db, { deviceId: old.id, token: old.token, now: at });
+      await vi.waitFor(async () => expect(await waiting()).toBe(1));
+      await sql`INSERT INTO device_token_history (token_hash, device_id, retired_at, grace_until)
+        VALUES (${hash}, ${old.id}, ${new Date(at + 1000)}, ${GRACE_NOT_STARTED})`.execute(trx);
+      await sql`UPDATE device_tokens SET token_hash = 'first-answer' WHERE id = ${old.id}`.execute(trx);
+    });
+    expect(await second).not.toBeNull();
+    const { rows } = await t.pool.query(
+      "SELECT token_hash, retired_at FROM device_token_history ORDER BY retired_at, token_hash = 'first-answer'",
+    );
+    expect(rows.map((r) => r.token_hash)).toEqual([hash, 'first-answer']);
+    expect(rows[1].retired_at.getTime()).toBeGreaterThan(rows[0].retired_at.getTime());
   });
 
   it('first uses and a refresh in parallel leave a device that works', async () => {

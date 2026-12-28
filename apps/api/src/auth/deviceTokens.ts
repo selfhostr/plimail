@@ -514,6 +514,14 @@ export async function rotateDeviceToken(
   const lifetimes = input.lifetimes ?? DEFAULT_DEVICE_LIFETIMES;
   const hash = sha256(input.token);
   return db.transaction().execute(async (trx) => {
+    // Locked first, read in a second statement: one that waited for the lock sees the new row, but its sub-selects
+    // still read as before the wait, and would miss the retirement the other refresh has just written.
+    await tables(trx)
+      .selectFrom('device_tokens')
+      .select('id')
+      .where('id', '=', input.deviceId)
+      .forUpdate()
+      .execute();
     const row = await tables(trx)
       .selectFrom('device_tokens')
       .select([
@@ -530,7 +538,6 @@ export async function rotateDeviceToken(
       ])
       .where('id', '=', input.deviceId)
       .where('revoked_at', 'is', null)
-      .forUpdate()
       .executeTakeFirst();
     if (!row || row.epoch !== Number(row.current_epoch)) return null;
     const user = await trx

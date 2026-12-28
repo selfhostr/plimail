@@ -36,7 +36,7 @@
 
 ### Apps
 
-- Native apps for iPhone (0.1.38) and Android (0.1.36), in testing: mail, calendar, contacts, team chat, voice rooms,
+- Native apps for iPhone (0.1.39) and Android (0.1.36), in testing: mail, calendar, contacts, team chat, voice rooms,
   offline mail, scheduled mails, newsletters and Promotions.
 - The push relay is now written in Rust. Phones that are already registered keep working.
 

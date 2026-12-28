@@ -2,7 +2,7 @@ import PlimailKit
 import PlimailWidgetData
 import SwiftUI
 
-/// docs/design/mobile/Agenda.dc.html, drawn like Calendar on the iPhone: the month, "Aujourd'hui" and the calendars,
+/// the mobile mockup Agenda, drawn like Calendar on the iPhone: the month, "Aujourd'hui" and the calendars,
 /// then the days on the hour grid (AgendaDayView, AgendaDayGrid), the months in one continuous scroll
 /// (AgendaMonthScroll) or the years (AgendaYearView). A pinch moves between them, as on Calendar: closing the fingers
 /// goes from the day to three days, the month and the year, opening them comes back, on the day or the month under

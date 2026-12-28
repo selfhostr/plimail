@@ -1,6 +1,6 @@
 import XCTest
 
-/// The chat photo of the user shows in the Messagerie tab only (docs/design/mobile/README.md): Courrier and Agenda keep
+/// The chat photo of the user shows in the Messagerie tab only (the mobile design notes): Courrier and Agenda keep
 /// the initial, and so does the profile sheet opened from them.
 final class ChatPhotoOnlyUITests: XCTestCase {
     private var mockURL: String { MockServerControl.url }

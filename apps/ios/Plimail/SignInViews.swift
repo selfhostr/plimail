@@ -1,7 +1,7 @@
 import PlimailKit
 import SwiftUI
 
-/// docs/design/mobile/Main.dc.html: the welcome screen, "Scanner le QR code" or "Se connecter avec mes identifiants".
+/// the mobile mockup Main: the welcome screen, "Scanner le QR code" or "Se connecter avec mes identifiants".
 /// No server here: the QR holds it, and the credentials form asks for it.
 struct ServerView: View {
     @Environment(AppModel.self) private var model

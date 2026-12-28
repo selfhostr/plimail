@@ -2,7 +2,7 @@ import LocalAuthentication
 import PlimailKit
 import SwiftUI
 
-/// docs/design/mobile/Lock.dc.html: the account's PIN when the app comes back after the account's delay, checked
+/// the mobile mockup Lock: the account's PIN when the app comes back after the account's delay, checked
 /// by the server (`auth.unlock`: five wrong ones sign this device out), or Face ID / Touch ID on this device.
 /// A PIN has 4 to 6 digits, and the server says how many (`lockPinLength`): that many boxes, and the last digit
 /// sends it by itself, as on the web. While the length is unknown (a PIN set before the server counted them, until

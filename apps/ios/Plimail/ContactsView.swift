@@ -1,7 +1,7 @@
 import PlimailKit
 import SwiftUI
 
-/// docs/design/mobile/Contacts.dc.html, pushed from the icon at the right of Courrier's search capsule: the title and the search button, the list by letter with the index on
+/// the mobile mockup Contacts, pushed from the icon at the right of Courrier's search capsule: the title and the search button, the list by letter with the index on
 /// the right, "Nouveau contact". The search (its own line, with the filters "Tous", "Contacts" (entered by the
 /// user) and "Collectés" (from sent mail)) opens from the button. A contact opens on its addresses and
 /// numbers; an address starts a message. Its "…" menu edits it (the creation form, filled in) or deletes it, with

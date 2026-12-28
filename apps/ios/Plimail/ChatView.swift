@@ -3,7 +3,7 @@ import PlimailKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The fourth tab, Messagerie (docs/design/mobile/Chat.dc.html): the conversations of the user's organisation, its
+/// The fourth tab, Messagerie (the mobile mockup Chat): the conversations of the user's organisation, its
 /// teams then the direct messages, each with its last message and its unread count; a conversation opens on its
 /// thread. A user in no organisation sees why the chat is closed to them.
 struct ChatView: View {

@@ -3,7 +3,7 @@ import SwiftUI
 import UIKit
 
 // The tokens of packages/tokens (through PlimailKit.ColorToken), dark or light with the system, and the few
-// shared pieces of the mockups in docs/design/mobile.
+// shared pieces of the mockups in the mobile mockups.
 
 extension Color {
     static func token(_ token: ColorToken) -> Color {

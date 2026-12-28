@@ -65,7 +65,7 @@ function withPlannedCalls(deps: TestDeps) {
 }
 
 /** An account as the accounts domain stores it, with the folders sync would find. */
-async function addAccount(d: TestDeps, userId: string) {
+async function addAccount(d: TestDeps, userId: string, signature: string | null = null) {
   const a = await d.mailAccounts.store.insert(userId, {
     name: 'Ana',
     sender_name: null,
@@ -84,8 +84,8 @@ async function addAccount(d: TestDeps, userId: string) {
     auth_pass: 'secret',
     smtp_auth_user: null,
     smtp_auth_pass: null,
-    signature: null,
-    signature_enabled: false,
+    signature,
+    signature_enabled: signature !== null,
   });
   d.sendTables.addFolders(a.id);
   return a;
@@ -361,6 +361,40 @@ describe('mailSend.send', () => {
     expect(
       ((deps.smtp.sent[0] as (typeof deps.smtp.sent)[number]).mail.attachments as unknown[]).length,
     ).toBe(1);
+  });
+
+  it('sends the stored signature image with a plain-text body, as the iOS app writes it', async () => {
+    // The app sends its text as plain text and no editedSignature: the server adds the stored signature.
+    const { url } = await json(
+      app.request('/api/signature-images', {
+        method: 'POST',
+        headers: { cookie, ...XRW, 'content-type': 'image/png' },
+        body: PNG_1x1,
+      }),
+    );
+    const signed = await addAccount(deps, USER, `<div>Noé</div><div><img src="${url}" width="120"></div>`);
+    const res = await call('POST', '/api/mail/send', {
+      accountId: signed.id,
+      to: ['a@b.c'],
+      subject: 'Hi',
+      body: 'Hello',
+      bodyIsHtml: false,
+    });
+    expect(res.status).toBe(200);
+    const mail = (deps.smtp.sent[0] as (typeof deps.smtp.sent)[number]).mail;
+    const html = String(mail.html);
+    expect(html).toContain('Hello');
+    expect(html).toMatch(/<img src="cid:[^"]+" width="120"/);
+    expect(html).not.toContain('/api/');
+    const parts = mail.attachments as Array<{
+      cid?: string;
+      contentDisposition?: string;
+      contentType?: string;
+    }>;
+    expect(parts).toHaveLength(1);
+    expect(parts[0]).toMatchObject({ contentDisposition: 'inline', contentType: 'image/png' });
+    expect(html).toContain(`cid:${parts[0]?.cid}`);
+    expect(String(mail.text)).toContain('-- \nNoé');
   });
 
   it('inlines signature images kept in the body and drops other images of this server', async () => {

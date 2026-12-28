@@ -32,6 +32,13 @@ configure({ asyncUtilTimeout: 10_000, defaultIgnore: 'script, style, [data-annou
 
 const realFetch = globalThis.fetch;
 
+// jsdom lays nothing out and gives a Range no rectangles: the editor asks for them when it scrolls to the caret,
+// sometimes after its test is over, which fails the whole run as an unhandled error.
+if (typeof Range !== 'undefined') {
+  Range.prototype.getClientRects ??= () => Object.assign([], { item: () => null }) as unknown as DOMRectList;
+  Range.prototype.getBoundingClientRect ??= () => new DOMRect();
+}
+
 beforeAll(() => {
   server.listen({ onUnhandledFrame: 'error' });
   // The app fetches same-origin paths; Node's fetch needs an absolute URL, and refuses jsdom's AbortSignal.

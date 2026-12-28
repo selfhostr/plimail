@@ -45,6 +45,10 @@ struct AgendaView: View {
     @State private var listSpan = AgendaListSpan.initial
     /// The range the events on screen were loaded for.
     @State private var loadedRange: LoadKey?
+    /// The events filed by day, for the month view and the list.
+    @State private var days = AgendaDayCache()
+    /// The month view's scroll, which the loading waits for.
+    @State private var scroll = AgendaScrollGate()
     /// The way and the centre of the last zoom: the view leaving shrinks or grows from there, the new one the reverse.
     @State private var zoomingOut = true
     @State private var zoomAnchor = UnitPoint.center
@@ -108,7 +112,7 @@ struct AgendaView: View {
             .disabled(!canCreate)
             .accessibilityIdentifier("newEventButton")
         }
-        .task(id: LoadKey(start: range.start, end: range.end)) { await load() }
+        .task(id: LoadKey(start: range.start, end: range.end)) { await load(afterScroll: true) }
         .sheet(item: $detail) { event in
             EventDetailSheet(
                 event: event, color: color(of: event), canEdit: !event.readOnly,
@@ -429,8 +433,8 @@ struct AgendaView: View {
             .accessibilityIdentifier("agendaYear")
         case .month:
             AgendaMonthScroll(
-                events: events, anchor: selected, scrollRequest: scrollRequest, visibleMonth: $visibleMonth,
-                targets: targets, tint: tint(of:),
+                days: days.index(for: events), anchor: selected, scrollRequest: scrollRequest, visibleMonth: $visibleMonth,
+                targets: targets, gate: scroll, color: eventColor(of:),
                 open: { day in
                     guard !pinching else { return }
                     step(out: false, anchor: anchor(of: day)) {
@@ -466,7 +470,7 @@ struct AgendaView: View {
         case .list:
             let key = LoadKey(start: range.start, end: range.end)
             AgendaListView(
-                events: events, horizon: range.end, ready: loadedRange == key, failed: failed,
+                days: days.index(for: events), horizon: range.end, ready: loadedRange == key, failed: failed,
                 atEnd: listSpan >= AgendaListSpan.most, scrollRequest: scrollRequest, atTop: $listAtTop, color: color(of:),
                 calendarName: { event in calendars.first { $0.id == event.calendarId }?.name },
                 open: { if !pinching { detail = $0 } },
@@ -626,8 +630,18 @@ struct AgendaView: View {
 
     // MARK: Actions
 
+    /// The events loaded for an earlier range already cover the months on screen: what comes now can wait.
+    private var monthAlreadyLoaded: Bool {
+        guard mode == .month, let loadedRange,
+            let after = Calendar.current.date(byAdding: .month, value: 2, to: visibleMonth)
+        else { return false }
+        return loadedRange.start <= visibleMonth && loadedRange.end >= after
+    }
+
     /// `remindersChanged`: an event or an answer just changed, the phone schedules its reminders again at once.
-    private func load(remindersChanged: Bool = false) async {
+    /// `afterScroll`: the range changed, perhaps under the finger: the month view is not redrawn while it moves,
+    /// unless it shows months nothing is loaded for.
+    private func load(remindersChanged: Bool = false, afterScroll: Bool = false) async {
         let store = self.store
         let model = self.model
         if let sample = store.sample {
@@ -639,18 +653,27 @@ struct AgendaView: View {
         }
         let (start, end) = range
         let key = LoadKey(start: start, end: end)
+        let canWait = afterScroll && monthAlreadyLoaded
+        // A month that changes again within this wait cancels the task before it asks for anything.
+        if canWait { await scroll.idle(atMost: .milliseconds(200)) }
+        guard !Task.isCancelled else { return }
         do {
             async let list = store.client.calendars()
             async let occurrences = store.client.events(from: start, to: end)
             let (loadedCalendars, loadedEvents) = try await (list, occurrences)
-            calendars = loadedCalendars
-            events = loadedEvents
+            if canWait {
+                await scroll.idle()
+                guard !Task.isCancelled else { return }
+            }
+            // The same again is not put on screen again.
+            if loadedCalendars != calendars { calendars = loadedCalendars }
+            if loadedEvents != events { events = loadedEvents }
             loadedRange = key
             failed = false
             ReminderCenter.shared.refresh(
                 client: store.client, format: timeFormat, force: remindersChanged, mayAsk: tabActive)
             if let pending = try? await store.client.pendingInvitations() {
-                invitationsBinding.wrappedValue = pending
+                if pending != invitations { invitationsBinding.wrappedValue = pending }
             }
             let now = Date.now
             if let due = try? await store.client.dueReminders(from: now, to: now.addingTimeInterval(24 * 3600)) {

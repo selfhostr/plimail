@@ -198,6 +198,8 @@ data class EditorState(
     val attendeeError: Boolean = false,
     /** The event's own colour (`#rrggbb`), or null: it wears its calendar's. */
     val color: String? = null,
+    /** Which opening of the editor this is: what ends late (a save, a read) touches only the one it was started for. */
+    val key: Int = 0,
 ) {
     val isNew: Boolean get() = occurrence == null
 

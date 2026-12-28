@@ -81,6 +81,7 @@ class AgendaViewModel @Inject constructor(
 
     /** The editor as it opened, to send only what changed. */
     private var initialEditor: EditorState? = null
+    private var editorsOpened = 0
 
     /** The new event of the editor that is open. */
     private var creation: EventCreation? = null
@@ -672,7 +673,7 @@ class AgendaViewModel @Inject constructor(
     fun newAt(start: LocalDateTime) {
         val s = _state.value
         val calendar = s.writableCalendars.firstOrNull { it.visible } ?: s.writableCalendars.firstOrNull()
-        val editor = EditorState(calendarId = calendar?.id.orEmpty(), start = start, end = start.plusHours(1))
+        val editor = EditorState(calendarId = calendar?.id.orEmpty(), start = start, end = start.plusHours(1), key = ++editorsOpened)
         initialEditor = editor
         creation = EventCreation(api, s.zone, settleMs) { id -> _state.value.calendar(id) }
         _state.update { it.copy(editor = editor) }
@@ -715,21 +716,21 @@ class AgendaViewModel @Inject constructor(
             notes = event.description.orEmpty(),
             attendees = event.attendees.mapNotNull { it.email },
             color = event.color?.trim()?.lowercase(),
+            key = ++editorsOpened,
         )
         initialEditor = editor
         creation = null
         _state.update { it.copy(prompt = null, editor = editor) }
-        loadReminders(event, scope)
+        loadReminders(event, scope, editor.key)
     }
 
     /** The event carries only its first reminder: the others are read for the editor. */
-    private fun loadReminders(event: Occurrence, scope: EditScope) {
+    private fun loadReminders(event: Occurrence, scope: EditScope, key: Int) {
         viewModelScope.launch {
             try {
                 val recurrenceId = if (scope == EditScope.This) event.recurrenceId else null
                 val list = api.calendarGetEventReminders(event.eventId, recurrenceId).bodyOrThrow().reminders.map { it.toEditor() }
-                val opened = initialEditor ?: return@launch
-                if (opened.occurrence?.id != event.id) return@launch
+                val opened = initialEditor?.takeIf { it.key == key } ?: return@launch
                 initialEditor = opened.copy(reminders = list)
                 // Untouched since it opened: the full list replaces the first reminder.
                 _state.update { s -> s.editor?.takeIf { it.reminders == opened.reminders }?.let { s.copy(editor = it.copy(reminders = list)) } ?: s }
@@ -811,26 +812,26 @@ class AgendaViewModel @Inject constructor(
         }
         _state.update { s -> s.copy(editor = e.copy(saving = true, error = null)) }
         val made = creation
+        val initial = initialEditor ?: e
+        // Closed meanwhile, and maybe another one opened: that one, and the day and the event on screen, stay as they are.
+        fun open() = _state.value.editor?.key == e.key
         viewModelScope.launch {
             try {
                 val occurrence = e.occurrence
-                if (occurrence == null) made?.save(e.toWanted()) else update(occurrence, e)
+                if (occurrence == null) made?.save(e.toWanted()) else update(occurrence, e, initial)
                 reminders.reschedule()
-                // Closed meanwhile, and maybe another one opened: that one stays.
-                if (creation === made) {
+                if (open()) {
                     initialEditor = null
                     creation = null
-                }
-                _state.update { s ->
-                    if (occurrence == null && s.editor?.saving != true) return@update s
-                    val target = e.start.toLocalDate()
-                    s.copy(editor = null, detail = null, selected = if (occurrence == null) target else s.selected)
+                    _state.update { s ->
+                        s.copy(editor = null, detail = null, selected = if (occurrence == null) e.start.toLocalDate() else s.selected)
+                    }
                 }
                 fetchEvents()
             } catch (ex: CancellationException) {
                 throw ex
             } catch (ex: Exception) {
-                val closed = creation !== made
+                val closed = !open()
                 if (!closed) _state.update { s -> s.copy(editor = s.editor?.copy(saving = false, error = writeError(ex))) }
                 if (ex is ApiException && ex.status == 409 || closed && made?.mayBeThere == true) loadEvents()
             }
@@ -872,8 +873,7 @@ class AgendaViewModel @Inject constructor(
     }
 
     /** Sends only what changed; a cleared field is an explicit `null` ([Patch.Null]). */
-    private suspend fun update(event: Occurrence, e: EditorState) {
-        val initial = initialEditor ?: e
+    private suspend fun update(event: Occurrence, e: EditorState, initial: EditorState) {
         val one = e.scope == EditScope.This
         val datesChanged = one || e.allDay != initial.allDay || e.start != initial.start || e.end != initial.end
         val (start, end) = wireDates(e)

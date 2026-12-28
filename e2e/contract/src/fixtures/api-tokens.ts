@@ -71,8 +71,7 @@ export default defineFixtures({
   'apiTokens.revoke': [
     { name: 'unknown token', params: { id: NO_ID }, expectStatus: 404, legacySkip: NEW },
     {
-      // By a user whose password never changed: auth.changePassword (write phase) dropped the admin's tokens, and a
-      // password that is new confirms no other for an hour (specs/api/api-tokens.md).
+      // By an invited user: a token of their own, confirmed with their own password.
       name: 'own token',
       client: asInvited('tokens'),
       params: async (ctx) => {

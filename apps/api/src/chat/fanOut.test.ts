@@ -385,9 +385,11 @@ describe('the push of a message', () => {
         expect(p.sent).toHaveLength(browsers ? members - 1 : 0);
         return seen.queries;
       };
-      const five = await cost(5);
-      expect(await cost(20)).toBe(five);
-      expect(five).toBeLessThan(10);
+      // Each read goes out once, or twice when the member mentioned (who skips the quiet hours) gets to it a turn
+      // of the event loop before the others, which depends on the database's timing: at most 11 reads. One read per
+      // member would be over twenty.
+      expect(await cost(5)).toBeLessThanOrEqual(11);
+      expect(await cost(20)).toBeLessThanOrEqual(11);
     },
   );
 });

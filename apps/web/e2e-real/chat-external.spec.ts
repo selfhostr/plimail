@@ -64,7 +64,7 @@ async function browserOf(browser: Browser, username: string) {
   return { page, told, contract, close };
 }
 
-const nav = (page: Page) => page.getByRole('navigation', { name: 'Discussions de l’organisation' });
+const nav = (page: Page) => page.getByRole('navigation', { name: 'Messagerie de l’organisation' });
 const say = async (page: Page, text: string) => {
   await page.getByRole('textbox', { name: /Écrire à/ }).fill(text);
   await page.keyboard.press('Enter');

@@ -94,6 +94,28 @@ async function world() {
 }
 
 describe('chat posts', () => {
+  it('a post of a person and one of a webhook are unread for the others, who are told; not for its author', async () => {
+    const w = await world();
+    const a = await w.org('P0');
+    const unread = async (who: string) => {
+      const { conversations } = await w.ok(who, 'GET', '/api/chat/conversations');
+      return conversations.find((c: Row) => c.id === a.team)?.unread;
+    };
+    const { url } = await w.ok(a.admin, 'POST', `/api/chat/conversations/${a.team}/webhooks`, { name: 'CI' });
+    w.sent.length = 0;
+    await w.post(a.m1, a.team, { title: 'By a person', text: 'one' });
+    expect([await unread(a.admin), await unread(a.m1), await unread(a.m2)]).toEqual([1, 0, 1]);
+    const hook = await w.app.request(url as string, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text: 'Build failed' }),
+    });
+    expect(hook.status).toBe(201);
+    expect([await unread(a.admin), await unread(a.m1), await unread(a.m2)]).toEqual([2, 1, 2]);
+    const told = w.sent.filter(([, e]) => e.type === 'chat' && e.kind === 'message').map(([u]) => u);
+    expect(told.sort()).toEqual([a.admin, a.m1, a.m2, a.admin, a.m1, a.m2].sort());
+  });
+
   it('a posts channel lists posts by latest activity with their reply counts', async () => {
     const w = await world();
     const a = await w.org('P1');

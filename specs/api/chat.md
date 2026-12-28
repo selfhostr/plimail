@@ -319,6 +319,15 @@ written before that is listed as a post but stays an ordinary message for the ri
 the managers only the organisation admins delete it. Switching a channel to posts gives nobody a right on what others
 had already written there.
 
+### Where the list opens
+
+The clients turn the server's order: the newest post is at the bottom, next to the field, like messages. Entering a posts
+channel (from the list, another conversation, a notification, its own row while it is open, a reload) shows its newest
+post, whole. The place the reader had in the list is found again only when a post opened from it closes; not when that
+post has just been published there, which is then the newest. On the web an ordinary conversation comes back
+where it was left, as before. A new post is followed when the reader is at the end of the list; higher up nothing moves
+and an arrow leads to it.
+
 ### The title of a post
 
 One rule for the list and the open post, computed on the server so that every client shows the same. A post is
@@ -455,6 +464,15 @@ Storage: `chat_conversation_members.unopened` (migration `0112_chat_unopened`), 
 of before have, and those an older server adds while it still runs beside this one: they get no mark. Opened through
 such a server, a channel stays new until it is opened again through this one. The mark is in the
 [backups](admin.md#backup-team-chat); an older backup, without it, brings back nothing as new. It goes with the membership.
+
+A client marks read only what someone can have seen: not in a hidden browser tab or a window without the focus, not with
+the app in the background, on another of its tabs or under its lock screen, and, while a post is open, not the other posts
+of its channel (they are read when the list is back). The marks follow as soon as the conversation is looked at again.
+
+Nor does it mark a conversation whose last message it has not loaded: it reads the newest messages first. The iPhone app
+does so on each return to the front, since the events of its absence are not replayed, and leaves the notifications of the
+conversation alone until then. A mark that failed is tried again: the web app does it when the page is looked at again, when
+`/ws` is back, and on a timer that starts at 5 s and doubles up to 1 min (not after a final answer such as `404`).
 
 ## Mute and hide
 

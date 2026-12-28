@@ -7,9 +7,14 @@ import androidx.navigation.compose.composable
 import androidx.navigation.createGraph
 import androidx.navigation.toRoute
 import androidx.test.core.app.ApplicationProvider
+import io.selfhostr.plimail.core.ui.ChatFocus
 import io.selfhostr.plimail.feature.chat.ChatPostDestination
 import io.selfhostr.plimail.feature.chat.ChatThreadDestination
 import kotlinx.serialization.Serializable
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Test
@@ -52,11 +57,16 @@ class OpenThreadTest {
     }
 
     @Test
-    fun `the same conversation is open - nothing moves`() {
+    fun `the same conversation is open - its screen stays and is told`() {
         nav.navigate(general.copy(kind = "team"))
         val before = checkNotNull(nav.currentBackStackEntry).id
+        val told = mutableListOf<String>()
+        val scope = CoroutineScope(Dispatchers.Unconfined)
+        scope.launch { ChatFocus.entered.collect { told += it } }
         nav.openThread(general)
+        scope.cancel()
         assertEquals(before, checkNotNull(nav.currentBackStackEntry).id)
+        assertEquals(listOf("general"), told)
     }
 
     @Test

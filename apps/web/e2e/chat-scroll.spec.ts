@@ -80,19 +80,112 @@ for (const theme of ['dark', 'light'] as const) {
     await expect(arrow).toBeVisible();
     await page.mouse.move(0, 899);
     await page.screenshot({ path: join(out, `posts-up-${theme}.png`) });
-    // elsewhere and back: same post at the same place
+    // an open post closes: same post at the same place, the arrow there before any scroll
     const row = list.getByRole('button', { name: /^Chantier 12/ });
     const before = await row.boundingBox();
-    await goto('général');
-    await goto('chantiers');
+    await row.click();
+    await page.getByRole('button', { name: 'Posts', exact: true }).click();
     await expect(row).toBeInViewport();
     const after = await row.boundingBox();
     expect(Math.abs((after?.y ?? 0) - (before?.y ?? 0))).toBeLessThan(40);
-    // the arrow is there as soon as the view is back, before any scroll
+    await expect(arrow).toBeVisible();
+    // left higher up, someone posts, and back: the newest post, whole
+    await goto('général');
+    await page.evaluate((i) => {
+      const w = window as unknown as { __mockChat: { incoming(id: string, text: string): void } };
+      w.__mockChat.incoming(i, 'Annonce de Théo');
+    }, id);
+    await goto('chantiers');
+    await expect(list.getByRole('button', { name: /^Annonce de Théo/ })).toBeInViewport({ ratio: 1 });
+    await expect(arrow).toHaveCount(0);
+    await list.getByRole('button', { name: /^Chantier 12/ }).scrollIntoViewIfNeeded();
+    await page.mouse.move(700, 400);
+    await page.mouse.wheel(0, -300);
     await expect(arrow).toBeVisible();
     // the arrow returns to the newest
     await arrow.click();
-    await expect(list.getByRole('button', { name: /^Chantier 30/ })).toBeInViewport();
+    await expect(list.getByRole('button', { name: /^Annonce de Théo/ })).toBeInViewport();
     await expect(arrow).toHaveCount(0, { timeout: 5000 });
+  });
+}
+
+type Slow = { __slow: number };
+for (const [width, height] of [
+  [1440, 900],
+  [390, 844],
+] as const) {
+  test(`chat scroll: a posts channel opens on its newest post, ${width} wide`, async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width, height });
+    // The posts and the messages can be made slow to come, as on a real network.
+    await page.addInitScript(() => {
+      const w = window as unknown as Slow;
+      w.__slow = 0;
+      const real = window.fetch.bind(window);
+      window.fetch = async (input, init) => {
+        const url = input instanceof Request ? input.url : String(input);
+        if (w.__slow && /\/(posts|messages)/.test(url)) await new Promise((r) => setTimeout(r, w.__slow));
+        return real(input, init);
+      };
+    });
+    await page.goto('/chat');
+    await expect(page.locator('a[href^="/chat?c="]').first()).toBeAttached();
+    const make = (name: string, posts: number) =>
+      page.evaluate(
+        async ([name, posts]) => {
+          const send = (path: string, body: object) =>
+            fetch(path, {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify(body),
+            }).then((r) => r.json());
+          const { team } = await send('/api/chat/teams', { name, memberIds: [], posts: true });
+          for (let i = 1; i <= posts; i++) {
+            await send(`/api/chat/conversations/${team.id}/messages`, {
+              title: `${name} ${i}`,
+              text: `Texte ${i}`,
+            });
+            // Two posts of the same millisecond have no order.
+            await new Promise((r) => setTimeout(r, 2));
+          }
+          return team.id as string;
+        },
+        [name, posts] as const,
+      );
+    // Two pages for the first; the column is a drawer on a phone, its links are there all the same.
+    const alpha = await make('alpha', 40);
+    const beta = await make('beta', 25);
+    const enter = (id: string) =>
+      page.locator(`a[href="/chat?c=${id}"]`).evaluate((a) => (a as HTMLElement).click());
+    const list = page.getByRole('list', { name: 'Posts' });
+    const shows = (name: string) =>
+      expect(list.getByRole('button', { name: new RegExp(`^${name},`) })).toBeInViewport({ ratio: 1 });
+    await page.evaluate(() => {
+      (window as unknown as Slow).__slow = 700;
+    });
+    await expect(page.locator(`a[href="/chat?c=${beta}"]`)).toHaveCount(1);
+    await enter(alpha);
+    await shows('alpha 40');
+    await enter(beta);
+    await shows('beta 25');
+    const top = () =>
+      list.evaluate((ul) => {
+        const view = ul.closest('[class*="postsScroll"]') as HTMLElement;
+        view.scrollTop = 0;
+      });
+    // Left at its very top, then entered from another posts channel: from the cache, then with what came since.
+    await top();
+    await enter(alpha);
+    await shows('alpha 40');
+    await page.evaluate((i) => {
+      const w = window as unknown as { __mockChat: { incoming(id: string, text: string): void } };
+      w.__mockChat.incoming(i, 'Annonce de Théo');
+    }, beta);
+    await enter(beta);
+    await shows('Annonce de Théo');
+    // Its own row, while it is read higher up.
+    await top();
+    await enter(beta);
+    await shows('Annonce de Théo');
   });
 }

@@ -137,12 +137,49 @@ import Testing
         #expect(ChatPostList.chronological([]).isEmpty)
     }
 
-    @Test func comingBackTakesUpWhereTheUserWas() {
+    @Test func theChannelOpensOnItsNewestPostAndAnOpenPostGivesThePlaceBack() {
         let list = [post("a", 30), post("b", 20), post("c", 10)]
-        #expect(ChatPostList.comeBack(to: "b", in: list) == "b")
-        #expect(ChatPostList.comeBack(to: "gone", in: list) == nil && ChatPostList.comeBack(to: nil, in: list) == nil)
+        #expect(ChatPostList.opening(saved: nil, in: list) == .newest("a"))
+        #expect(ChatPostList.opening(saved: "b", in: list) == .back("b"))
+        #expect(ChatPostList.opening(saved: "gone", in: list) == .newest("a"))
+        #expect(ChatPostList.opening(saved: nil, in: []) == nil && ChatPostList.opening(saved: "b", in: []) == nil)
         #expect(ChatPostList.position(top: "b", newestVisible: false) == "b")
         #expect(ChatPostList.position(top: "b", newestVisible: true) == nil)
+        // The post just published is the newest: the list shows it, wherever it was.
+        #expect(ChatPostList.position(top: "b", newestVisible: false, published: true) == nil)
+    }
+
+    @Test func theListGoesDownToANewPostOnlyForWhoIsAtItsEnd() {
+        let newest = post("a", 30)
+        #expect(ChatPostList.follows(before: nil, newest: newest, atNewest: false, me: "me"))
+        #expect(ChatPostList.follows(before: "b", newest: newest, atNewest: true, me: "me"))
+        #expect(!ChatPostList.follows(before: "b", newest: newest, atNewest: false, me: "me"))
+        #expect(!ChatPostList.follows(before: "b", newest: nil, atNewest: true, me: "me"))
+        var mine = newest
+        mine.authorId = "me"
+        #expect(ChatPostList.follows(before: "b", newest: mine, atNewest: false, me: "me"))
+    }
+
+    @Test func anOpenPostDoesNotMarkTheOthersRead() {
+        func message(_ id: String, _ seq: String, by author: String?, parent: String? = nil, deleted: Bool = false) -> ChatMessage {
+            var message = ChatMessage(
+                id: id, seq: seq, conversationId: "c", authorId: author, authorName: "A", webhook: author == nil, text: "x",
+                createdAt: Date(timeIntervalSince1970: 0), deletedAt: deleted ? Date(timeIntervalSince1970: 1) : nil)
+            message.parentId = parent
+            return message
+        }
+        func may(_ messages: [ChatMessage], _ openPost: String? = "p") -> Bool {
+            ChatPostList.mayMarkRead(messages, after: "10", openPost: openPost, me: "me")
+        }
+        let read = [message("old", "9", by: "u2"), message("p", "10", by: "u2")]
+        #expect(may(read + [message("r", "11", by: "u2", parent: "p")]))
+        #expect(!may(read + [message("q", "11", by: "u2")]))
+        #expect(!may(read + [message("hook", "11", by: nil)]))
+        #expect(!may(read + [message("r", "11", by: "u2", parent: "q")]))
+        #expect(may(read + [message("mine", "11", by: "me"), message("gone", "12", by: "u2", deleted: true)]))
+        #expect(!may([]))
+        // The list, or an ordinary conversation, shows them all.
+        #expect(may(read + [message("q", "11", by: "u2")], nil))
     }
 
     @Test func theEndOfTheListIsMeasuredWithARowOfSlack() {

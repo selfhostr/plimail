@@ -187,7 +187,7 @@ internal fun InvitationCardContent(
         // The address beside the name: the name is only what the mail says.
         val who = if (name != null && email != null) "$name ($email)" else name ?: email
         if (who != null) Text(stringResource(R.string.invite_from, who), style = medium, color = colors.ink2)
-        if (!i.verified) {
+        if (i.verified != true) {
             val why = when (i.method) {
                 Invitation.Method.REQUEST -> R.string.invite_unverified_request
                 Invitation.Method.CANCEL -> R.string.invite_unverified_cancel

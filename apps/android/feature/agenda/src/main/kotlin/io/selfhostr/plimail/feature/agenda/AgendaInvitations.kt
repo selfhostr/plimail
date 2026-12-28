@@ -97,7 +97,7 @@ private fun InvitationCard(state: AgendaUiState, invitation: PendingInvitation, 
         invitation.location?.takeIf { it.isNotBlank() }?.let { Text(it, fontSize = FontSize.md, color = colors.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         val organizer = invitation.organizer.name?.takeIf { it.isNotBlank() } ?: invitation.organizer.email
         if (organizer != null) Text(stringResource(R.string.invitations_from, organizer), fontSize = FontSize.md, color = colors.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (!invitation.verified) Text(stringResource(R.string.invitations_unverified), fontSize = FontSize.sm, color = colors.warningInk)
+        if (invitation.verified != true) Text(stringResource(R.string.invitations_unverified), fontSize = FontSize.sm, color = colors.warningInk)
         invitation.conflicts.takeIf { it.isNotEmpty() }?.let { conflicts ->
             Text(stringResource(R.string.invitations_conflict, conflicts.joinToString(", ") { it.summary }), fontSize = FontSize.sm, color = colors.advisory)
         }

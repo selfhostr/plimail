@@ -3,12 +3,40 @@ import PlimailKit
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// Tells the store what the user really sees of the chat: nothing behind another tab, another app or the lock screen, and
+/// one post when one is open over its channel. From the stack itself, not from the screens' appearing and disappearing,
+/// which do not always come in pairs.
+private struct ChatSightReport: ViewModifier {
+    let chat: ChatStore
+    let sight: ChatSight
+    let path: [ChatRoute]
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: sight, initial: true) { _, now in chat.see(now) }
+            .onChange(of: path) { _, now in
+                switch now.last {
+                case .post(_, let post)?:
+                    chat.openPost = post
+                case .conversation(let id)?:
+                    chat.openPost = nil
+                    // Back on the list: what came while a post covered it is in view now.
+                    if id == chat.openId { chat.markRead(id) }
+                case nil:
+                    chat.openPost = nil
+                }
+            }
+    }
+}
+
 /// The fourth tab, Messagerie (the mobile mockup Chat): the conversations of the user's organisation, its
 /// teams then the direct messages, each with its last message and its unread count; a conversation opens on its
 /// thread. A user in no organisation sees why the chat is closed to them.
 struct ChatView: View {
     @Environment(MailStore.self) private var store
+    @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.shellTabActive) private var tabActive
     @Environment(\.timeFormat) private var timeFormat
     @State private var path: [ChatRoute] = []
     @State private var sheet: NewChat?
@@ -30,6 +58,10 @@ struct ChatView: View {
     }
 
     private var chat: ChatStore { store.chat }
+
+    private var sight: ChatSight {
+        ChatSight(tabActive: tabActive, appActive: scenePhase == .active, locked: model.locked)
+    }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -70,10 +102,12 @@ struct ChatView: View {
             guard scenePhase == .active else { return }
             await chat.refresh()
         }
+        .modifier(ChatSightReport(chat: chat, sight: sight, path: path))
         // A tapped notification opens its conversation (ChatLinkCenter, the app delegate).
         .onChange(of: ChatLinkCenter.shared.opening, initial: true) { _, id in
             guard let id else { return }
             path = [.conversation(id)]
+            chat.notified += 1
             let message = ChatLinkCenter.shared.message
             ChatLinkCenter.shared.message = nil
             ChatLinkCenter.shared.opening = nil
@@ -463,6 +497,11 @@ struct ChatThreadView: View {
     /// The posts list: the row at the top of the screen, and whether its end (the newest post) is on the screen.
     @State private var postsTop: String?
     @State private var atNewest = true
+    /// The row that was at the top when a post opened over the list. It goes with this screen: a channel entered anew opens
+    /// on its newest post.
+    @State private var postsPlace: String?
+    /// The post over the list is one just published here.
+    @State private var postPublished = false
     private var detail: ChatPostDetail? { postId.flatMap { chat.postDetails[$0] } }
 
     /// Under a direct message's name: what the person shows.
@@ -580,8 +619,8 @@ struct ChatThreadView: View {
     }
 
     /// The list of posts: by day of last activity, the newest at the bottom next to the field like messages (the API's
-    /// order is turned here), older pages loading at the top without a jump, a long press for the delete tool. Leaving
-    /// and coming back takes up where the user was; a round arrow goes to the newest.
+    /// order is turned here), older pages loading at the top without a jump, a long press for the delete tool. The channel
+    /// opens on its newest post; back from an open post the user finds their place again; a round arrow goes to the newest.
     private var postsContent: some View {
         let list = chat.postLists[conversationId] ?? []
         return ScrollViewReader { proxy in
@@ -630,15 +669,25 @@ struct ChatThreadView: View {
             .scrollPosition(id: $postsTop, anchor: .top)
             .scrollDismissesKeyboard(.interactively)
             .onAppear {
-                if let back = ChatPostList.comeBack(to: chat.postsPosition[conversationId], in: list) { postsTop = back }
+                switch ChatPostList.opening(saved: postsPlace, in: list) {
+                case .back(let post)?: postsTop = post
+                case .newest(let post)?: proxy.scrollTo(post, anchor: .bottom)
+                case nil: break
+                }
             }
             .onDisappear {
-                chat.postsPosition[conversationId] = ChatPostList.position(top: postsTop, newestVisible: atNewest)
+                postsPlace = ChatPostList.position(top: postsTop, newestVisible: atNewest, published: postPublished)
             }
-            // A post that arrives while the newest is in view, or the user's own, brings the list down to it.
+            // The first posts to come, one that arrives while the newest is in view, or the user's own, bring the list down.
             .onChange(of: list.first?.id) { before, id in
-                guard before != nil, let id, atNewest || ChatPostList.isJustPublished(list.first, by: chat.userId) else { return }
-                withAnimation { proxy.scrollTo(id, anchor: .bottom) }
+                guard let id, ChatPostList.follows(before: before, newest: list.first, atNewest: atNewest, me: chat.userId)
+                else { return }
+                if before == nil { proxy.scrollTo(id, anchor: .bottom) } else { withAnimation { proxy.scrollTo(id, anchor: .bottom) } }
+            }
+            // A notification opened the channel while it was already there.
+            .onChange(of: chat.notified) {
+                postsPlace = nil
+                if let newest = list.first?.id { proxy.scrollTo(newest, anchor: .bottom) }
             }
             .overlay(alignment: .bottomTrailing) {
                 if !atNewest, let newest = list.first?.id {
@@ -661,6 +710,10 @@ struct ChatThreadView: View {
                 }
             }
         }
+    }
+
+    private func readPostsAgain() async {
+        if let postId { await chat.loadPost(conversationId, postId) } else { await chat.loadPosts(conversationId) }
     }
 
     /// The next page of older posts. The scroll view keeps the row at the top where it is; when that row was the button
@@ -883,6 +936,7 @@ struct ChatThreadView: View {
         }
         .onAppear {
             postOpened = false
+            postPublished = false
             if mode != .messages { chat.openId = conversationId }
         }
         .onDisappear {
@@ -893,7 +947,12 @@ struct ChatThreadView: View {
             recorder = nil
         }
         // Leaving the screen finishes the file at once (an unfinished MP4 cannot be played): the user finds the take.
-        .onChange(of: scenePhase) { _, phase in if phase == .background { recorder?.appWentToBackground() } }
+        // Back in front: the live events of the meantime are not replayed, the posts are read again. The messages are too,
+        // once the user really sees them (ChatStore.see).
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { recorder?.appWentToBackground() }
+            if phase == .active, mode != .messages { Task { await readPostsAgain() } }
+        }
         .sheet(item: $actions) { message in
             let canEdit = mayEdit(message)
             let prompt = deletePrompt(message)
@@ -1576,6 +1635,7 @@ struct ChatThreadView: View {
             titleFocused = false
             if let sent {
                 postOpened = true
+                postPublished = true
                 openPost(sent.id)
             }
         } catch {

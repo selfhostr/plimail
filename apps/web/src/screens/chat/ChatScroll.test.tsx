@@ -1,6 +1,6 @@
 // The view of the Messagerie lists: the posts read like the messages (newest at the bottom), the arrow back to the
 // latest, and the place kept when going elsewhere and back. jsdom does not lay out: the sizes are given to the scroller.
-import { fireEvent, screen, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import * as fx from '../../mocks/fixtures.ts';
@@ -125,7 +125,8 @@ describe('coming back to a list left far from its end', () => {
     }
   });
 
-  it('shows the arrow at once, without a scroll, for posts and for messages', async () => {
+  /** Every list is 3000 high in a view of 600, with every item on the top of the view: enough to name the one read. */
+  function lay() {
     Object.defineProperty(Element.prototype, 'scrollHeight', { configurable: true, get: () => 3000 });
     Object.defineProperty(Element.prototype, 'clientHeight', { configurable: true, get: () => 600 });
     Object.defineProperty(Element.prototype, 'scrollTop', {
@@ -137,37 +138,109 @@ describe('coming back to a list left far from its end', () => {
         tops.set(this, v);
       },
     });
-    // jsdom draws nothing: every item sits on the top of the view, which is enough to name the one read.
     Element.prototype.getBoundingClientRect = () => new DOMRect(0, 0, 100, 100);
+  }
+  const goUp = (el: HTMLElement) => {
+    for (const top of [2400, 900]) {
+      el.scrollTop = top;
+      fireEvent.scroll(el);
+    }
+  };
+  const row = (name: string) => within(screen.getByRole('navigation', { name: tc.nav })).getByText(name);
+  const postsView = async (first: RegExp) => {
+    const list = await screen.findByRole('list', { name: 'Posts' });
+    await within(list).findByRole('button', { name: first });
+    return list.closest('[class*="postsScroll"]') as HTMLElement;
+  };
+  const arrow = () => screen.queryByRole('button', { name: 'Revenir au dernier post' });
+
+  it('messages come back where they were, the arrow there at once', async () => {
+    lay();
+    const user = userEvent.setup();
+    const other = await makeChannel('ailleurs', false);
+    const chat = await makeChannel('salon', false);
+    await send(other, { text: 'deux' });
+    await send(chat, { text: 'un' });
+    await renderApp(`/chat?c=${chat}`);
+    await screen.findByText('un');
+    goUp(screen.getByRole('list', { name: /salon/ }).parentElement as HTMLElement);
+    await screen.findByRole('button', { name: 'Revenir au dernier message' });
+    await user.click(row('ailleurs'));
+    await screen.findByText('deux');
+    await user.click(row('salon'));
+    await screen.findByText('un');
+    expect(screen.getByRole('button', { name: 'Revenir au dernier message' })).toBeTruthy();
+  });
+
+  it('a posts channel entered again opens on its newest post, not where it was left', async () => {
+    lay();
     const user = userEvent.setup();
     const wiki = await makeChannel('wiki', true);
     const chat = await makeChannel('salon', false);
     await send(wiki, { title: 'Premier', text: 'a' });
     await send(chat, { text: 'un' });
     await renderApp(`/chat?c=${wiki}`);
-    const list = await screen.findByRole('list', { name: 'Posts' });
-    await within(list).findByRole('button', { name: /^Premier/ });
-    const posts = list.closest('[class*="postsScroll"]') as HTMLElement;
-    posts.scrollTop = 2400;
-    fireEvent.scroll(posts);
-    posts.scrollTop = 900;
-    fireEvent.scroll(posts);
-    await screen.findByRole('button', { name: 'Revenir au dernier post' });
-    await user.click(within(await screen.findByRole('navigation', { name: tc.nav })).getByText('salon'));
+    goUp(await postsView(/^Premier/));
+    await waitFor(() => expect(arrow()).toBeTruthy());
+    await user.click(row('salon'));
     await screen.findByText('un');
-    expect(screen.queryByRole('button', { name: 'Revenir au dernier post' })).toBeNull();
-    const msgs = screen.getByRole('list', { name: /salon/ }).parentElement as HTMLElement;
-    msgs.scrollTop = 2400;
-    fireEvent.scroll(msgs);
-    msgs.scrollTop = 900;
-    fireEvent.scroll(msgs);
-    await screen.findByRole('button', { name: 'Revenir au dernier message' });
-    // Back to the posts: the arrow is there before anybody touches the wheel.
-    await user.click(within(screen.getByRole('navigation', { name: tc.nav })).getByText('wiki'));
-    await within(await screen.findByRole('list', { name: 'Posts' })).findByRole('button', {
-      name: /^Premier/,
-    });
-    expect(screen.getByRole('button', { name: 'Revenir au dernier post' })).toBeTruthy();
+    await user.click(row('wiki'));
+    expect((await postsView(/^Premier/)).scrollTop).toBe(3000);
+    expect(arrow()).toBeNull();
+    // Its own row, while it is open and read higher up: the newest post too, and an open post closes.
+    goUp(await postsView(/^Premier/));
+    await waitFor(() => expect(arrow()).toBeTruthy());
+    await user.click(row('wiki'));
+    await waitFor(async () => expect((await postsView(/^Premier/)).scrollTop).toBe(3000));
+    goUp(await postsView(/^Premier/));
+    await user.click(screen.getByRole('button', { name: /^Premier/ }));
+    await screen.findByRole('heading', { name: 'Premier' });
+    await user.click(row('wiki'));
+    expect((await postsView(/^Premier/)).scrollTop).toBe(3000);
+    // The same post opened on this visit: closing it gives the place back.
+    goUp(await postsView(/^Premier/));
+    await user.click(screen.getByRole('button', { name: /^Premier/ }));
+    await screen.findByRole('heading', { name: 'Premier' });
+    await user.click(screen.getByRole('button', { name: tc.posts.back }));
+    expect((await postsView(/^Premier/)).scrollTop).toBeLessThan(3000);
+  });
+
+  it('the posts are found again where they were when an open post closes', async () => {
+    lay();
+    const user = userEvent.setup();
+    const wiki = await makeChannel('wiki', true);
+    await send(wiki, { title: 'Premier', text: 'a' });
+    await renderApp(`/chat?c=${wiki}`);
+    goUp(await postsView(/^Premier/));
+    await user.click(screen.getByRole('button', { name: /^Premier/ }));
+    await screen.findByRole('heading', { name: 'Premier' });
+    await user.click(screen.getByRole('button', { name: tc.posts.back }));
+    const view = await postsView(/^Premier/);
+    expect(view.scrollTop).toBeLessThan(3000);
+    expect(arrow()).toBeTruthy();
+  });
+
+  it('the list shows the post just published, wherever it was before', async () => {
+    lay();
+    const user = userEvent.setup();
+    const wiki = await makeChannel('wiki', true);
+    await send(wiki, { title: 'Premier', text: 'a' });
+    await renderApp(`/chat?c=${wiki}`);
+    goUp(await postsView(/^Premier/));
+    await waitFor(() => expect(arrow()).toBeTruthy());
+    await user.click(screen.getByRole('textbox', { name: /wiki/ }));
+    await user.keyboard('Le texte');
+    await user.type(screen.getByRole('textbox', { name: /^Titre/ }), 'Dernier');
+    await user.click(screen.getByRole('button', { name: 'Publier' }));
+    await screen.findByRole('heading', { name: 'Dernier' });
+    await user.click(screen.getByRole('button', { name: tc.posts.back }));
+    expect((await postsView(/^Dernier/)).scrollTop).toBe(3000);
+    // Opened again from higher up, it is a post like any other: the place is found again.
+    goUp(await postsView(/^Dernier/));
+    await user.click(screen.getByRole('button', { name: /^Dernier/ }));
+    await screen.findByRole('heading', { name: 'Dernier' });
+    await user.click(screen.getByRole('button', { name: tc.posts.back }));
+    expect((await postsView(/^Dernier/)).scrollTop).toBeLessThan(3000);
   });
 });
 

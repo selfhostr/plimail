@@ -122,8 +122,9 @@ member of the organisation », it is not them, except as said here.
 person](#external-people), whose `role` is `member`; left out otherwise, and always for a caller who is external.
 - `ChatConversation`: `{ id, kind: "team" | "direct", name, peer: ChatMember | null, unread, mentioned,
   lastMessageAt: ISO | null, lastReadSeq, lastMessage: ChatLastMessage | null, createdBy: uuid | null,
-  notifications: "all" | "computer" | "phone" | "none", hidden: boolean, hasNew: boolean }`; the last three are the
-  caller's own ([Mute and hide](#mute-and-hide), since v2.6). `name` is the team's name, or
+  notifications: "all" | "computer" | "phone" | "none", hidden: boolean, hasNew: boolean, isNew: boolean }`; the last four are the
+  caller's own ([Mute and hide](#mute-and-hide), since v2.6; [New channels](#new-channels), optional in the contract for older
+  servers). `name` is the team's name, or
   for a direct message the other member's display name (else username); `peer` is that member (null for a team).
   `lastMessage` is null while the conversation has no message. `createdBy` is a team's creator (null for a direct
   message, or once that user is deleted): with `chat.me`'s `role`, it tells a client whether the caller may manage
@@ -222,7 +223,7 @@ this name already exists", "code": "chat_team_exists" }`. The caller and the
 
 `PATCH /api/chat/teams/:id`. The team's creator, while in it, or an organisation admin. Body `{ "name"?: string, "memberIds"?: uuid[], "posts"?: boolean }`, same rules (`posts` switches the channel; its messages stay).
 `memberIds` replaces the member list: who leaves keeps nothing of the conversation (no history, no unread); who joins sees the
-history, already read. A list that takes an [organisation admin](#organisation-admins) out is `409 chat_admin_stays`.
+history, already read, and a [new channel](#new-channels). A list that takes an [organisation admin](#organisation-admins) out is `409 chat_admin_stays`.
 
 200 `{ "team": ChatTeam }`. Members before and after get a `conversations` event.
 
@@ -317,6 +318,15 @@ deleted, else it leaves the list (it can still be opened by its id, shown as del
 written before that is listed as a post but stays an ordinary message for the rights: its author only edits it, and of
 the managers only the organisation admins delete it. Switching a channel to posts gives nobody a right on what others
 had already written there.
+
+### Where the list opens
+
+The clients turn the server's order: the newest post is at the bottom, next to the field, like messages. Entering a posts
+channel (from the list, another conversation, a notification, its own row while it is open, a reload) shows its newest
+post, whole. The place the reader had in the list is found again only when a post opened from it closes; not when that
+post has just been published there, which is then the newest. On the web an ordinary conversation comes back
+where it was left, as before. A new post is followed when the reader is at the end of the list; higher up nothing moves
+and an arrow leads to it.
 
 ### The title of a post
 
@@ -426,7 +436,43 @@ key and foreign key to `chat_messages` ON DELETE CASCADE, the org and conversati
 
 `POST /api/chat/conversations/:id/read`. Body `{ "seq": string (digits) }`. Moves the caller's read mark
 forward to `seq` (never back, never past the last message). 200 `{ "ok": true }`; the caller's other tabs get a
-`chat` event `read`.
+`chat` event `read`. It opens the conversation ([New channels](#new-channels)), also one without a message: `seq` is then
+`"0"`.
+
+## New channels
+
+Whoever is put in a team by someone else finds everything read, so nothing in the counts says that the team is there.
+`ChatConversation.isNew` does, until they open it: the apps show a dot, never a number. It is in no `unread`, no
+`unreadTotal`, no badge of an app icon, and sends no push.
+
+- **Who.** Whoever chat.createTeam or chat.updateTeam puts in, an [external person](#external-people) too, but for the
+  one who makes the change. So also an [organisation admin](#organisation-admins) who is in a new team made by someone else,
+  named in `memberIds` or not. Taken out and put back, it is new again.
+- **Who not.** Nobody put them there, the server did: someone who becomes an organisation admin (none of the teams they
+  enter is new), someone who joins the organisation or is in it when its bot channel is made. A direct message is never new
+  (it is listed to the other person with its first message, which is unread), and a voice room has no such mark.
+- **Muted or hidden** ([Mute and hide](#mute-and-hide)), by the member's default too: `isNew` is false. The mark is kept,
+  and is there again if they turn it back on without having opened it.
+- **Opening it** is reading it or writing in it: chat.markRead, chat.messages, chat.posts, chat.post or chat.send. An app
+  that knows nothing of the mark clears it too: it reads the messages when it shows the channel, and says chat.markRead only
+  when one is unread. An app that knows it calls chat.markRead when it opens a channel with `isNew`, as it may show
+  messages it kept without reading them again.
+- **Events.** Who is put in gets `conversations`, like every member. Once opened, the member's own sockets get
+  `conversations`, once: read the list again.
+
+Storage: `chat_conversation_members.unopened` (migration `0112_chat_unopened`), false by default. False is what the members
+of before have, and those an older server adds while it still runs beside this one: they get no mark. Opened through
+such a server, a channel stays new until it is opened again through this one. The mark is in the
+[backups](admin.md#backup-team-chat); an older backup, without it, brings back nothing as new. It goes with the membership.
+
+A client marks read only what someone can have seen: not in a hidden browser tab or a window without the focus, not with
+the app in the background, on another of its tabs or under its lock screen, and, while a post is open, not the other posts
+of its channel (they are read when the list is back). The marks follow as soon as the conversation is looked at again.
+
+Nor does it mark a conversation whose last message it has not loaded: it reads the newest messages first. The iPhone app
+does so on each return to the front, since the events of its absence are not replayed, and leaves the notifications of the
+conversation alone until then. A mark that failed is tried again: the web app does it when the page is looked at again, when
+`/ws` is back, and on a timer that starts at 5 s and doubles up to 1 min (not after a final answer such as `404`).
 
 ## Mute and hide
 

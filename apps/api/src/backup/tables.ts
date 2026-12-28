@@ -872,6 +872,8 @@ export const RECORDS: readonly RecordSpec[] = [
       user_id: true,
       last_read_seq: true,
       joined_at: true,
+      // Absent from an older backup: nothing is new then.
+      unopened: true,
     },
   },
   {

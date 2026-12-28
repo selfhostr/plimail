@@ -30,6 +30,7 @@ import { listRoomRecords } from '../chat/rooms.ts';
 import { setConversationSettings } from '../chat/settings.ts';
 import {
   AdminStaysError,
+  type ConversationRef,
   conversationKindOf,
   conversationMemberIds,
   conversationOf,
@@ -56,6 +57,7 @@ import {
   listTeams,
   listWebhooks,
   MessageChangeError,
+  markOpened,
   markRead,
   messageOf,
   NO_VIEWER,
@@ -304,6 +306,21 @@ export function registerChatRoutes(api: Api): void {
     return conversation ? { seat, conversation } : null;
   }
 
+  /**
+   * The caller reads the conversation or writes in it: it is not new to them any more (specs/api/chat.md#new-channels), and
+   * their other tabs and apps read their list again. Reading counts because the apps in use say `chat.markRead` only
+   * when a message is unread. A failure leaves the mark and never the caller without their answer.
+   */
+  async function opened(c: Ctx, conversation: ConversationRef): Promise<void> {
+    if (!conversation.unopened) return;
+    const userId = c.get('userId');
+    try {
+      if (await markOpened(db, conversation.id, userId)) tellConversations(deps, [userId]);
+    } catch (err) {
+      deps.log.warn({ err, conversationId: conversation.id }, 'chat: the new channel mark was not cleared');
+    }
+  }
+
   api.route(me, async (c) => {
     const seat = await seatOf(c);
     const gifs = (await effectiveGiphyKey(db, deps.config, deps.log)).key !== null;
@@ -405,6 +422,7 @@ export function registerChatRoutes(api: Api): void {
         { name: body.name, memberIds: ids, posts: body.posts },
         seat.role === 'admin',
         seat.role === 'admin' ? null : seat.userId,
+        seat.userId,
       );
     } catch (err) {
       if (err instanceof NotInTeamError) return managerRequired(c);
@@ -463,7 +481,9 @@ export function registerChatRoutes(api: Api): void {
     const limit =
       query.limit === undefined ? MESSAGES_DEFAULT : Math.min(Math.max(Number(query.limit), 1), MESSAGES_MAX);
     const anchor = { before: query.before, after: query.after, around: query.around };
-    return c.json(await listMessages(db, found.seat.orgId, params.id, anchor, limit, c.get('userId')), 200);
+    const page = await listMessages(db, found.seat.orgId, params.id, anchor, limit, c.get('userId'));
+    await opened(c, found.conversation);
+    return c.json(page, 200);
   });
 
   const changeRefused = (c: Ctx, err: MessageChangeError) => {
@@ -656,6 +676,7 @@ export function registerChatRoutes(api: Api): void {
       },
       () => tellChange(orgId, params.id, message.id, 'edit'),
     );
+    await opened(c, found.conversation);
     return c.json({ message }, 201);
   });
 
@@ -671,7 +692,9 @@ export function registerChatRoutes(api: Api): void {
     if (query.before !== undefined && Number.isNaN(Date.parse(query.before))) {
       return c.json({ error: 'Invalid before', code: 'chat_before_invalid' }, 400);
     }
-    return c.json(await listPosts(db, found.seat.orgId, params.id, query.before ?? null, limit), 200);
+    const page = await listPosts(db, found.seat.orgId, params.id, query.before ?? null, limit);
+    await opened(c, found.conversation);
+    return c.json(page, 200);
   });
 
   api.route(postRoute, async (c, { params }) => {
@@ -685,7 +708,9 @@ export function registerChatRoutes(api: Api): void {
       c.get('userId'),
       CHAT_REPLIES_MAX,
     );
-    return post ? c.json(post, 200) : notFound(c);
+    if (!post) return notFound(c);
+    await opened(c, found.conversation);
+    return c.json(post, 200);
   });
 
   api.route(read, async (c, { params, body }) => {
@@ -695,6 +720,7 @@ export function registerChatRoutes(api: Api): void {
     const seq = await markRead(db, found.seat.orgId, params.id, userId, body.seq);
     tell(deps, [userId], { type: 'chat', kind: 'read', conversationId: params.id, seq });
     void deps.chatPush?.read(userId, params.id, seq);
+    await opened(c, found.conversation);
     return c.json({ ok: true as const }, 200);
   });
 

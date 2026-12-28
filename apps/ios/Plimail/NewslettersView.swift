@@ -312,7 +312,11 @@ struct NewslettersView: View {
             case .oneClick:
                 store.show(String(localized: "Désabonnement demandé à l'expéditeur."))
             case .page(let url):
-                if asking { senderPage = url } else { _ = await UIApplication.shared.open(url) }
+                if asking {
+                    senderPage = url
+                } else if await UIApplication.shared.open(url) {
+                    store.show(String(localized: "Page ouverte : terminez chez eux."))
+                }
             case .mailto(let address):
                 store.writeUnsubscribe(mailto: address, accountId: sender.accountId, recipients: sender.recipients)
             case .failed:

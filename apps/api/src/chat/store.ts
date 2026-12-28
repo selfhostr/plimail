@@ -70,6 +70,8 @@ export type ConversationRef = {
   posts: boolean;
   /** The org's bot channel (quiet: specs/api/chat-bots.md#the-bot-channel). */
   bots?: boolean;
+  /** Someone else put the caller in it and they have not opened it yet (specs/api/chat.md#new-channels). */
+  unopened?: boolean;
 };
 
 /** Tells whether a user holds an open socket (the hub). */
@@ -148,8 +150,9 @@ export async function conversationOf(
     name: string | null;
     posts: boolean;
     bots: boolean;
+    unopened: boolean;
   }>`
-    SELECT c.id, c.org_id, c.kind, c.name,
+    SELECT c.id, c.org_id, c.kind, c.name, m.unopened,
       EXISTS (SELECT 1 FROM chat_posts_channels pc WHERE pc.conversation_id = c.id) AS posts,
       EXISTS (SELECT 1 FROM chat_bot_channels bc WHERE bc.conversation_id = c.id) AS bots
     FROM chat_conversation_members m
@@ -158,7 +161,17 @@ export async function conversationOf(
     db,
   );
   const r = rows[0];
-  return r ? { id: r.id, orgId: r.org_id, kind: r.kind, name: r.name, posts: r.posts, bots: r.bots } : null;
+  return r
+    ? {
+        id: r.id,
+        orgId: r.org_id,
+        kind: r.kind,
+        name: r.name,
+        posts: r.posts,
+        bots: r.bots,
+        unopened: r.unopened,
+      }
+    : null;
 }
 
 export async function conversationMemberIds(
@@ -203,6 +216,7 @@ type ConversationRow = DetailsRow & {
   bots: boolean;
   last_message_at: Date | null;
   last_read_seq: string;
+  unopened: boolean;
   unread: number;
   mentioned: boolean;
   notifications: ChatNotifications;
@@ -308,7 +322,7 @@ export async function listConversations(
       EXISTS (SELECT 1 FROM chat_posts_channels pc WHERE pc.conversation_id = c.id) AS posts,
       (SELECT pc.created_at FROM chat_posts_channels pc WHERE pc.conversation_id = c.id) AS posts_since,
       EXISTS (SELECT 1 FROM chat_bot_channels bc WHERE bc.conversation_id = c.id) AS bots,
-      m.last_read_seq::text AS last_read_seq,
+      m.last_read_seq::text AS last_read_seq, m.unopened,
       (SELECT count(*)::int FROM chat_messages x
         WHERE x.conversation_id = c.id AND x.seq > m.last_read_seq
           AND x.author_id IS DISTINCT FROM ${userId}::uuid AND ${notDeleted('x')}
@@ -391,6 +405,7 @@ export async function listConversations(
       notifications: r.notifications,
       hidden: r.hidden,
       hasNew: silent && r.unread > 0,
+      isNew: !silent && r.unopened,
       lastMessageAt: iso(r.last_message_at),
       lastReadSeq: String(r.last_read_seq),
       lastMessage: lastMessageOf(r),
@@ -482,7 +497,7 @@ export async function createTeam(
         VALUES (${orgId}::uuid, 'team', ${name}, ${createdBy}::uuid) RETURNING id`.execute(trx);
       const id = (rows[0] as { id: string }).id;
       if (posts) await setPostsChannel(trx, orgId, id, true);
-      const inside = await setTeamMembers(trx, orgId, id, [...memberIds, createdBy], externals);
+      const inside = await setTeamMembers(trx, orgId, id, [...memberIds, createdBy], externals, createdBy);
       return { id, name, memberIds: inside.sort(), createdBy, posts };
     });
   } catch (err) {
@@ -504,13 +519,17 @@ async function setPostsChannel(db: Database, orgId: string, teamId: string, post
   }
 }
 
-/** Replaces the members of a team; the organisation admins stay in it (AdminStaysError). Returns who is in it. */
+/**
+ * Replaces the members of a team; the organisation admins stay in it (AdminStaysError). Returns who is in it. The team
+ * is new to whoever comes in, but for `actor`, who makes the change (specs/api/chat.md#new-channels).
+ */
 async function setTeamMembers(
   db: Database,
   orgId: string,
   teamId: string,
   memberIds: readonly string[],
   externals: boolean,
+  actor: string | null,
 ): Promise<string[]> {
   const admins = await orgAdminIds(db, orgId);
   const ids = withAdmins(memberIds, admins, await conversationMemberIds(db, orgId, teamId));
@@ -528,9 +547,10 @@ async function setTeamMembers(
   if (ids.length === 0) return ids;
   // New members start with everything read: they see the history without a wall of unread.
   await sql`
-    INSERT INTO chat_conversation_members (org_id, conversation_id, user_id, last_read_seq)
+    INSERT INTO chat_conversation_members (org_id, conversation_id, user_id, last_read_seq, unopened)
     SELECT ${orgId}::uuid, ${teamId}::uuid, u,
-      coalesce((SELECT max(seq) FROM chat_messages WHERE conversation_id = ${teamId}::uuid), 0)
+      coalesce((SELECT max(seq) FROM chat_messages WHERE conversation_id = ${teamId}::uuid), 0),
+      u IS DISTINCT FROM ${actor}::uuid
     FROM unnest(${ids}::uuid[]) AS u
     ON CONFLICT (conversation_id, user_id) DO NOTHING`.execute(db);
   return ids;
@@ -547,6 +567,8 @@ export async function updateTeam(
   externals = false,
   /** Must be in the team when the change is made (its creator); null for an organisation admin. */
   by: string | null = null,
+  /** Who makes the change, an organisation admin too. */
+  actor: string | null = by,
 ): Promise<void> {
   try {
     await db.transaction().execute(async (trx) => {
@@ -558,7 +580,7 @@ export async function updateTeam(
           ORDER BY user_id FOR UPDATE`.execute(trx);
         if (!rows.some((r) => r.user_id === by)) throw new NotInTeamError();
       }
-      if (change.memberIds) await setTeamMembers(trx, orgId, teamId, change.memberIds, externals);
+      if (change.memberIds) await setTeamMembers(trx, orgId, teamId, change.memberIds, externals, actor);
       if (change.name !== undefined) {
         await sql`UPDATE chat_conversations SET name = ${change.name}
           WHERE id = ${teamId}::uuid AND org_id = ${orgId}::uuid AND kind = 'team'`.execute(trx);
@@ -1602,6 +1624,14 @@ export async function markRead(
     WHERE org_id = ${orgId}::uuid AND conversation_id = ${conversationId}::uuid AND user_id = ${userId}::uuid
     RETURNING last_read_seq::text AS last_read_seq`.execute(db);
   return String(rows[0]?.last_read_seq ?? '0');
+}
+
+/** The member opened the conversation: it is not new to them any more. False when it was not (any more). */
+export async function markOpened(db: Database, conversationId: string, userId: string): Promise<boolean> {
+  const { rows } = await sql`UPDATE chat_conversation_members SET unopened = false
+    WHERE conversation_id = ${conversationId}::uuid AND user_id = ${userId}::uuid AND unopened
+    RETURNING user_id`.execute(db);
+  return rows.length > 0;
 }
 
 // ── Mentions ───────────────────────────────────────────────────────────────────────────────────────────

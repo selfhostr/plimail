@@ -37,6 +37,30 @@ export default defineFixtures({
     { name: 'unified', query: { folder: 'INBOX' } },
     { name: 'bad sort', query: { folder: 'INBOX', sort: 'size' }, invalidInput: true, expectStatus: 400 },
   ],
+  'mail.newsletterMessages': [
+    {
+      // The seeded html message is the sender's mail with a List-Unsubscribe.
+      name: 'one sender',
+      query: (ctx) => ({ accountId: ctx.account.id, address: 'sender@contract.plimail.test', to: 'archive' }),
+      after: (_ctx, body) => {
+        if ((body as { ids: string[] }).ids.length === 0) throw new Error('no mail of the seeded sender');
+      },
+      legacySkip: 'new route: the old backend has none',
+    },
+    {
+      name: 'no sender',
+      query: (ctx) => ({ accountId: ctx.account.id }),
+      invalidInput: true,
+      expectStatus: 400,
+      legacySkip: 'new route: the old backend has none',
+    },
+    {
+      name: 'unknown account',
+      query: { accountId: NO_ID, address: 'sender@contract.plimail.test', to: 'archive' },
+      expectStatus: 404,
+      legacySkip: 'new route: the old backend has none',
+    },
+  ],
   'mail.categoryCounts': { query: (ctx) => ({ accountId: ctx.account.id }) },
   'mail.getThread': [
     { name: 'ok', query: async (ctx) => ({ id: await threadId(ctx) }) },

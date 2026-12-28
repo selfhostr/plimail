@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { seeded } from './helpers.ts';
+import { seeded, stored } from './helpers.ts';
 import { hold, inTwoDays, message } from './mail-send.ts';
 import type { Ctx, FixtureCase } from './types.ts';
 
@@ -60,6 +60,30 @@ const refused = (
 });
 
 export const SEND_ERRORS: Record<string, readonly FixtureCase[]> = {
+  // One clientKey, two different messages: the second create is told that the first one is already scheduled.
+  'mailSend.createScheduled': [
+    refused(409, 'same clientKey, another text', {
+      before: async (ctx) => {
+        const clientKey = randomUUID();
+        const answer = await ctx.http.post('/api/mail/scheduled', {
+          ...message(ctx, 'client-key'),
+          sendAt: inTwoDays(),
+          clientKey,
+        });
+        if (answer.status !== 201) throw new Error(`createScheduled answered ${answer.status}`);
+        ctx.store.set('send-errors:client-key', { clientKey, id: (answer.body as { id: string }).id });
+      },
+      body: (ctx) => ({
+        ...message(ctx, 'client-key, changed'),
+        sendAt: inTwoDays(),
+        clientKey: stored<{ clientKey: string }>(ctx, 'send-errors:client-key').clientKey,
+      }),
+      after: async (ctx) => {
+        const { id } = stored<{ id: string }>(ctx, 'send-errors:client-key');
+        await ctx.http.request('DELETE', `/api/mail/scheduled/${id}`);
+      },
+    }),
+  ],
   'mailSend.holdScheduled': [
     refused(409, 'held by another window', {
       ...onFresh('hold-twice', async (ctx, id) => void (await hold(ctx, id))),

@@ -166,8 +166,8 @@ export default defineFixtures({
       expectStatus: 403,
     },
     {
-      // On a user of its own: a change ends the user's other sessions, and a password that new confirms nothing for
-      // an hour (specs/api/admin.md#adminbackupreauth), which the admin's later cases need.
+      // Not the admin: a changed password ends the other sessions and the API tokens of its user, and confirms
+      // nothing for an hour (specs/api/admin.md#adminbackupreauth), which the admin cases after this one need.
       name: 'ok, then back',
       client: asInvited('password'),
       body: { currentPassword: INVITED_PASSWORD, newPassword: `${INVITED_PASSWORD}-2` },

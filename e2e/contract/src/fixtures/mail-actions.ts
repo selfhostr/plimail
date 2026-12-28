@@ -214,6 +214,12 @@ export default defineFixtures({
       legacySkip: 'new limit (#381): the old backend has none and answers 404 for the unknown message',
     },
   ],
+  // The user says they unsubscribed themselves: only noted for the Newsletters page, nothing is sent.
+  'mail.unsubscribeDone': {
+    name: 'html',
+    params: id('html'),
+    legacySkip: 'new route: the old backend has none',
+  },
   'mail.syncNow': [
     { name: 'sync', body: (ctx) => ({ accountId: ctx.account.id }) },
     {

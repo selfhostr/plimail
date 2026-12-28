@@ -6,6 +6,7 @@ extension MailStore {
     func writeUnsubscribe(mailto: String, accountId: String, recipients: [String]) {
         if let draft = Draft.unsubscribing(mailto: mailto, accountId: accountId, recipients: recipients, identities: identities) {
             write(draft)
+            show(String(localized: "Mail prêt : envoyez-le pour terminer."))
         } else {
             show(String(localized: "Ce message n'a pas de lien de désabonnement."), isError: true)
         }

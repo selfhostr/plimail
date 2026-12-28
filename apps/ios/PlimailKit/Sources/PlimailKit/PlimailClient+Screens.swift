@@ -778,7 +778,8 @@ extension MessageDetail {
             from: row.fromEmail.map { MailAddress(name: row.fromName ?? "", email: $0) },
             to: addresses(row.toAddresses), cc: addresses(row.ccAddresses), replyTo: addresses(row.replyTo),
             date: row.date, isRead: row.isRead, isStarred: row.isStarred, labels: row.labels,
-            listUnsubscribe: row.listUnsubscribe, unsubscribed: row.unsubscribedAt != nil)
+            listUnsubscribe: row.listUnsubscribe,
+            unsubscribeState: row.unsubscribeState.flatMap { UnsubscribeState(rawValue: $0.rawValue) })
         threadId = row.threadId?.nilIfEmpty
         senderVerified = row.senderVerified
         deliveryAddresses = row.deliveryAddresses

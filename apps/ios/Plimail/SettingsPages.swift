@@ -337,7 +337,7 @@ struct NotificationsView: View {
                 .overlay(alignment: .bottom) { RowDivider() }
                 if hours.enabled {
                     timeRow(String(localized: "De"), \.start)
-                    timeRow(String(localized: "À"), \.end)
+                    timeRow(String(localized: "quietHours.end"), \.end)
                 }
             }
             .disabled(!loaded)

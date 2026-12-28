@@ -1,7 +1,6 @@
 package io.selfhostr.plimail
 
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -16,7 +15,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class LaunchTest {
     @get:Rule
-    val compose = createAndroidComposeRule<MainActivity>()
+    val compose = mainActivityRule()
 
     /** The scan asks for the camera when it opens: granted here, or the system dialog hides the app. */
     @Before

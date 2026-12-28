@@ -3,7 +3,6 @@ package io.selfhostr.plimail
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
@@ -33,7 +32,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class TabsSmokeTest {
     @get:Rule
-    val compose = createAndroidComposeRule<MainActivity>()
+    val compose = mainActivityRule()
 
     private val server = MockWebServer().apply {
         dispatcher = object : Dispatcher() {

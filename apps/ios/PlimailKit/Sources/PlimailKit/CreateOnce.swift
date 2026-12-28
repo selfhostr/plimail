@@ -184,15 +184,22 @@ public final class OpenForm<Content: Sendable, Made: Sendable> {
     }
 }
 
+/// An event just made.
+public struct MadeEvent: Sendable, Equatable {
+    public let id: String
+    /// What became of the mail to its guests.
+    public let mail: EventMail
+}
+
 extension PlimailClient {
-    /// The creation of one event; its id.
+    /// The creation of one event.
     @MainActor
-    public func eventCreation(calendars: [CalendarInfo]) -> CreateOnce<NewEvent, String> {
+    public func eventCreation(calendars: [CalendarInfo]) -> CreateOnce<NewEvent, MadeEvent> {
         CreateOnce(steps: eventSteps(calendars: calendars))
     }
 
     @MainActor
-    func eventSteps(calendars: [CalendarInfo]) -> CreateOnce<NewEvent, String>.Steps {
+    func eventSteps(calendars: [CalendarInfo]) -> CreateOnce<NewEvent, MadeEvent>.Steps {
         let accounts = Dictionary(calendars.map { ($0.id, $0.accountId) }, uniquingKeysWith: { first, _ in first })
         return .init(
             takesKeys: { try await self.takesCreateKeys() },
@@ -204,8 +211,8 @@ extension PlimailClient {
                     event.colorChange = .calendar
                 }
                 do {
-                    try await self.update(eventId: id, event)
-                    return id
+                    let mail = try await self.update(eventId: id, event)
+                    return MadeEvent(id: id, mail: mail)
                 } catch PlimailError.rejected("badRequest", let message) {
                     // The server moves no event to another account: it says so with a 400 that has no code.
                     let account = accounts[wanted.calendarId]
@@ -213,7 +220,7 @@ extension PlimailClient {
                     throw PlimailError.rejected("badRequest", message: message)
                 }
             },
-            remove: { id in try await self.deleteEvent(eventId: id) })
+            remove: { id in _ = try await self.deleteEvent(eventId: id) })
     }
 
     /// The creation of one contact.

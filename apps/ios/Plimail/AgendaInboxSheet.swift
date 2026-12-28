@@ -179,14 +179,23 @@ struct AgendaInboxSheet: View {
         replying = invitation.id
         defer { replying = nil }
         do {
-            if store.sample == nil { try await store.client.reply(to: invitation, answer) }
+            var mail = EventMail.fine
+            if store.sample == nil { mail = try await store.client.reply(to: invitation, answer) }
             withAnimation(.snappy(duration: 0.25)) {
                 invitations.removeAll { $0.id == invitation.id }
             }
-            store.show(answer == .accepted ? String(localized: "Invitation acceptée") : String(localized: "Invitation refusée"))
+            if let untold = mail.answerText {
+                store.show(untold, isError: true, stays: true)
+            } else {
+                store.show(answer == .accepted ? String(localized: "Invitation acceptée") : String(localized: "Invitation refusée"))
+            }
             answered()
             // The sheet stays while something is left to process, and closes once nothing is.
             if invitations.isEmpty && reminders.isEmpty { dismiss() }
+        } catch let error as PlimailError where error.isAnswerBusy {
+            // An earlier answer may be written already: the list is read again.
+            store.show(PlimailError.answerBusyText)
+            answered()
         } catch PlimailError.rejected("notFound", _) {
             // Answered elsewhere meanwhile: nothing left to answer here.
             invitations.removeAll { $0.id == invitation.id }

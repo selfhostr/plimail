@@ -725,6 +725,7 @@ struct AgendaView: View {
         let store = self.store
         let model = self.model
         let id = event.eventId
+        let title: String = event.summary.isEmpty ? String(localized: "(sans titre)") : event.summary
         let before = events
         events.removeAll { $0.eventId == id }
         store.show(
@@ -733,7 +734,8 @@ struct AgendaView: View {
             commit: {
                 guard store.sample == nil else { return }
                 do {
-                    try await store.client.deleteEvent(eventId: id)
+                    let mail: EventMail = try await store.client.deleteEvent(eventId: id)
+                    if let untold = mail.text(event: title) { store.show(untold, isError: true, stays: true) }
                 } catch {
                     events = before
                     if let message = model.failure(error) { store.show(message, isError: true) }
@@ -745,10 +747,15 @@ struct AgendaView: View {
         let store = self.store
         let model = self.model
         do {
-            if store.sample == nil { try await store.client.answer(eventId: event.eventId, answer) }
+            var mail = EventMail.fine
+            if store.sample == nil { mail = try await store.client.answer(eventId: event.eventId, answer) }
             // Every occurrence of the event has the same answer.
             for index in events.indices where events[index].eventId == event.eventId {
                 events[index].awaitsAnswer = false
+            }
+            if let untold = mail.answerText {
+                store.show(untold, isError: true, stays: true)
+                return
             }
             let text: String =
                 switch answer {
@@ -757,6 +764,10 @@ struct AgendaView: View {
                 case .declined: String(localized: "Invitation refusée")
                 }
             store.show(text)
+        } catch let error as PlimailError where error.isAnswerBusy {
+            // An earlier answer may be written already: the event is read again.
+            store.show(PlimailError.answerBusyText)
+            await load(remindersChanged: true)
         } catch {
             if let message = model.failure(error) { store.show(message, isError: true) }
         }
@@ -834,7 +845,7 @@ private struct NewEventSheet: View {
     /// The user changed the list: a calendar's defaults no longer replace it.
     @State private var remindersTouched = false
     @State private var defaults: [String: [EventReminder]] = [:]
-    @State private var opening = OpenForm<NewEvent, String>()
+    @State private var opening = OpenForm<NewEvent, MadeEvent>()
     @Environment(\.timeFormat) private var timeFormat
 
     /// `start`: the time a tap on the grid chose; else the next full hour of `day`.
@@ -1224,14 +1235,17 @@ private struct NewEventSheet: View {
         let wanted = shownReminders
         do {
             var remindersSaved = true
+            var mail = EventMail.fine
             if store.sample == nil {
                 let eventId: String
                 if let editing {
-                    try await store.client.update(eventId: editing.eventId, event)
+                    mail = try await store.client.update(eventId: editing.eventId, event)
                     eventId = editing.eventId
                 } else {
                     let creation = opening.creation { store.client.eventCreation(calendars: calendars) }
-                    eventId = try await creation.save(event)
+                    let made: MadeEvent = try await creation.save(event)
+                    eventId = made.id
+                    mail = made.mail
                 }
                 // The event is saved: its reminders go by their own route, for the whole series as the form edits
                 // it. Unchanged, or never read, they are left as they are.
@@ -1245,7 +1259,13 @@ private struct NewEventSheet: View {
                 }
             }
             created()
-            if remindersSaved {
+            let title: String = event.summary.isEmpty ? String(localized: "(sans titre)") : event.summary
+            if let untold = mail.text(event: title) {
+                // Both, when the reminders failed too.
+                let reminders: String? = remindersSaved ? nil : String(localized: "Événement enregistré, mais pas ses rappels.")
+                let parts: [String] = [untold, reminders].compactMap { $0 }
+                store.show(parts.joined(separator: " "), isError: true, stays: true)
+            } else if remindersSaved {
                 store.show(editing == nil ? String(localized: "Événement ajouté") : String(localized: "Événement modifié"))
             } else {
                 store.show(String(localized: "Événement enregistré, mais pas ses rappels."), isError: true)

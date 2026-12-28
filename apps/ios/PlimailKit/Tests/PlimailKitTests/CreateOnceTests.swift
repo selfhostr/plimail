@@ -139,7 +139,7 @@ private let calendars: [CalendarInfo] = [
 private let short: [Duration] = [.milliseconds(1), .milliseconds(1)]
 
 @MainActor
-private func events(_ server: CreatingServer) -> CreateOnce<NewEvent, String> {
+private func events(_ server: CreatingServer) -> CreateOnce<NewEvent, MadeEvent> {
     CreateOnce(steps: client(server).eventSteps(calendars: calendars), pauses: short)
 }
 
@@ -153,7 +153,7 @@ private func event(_ summary: String, in calendar: String = "work", color: NewEv
 @Suite struct CreateOnceTests {
     @Test func aLostAnswerIsAskedAgainWithTheSameKeyAndMakesOneEvent() async throws {
         let server = CreatingServer(lose: 2)
-        let id = try await events(server).save(event("Café"))
+        let id = try await events(server).save(event("Café")).id
         #expect(id == "item-1")
         #expect(server.items.count == 1)
         #expect(server.keys.count == 3 && Set(server.keys).count == 1)
@@ -166,7 +166,7 @@ private func event(_ summary: String, in calendar: String = "work", color: NewEv
         let creation = events(server)
         await #expect(throws: CreateProblem.noAnswer) { try await creation.save(event("Café", color: .color("#ef5b5b"))) }
         #expect(server.keys.count == 3)
-        let id = try await creation.save(event("Café noir", in: "home"))
+        let id = try await creation.save(event("Café noir", in: "home")).id
         #expect(id == "item-1")
         #expect(server.items.count == 1 && Set(server.keys).count == 1)
         #expect(server.items["item-1"]?["summary"] as? String == "Café noir")
@@ -179,7 +179,7 @@ private func event(_ summary: String, in calendar: String = "work", color: NewEv
         let server = CreatingServer(lose: 3)
         let creation = events(server)
         await #expect(throws: CreateProblem.noAnswer) { try await creation.save(event("Café")) }
-        let id = try await creation.save(event("Café", in: "other"))
+        let id = try await creation.save(event("Café", in: "other")).id
         #expect(id == "item-2")
         #expect(Array(server.items.keys) == ["item-2"])
         #expect(Set(server.keys).count == 2)
@@ -191,7 +191,7 @@ private func event(_ summary: String, in calendar: String = "work", color: NewEv
         await #expect(throws: CreateProblem.noAnswer) { try await creation.save(event("Café")) }
         server.deleteAll()
         await #expect(throws: CreateProblem.gone) { try await creation.save(event("Café")) }
-        #expect(try await creation.save(event("Café")) == "item-2")
+        #expect(try await creation.save(event("Café")).id == "item-2")
     }
 
     @Test func anIdThatChangedIsAskedForAgain() async throws {
@@ -208,7 +208,7 @@ private func event(_ summary: String, in calendar: String = "work", color: NewEv
         }
         let creation = CreateOnce(steps: moving, pauses: short)
         await #expect(throws: CreateProblem.noAnswer) { try await creation.save(event("Café")) }
-        #expect(try await creation.save(event("Thé")) == "item-1-bis")
+        #expect(try await creation.save(event("Thé")).id == "item-1-bis")
         #expect(server.items.count == 1)
     }
 
@@ -249,7 +249,7 @@ private func event(_ summary: String, in calendar: String = "work", color: NewEv
 
     @Test func aClosedFormSendsNothingMore() async throws {
         let server = CreatingServer(lose: 1)
-        let opening = OpenForm<NewEvent, String>()
+        let opening = OpenForm<NewEvent, MadeEvent>()
         let creation = opening.creation {
             CreateOnce(steps: client(server).eventSteps(calendars: calendars), pauses: [.milliseconds(300)])
         }

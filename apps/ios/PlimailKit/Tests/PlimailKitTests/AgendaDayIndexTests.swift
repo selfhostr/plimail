@@ -34,7 +34,8 @@ func indexGivesEachDayWhatOccursGives(zone: String) {
     let first = date(cal, 2026, 3, 1)
     for n in 0..<600 {
         let start = first.addingTimeInterval(Double(n) * 15.25 * 3600)
-        let length: TimeInterval = [0, 1800, 3600, 26 * 3600, 3 * 86_400, 23 * 3600][n % 6]
+        let lengths: [TimeInterval] = [0, 1800, 3600, 26 * 3600, 3 * 86_400, 23 * 3600]
+        let length = lengths[n % 6]
         events.append(event("t\(n)", start, start.addingTimeInterval(length), summary: "s\(n % 7)"))
         if n % 5 == 0 {
             let day = cal.startOfDay(for: start)

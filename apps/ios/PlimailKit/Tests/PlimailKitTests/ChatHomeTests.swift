@@ -134,7 +134,8 @@ import Testing
             team("a", unread: 2), team("b", unread: 5, notifications: .off), team("c", unread: 7, hidden: true),
             team("d", unread: 3, notifications: .phone), team("e", unread: 1, notifications: .computer),
         ]
-        #expect(list.reduce(0) { $0 + $1.badgeCount } == 2 + 3 + 1)
+        let total: Int = list.reduce(0) { $0 + $1.badgeCount }
+        #expect(total == 6)
     }
 
     @Test func theBotChannelCountsOnlyItsMentions() {

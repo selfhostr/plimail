@@ -53,9 +53,14 @@ jobs:
         with:
           manifest-path: apps/push-relay/Cargo.toml
 
+  # In four parts: on two cores the whole of it takes longer than half an hour.
   web-e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v4
@@ -80,11 +85,11 @@ jobs:
         run: pnpm --filter @plimail/web exec playwright install-deps chromium
       # Screens against apps/web/e2e/mockups, axe on every screen, and the large-mailbox scenarios (perf.spec.ts),
       # against the MSW fixtures.
-      - run: pnpm --filter @plimail/web e2e
+      - run: pnpm --filter @plimail/web e2e --shard=${{ matrix.shard }}/4
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: web-e2e
+          name: web-e2e-${{ matrix.shard }}
           path: |
             apps/web/test-results
             apps/web/playwright-report

@@ -1,7 +1,7 @@
 name: iOS
 # apps/ios: PlimailKit's tests under Linux, PGPCore's Go tests, then on macOS the OpenPGP framework, the app
-# build, PlimailKit's tests on the simulator
-# and the UI test against MockServer (fixtures), with its screenshots as the `ios-screenshots` artifact.
+# build and, in a job of its own, PlimailKit's tests on the simulator,
+# and a few UI tests against MockServer (fixtures), with its screenshots as the `ios-screenshots` artifact.
 on:
   push:
     branches: [main]
@@ -49,6 +49,51 @@ jobs:
           cache-dependency-path: apps/ios/PGPCore/go.sum
       - run: go vet ./...
       - run: go test ./...
+
+  # Close to an hour on this machine: a job of its own.
+  kit:
+    # The arm64 pool behind macos-latest refused this job four times on 2026-12-03 ("not acquired ... capacity
+    # constraints"); the Intel image has the same Xcode and simulators. Back to macos-latest once it is reliable.
+    runs-on: macos-15-intel
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: apps/ios
+    steps:
+      - uses: actions/checkout@v5
+      # The newest Xcode of the image: the default one can be older than the Swift tools the packages need.
+      - name: Select the newest Xcode
+        run: |
+          ls -d /Applications/Xcode*.app
+          xcode=$(ls -d /Applications/Xcode_*.app | grep -v -i beta | sort -V | tail -1)
+          sudo xcode-select -s "$xcode"
+          xcodebuild -version && swift --version && node --version
+      - name: Pick the newest iPhone simulator
+        run: |
+          udid=$(xcrun simctl list devices available -j | python3 -c '
+          import json, re, sys
+          devices = json.load(sys.stdin)["devices"]
+          version = lambda runtime: [int(n) for n in re.findall(r"\d+", runtime.split("iOS")[-1])]
+          phones = [(version(r), d["udid"]) for r, ds in devices.items() if ".iOS-" in r for d in ds if d["name"].startswith("iPhone")]
+          print(max(phones)[1])')
+          echo "SIMULATOR=id=$udid" >> "$GITHUB_ENV"
+          xcrun simctl list devices available | grep "$udid"
+          # The mockups (the mobile mockups) draw the dark theme: the screenshots use it.
+          xcrun simctl boot "$udid"
+          xcrun simctl ui "$udid" appearance dark
+      - name: PlimailKit tests on the simulator
+        working-directory: apps/ios/PlimailKit
+        run: |
+          xcodebuild test -scheme PlimailKit-Package -destination "$SIMULATOR" -testLanguage fr -testRegion FR \
+            -skipPackagePluginValidation -skipMacroValidation -resultBundlePath ../build/kit.xcresult -quiet
+      - if: failure()
+        run: xcrun xcresulttool get test-results summary --path build/kit.xcresult --compact | head -c 20000
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-kit-results
+          path: apps/ios/build/kit.xcresult
+          if-no-files-found: ignore
 
   app:
     # The arm64 pool behind macos-latest refused this job four times on 2026-12-03 ("not acquired ... capacity
@@ -99,11 +144,6 @@ jobs:
       - name: The translations are complete
         working-directory: apps/ios
         run: node scripts/i18n-check.mjs
-      - name: PlimailKit tests on the simulator
-        working-directory: apps/ios/PlimailKit
-        run: |
-          xcodebuild test -scheme PlimailKit-Package -destination "$SIMULATOR" -testLanguage fr -testRegion FR \
-            -skipPackagePluginValidation -skipMacroValidation -resultBundlePath ../build/kit.xcresult -quiet
       - name: Build the app and its UI tests
         run: |
           xcodebuild build-for-testing -project Plimail.xcodeproj -scheme Plimail -destination "$SIMULATOR" \
@@ -117,9 +157,13 @@ jobs:
           done
           cat build/mock.log
           exit 1
+      # The sign-in and the tabs. The whole of the UI tests (over 200, half a minute each) does not fit in a job here:
+      # it runs on a Mac before a release.
       - name: UI tests
         run: |
           xcodebuild test-without-building -project Plimail.xcodeproj -scheme Plimail -destination "$SIMULATOR" -testLanguage fr -testRegion FR \
+            -only-testing PlimailUITests/SignInFlowUITests \
+            -only-testing PlimailUITests/ShellBarUITests/testTheTabsAndTheBackgroundDoNotFlickerTheBar \
             -derivedDataPath build/dd -resultBundlePath build/ui.xcresult -quiet || {
             xcrun xcresulttool get test-results tests --path build/ui.xcresult --compact | head -c 20000
             exit 1

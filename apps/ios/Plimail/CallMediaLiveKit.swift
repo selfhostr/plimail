@@ -597,7 +597,11 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
         let sharing = participant.videoTracks.contains { $0.source == .screenShareVideo && !$0.isMuted }
         let camera = participant.videoTracks.first { $0.source == .camera && !$0.isMuted }
         // The picture's shape, once the media knows its size (the tile is 16:9 until then).
-        let shape = (camera?.track?.dimensions ?? camera?.dimensions).flatMap { $0.height > 0 ? Double($0.width) / Double($0.height) : nil } ?? 16.0 / 9.0
+        // In plain steps: as one expression, Xcode 26.3 gives up on its types.
+        var shape: Double = 16.0 / 9.0
+        if let size: Dimensions = camera?.track?.dimensions ?? camera?.dimensions, size.height > 0 {
+            shape = Double(size.width) / Double(size.height)
+        }
         return CallPeer(
             identity: identity, name: name, isLocal: isLocal, isSpeaking: participant.isSpeaking, isMuted: muted,
             isSharingScreen: sharing, hasCamera: camera != nil,

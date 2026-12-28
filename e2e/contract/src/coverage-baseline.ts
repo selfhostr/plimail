@@ -1,7 +1,8 @@
 import type { Exemption } from './coverage.ts';
 
 const REASON = 'not written yet (debt of 2026-12-02): add a fixture and delete this line';
-const API_TESTED = 'not written yet (debt of 2026-12-28), tested in apps/api: add a fixture and delete this line';
+const API_TESTED =
+  'not written yet (debt of 2026-12-28), tested in apps/api: add a fixture and delete this line';
 const QR =
   'QR sign-in: skipped by the run (two clients needed), covered by routes/authQr.test.ts; a fixture may come later';
 

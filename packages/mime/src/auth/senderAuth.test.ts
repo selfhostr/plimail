@@ -170,12 +170,12 @@ describe('a server that names itself by the recipient domain (as observed)', () 
     ).toMatchObject({
       verified: true,
     });
-    expect(judgeSender(stampOf(b, 'anna@sender.com'), { trusted: 'mailhost.example', junk: false })).toMatchObject(
-      {
-        verified: false,
-        reason: 'no_receipt',
-      },
-    );
+    expect(
+      judgeSender(stampOf(b, 'anna@sender.com'), { trusted: 'mailhost.example', junk: false }),
+    ).toMatchObject({
+      verified: false,
+      reason: 'no_receipt',
+    });
   });
 
   it('attack: a host the server never used is not it, and a header under the Received line is still not read', () => {
@@ -184,7 +184,9 @@ describe('a server that names itself by the recipient domain (as observed)', () 
     expect(t(block(ar.replace('sg.firme.example', 'mailhost.example'), by('evil.test')))).toMatchObject({
       reason: 'no_receipt',
     });
-    expect(t(block(by('firme.example'), ar.replace('sender.com', 'bank.ch')))).toMatchObject({ reason: 'not_top' });
+    expect(t(block(by('firme.example'), ar.replace('sender.com', 'bank.ch')))).toMatchObject({
+      reason: 'not_top',
+    });
   });
 });
 

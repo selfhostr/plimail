@@ -168,7 +168,9 @@ describe('accountMarkAddsInfo', () => {
     expect(accountMarkAddsInfo(mark, [{ email: 'x@y.ch' }, { email: 'alias@perso.ch' }], mine)).toBe(false);
   });
   it('is redundant when the mailbox is named by an address the recipients already show', () => {
-    expect(accountMarkAddsInfo({ name: 'hello@firme.example' }, [{ email: 'hello@firme.example' }], [])).toBe(false);
+    expect(accountMarkAddsInfo({ name: 'hello@firme.example' }, [{ email: 'hello@firme.example' }], [])).toBe(
+      false,
+    );
   });
   it('says which mailbox received a mail sent to somebody else (a list, a bcc, a forward)', () => {
     expect(accountMarkAddsInfo(mark, [{ email: 'list@forum.org' }], mine)).toBe(true);

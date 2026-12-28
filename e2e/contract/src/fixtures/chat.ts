@@ -604,6 +604,20 @@ export default defineFixtures({
       expectStatus: 404,
     }),
   ],
+  // The run's file is a tiny GIF: the server answers with the address of the file itself, the documented 302.
+  'chat.getAttachmentThumbnail': [
+    w({
+      name: 'small file, sent as it is',
+      params: (ctx) => ({ id: teamId(ctx), attachmentId: stored<string>(ctx, 'chat:file') }),
+      expectStatus: 302,
+    }),
+    malformed(undefined, { attachmentId: NO_ID }),
+    w({
+      name: 'unknown file',
+      params: (ctx) => ({ id: teamId(ctx), attachmentId: NO_ID }),
+      expectStatus: 404,
+    }),
+  ],
   'chat.addReaction': [
     w({ name: 'ok', params: (ctx) => ({ id: teamId(ctx), messageId: lastMessage(ctx), emoji: '👍' }) }),
     w({

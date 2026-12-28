@@ -102,6 +102,7 @@ export const ID_ERRORS: Record<string, IdErrorSetup> = {
   'mail.setCategory': { only: 'malformed' },
   'mail.pinMessage': { only: 'malformed' },
   'mail.unsubscribe': {},
+  'mail.unsubscribeDone': {},
   'mail.listFolders': { only: 'unknown' },
   'mail.getMessage': {},
   'mail.getBody': {},

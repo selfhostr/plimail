@@ -1,26 +1,11 @@
 import type { Exemption } from './coverage.ts';
 
 const REASON = 'not written yet (debt of 2026-12-02): add a fixture and delete this line';
-const API_TESTED =
-  'not written yet (debt of 2026-12-28), tested in apps/api: add a fixture and delete this line';
 const QR =
   'QR sign-in: skipped by the run (two clients needed), covered by routes/authQr.test.ts; a fixture may come later';
 
 /** Gaps that are only not written yet. `pnpm --filter @plimail/e2e-contract coverage` fails when one is covered. */
 export const baseline: readonly Exemption[] = [
-  { route: 'admin.backupRestore', want: 408, reason: API_TESTED },
-  { route: 'chat.getAttachmentThumbnail', want: 'success', reason: API_TESTED },
-  { route: 'chat.getAttachmentThumbnail', want: 400, reason: API_TESTED },
-  { route: 'chat.getAttachmentThumbnail', want: 404, reason: API_TESTED },
-  { route: 'mail.unsubscribeDone', want: 'success', reason: API_TESTED },
-  { route: 'mail.unsubscribeDone', want: 400, reason: API_TESTED },
-  { route: 'mail.unsubscribeDone', want: 404, reason: API_TESTED },
-  { route: 'mail.newsletterMessages', want: 'success', reason: API_TESTED },
-  { route: 'mail.newsletterMessages', want: 400, reason: API_TESTED },
-  { route: 'mail.newsletterMessages', want: 404, reason: API_TESTED },
-  { route: 'search.messages', want: 409, reason: API_TESTED },
-  { route: 'search.contacts', want: 409, reason: API_TESTED },
-  { route: 'mailSend.createScheduled', want: 409, reason: API_TESTED },
   { route: 'exports.start', want: 409, reason: REASON },
   { route: 'exports.download', want: 409, reason: REASON },
   { route: 'accounts.reorder', want: 409, reason: REASON },

@@ -370,6 +370,25 @@ const justified: readonly Exemption[] = [
       'only reached after the admin confirmed their identity: covered by apps/api/src/routes/adminBackup.test.ts',
   },
 
+  {
+    route: 'admin.backupRestore',
+    want: 408,
+    reason:
+      'the admin confirmed, then an upload that sends nothing for 180 s (STALL_MS.download), longer than a case may last (apps/api routes/adminBackupChat.test.ts covers the stall itself)',
+  },
+  {
+    route: 'search.messages',
+    want: 409,
+    reason:
+      'a newer search of the same window must arrive while the older one still runs: a race unless the database is locked, which apps/api test/searchStops.pg.test.ts does',
+  },
+  {
+    route: 'search.contacts',
+    want: 409,
+    reason:
+      'the server stops this search only when its connection is closed, so no client is left to read the answer (apps/api test/searchStops.pg.test.ts covers the stop)',
+  },
+
   // Success cases that need the outside world or a state the run cannot reach.
   {
     route: 'dav.discover',

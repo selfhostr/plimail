@@ -10,16 +10,16 @@ import Testing
         #expect((try? answer?.get()) == 7)
     }
 
-    @Test func aSilentRequestGivesNilAtTheLimitAndStaysAlive() async throws {
+    /// The request ends only when told to, after the answer: no clock to compare, however slow the machine.
+    @Test(.timeLimit(.minutes(5))) func aSilentRequestGivesNilAtTheLimitAndStaysAlive() async throws {
+        let (answers, server) = AsyncStream<Int>.makeStream()
         let request = Task<Int, any Error> {
-            try await Task.sleep(for: .seconds(3))
-            return 9
+            for await answer in answers { return answer }
+            throw CancellationError()
         }
-        let started = ContinuousClock.now
         let answer = await Bounded.answer(of: request, within: .milliseconds(50))
         #expect(answer == nil)
-        // Well before the request ends, with room for a loaded machine.
-        #expect(ContinuousClock.now - started < .seconds(2))
+        server.yield(9)
         #expect(try await request.value == 9)
     }
 

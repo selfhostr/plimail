@@ -211,7 +211,7 @@ data class EditorState(
  * What went wrong, in words by the screen. [EventUnchecked] and [AnswerUnchecked]: sent before without an answer, and the
  * server cannot be asked whether it arrived; [EventCannotTell]: it answers, but cannot say.
  */
-enum class AgendaError { Load, Network, Save, ReadOnly, Conflict, WritesOff, Dates, ColorUnavailable, WorkingHours, TooMany, EventUnchecked, EventCannotTell, EventNoAnswer, EventDeleted, AnswerUnchecked }
+enum class AgendaError { Load, Network, Save, ReadOnly, Conflict, WritesOff, Dates, ColorUnavailable, WorkingHours, TooMany, EventUnchecked, EventCannotTell, EventNoAnswer, EventDeleted, AnswerUnchecked, AnswerBusy }
 
 /**
  * What the person must know of the [event] (its title) once the screen that wrote it is gone. Kept apart from

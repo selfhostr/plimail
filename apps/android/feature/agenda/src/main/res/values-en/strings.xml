@@ -33,6 +33,7 @@
     <string name="agenda_notice_save_failed">Saving “%1$s” failed after the form was closed. Nothing was changed in the calendar.</string>
     <string name="agenda_notice_save_unsure">Saving “%1$s” did not complete after the form was closed. It may have been done, fully or in part: check the calendar before trying again.</string>
     <string name="agenda_error_answer_unchecked">The server cannot be reached to check whether your reply was already sent. Nothing was sent again. Try again once you are back online.</string>
+    <string name="agenda_error_answer_busy">Your reply is already being sent. Check again in a moment.</string>
     <string name="agenda_error_attendee">Invalid email address.</string>
     <string name="agenda_retry">Try again</string>
     <string name="calendars_done">OK</string>

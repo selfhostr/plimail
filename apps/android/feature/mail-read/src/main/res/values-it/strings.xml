@@ -116,6 +116,7 @@
     <string name="invite_no_calendar">Nessun calendario permette di aggiungere l’evento: non è stato inserito nulla. Un account calendario si aggiunge in Plimail sul web.</string>
     <string name="invite_failed">Impossibile inviare la risposta.</string>
     <string name="invite_unchecked">Impossibile raggiungere il server per verificare se la risposta è già partita. Non è stato inviato nulla di nuovo. Riprova quando la connessione è tornata.</string>
+    <string name="invite_sending">La risposta è già in corso di invio. Controlla tra un attimo.</string>
     <string name="invite_untold">La risposta è salvata, ma l’e-mail all’organizzatore non è stata inviata. Se serve, avvisalo tu.</string>
     <string name="read_promo_filed">Messa qui come promozione.</string>
     <string name="read_promo_not">Non è una promozione</string>

@@ -33,6 +33,7 @@
     <string name="agenda_notice_save_failed">Il salvataggio di «%1$s» non è riuscito dopo la chiusura del modulo. Nel calendario non è cambiato nulla.</string>
     <string name="agenda_notice_save_unsure">Il salvataggio di «%1$s» non è stato completato dopo la chiusura del modulo. Potrebbe essere stato fatto, in tutto o in parte: controlla il calendario prima di riprovare.</string>
     <string name="agenda_error_answer_unchecked">Impossibile raggiungere il server per verificare se la risposta è già partita. Non è stato inviato nulla di nuovo. Riprova quando la connessione è tornata.</string>
+    <string name="agenda_error_answer_busy">La risposta è già in corso di invio. Controlla tra un attimo.</string>
     <string name="agenda_error_attendee">Indirizzo email non valido.</string>
     <string name="agenda_retry">Riprova</string>
     <string name="calendars_done">OK</string>

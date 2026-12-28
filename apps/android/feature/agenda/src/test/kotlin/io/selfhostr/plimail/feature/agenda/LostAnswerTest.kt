@@ -49,7 +49,7 @@ class LostAnswerTest {
     @RegisterExtension
     val main = MainDispatcherExtension()
 
-    private enum class Way { Answers, ActsInSilence, Loses, Refuses }
+    private enum class Way { Answers, ActsInSilence, Loses, Refuses, Busy }
 
     private val mock = MockServer()
     private val events = ConcurrentHashMap<String, JsonObject>()
@@ -95,6 +95,7 @@ class LostAnswerTest {
                 val now = way
                 if (now == Way.Refuses) return json("""{"error":"Invalid dates"}""", 400)
                 if (now == Way.Loses) return silence()
+                if (now == Way.Busy) return json("""{"error":"An answer is being sent","code":"busy"}""", 409)
                 val creates = method == "POST" && path == "/api/calendar/events"
                 val key = request.getHeader("X-Idempotency-Key")
                 if (creates) keys += key
@@ -637,6 +638,47 @@ class LostAnswerTest {
         answerEvent(Answer.Declined, Way.Answers)
         eventually { events["e-jeudi"]!!.text("myStatus") == "DECLINED" }
         assertEquals(3, replies(reply).size)
+    }
+
+    @Test
+    fun `an answer to an event met by one still being sent is said, then looked for before it goes again`() {
+        invited()
+        // The first one is written, and its mail on its way.
+        events["e-jeudi"] = JsonObject(events["e-jeudi"]!! + ("myStatus" to JsonPrimitive("ACCEPTED")))
+        val before = eventReads()
+        answerEvent(Answer.Accepted, Way.Busy)
+        assertEquals("ACCEPTED", until { it.error == AgendaError.AnswerBusy }.events.single().myStatus)
+        assertTrue(eventReads() > before)
+        val planned = rescheduled
+        answerEvent(Answer.Accepted, Way.Answers)
+        eventually { rescheduled > planned }
+        assertEquals(1, replies(reply).size)
+        assertNull(vm.state.value.error)
+    }
+
+    @Test
+    fun `an answer to an event met by another one goes the next time`() {
+        invited()
+        answerEvent(Answer.Accepted, Way.Busy)
+        assertEquals("NEEDS-ACTION", until { it.error == AgendaError.AnswerBusy }.events.single().myStatus)
+        answerEvent(Answer.Declined, Way.Answers)
+        eventually { events["e-jeudi"]!!.text("myStatus") == "DECLINED" }
+        assertEquals(listOf<String?>("ACCEPTED", "DECLINED"), replies(reply))
+    }
+
+    @Test
+    fun `an answer from the bell met by one still being sent is said, and the bell reads again`() {
+        until { it.invitations.size == 2 && !it.loading && it.loaded != null }
+        val bell = "/api/calendar/invitations"
+        val before = reads(bell)
+        val s = answerBell(Answer.Accepted, Way.Busy)
+        assertEquals(AgendaError.AnswerBusy, s.error)
+        assertEquals(before + 1, reads(bell))
+        assertEquals(2, s.invitations.size)
+        // It got there meanwhile.
+        answered += "uid-2" to "ACCEPTED"
+        assertEquals(listOf("uid-1"), answerBell(Answer.Accepted, Way.Answers).invitations.map { it.uid })
+        assertEquals(1, replies("$bell/reply").size)
     }
 
     private companion object {

@@ -118,6 +118,26 @@ class InvitationCardViewModelTest {
     }
 
     @Test
+    fun `an answer met by one still being sent says so, reads again, and is looked for before the next`() {
+        val vm = vm { json(409, """{"error":"An answer is being sent","code":"busy"}""") }
+        vm.settled { it.invitation != null }
+        val s = vm.send(CalendarReplyInvitationRequest.Status.ACCEPTED)
+        assertTrue(s.sending)
+        assertFalse(s.failed || s.gone)
+        val end = System.nanoTime() + 5_000_000_000
+        while (routes.calls("GET /api/calendar/invitations/by-message/$MESSAGE").size < 2 && System.nanoTime() < end) Thread.sleep(5)
+        assertEquals(2, routes.calls("GET /api/calendar/invitations/by-message/$MESSAGE").size)
+        routes["GET /api/calendar/invitations/by-message/$MESSAGE"] = json(200, INVITATION.replace("NEEDS-ACTION", "ACCEPTED"))
+        val done = vm.send(CalendarReplyInvitationRequest.Status.ACCEPTED)
+        assertFalse(done.sending || done.failed)
+        assertEquals("ACCEPTED", done.invitation!!.status.value)
+        assertEquals(1, routes.calls(reply).size)
+        // Another answer than the one met goes at once.
+        vm.send(CalendarReplyInvitationRequest.Status.DECLINED)
+        assertEquals(2, routes.calls(reply).size)
+    }
+
+    @Test
     fun `an answer that did not arrive goes again, and another one goes without a look`() {
         val vm = vm { silence }
         vm.settled { it.invitation != null }

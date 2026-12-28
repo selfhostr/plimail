@@ -116,6 +116,7 @@
     <string name="invite_no_calendar">Kein Kalender kann den Termin aufnehmen: Nichts wurde in einen Kalender eingetragen. Ein Kalenderkonto fügen Sie in Plimail im Web hinzu.</string>
     <string name="invite_failed">Die Antwort konnte nicht gesendet werden.</string>
     <string name="invite_unchecked">Der Server ist nicht erreichbar, um zu prüfen, ob Ihre Antwort bereits gesendet wurde. Es wurde nichts erneut gesendet. Versuchen Sie es erneut, sobald die Verbindung wieder besteht.</string>
+    <string name="invite_sending">Ihre Antwort wird bereits gesendet. Prüfen Sie es in Kürze.</string>
     <string name="invite_untold">Ihre Antwort ist gespeichert, aber die E-Mail an den Organisator wurde nicht gesendet. Informieren Sie ihn bei Bedarf selbst.</string>
     <string name="read_promo_filed">Hier als Werbung einsortiert.</string>
     <string name="read_promo_not">Das ist keine Werbung</string>

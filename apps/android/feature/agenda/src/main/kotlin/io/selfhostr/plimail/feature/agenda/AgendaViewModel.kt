@@ -25,6 +25,7 @@ import io.selfhostr.plimail.api.models.UpdateEventBody
 import io.selfhostr.plimail.api.models.UpdateEventBodyRecurrence
 import io.selfhostr.plimail.core.network.AnswerTooLargeException
 import io.selfhostr.plimail.core.network.ApiException
+import io.selfhostr.plimail.core.network.isBusy
 import io.selfhostr.plimail.core.network.isSwitchedOff
 import io.selfhostr.plimail.core.network.Patch
 import io.selfhostr.plimail.core.network.CannotTellException
@@ -403,14 +404,15 @@ class AgendaViewModel @Inject constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.update { it.copy(answering = null, error = if (e is LookFailedException) AgendaError.AnswerUnchecked else writeError(e)) }
+                if (e.isBusy) loadInvitations()
+                _state.update { it.copy(answering = null, error = answerError(e)) }
             }
         }
     }
 
     /**
-     * Sends an answer, unless the same one went before without an answer and the server has it ([recorded]): the organizer
-     * would get a second mail. Another answer than that one always goes.
+     * Sends an answer, unless the same one went before without an answer, or while the server was busy with one, and the
+     * server has it ([recorded]): the organizer would get a second mail. Another answer than that one always goes.
      */
     private suspend fun answerOnce(key: String, answer: Answer, recorded: suspend () -> Boolean, send: suspend () -> Unit) {
         if (doubtfulAnswers[key] == answer && look { recorded() } == true) {
@@ -423,7 +425,7 @@ class AgendaViewModel @Inject constructor(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (e.leavesDoubt()) doubtfulAnswers[key] = answer
+            if (e.leavesDoubt() || e.isBusy) doubtfulAnswers[key] = answer
             throw e
         }
     }
@@ -615,16 +617,19 @@ class AgendaViewModel @Inject constructor(
                 try {
                     fetchEvents()
                     if (change is PendingChange.Reply && arrived(change)) {
-                        doubtfulAnswers -= change.event.eventId
                         reminders.reschedule()
-                        return@launch
+                        // Busy: written, but its mail is still on its way and may fail.
+                        if (!e.isBusy) {
+                            doubtfulAnswers -= change.event.eventId
+                            return@launch
+                        }
                     }
                 } catch (reload: CancellationException) {
                     throw reload
                 } catch (_: Exception) {
                     _state.update { it.copy(loading = false) }
                 }
-                _state.update { it.copy(error = if (e is LookFailedException) AgendaError.AnswerUnchecked else writeError(e)) }
+                _state.update { it.copy(error = if (change is PendingChange.Reply) answerError(e) else writeError(e)) }
             }
         }
     }
@@ -967,6 +972,12 @@ class AgendaViewModel @Inject constructor(
         is AnswerTooLargeException -> AgendaError.TooMany
         is IOException -> AgendaError.Network
         else -> AgendaError.Load
+    }
+
+    private fun answerError(e: Exception): AgendaError = when {
+        e is LookFailedException -> AgendaError.AnswerUnchecked
+        e.isBusy -> AgendaError.AnswerBusy
+        else -> writeError(e)
     }
 
     private fun writeError(e: Exception): AgendaError = when {

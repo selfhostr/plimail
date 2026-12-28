@@ -34,6 +34,7 @@
     <string name="agenda_notice_save_failed">L\'enregistrement de « %1$s » a échoué après la fermeture du formulaire. Rien n\'a été modifié dans l\'agenda.</string>
     <string name="agenda_notice_save_unsure">L\'enregistrement de « %1$s » n\'a pas abouti après la fermeture du formulaire. Il a peut-être été fait, en tout ou en partie : vérifiez dans l\'agenda avant de recommencer.</string>
     <string name="agenda_error_answer_unchecked">Impossible de joindre le serveur pour vérifier si votre réponse est déjà partie. Rien n\'a été envoyé de nouveau. Réessayez une fois la connexion revenue.</string>
+    <string name="agenda_error_answer_busy">Votre réponse est déjà en cours d\'envoi. Vérifiez dans un instant.</string>
     <string name="agenda_error_attendee">Adresse e-mail invalide.</string>
     <string name="agenda_retry">Réessayer</string>
     <string name="calendars_done">OK</string>

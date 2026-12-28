@@ -28,6 +28,9 @@ internal const val SERVER_BUSY = "server_busy"
 /** A `503` that says a function is off on this server (sending, calendar writes, push), not that the server is busy. */
 val ApiException.isSwitchedOff: Boolean get() = status == 503 && payload?.code != SERVER_BUSY
 
+/** The server is still at the same thing for an earlier request: nothing was done for this one. */
+val Throwable.isBusy: Boolean get() = this is ApiException && status == 409 && payload?.code == "busy"
+
 /** [ErrorPayload] of an error body, null when it is not the API's JSON. */
 internal fun errorPayload(body: String): ErrorPayload? = runCatching { errorJson.decodeFromString<ErrorPayload>(body) }.getOrNull()
 

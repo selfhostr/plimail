@@ -44,6 +44,7 @@ import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.network.ApiException
 import io.selfhostr.plimail.core.network.LookFailedException
 import io.selfhostr.plimail.core.network.bodyOrThrow
+import io.selfhostr.plimail.core.network.isBusy
 import io.selfhostr.plimail.core.network.leavesDoubt
 import io.selfhostr.plimail.core.network.look
 import kotlinx.coroutines.CancellationException
@@ -73,6 +74,8 @@ data class InvitationCardState(
     val noCalendar: Boolean = false,
     /** The answer is kept, but its mail to the organizer did not go. */
     val untold: Boolean = false,
+    /** The server is still sending an answer to this invitation: this one was not taken. */
+    val sending: Boolean = false,
 )
 
 /**
@@ -86,7 +89,7 @@ class InvitationCardViewModel @Inject constructor(private val calendar: Calendar
     val state: StateFlow<InvitationCardState> = _state.asStateFlow()
     private var messageId: String? = null
 
-    /** The last answer sent that had none itself. */
+    /** The last answer sent that had none itself, or met one still being sent. */
     private var doubtful: CalendarReplyInvitationRequest.Status? = null
 
     fun load(id: String) {
@@ -112,7 +115,7 @@ class InvitationCardViewModel @Inject constructor(private val calendar: Calendar
         val id = messageId ?: return
         val i = _state.value.invitation ?: return
         if (_state.value.busy) return
-        _state.update { it.copy(busy = true, failed = false, unchecked = false, gone = false, noCalendar = false, untold = false) }
+        _state.update { it.copy(busy = true, failed = false, unchecked = false, gone = false, noCalendar = false, untold = false, sending = false) }
         viewModelScope.launch {
             try {
                 // Sent once already: the organizer would get a second mail. Another answer than that one always goes.
@@ -149,9 +152,10 @@ class InvitationCardViewModel @Inject constructor(private val calendar: Calendar
             } catch (_: LookFailedException) {
                 _state.update { it.copy(busy = false, unchecked = true) }
             } catch (e: Exception) {
-                if (e.leavesDoubt()) doubtful = status
+                if (e.leavesDoubt() || e.isBusy) doubtful = status
                 val gone = e is ApiException && e.payload?.code == "gone"
-                _state.update { it.copy(busy = false, failed = !gone, gone = gone) }
+                _state.update { it.copy(busy = false, failed = !gone && !e.isBusy, gone = gone, sending = e.isBusy) }
+                if (e.isBusy) read(id)
             }
         }
     }
@@ -161,7 +165,7 @@ class InvitationCardViewModel @Inject constructor(private val calendar: Calendar
 fun InvitationCard(messageId: String, viewModel: InvitationCardViewModel = hiltViewModel(key = "invitation-$messageId")) {
     LaunchedEffect(messageId) { viewModel.load(messageId) }
     val state by viewModel.state.collectAsState()
-    state.invitation?.let { InvitationCardContent(it, state.busy, state.failed, viewModel::answer, gone = state.gone, noCalendar = state.noCalendar, unchecked = state.unchecked, untold = state.untold) }
+    state.invitation?.let { InvitationCardContent(it, state.busy, state.failed, viewModel::answer, gone = state.gone, noCalendar = state.noCalendar, unchecked = state.unchecked, untold = state.untold, sending = state.sending) }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -175,6 +179,7 @@ internal fun InvitationCardContent(
     noCalendar: Boolean = false,
     unchecked: Boolean = false,
     untold: Boolean = false,
+    sending: Boolean = false,
 ) {
     val colors = PlimailTheme.colors
     val cancelled = i.method == Invitation.Method.CANCEL
@@ -253,6 +258,7 @@ internal fun InvitationCardContent(
         if (noCalendar) Text(stringResource(R.string.invite_no_calendar), style = small, color = colors.ink2, modifier = Modifier.testTag("invitationNoCalendar"))
         if (gone) Text(stringResource(R.string.invite_gone), style = small, color = colors.warningInk, modifier = Modifier.testTag("invitationGone"))
         if (untold) Text(stringResource(R.string.invite_untold), style = small, color = colors.warningInk, modifier = Modifier.testTag("invitationUntold"))
+        if (sending) Text(stringResource(R.string.invite_sending), style = small, color = colors.warningInk, modifier = Modifier.testTag("invitationSending"))
         if (failed) Text(stringResource(R.string.invite_failed), style = small, color = colors.warningInk)
         if (unchecked) Text(stringResource(R.string.invite_unchecked), style = small, color = colors.warningInk, modifier = Modifier.testTag("invitationUnchecked"))
     }

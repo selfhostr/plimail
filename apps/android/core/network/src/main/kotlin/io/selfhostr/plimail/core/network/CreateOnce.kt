@@ -180,8 +180,6 @@ class CreateOnce<C : Any, T>(
         key = UUID.randomUUID().toString()
     }
 
-    private val Exception.isBusy: Boolean get() = this is ApiException && status == 409 && payload?.code == "busy"
-
     companion object {
         private const val CHANGED = "create_changed"
         private const val GONE = "create_gone"

@@ -64,10 +64,9 @@ export function appOf(pathname: string): AppId {
     : 'mail';
 }
 
-const primaryAction: Partial<Record<AppId, string>> = {
-  calendar: t.newEvent,
-  contacts: t.newContact,
-};
+// Read when drawn: this module loads before the texts of the chosen language.
+const primaryAction = (app: AppId): string | undefined =>
+  app === 'calendar' ? t.newEvent : app === 'contacts' ? t.newContact : undefined;
 
 /** The app frame: the rail of the apps, the left column (per-app top, then « À venir ») and the page. */
 export function Shell() {
@@ -135,7 +134,7 @@ export function Shell() {
   const behind = settingsOpen ? backgroundView() : href;
   const pathname = settingsOpen ? new URL(behind, 'http://plimail.invalid').pathname : location.pathname;
   const app = appOf(pathname);
-  const action = primaryAction[app];
+  const action = primaryAction(app);
   const router = useRouter();
   // The mail column belongs to the mail screens only, not to /help, /about or a page that does not exist.
   const mailNav = app === 'mail' && ['', 'mail'].includes(pathname.split('/')[1] ?? '');

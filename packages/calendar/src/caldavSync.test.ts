@@ -291,7 +291,7 @@ describe('CaldavSync', () => {
       ]),
     });
     const result = await sync.syncAccount('acc1');
-    expect(result).toEqual({ ok: false, error: 'Work: 1 event(s) in "Work" could not be read' });
+    expect(result).toEqual({ ok: false, error: 'Work: 1 event(s) in "Work" could not be read', unread: [] });
     expect(mem.account.last_error).toBe('Work: 1 event(s) in "Work" could not be read');
     expect(mem.calendars[0]?.ctag).toBeNull();
     expect([...mem.events.values()].map((e) => e.uid)).toEqual(['ok']);
@@ -351,6 +351,7 @@ describe('CaldavSync', () => {
     expect(await sync.syncAccount('acc1')).toEqual({
       ok: false,
       error: 'No calendars found for this account',
+      unread: 'all',
     });
     expect(mem.calendars).toHaveLength(1);
   });
@@ -360,9 +361,9 @@ describe('CaldavSync', () => {
     remote.calendars.set('/cal/ann/work/', { name: 'Work', ctag: 'c', events: new Map() });
     const [a, b] = await Promise.all([sync.syncAccount('acc1'), sync.syncAccount('acc1')]);
     expect(a).toEqual({ ok: true });
-    expect(b).toEqual({ ok: false, error: 'A sync is already in progress', busy: true });
+    expect(b).toEqual({ ok: false, error: 'A sync is already in progress', busy: true, unread: 'all' });
     expect(sync.isSyncing('acc1')).toBe(false);
-    expect(await sync.syncAccount('nope')).toEqual({ ok: false, error: 'Account not found' });
+    expect(await sync.syncAccount('nope')).toEqual({ ok: false, error: 'Account not found', unread: 'all' });
   });
 
   it('syncs due accounts a few at a time', async () => {

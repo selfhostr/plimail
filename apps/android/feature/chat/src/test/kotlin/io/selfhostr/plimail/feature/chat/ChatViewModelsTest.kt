@@ -214,14 +214,16 @@ class ChatThreadViewModelTest {
         val vm = open()
         vm.sync()
         val s = vm.state.until { !it.loading }
+        val front = backgroundScope.launch { vm.follow() }
         val reads = routes.awaitCalls("POST /api/chat/conversations/$TEAM/read")
+        front.cancel()
         assertEquals("support", s.title)
         assertEquals(ME, s.myId)
         assertEquals(listOf("m8", "m9"), s.messages.map { it.id })
         assertTrue(s.hasMore)
         val body = reads.single().body.readUtf8()
         assertEquals("""{"seq":"9"}""", body)
-        assertNull(routes.calls(messages).single().requestUrl!!.queryParameter("before"))
+        assertNull(routes.calls(messages).first().requestUrl!!.queryParameter("before"))
     }
 
     @Test

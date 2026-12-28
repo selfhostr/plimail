@@ -161,7 +161,8 @@ promoted), bumps the sync token. Source: `routes/contacts.js` 285-353.
 ## contacts.delete
 
 `DELETE /api/contacts/:id`. Auth: session. Response 200 `{ "ok": true }`; 404 `Contact not found`; 500
-`Failed to delete contact` (a non-UUID id is 404, old: 500). Bumps the sync token. Source: `routes/contacts.js` 355-372.
+`Failed to delete contact` (a non-UUID id is 404, old: 500). Bumps the sync token. The key that made
+it ([Create keys](calendar.md#create-keys)) does not make it again, here and in `carddav.deleteCard`. Source: `routes/contacts.js` 355-372.
 
 ---
 

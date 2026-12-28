@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { encrypt } from '@plimail/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { type FakeRemoteDav, fakeRemoteDav } from '../addressBooks/fakeRemoteDav.ts';
+import { hashPassword } from '../auth/password.ts';
 import type { DavHandler } from '../calendar/fakes.ts';
 import { addUser } from '../calendar/testDb.ts';
 import { createKit, type Kit } from '../calendar/testKit.ts';
@@ -169,6 +170,61 @@ describe('calendar.createEvent with a key', () => {
     expect(again.status).toBe(200);
     expect(kit.dav.events.size).toBe(1);
     expect((await events()).map((e) => e.eventId)).toEqual([(await json(again)).eventId]);
+  });
+
+  /** The server refuses to list the events of this calendar. */
+  const unlisted = (url: string): DavHandler => {
+    const real = kit.deps.calendar.dav.handler;
+    const path = new URL(url).pathname;
+    kit.deps.calendar.dav.handler = (req) =>
+      new URL(req.url).pathname === path && (req.method === 'REPORT' || req.method === 'PROPFIND')
+        ? new Response('', { status: 500 })
+        : real(req);
+    return real;
+  };
+
+  it('a sync that fails does not say that the event is missing: no second one, and the key is kept', async () => {
+    const cal = await kit.seedCalendar();
+    const key = randomUUID();
+    const real = kit.deps.calendar.dav.handler;
+    kit.deps.calendar.dav.handler = async (req) => {
+      if (req.method !== 'PUT') return real(req);
+      await real({ ...req, url: `${cal.url}server-name-${kit.dav.events.size}.ics` });
+      return new Response('', LOST);
+    };
+    expect((await post(key, cal)).status).toBe(502);
+    unlisted(cal.url);
+    expect((await post(key, cal)).status).toBe(502);
+    expect(kit.dav.events.size).toBe(1);
+    expect((await keyRow()).state).toBe('sent');
+    kit.deps.calendar.dav.handler = real;
+    expect((await post(key, cal)).status).toBe(200);
+    expect(kit.dav.events.size).toBe(1);
+    // Made and known, then renamed by another program: a failed sync does not make it `create_gone` either.
+    const [[path, stored] = ['', { etag: '', ical: '' }]] = [...kit.dav.events];
+    kit.dav.events.delete(path);
+    kit.dav.seed(cal.url, 'other-name.ics', stored.ical);
+    await q('DELETE FROM calendar_events');
+    await q('UPDATE calendars SET ctag = NULL');
+    unlisted(cal.url);
+    expect((await post(key, cal)).status).toBe(502);
+    kit.deps.calendar.dav.handler = real;
+    expect((await post(key, cal)).status).toBe(200);
+    expect(kit.dav.events.size).toBe(1);
+  });
+
+  it('another calendar that fails, or a broken event beside it, does not hold the key', async () => {
+    const cal = await kit.seedCalendar();
+    const home = await kit.seedCalendar({ name: 'Home', accountId: cal.accountId });
+    kit.dav.seed(cal.url, 'broken.ics', 'not a calendar');
+    const real = kit.deps.calendar.dav.handler;
+    const key = randomUUID();
+    kit.deps.calendar.dav.handler = (req) => (req.method === 'PUT' ? new Response('', LOST) : real(req));
+    expect((await post(key, cal)).status).toBe(502);
+    kit.deps.calendar.dav.handler = real;
+    unlisted(home.url);
+    expect((await post(key, cal)).status).toBe(200);
+    expect(kit.dav.events.size).toBe(2);
   });
 
   it('the event under another row since (another name, another calendar) is still the one of the key', async () => {
@@ -508,6 +564,26 @@ describe('contacts.create with a key', () => {
     expect(kit.dav.events.size).toBe(0);
   });
 
+  const deleteOverCarddav = async (id: string) => {
+    await q('UPDATE users SET password_hash = $1', [await hashPassword('s3cret', 4)]);
+    const [row] = await q('SELECT uid, address_book_id FROM contacts WHERE id = $1', [id]);
+    const auth = { authorization: `Basic ${Buffer.from('ann:s3cret').toString('base64')}` };
+    const path = `/carddav/${kit.userId}/${row.address_book_id}/${row.uid}.vcf`;
+    expect((await kit.call('DELETE', path, undefined, auth)).status).toBe(204);
+  };
+
+  // The answer was lost after the row was made: the key is still at `sent`.
+  it.each(['web', 'CardDAV'])('made without an answer, then deleted (%s): not made again', async (by) => {
+    const key = randomUUID();
+    const { id } = await json(await add(key, ann));
+    await q("UPDATE create_keys SET state = 'sent', item_id = NULL, answer = NULL, claimed_until = now()");
+    if (by === 'web') await kit.call('DELETE', `/api/contacts/${id}`);
+    else await deleteOverCarddav(id);
+    expect(await count('contacts')).toBe(0);
+    expect((await json(await add(key, ann))).code).toBe('create_gone');
+    expect(await count('contacts')).toBe(0);
+  });
+
   it('a key forgotten since still makes no second one', async () => {
     const key = randomUUID();
     const { id } = await json(await add(key, { displayName: 'No address' }));
@@ -536,7 +612,7 @@ describe('addressBooks.createContact with a key', () => {
     );
     const add = (key: string, body: unknown = card) =>
       mine.send(`/api/address-books/${row.id}/contacts`, body, key);
-    return { dav, mine, add, cards: () => dav.books.get(url)?.cards.size };
+    return { dav, mine, add, url, cards: () => dav.books.get(url)?.cards.size };
   }
 
   it('sent twice makes one card and gives it back with its etag', async () => {
@@ -561,6 +637,25 @@ describe('addressBooks.createContact with a key', () => {
     expect(again.status).toBe(201);
     expect((await json(again)).formattedName).toBe('Ann Lee');
     expect(cards()).toBe(1);
+  });
+
+  it('a sync that fails does not say that the card is missing: no second one, and the key is kept', async () => {
+    const { dav, add, cards, url } = await book();
+    Object.assign(dav.state, { renameCards: true, losePut: true });
+    const key = randomUUID();
+    expect((await add(key)).status).toBe(502);
+    dav.state.failBooks.add(url);
+    expect((await add(key)).status).toBe(502);
+    expect(cards()).toBe(1);
+    dav.state.failBooks.clear();
+    // Another book that fails does not hold the key.
+    dav.state.failBooks.add(dav.addBook('Family'));
+    expect((await add(key)).status).toBe(201);
+    expect(cards()).toBe(1);
+    // Known, then under another row: a failed sync does not make it `create_gone` either.
+    await q('DELETE FROM carddav_cards');
+    dav.state.failBooks.add(url);
+    expect((await add(key)).status).toBe(502);
   });
 
   it('another content is refused with the id; deleted since is said so', async () => {

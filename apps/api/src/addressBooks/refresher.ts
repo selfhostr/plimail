@@ -197,7 +197,7 @@ export class CarddavRefresher {
       outcome = await sync.syncAccount(account);
     } catch (err) {
       log.warn({ err, accountId }, 'address books: scheduled sync failed');
-      outcome = { ok: false, error: 'Sync failed' };
+      outcome = { ok: false, error: 'Sync failed', unread: 'all' };
     }
     // Removed while it ran: the schedule is gone and stays gone.
     if (!this.#schedules.has(accountId)) return outcome;

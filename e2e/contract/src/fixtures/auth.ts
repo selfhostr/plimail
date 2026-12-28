@@ -1,6 +1,6 @@
 import { totpCode } from '@plimail/e2e-har/totp';
 import type { HttpClient } from '../http.ts';
-import { INVITED_PASSWORD, invitedUser, secondSession, stored } from './helpers.ts';
+import { asInvited, INVITED_PASSWORD, invitedUser, secondSession, stored } from './helpers.ts';
 import { type Ctx, defineFixtures } from './types.ts';
 
 const PIN = '4815';
@@ -166,14 +166,18 @@ export default defineFixtures({
       expectStatus: 403,
     },
     {
+      // On a user of its own: a change ends the user's other sessions, and a password that new confirms nothing for
+      // an hour (specs/api/admin.md#adminbackupreauth), which the admin's later cases need.
       name: 'ok, then back',
-      body: (ctx) => ({ currentPassword: ctx.admin.password, newPassword: `${ctx.admin.password}-2` }),
+      client: asInvited('password'),
+      body: { currentPassword: INVITED_PASSWORD, newPassword: `${INVITED_PASSWORD}-2` },
       after: async (ctx) => {
-        const back = await ctx.http.post('/api/auth/password', {
-          currentPassword: `${ctx.admin.password}-2`,
-          newPassword: ctx.admin.password,
+        const { client } = await invitedUser(ctx, 'password');
+        const back = await client.post('/api/auth/password', {
+          currentPassword: `${INVITED_PASSWORD}-2`,
+          newPassword: INVITED_PASSWORD,
         });
-        if (back.status !== 200) throw new Error(`restoring the admin password answered ${back.status}`);
+        if (back.status !== 200) throw new Error(`restoring the password answered ${back.status}`);
       },
     },
   ],

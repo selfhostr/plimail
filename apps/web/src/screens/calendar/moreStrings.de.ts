@@ -44,6 +44,8 @@ export const tc: Shape<typeof fc> = {
   originalTime: (when: string, zone: string) => `Ursprüngliche Zeit: ${when} (${zone})`,
   shortcuts: 'Tastenkürzel: t heute, j nächster, k vorheriger, w Woche, m Monat, l Liste',
   guestsUntold: 'Gäste aus einer importierten Datei werden nicht benachrichtigt.',
+  /** An earlier answer to the same invitation has not ended. */
+  answerBusy: 'Ihre Antwort wird bereits gesendet. Sehen Sie gleich noch einmal nach.',
   invite: {
     region: 'Einladung',
     request: 'Termineinladung',

@@ -537,6 +537,28 @@ describe('agenda, answering an invitation', () => {
     await user.click(within(popover).getByRole('button', { name: 'Accepter' }));
     expect((await screen.findByRole('alert')).textContent).toMatch(/^Conflit/);
   });
+
+  it('says that an earlier answer is still being sent, and reads the event again', async () => {
+    const user = userEvent.setup();
+    eventsAre(invited);
+    record('post', 'calendar.replyEvent', () => {
+      // The first answer is written; its mail is not sent yet.
+      eventsAre((e) => ({ ...invited(e), ...(e.summary === 'Dentiste' ? { myStatus: 'ACCEPTED' } : {}) }));
+      return HttpResponse.json({ error: 'x', code: 'busy' }, { status: 409 });
+    });
+    await renderApp(week);
+    const popover = await openDentist(user);
+    await user.click(within(popover).getByRole('button', { name: 'Accepter' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain("Votre réponse est déjà en cours d'envoi. Vérifiez dans un instant.");
+    expect(alert.textContent).not.toContain('Conflit');
+    const again = await openDentist(user);
+    await waitFor(() =>
+      expect(within(again).getByRole('button', { name: 'Accepter' }).getAttribute('aria-pressed')).toBe(
+        'true',
+      ),
+    );
+  });
 });
 
 describe('agenda, moving and resizing with the mouse', () => {

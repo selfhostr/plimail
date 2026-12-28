@@ -44,6 +44,8 @@ export const tc = defineStrings('screens.calendar.moreStrings.tc', {
   originalTime: (when: string, zone: string) => `Heure d'origine : ${when} (${zone})`,
   shortcuts: 'Raccourcis : t aujourd’hui, j suivant, k précédent, w semaine, m mois, l liste',
   guestsUntold: "Les participants venus d'un fichier importé ne seront pas prévenus.",
+  /** An earlier answer to the same invitation has not ended. */
+  answerBusy: "Votre réponse est déjà en cours d'envoi. Vérifiez dans un instant.",
   invite: {
     region: 'Invitation',
     request: 'Invitation à un événement',

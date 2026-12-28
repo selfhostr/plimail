@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { useCalendars } from '../../app/api.ts';
 import { t } from '../../strings.ts';
-import { writeError } from './errors.ts';
+import { answerError } from './errors.ts';
 import s from './InvitationCard.module.css';
 import { Pin } from './icons.tsx';
 import { useAddInvitation, useMessageInvitation, useReplyInvitation } from './invitationQueries.ts';
@@ -116,7 +116,7 @@ function Card({
       else if (r.calendarError) setNote(tc.invite.readOnly);
       if (r.inviteError) setError(tc.invite.smtpOff);
     } catch (err) {
-      setError(writeError(err));
+      setError(answerError(err));
     }
   }
 
@@ -131,7 +131,7 @@ function Card({
         ...(target ? { calendarId: target } : {}),
       });
     } catch (err) {
-      setError(writeError(err));
+      setError(answerError(err));
     }
   }
 

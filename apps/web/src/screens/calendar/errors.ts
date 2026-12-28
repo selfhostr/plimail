@@ -2,10 +2,21 @@ import { ApiError } from '@plimail/client';
 import { CreateGoneError, NoAnswerError } from '../../app/createOnce.ts';
 import { plainMessage } from '../../app/plain/plain.ts';
 import { t } from '../../strings.ts';
+import { tc } from './moreStrings.ts';
 
 /** A write the server refused because the event changed under it (the etag no longer matches). */
 export function isConflict(err: unknown): boolean {
   return err instanceof ApiError && (err.status === 409 || err.status === 412);
+}
+
+/**
+ * The same for an answer to an invitation, or its adding to the agenda. `busy`: an earlier one is still being sent, and may
+ * be written already; nothing was changed elsewhere.
+ */
+export function answerError(err: unknown): string {
+  return err instanceof ApiError && err.status === 409 && err.code === 'busy'
+    ? tc.answerBusy
+    : writeError(err);
 }
 
 /** What to tell the user about a failed write, in words: a conflict is never shown as a generic failure. */

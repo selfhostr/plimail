@@ -35,7 +35,7 @@ import {
   updateBody,
 } from './draft.ts';
 import { EventForm } from './EventForm.tsx';
-import { writeError } from './errors.ts';
+import { answerError, writeError } from './errors.ts';
 import { Next, Prev, Printer } from './icons.tsx';
 import { useAgendaKeys } from './keys.ts';
 import { ListView } from './ListView.tsx';
@@ -485,7 +485,7 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
       try {
         finishWrite(await replyEvent.mutateAsync({ eventId: o.eventId, status: answer, zone }));
       } catch (err) {
-        setNotice(writeError(err));
+        setNotice(answerError(err));
       } finally {
         setReplying(null);
       }

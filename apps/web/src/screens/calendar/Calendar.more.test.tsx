@@ -119,6 +119,19 @@ describe('invitation card in the mail', () => {
     });
   });
 
+  it.each([
+    ['calendar.replyInvitation', 'Accepter'],
+    ['calendar.addInvitation', "Ajouter à l'agenda"],
+  ] as const)('says that an earlier answer is still being sent (%s)', async (id, name) => {
+    server.use(http.post(at(id), () => HttpResponse.json({ error: 'x', code: 'busy' }, { status: 409 })));
+    card();
+    const user = userEvent.setup({ advanceTimers: () => {} });
+    await user.click(await screen.findByRole('button', { name }));
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      "Votre réponse est déjà en cours d'envoi. Vérifiez dans un instant.",
+    );
+  });
+
   it('adds to the agenda without answering', async () => {
     const sent: Record<string, unknown>[] = [];
     server.use(

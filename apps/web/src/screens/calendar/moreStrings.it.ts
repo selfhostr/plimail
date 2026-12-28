@@ -44,6 +44,8 @@ export const tc: Shape<typeof fc> = {
   originalTime: (when: string, zone: string) => `Orario originale: ${when} (${zone})`,
   shortcuts: 'Scorciatoie: t oggi, j successivo, k precedente, w settimana, m mese, l elenco',
   guestsUntold: 'Gli invitati arrivati con un file importato non saranno avvisati.',
+  /** An earlier answer to the same invitation has not ended. */
+  answerBusy: 'La risposta è già in fase di invio. Controlla tra un momento.',
   invite: {
     region: 'Invito',
     request: 'Invito a un evento',

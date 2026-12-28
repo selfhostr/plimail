@@ -27,4 +27,4 @@ Config: [`relay.env.example`](relay.env.example). Image, from the root of the re
 
 Work on it, in this folder: `cargo test`, `cargo clippy --all-targets -- -D warnings`, `cargo fmt`. Tests use fake APNs/FCM and generated keys only. Licences of the crates: `deny.toml` says which are allowed, `notices.sh` writes their texts into the image (`/licenses`).
 
-Moving the phones of another relay to this one: both open the same database, and the proxy sends `/register*` and `/push/*` to this one. `trial/trial.sh` plays the whole move on one machine (fake Apple and Google, pushes that never stop, way back); [`bascule.sh`](bascule.sh) does it for real, step by step ([docs/bascule-relais.md](../../docs/bascule-relais.md), in French).
+Moving the phones of another relay to this one: both open the same database, and the proxy sends `/register*` and `/push/*` to this one. `trial/trial.sh` plays the whole move on one machine (fake Apple and Google, pushes that never stop, way back). Do it for real with the same steps: nothing else is stopped or changed until the proxy rule is added, and removing that rule is the way back.

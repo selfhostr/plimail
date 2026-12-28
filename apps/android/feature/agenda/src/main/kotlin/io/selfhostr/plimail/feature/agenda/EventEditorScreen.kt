@@ -1,12 +1,23 @@
 package io.selfhostr.plimail.feature.agenda
 
+import io.selfhostr.plimail.core.ui.dateFormat
+import io.selfhostr.plimail.core.ui.uses24Hour
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,8 +36,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -45,7 +54,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.core.content.ContextCompat
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -58,8 +72,11 @@ import androidx.compose.ui.unit.dp
 import io.selfhostr.plimail.core.designsystem.FontSize
 import io.selfhostr.plimail.core.designsystem.FootNote
 import io.selfhostr.plimail.core.designsystem.PlimailTextField
+import io.selfhostr.plimail.core.designsystem.MenuAction
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
-import io.selfhostr.plimail.core.designsystem.RoundIconButton
+import io.selfhostr.plimail.core.designsystem.ThemedMenu
+import io.selfhostr.plimail.core.designsystem.EditorHeader
+import io.selfhostr.plimail.core.designsystem.Symbols
 import io.selfhostr.plimail.core.designsystem.Size
 import io.selfhostr.plimail.core.designsystem.Space
 import java.time.Instant
@@ -79,36 +96,18 @@ fun EventEditorScreen(state: AgendaUiState, editor: EditorState, actions: Agenda
     val one = editor.scope == EditScope.This
     Surface(modifier = Modifier.fillMaxSize(), color = colors.canvas) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = Space.s8, vertical = Space.s4),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Space.s6),
-            ) {
-                RoundIconButton(AgendaIcons.Close, stringResource(R.string.event_cancel), actions::closeEditor)
-                Text(
-                    stringResource(if (editor.isNew) R.string.editor_new else R.string.editor_edit),
-                    modifier = Modifier.weight(1f).semantics { heading() },
-                    fontSize = FontSize.navTitle,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.ink,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Box(
-                    modifier = Modifier
-                        .heightIn(min = Size.touch)
-                        .background(colors.primary, RoundedCornerShape(10.dp))
-                        .clickable(enabled = !editor.saving && editor.calendarId.isNotEmpty(), role = Role.Button) { actions.save() }
-                        .padding(horizontal = Space.s7, vertical = Space.s4),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (editor.saving) {
-                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = colors.onPrimary)
-                    } else {
-                        Text(stringResource(R.string.editor_save), fontSize = FontSize.base, fontWeight = FontWeight.SemiBold, color = colors.onPrimary)
-                    }
-                }
-            }
+            // iOS EditorHeader: the cross closes without saving, the check saves.
+            val canSave = !editor.saving && editor.calendarId.isNotEmpty() && editor.title.isNotBlank()
+            EditorHeader(
+                onClose = actions::closeEditor,
+                confirmIcon = Symbols.Check,
+                confirmLabel = stringResource(if (editor.isNew) R.string.editor_add else R.string.editor_save),
+                canConfirm = canSave,
+                busy = editor.saving,
+                onConfirm = actions::save,
+                title = stringResource(if (editor.isNew) R.string.editor_new else R.string.editor_edit),
+                closeLabel = stringResource(R.string.editor_close),
+            )
             Column(
                 modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = Space.s8, vertical = Space.s6),
                 verticalArrangement = Arrangement.spacedBy(Space.s8),
@@ -130,7 +129,10 @@ fun EventEditorScreen(state: AgendaUiState, editor: EditorState, actions: Agenda
                         value = current?.label.orEmpty(),
                         dot = parseColor(current?.color, colors.info),
                         options = calendars.map { it.label to parseColor(it.color, colors.info) },
-                    ) { i -> actions.updateEditor { it.copy(calendarId = calendars[i].id) } }
+                    ) { i -> actions.updateEditor { it.withCalendar(calendars[i].id, state) } }
+                }
+                if (state.calendar(editor.calendarId) != null) {
+                    ColorRow(state, editor) { c -> actions.updateEditor { it.copy(color = c) } }
                 }
 
                 SwitchRow(stringResource(R.string.editor_all_day), editor.allDay, actions::setAllDay)
@@ -160,10 +162,7 @@ fun EventEditorScreen(state: AgendaUiState, editor: EditorState, actions: Agenda
                         }
                     }
                 }
-                val reminders = (ReminderChoices + listOfNotNull(editor.reminder)).distinct()
-                Chooser(stringResource(R.string.event_reminder), reminderLabel(editor.reminder), options = reminders.map { reminderLabel(it) to null }) { i ->
-                    actions.updateEditor { it.copy(reminder = reminders[i]) }
-                }
+                Reminders(editor, actions)
 
                 PlimailTextField(
                     value = editor.location,
@@ -251,7 +250,7 @@ private fun DateTimeRow(label: String, value: LocalDateTime, allDay: Boolean, er
             }
             if (!allDay) {
                 FieldBox(error = error, onClick = onTime) {
-                    Text(formatTime(value.toLocalTime()), fontSize = FontSize.input, color = PlimailTheme.colors.ink)
+                    Text(formatTime(value.toLocalTime(), uses24Hour()), fontSize = FontSize.input, color = PlimailTheme.colors.ink)
                 }
             }
         }
@@ -261,16 +260,17 @@ private fun DateTimeRow(label: String, value: LocalDateTime, allDay: Boolean, er
 /** A field that opens a menu of [options] (label, optional colour dot); no options: shown, not editable. */
 @Composable
 private fun Chooser(
-    label: String,
+    label: String?,
     value: String,
     dot: androidx.compose.ui.graphics.Color? = null,
     options: List<Pair<String, androidx.compose.ui.graphics.Color?>>,
+    modifier: Modifier = Modifier,
     onPick: (Int) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
     val colors = PlimailTheme.colors
-    Column(verticalArrangement = Arrangement.spacedBy(Space.s4)) {
-        FieldLabel(label)
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.s4)) {
+        if (label != null) FieldLabel(label)
         Box {
             FieldBox(Modifier.fillMaxWidth(), onClick = if (options.isEmpty()) null else ({ open = true })) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s5)) {
@@ -279,21 +279,129 @@ private fun Chooser(
                     if (options.isNotEmpty()) Icon(AgendaIcons.Next, contentDescription = null, tint = colors.ink2, modifier = Modifier.size(18.dp))
                 }
             }
-            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                options.forEachIndexed { i, (text, color) ->
-                    DropdownMenuItem(
-                        text = { Text(text) },
-                        leadingIcon = color?.let { c -> { Box(Modifier.size(12.dp).background(c, CircleShape)) } },
-                        onClick = {
-                            open = false
-                            onPick(i)
-                        },
-                    )
+            // iOS 0.1.17 `ThemedMenu`: the choices in the app's theme, the current one ticked.
+            ThemedMenu(
+                expanded = open,
+                onDismiss = { open = false },
+                sections = listOf(options.mapIndexed { i, (text, color) -> MenuAction(text, dot = color, checked = text == value) { onPick(i) } }),
+            )
+        }
+    }
+}
+
+/** The palette colours a calendar offers, by name for TalkBack; any other hex is read as it is. */
+@Composable
+private fun colorName(hex: String): String = when (hex) {
+    "#4b6bff" -> stringResource(R.string.color_blue)
+    "#2fd17c" -> stringResource(R.string.color_green)
+    "#f2b033" -> stringResource(R.string.color_yellow)
+    "#ef5b5b" -> stringResource(R.string.color_red)
+    "#a36bff" -> stringResource(R.string.color_purple)
+    "#2cc4d6" -> stringResource(R.string.color_cyan)
+    "#ff7ab8" -> stringResource(R.string.color_pink)
+    "#c9cdd3" -> stringResource(R.string.color_gray)
+    else -> hex
+}
+
+/**
+ * "Couleur": the calendar's colour first (null), then the colours the calendar offers (`eventColors`), as round
+ * swatches; the one on has a check. Refreshed with the calendar, since each one offers its own.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ColorRow(state: AgendaUiState, editor: EditorState, onPick: (String?) -> Unit) {
+    val colors = PlimailTheme.colors
+    val calendarColor = parseColor(state.calendar(editor.calendarId)?.color, colors.info)
+    val chosen = state.chosenColor(editor)
+    Column(verticalArrangement = Arrangement.spacedBy(Space.s4)) {
+        FieldLabel(stringResource(R.string.editor_color))
+        FlowRow(Modifier.fillMaxWidth().selectableGroup()) {
+            state.colorChoices(editor.calendarId).forEach { hex ->
+                val fill = if (hex == null) calendarColor else parseColor(hex, colors.info)
+                val label = if (hex == null) stringResource(R.string.editor_calendar_color) else colorName(hex)
+                val on = hex == chosen
+                Box(
+                    modifier = Modifier
+                        .size(Size.touch)
+                        .selectable(selected = on, role = Role.RadioButton) { onPick(hex) }
+                        .semantics { contentDescription = label },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .then(if (on) Modifier.border(2.dp, colors.ink, CircleShape) else Modifier)
+                            .padding(if (on) 3.dp else 0.dp)
+                            .background(fill, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (on) Icon(Symbols.Check, contentDescription = null, tint = if (fill.luminance() > 0.5f) Color.Black else Color.White, modifier = Modifier.size(16.dp))
+                    }
                 }
             }
         }
     }
 }
+
+/** Up to five reminders, each its own line with a cross; "Ajouter un rappel" under them. */
+@Composable
+private fun Reminders(editor: EditorState, actions: AgendaActions) {
+    val colors = PlimailTheme.colors
+    // The reminders ring as notifications: asked for when the first one is added (Android 13 and later).
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    val context = LocalContext.current
+    Column(verticalArrangement = Arrangement.spacedBy(Space.s4)) {
+        FieldLabel(stringResource(R.string.editor_reminders))
+        editor.reminders.forEachIndexed { index, reminder ->
+            val label = when (reminder) {
+                is EventReminder.Before -> reminderLabel(reminder.minutes)
+                is EventReminder.At -> stringResource(R.string.reminder_at, absoluteLabel(reminder.instant))
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
+                when (reminder) {
+                    is EventReminder.Before -> {
+                        val choices = (ReminderChoices + reminder.minutes).distinct().sorted()
+                        Chooser(null, label, options = choices.map { reminderLabel(it) to null }, modifier = Modifier.weight(1f)) { i ->
+                            actions.setReminder(index, choices[i])
+                        }
+                    }
+                    is EventReminder.At -> FieldBox(Modifier.weight(1f), onClick = null) {
+                        Text(label, fontSize = FontSize.input, color = colors.ink2)
+                    }
+                }
+                IconButton(onClick = { actions.removeReminder(index) }, modifier = Modifier.size(Size.touch)) {
+                    Icon(AgendaIcons.Close, contentDescription = stringResource(R.string.editor_remove_reminder, label), tint = colors.ink2, modifier = Modifier.size(18.dp))
+                }
+            }
+        }
+        if (editor.reminders.size < MaxReminders) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = Size.touch)
+                    .clickable(role = Role.Button) {
+                        if (editor.reminders.isEmpty() && Build.VERSION.SDK_INT >= 33 &&
+                            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                        ) {
+                            permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                        actions.addReminder()
+                    },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Space.s4),
+            ) {
+                Icon(AgendaIcons.Plus, contentDescription = null, tint = colors.ink, modifier = Modifier.size(20.dp))
+                Text(stringResource(R.string.editor_add_reminder), fontSize = FontSize.input, color = colors.ink)
+            }
+        }
+    }
+}
+
+private val absoluteFormat get() = dateFormat("EEE d MMM yyyy HH:mm")
+
+/** A fixed reminder, in the device's zone. */
+private fun absoluteLabel(instant: String): String =
+    runCatching { absoluteFormat.format(Instant.parse(instant).atZone(java.time.ZoneId.systemDefault())) }.getOrDefault(instant)
 
 @Composable
 private fun Attendees(editor: EditorState, actions: AgendaActions) {
@@ -348,7 +456,7 @@ private fun DateDialog(initial: LocalDate, onDismiss: () -> Unit, onPick: (Local
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TimeDialog(initial: LocalTime, onDismiss: () -> Unit, onPick: (LocalTime) -> Unit) {
-    val picker = rememberTimePickerState(initialHour = initial.hour, initialMinute = initial.minute, is24Hour = true)
+    val picker = rememberTimePickerState(initialHour = initial.hour, initialMinute = initial.minute, is24Hour = uses24Hour())
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = {

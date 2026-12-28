@@ -1,5 +1,9 @@
 package io.selfhostr.plimail.core.push
 
+import io.selfhostr.plimail.core.auth.AuthState
+import io.selfhostr.plimail.core.auth.InMemorySessionStore
+import io.selfhostr.plimail.core.auth.SessionRepository
+import io.selfhostr.plimail.core.auth.StoredSession
 import io.selfhostr.plimail.core.testing.MockServer
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockResponse
@@ -31,5 +35,16 @@ class MarkReadTest {
     fun `a failure is reported, so the notification stays`() = runTest {
         mock.server.enqueue(MockResponse().setResponseCode(500).setBody("""{"error":"x"}"""))
         assertFalse(MarkRead(mock.api()).run("m1"))
+    }
+
+    @Test
+    fun `a push that finds the session refused ends it, and renews nothing`() = runTest {
+        val sessions = SessionRepository(InMemorySessionStore(), mock.current)
+        sessions.signedIn(StoredSession(mock.server.url("/").toString(), "plmd_test", "d", "noe"))
+        mock.enqueueJson(401, """{"error":"Not authenticated","code":"invalid_token"}""")
+        assertFalse(MarkRead(mock.api()).run("11111111-0000-4000-8000-000000000001"))
+        assertTrue(sessions.state.value is AuthState.SignedOut)
+        assertTrue(sessions.ended.value)
+        assertEquals(1, mock.server.requestCount)
     }
 }

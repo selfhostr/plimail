@@ -30,9 +30,17 @@ android {
 
 dependencies {
     api(project(":core:network"))
+    implementation(project(":core:ui"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.firebase.messaging)
+    // The registration checked now and then without the app being opened.
+    implementation(libs.work.runtime)
     testImplementation(project(":core:testing"))
+    testImplementation(libs.junit4)
+    testRuntimeOnly(libs.junit.vintage.engine)
+    testImplementation(libs.robolectric)
+    // The session a push finds refused in the background.
+    testImplementation(project(":core:auth"))
 }

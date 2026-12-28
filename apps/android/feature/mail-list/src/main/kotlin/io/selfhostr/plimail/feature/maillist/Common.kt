@@ -1,27 +1,11 @@
 package io.selfhostr.plimail.feature.maillist
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.TextUnit
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import io.selfhostr.plimail.core.designsystem.PlimailTheme
+import io.selfhostr.plimail.feature.maillist.data.FailReason
 import io.selfhostr.plimail.feature.maillist.data.FolderKind
+import io.selfhostr.plimail.feature.maillist.data.MailAction
+import io.selfhostr.plimail.feature.maillist.data.MailFailure
 
 /** A folder's name on screen: French for the special folders, the server's name for the others. */
 @Composable
@@ -35,21 +19,26 @@ internal fun folderLabel(kind: FolderKind): String = when (kind) {
     is FolderKind.Other -> kind.name
 }
 
-/** An account's round pill: two letters on its colour, a ring when it is the one shown. */
-@Composable
-internal fun AccountBadge(chip: AccountChip, size: Dp, fontSize: TextUnit, modifier: Modifier = Modifier, ringed: Boolean = false) {
-    val colors = PlimailTheme.colors
-    Box(
-        modifier
-            .size(size)
-            .then(if (ringed) Modifier.border(2.dp, colors.ink, CircleShape).padding(3.dp) else Modifier)
-            .clip(CircleShape)
-            .background(Color(chip.color)),
-        contentAlignment = Alignment.Center,
-    ) {
-        // The mockup writes on the colour in canvas-dark ink, in both themes.
-        // Initials in a fixed circle do not grow with the system font: the account's name is its description.
-        val fixed = (fontSize.value / LocalDensity.current.fontScale).sp
-        Text(chip.initials, style = TextStyle(fontSize = fixed, fontWeight = FontWeight.SemiBold), color = Color(0xFF07080A))
+/** What a refused action says: the string of its reason, or of its action when the reason is none of the known ones. */
+internal fun MailFailure.messageRes(): Int = when (reason) {
+    FailReason.Network -> R.string.mail_error_network
+    FailReason.Offline -> R.string.mail_error_offline
+    FailReason.NoArchiveFolder -> R.string.mail_error_no_archive_folder
+    FailReason.NoTrash -> R.string.mail_error_no_trash
+    FailReason.NoJunkFolder -> R.string.mail_error_no_junk
+    FailReason.Changed -> R.string.mail_error_changed
+    FailReason.NotFound -> R.string.mail_error_not_found
+    FailReason.Other -> when (action) {
+        MailAction.Read -> R.string.mail_error_read
+        MailAction.Unread -> R.string.mail_error_unread
+        MailAction.Star -> R.string.mail_error_star
+        MailAction.Unstar -> R.string.mail_error_unstar
+        MailAction.Archive -> R.string.mail_error_archive
+        MailAction.Delete -> R.string.mail_error_delete
+        MailAction.Junk -> R.string.mail_error_junk
+        MailAction.NotSpam -> R.string.mail_error_not_spam
+        MailAction.Label -> R.string.mail_error_label
+        MailAction.Move -> R.string.mail_error_move
+        MailAction.MarkAllRead -> R.string.mail_error_mark_all
     }
 }

@@ -81,6 +81,8 @@ data class QrUiState(
     val torch: Boolean = false,
     /** "Ce n'était pas moi": the request is refused, the app now opens Sessions et appareils (once). */
     val openSessions: Boolean = false,
+    /** Signed in, the scan approves a browser (B); signed out, it pairs this phone (A). Sets the hint under the camera. */
+    val signedIn: Boolean = false,
 )
 
 @HiltViewModel
@@ -91,7 +93,7 @@ class QrViewModel @Inject constructor(
     private val deviceName: DeviceName,
     private val lock: AppLock,
 ) : ViewModel() {
-    private val _state = MutableStateFlow(QrUiState())
+    private val _state = MutableStateFlow(QrUiState(signedIn = sessions.state.value is AuthState.SignedIn))
     val state: StateFlow<QrUiState> = _state.asStateFlow()
 
     private var pendingPair: QrPayload.Pair? = null
@@ -124,7 +126,7 @@ class QrViewModel @Inject constructor(
         job?.cancel()
         pendingPair = null
         claim = null
-        _state.value = QrUiState()
+        _state.value = QrUiState(signedIn = sessions.state.value is AuthState.SignedIn)
     }
 
     // ---- Flow A ---------------------------------------------------------------------------------------------

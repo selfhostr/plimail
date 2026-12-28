@@ -1,52 +1,78 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools" tools:locale="fr">
-    <!-- Inbox.dc.html -->
+    <!-- The list (iOS InboxView.swift) -->
     <string name="mail_unified">Toutes les boîtes</string>
     <string name="mail_all">Toutes</string>
     <string name="mail_mailboxes">Boîtes et dossiers</string>
+    <string name="mail_contacts">Contacts</string>
+    <plurals name="mail_new_above">
+        <item quantity="one">%d nouveau message</item>
+        <item quantity="many">%d nouveaux messages</item>
+        <item quantity="other">%d nouveaux messages</item>
+    </plurals>
+    <plurals name="mail_new_above_more">
+        <item quantity="one">%d nouveau message ou plus</item>
+        <item quantity="many">%d nouveaux messages ou plus</item>
+        <item quantity="other">%d nouveaux messages ou plus</item>
+    </plurals>
     <string name="mail_sync">Synchroniser</string>
-    <string name="mail_search">Rechercher</string>
-    <string name="mail_today">Aujourd\'hui</string>
-    <string name="mail_older">Plus anciens</string>
+    <string name="mail_search_prompt">Rechercher dans les mails</string>
     <string name="mail_yesterday">Hier</string>
-    <string name="mail_compose">Écrire</string>
-    <string name="mail_no_subject">(Sans objet)</string>
+    <string name="mail_compose">Nouveau message</string>
+    <string name="mail_no_subject">(sans objet)</string>
+    <string name="mail_encrypted_message">Message chiffré</string>
     <string name="mail_unknown_sender">(Expéditeur inconnu)</string>
-    <string name="mail_empty">Aucun message dans cette boîte.</string>
-    <string name="mail_loading_more">Chargement…</string>
+    <string name="mail_to_name">À : %1$s</string>
+    <string name="mail_empty">Aucun message.</string>
+    <string name="mail_load_failed">Impossible de charger les messages.</string>
+    <string name="mail_retry">Réessayer</string>
+    <string name="mail_offline_banner">Hors ligne · courrier enregistré sur ce téléphone</string>
+    <string name="mail_stale_banner">Liste non mise à jour : le serveur n\'a pas pu la donner. Tirez pour réessayer.</string>
     <string name="mail_unread">Non lu</string>
-    <string name="mail_starred">Suivi</string>
+    <string name="mail_starred">Avec étoile</string>
     <string name="mail_attachment">Pièce jointe</string>
-    <string name="mail_account_of">Boîte de %1$s</string>
     <plurals name="mail_thread_count">
-        <item quantity="one">%d message</item>
-        <item quantity="many">%d messages</item>
-        <item quantity="other">%d messages</item>
+        <item quantity="one">%d mail dans la conversation</item>
+        <item quantity="many">%d mails dans la conversation</item>
+        <item quantity="other">%d mails dans la conversation</item>
     </plurals>
 
-    <!-- Actions on a mail: swipes, long press, selection bar -->
+    <!-- Actions on a mail: swipes, long press, selection -->
+    <string name="mail_open">Ouvrir</string>
+    <string name="mail_swipe_read">Marquer lu</string>
+    <string name="mail_swipe_unread">Marquer non lu</string>
     <string name="mail_mark_read">Marquer comme lu</string>
     <string name="mail_mark_unread">Marquer comme non lu</string>
     <string name="mail_junk">Indésirable</string>
+    <string name="mail_not_spam">Pas indésirable</string>
     <string name="mail_archive">Archiver</string>
-    <string name="mail_trash">Supprimer</string>
-    <string name="mail_star">Suivre</string>
-    <string name="mail_unstar">Ne plus suivre</string>
+    <string name="mail_trash">Corbeille</string>
+    <string name="mail_move">Déplacer</string>
+    <string name="mail_star">Étoile</string>
+    <string name="mail_unstar">Retirer l\'étoile</string>
     <string name="mail_select">Sélectionner</string>
-    <string name="mail_cancel_selection">Annuler la sélection</string>
-    <plurals name="mail_selected">
-        <item quantity="one">%d sélectionné</item>
-        <item quantity="many">%d sélectionnés</item>
-        <item quantity="other">%d sélectionnés</item>
+    <plurals name="mail_selected_count">
+        <item quantity="one">%1$d sélectionné</item>
+        <item quantity="many">%1$d sélectionnés</item>
+        <item quantity="other">%1$d sélectionnés</item>
     </plurals>
+    <string name="mail_select_all">Tout sélectionner</string>
+    <string name="mail_deselect_all">Tout désélectionner</string>
+    <string name="mail_done">Terminé</string>
+    <string name="mail_more">Plus d\'actions</string>
+    <string name="mail_more_short">Plus</string>
+    <string name="mail_labels">Étiquettes…</string>
+    <string name="mail_mark_all_read">Tout marquer comme lu</string>
+    <string name="mail_mark_all_title">Marquer tous les messages de « %1$s » comme lus ?</string>
+    <string name="mail_mark_all_message">Cela concerne tous les messages du dossier, y compris ceux qui ne sont pas affichés.</string>
+    <string name="mail_cancel">Annuler</string>
+    <string name="mail_move_to">Déplacer vers</string>
+    <string name="mail_move_none">Aucun autre dossier.</string>
 
     <!-- Toasts (the web's wording, apps/web/src/strings.ts) -->
     <!-- One and many apart (not plurals): the single case has no number, which lint refuses in a plural. -->
     <string name="mail_done_trashed_one">Mail mis à la corbeille.</string>
     <string name="mail_done_trashed_many">%1$d mails mis à la corbeille.</string>
-    <string name="mail_more">Plus d\'actions</string>
-    <string name="mail_labels">Étiquettes</string>
-    <string name="mail_not_spam">Pas un spam</string>
     <string name="mail_done_not_spam_one">Mail remis dans la boîte de réception.</string>
     <string name="mail_done_not_spam_many">%1$d mails remis dans la boîte de réception.</string>
     <string name="mail_done_junk_one">Mail signalé comme indésirable.</string>
@@ -61,6 +87,10 @@
     <string name="mail_done_starred_many">%1$d mails suivis.</string>
     <string name="mail_done_unstarred_one">Mail retiré des suivis.</string>
     <string name="mail_done_unstarred_many">%1$d mails retirés des suivis.</string>
+    <string name="mail_done_moved_one">Mail déplacé.</string>
+    <string name="mail_done_moved_many">%1$d mails déplacés.</string>
+    <string name="mail_error_move">Le message n\'a pas été déplacé.</string>
+    <string name="mail_error_mark_all">Le dossier n\'a pas pu être marqué comme lu.</string>
     <string name="mail_error_read">Le mail n\'a pas pu être marqué comme lu.</string>
     <string name="mail_error_unread">Le mail n\'a pas pu être marqué comme non lu.</string>
     <string name="mail_error_star">L\'étoile n\'a pas pu être changée.</string>
@@ -80,14 +110,55 @@
     <string name="mail_offline">Le serveur est injoignable.</string>
     <string name="mail_error_offline">Vous êtes hors ligne. Rien n\'a été modifié.</string>
 
-    <!-- Mailboxes.dc.html -->
+    <!-- Boîtes (iOS MailboxesView.swift) -->
     <string name="mailboxes_title">Boîtes</string>
+    <string name="mailboxes_close">Fermer</string>
+    <string name="mailboxes_scheduled">Programmés</string>
     <string name="mailboxes_labels">Étiquettes</string>
-    <string name="mailboxes_done">Terminé</string>
     <string name="mailboxes_error">Erreur de connexion</string>
     <string name="mailboxes_hidden">Dossiers masqués (%1$d)</string>
-    <string name="mailboxes_failed">Les boîtes n\'ont pas pu être chargées.</string>
-    <string name="mailboxes_retry">Réessayer</string>
+    <string name="mailboxes_hide_hidden">Masquer les dossiers masqués</string>
+    <string name="mailboxes_failed">Impossible de charger les dossiers de ce compte.</string>
+    <string name="mailboxes_inbox_short">Réception</string>
+    <string name="mailboxes_archive_short">Archive</string>
+    <string name="mailboxes_junk_short">Spam</string>
+    <string name="mailboxes_mark_all_read">Tout marquer comme lu…</string>
+    <string name="mailboxes_marked_read">Dossier « %1$s » marqué comme lu.</string>
+    <string name="mailboxes_mark_read_failed">Le dossier n\'a pas pu être marqué comme lu.</string>
+    <string name="folder_new">Nouveau dossier</string>
+    <string name="folder_new_sub">Nouveau sous-dossier</string>
+    <string name="folder_rename">Renommer</string>
+    <string name="folder_move">Déplacer vers…</string>
+    <string name="folder_delete">Supprimer le dossier…</string>
+    <string name="folder_name">Nom</string>
+    <string name="folder_create_title">Nouveau dossier</string>
+    <string name="folder_create_in_title">Nouveau sous-dossier de « %1$s »</string>
+    <string name="folder_rename_title">Renommer « %1$s »</string>
+    <string name="folder_create_submit">Créer</string>
+    <string name="folder_rename_submit">Renommer</string>
+    <string name="folder_nested_hint">Pour créer plusieurs niveaux d\'un coup, séparez-les par une barre oblique : Projets/2027.</string>
+    <string name="folder_name_required">Donnez un nom au dossier.</string>
+    <string name="folder_name_too_long">Le nom ne doit pas dépasser 255 caractères.</string>
+    <string name="folder_name_invalid">Le nom contient un caractère invisible.</string>
+    <string name="folder_delete_title">Supprimer le dossier « %1$s » ?</string>
+    <string name="folder_delete_body">Le dossier et ses mails sont effacés du serveur, sans retour possible.</string>
+    <string name="folder_delete_body_sub">Ses %1$d sous-dossiers restent.</string>
+    <string name="folder_delete_confirm">Supprimer le dossier</string>
+    <string name="folder_move_title">Déplacer « %1$s » vers</string>
+    <string name="folder_move_root">Racine de %1$s</string>
+    <string name="folder_move_none">Aucun autre dossier ne peut le recevoir.</string>
+    <string name="folder_done_created">Dossier « %1$s » créé.</string>
+    <string name="folder_done_deleted">Dossier « %1$s » supprimé.</string>
+    <string name="folder_done_moved">« %1$s » déplacé.</string>
+    <string name="folder_error_create">Le dossier n\'a pas pu être créé.</string>
+    <string name="folder_error_rename">Le dossier n\'a pas pu être renommé.</string>
+    <string name="folder_error_delete">Le dossier n\'a pas pu être supprimé.</string>
+    <string name="folder_error_move">Le dossier n\'a pas pu être déplacé.</string>
+    <string name="folder_error_protected">Les dossiers spéciaux (Réception, Envoyés, Brouillons, Corbeille, Indésirables, Archives) restent à leur place.</string>
+    <string name="folder_error_into_itself">Un dossier ne peut pas aller dans lui-même ni dans un de ses sous-dossiers.</string>
+    <string name="folder_error_exists">Un dossier de ce nom existe déjà à cet endroit.</string>
+    <string name="folder_error_no_hierarchy">Ce serveur ne gère pas les sous-dossiers.</string>
+    <string name="folder_error_not_found">Ce dossier n\'existe plus. La liste a été rechargée.</string>
     <string name="folder_inbox">Boîte de réception</string>
     <string name="folder_drafts">Brouillons</string>
     <string name="folder_sent">Envoyés</string>
@@ -95,13 +166,80 @@
     <string name="folder_junk">Indésirables</string>
     <string name="folder_trash">Corbeille</string>
 
-    <!-- The bottom bar -->
+    <!-- Search (iOS InboxView.searchScreen) -->
+    <string name="search_recents">Récents</string>
+    <string name="search_results">Résultats</string>
+    <string name="search_none">Aucun résultat.</string>
+    <string name="search_from_phone">Serveur injoignable : recherche dans le courrier gardé sur ce téléphone.</string>
+    <string name="search_unread">Non lus</string>
+    <string name="search_in">Dans : %1$s</string>
+    <string name="search_in_folder">ce dossier</string>
+    <string name="search_in_account">toute la boîte</string>
+    <string name="search_in_all">toutes les boîtes</string>
+    <string name="search_attachments">Pièces jointes</string>
+    <string name="search_too_many">Trop de recherches. Réessayez dans un instant.</string>
+    <string name="search_server_failed">Recherche impossible sur le serveur : résultats du courrier chargé.</string>
+    <string name="mail_title">Courrier</string>
 
-    <!-- Search -->
-    <string name="search_hint">Rechercher dans le courrier</string>
-    <string name="search_back">Retour</string>
-    <string name="search_clear">Effacer la recherche</string>
-    <string name="search_idle">Saisissez un nom, une adresse ou un mot du message.</string>
-    <string name="search_none">Aucun résultat pour cette recherche.</string>
-    <string name="search_failed">La recherche n\'a pas abouti. Vérifiez la connexion et réessayez.</string>
+    <!-- Promotions and Newsletters -->
+    <string name="promo_title">Promotions</string>
+    <string name="news_title">Newsletters</string>
+    <string name="news_back">Retour</string>
+    <string name="news_search">Rechercher un expéditeur</string>
+    <string name="news_search_close">Fermer la recherche</string>
+    <string name="news_watch">À regarder</string>
+    <string name="news_subscriptions">Abonnements</string>
+    <string name="news_left">Désabonnés</string>
+    <string name="news_unsubscribe">Se désabonner</string>
+    <string name="news_block">Bloquer</string>
+    <string name="news_done">C’est fait</string>
+    <string name="news_open_again">Rouvrir la page</string>
+    <string name="news_open_page">Ouvrir la page</string>
+    <string name="news_write_again">Préparer le mail</string>
+    <string name="news_per_day">%1$d par jour</string>
+    <string name="news_per_week">%1$d par semaine</string>
+    <string name="news_per_month">%1$d par mois</string>
+    <string name="news_today">aujourd’hui</string>
+    <string name="news_yesterday">hier</string>
+    <string name="news_days_ago">il y a %1$d jours</string>
+    <string name="news_writes_again">Écrit encore, %1$d jours après votre demande</string>
+    <string name="news_page_opened">Page ouverte %1$s : à terminer chez eux</string>
+    <string name="news_mail_ready">Mail préparé %1$s : envoyez-le pour terminer</string>
+    <string name="news_failed">La demande en un clic n’a pas marché</string>
+    <string name="news_doubtful">Expéditeur douteux : se désabonner lui dirait que votre adresse existe</string>
+    <string name="news_done_on">Désabonné %1$s</string>
+    <string name="news_may_still">Peut encore écrire quelques jours</string>
+    <string name="news_blocked">Bloqué</string>
+    <string name="news_ask_title">Se désabonner de %1$s ?</string>
+    <string name="news_ask_one_click">Plimail demande à %1$s de ne plus vous écrire.</string>
+    <string name="news_ask_page">%1$s demande de terminer sur sa page. Plimail va l’ouvrir : %2$s</string>
+    <string name="news_ask_mail">Plimail prépare le mail : vous l’envoyez.</string>
+    <string name="news_unchecked">Son adresse n’a pas pu être vérifiée.</string>
+    <string name="news_old_one">Son ancien mail</string>
+    <string name="news_old_many">Ses %1$d anciens mails</string>
+    <string name="news_keep">Les garder</string>
+    <string name="news_archive">Les archiver</string>
+    <string name="news_trash">Les mettre à la corbeille</string>
+    <string name="news_cancel">Annuler</string>
+    <string name="news_block_title">Bloquer %1$s ?</string>
+    <string name="news_block_body">Ses prochains mails iront à la corbeille.</string>
+    <string name="news_blocked_done">%1$s est bloqué.</string>
+    <string name="news_block_error">Le blocage n’a pas marché. Réessayez.</string>
+    <string name="news_one_click_done">Désabonnement demandé à l’expéditeur.</string>
+    <string name="news_page_toast">Page ouverte : terminez chez eux.</string>
+    <string name="news_mail_toast">Mail prêt : envoyez-le pour terminer.</string>
+    <string name="news_none">Impossible de se désabonner de cet expéditeur.</string>
+    <string name="news_error">La demande n’a pas marché. Réessayez.</string>
+    <string name="news_done_error">Impossible de l’enregistrer. Réessayez.</string>
+    <string name="news_archiving">Anciens mails archivés.</string>
+    <string name="news_trashing">Anciens mails mis à la corbeille.</string>
+    <string name="news_move_failed">Certains anciens mails n’ont pas été déplacés.</string>
+    <string name="news_no_archive">Ce compte n’a pas de dossier d’archives : les anciens mails sont restés.</string>
+    <string name="news_empty">Aucune newsletter. Les expéditeurs qui proposent de se désabonner apparaissent ici.</string>
+    <string name="news_no_match">Aucun expéditeur ne correspond.</string>
+    <string name="news_load_error">La liste n’a pas pu être chargée.</string>
+    <string name="news_offline">Hors ligne : la liste peut dater, les actions attendent le réseau.</string>
+    <string name="news_offline_empty">La liste a besoin du réseau.</string>
+    <string name="news_truncated">Seuls %1$d expéditeurs sont montrés.</string>
+    <string name="news_account">Boîte %1$s</string>
 </resources>

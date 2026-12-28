@@ -7,13 +7,17 @@ import io.selfhostr.plimail.api.endpoints.AuthApi
 import io.selfhostr.plimail.api.endpoints.MailApi
 import io.selfhostr.plimail.api.endpoints.MailSendApi
 import io.selfhostr.plimail.api.models.AccountWithAliases
+import io.selfhostr.plimail.api.models.AiResult
+import io.selfhostr.plimail.api.models.AiRunBody
 import io.selfhostr.plimail.api.models.CancelSendResult
 import io.selfhostr.plimail.api.models.CreateScheduledBody
 import io.selfhostr.plimail.api.models.ScheduledAccepted
+import io.selfhostr.plimail.api.models.ScheduledSendStatus
 import io.selfhostr.plimail.api.models.HeldSendStatus
 import io.selfhostr.plimail.api.models.MailSendGetReplyDraft200Response
 import io.selfhostr.plimail.api.models.MessageBody
 import io.selfhostr.plimail.api.models.MessageDetail
+import io.selfhostr.plimail.api.models.MessageListResponse
 import io.selfhostr.plimail.api.models.SaveDraftBody
 import io.selfhostr.plimail.api.models.SaveDraftResult
 import io.selfhostr.plimail.api.models.SendBody
@@ -21,13 +25,27 @@ import io.selfhostr.plimail.api.models.SendOutcome
 import io.selfhostr.plimail.core.network.ServerUrlInterceptor
 import io.selfhostr.plimail.core.network.bodyOrThrow
 import io.selfhostr.plimail.core.network.isReady
+import kotlinx.serialization.Serializable
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.FileNotFoundException
 import java.io.IOException
+import java.io.InputStream
 import javax.inject.Inject
 
 /** Where a saved draft is, to replace it on the next save and to delete it once sent (`DraftPointer`). */
-data class DraftRef(val uid: Long, val folder: String, val accountId: String)
+@Serializable
+data class DraftRef(val uid: Long, val folder: String, val accountId: String) {
+    /** Not on the server: the message the phone keeps under this id ([LocalDraftStore]). */
+    val keptId: String? get() = accountId.takeIf { uid == 0L && folder == ON_PHONE }
+
+    companion object {
+        private const val ON_PHONE = "on-this-phone"
+
+        /** What a held send whose draft could not be saved points at. */
+        fun kept(id: String) = DraftRef(0, ON_PHONE, id)
+    }
+}
 
 /** The calls of the composer, on the generated client. */
 class ComposeRepository @Inject constructor(
@@ -39,6 +57,8 @@ class ComposeRepository @Inject constructor(
     private val ai: AiApi,
     private val client: OkHttpClient,
 ) {
+    private val finder = DraftFinder(mail, accounts)
+
     suspend fun accounts(): List<AccountWithAliases> = accounts.accountsList().bodyOrThrow()
 
     /**
@@ -93,19 +113,46 @@ class ComposeRepository @Inject constructor(
         send.mailSendGetReplyDraft(id, `open` = "true").bodyOrThrow()
 
     /**
-     * A file of a saved draft as a [PickedFile], read from the server when it is uploaded again: the draft is replaced
-     * by the next save, so the composer carries its files as its own uploads, never as parts of the old copy.
+     * The saved draft [ref] with its body, found by its uid among the newest messages of its folder (a draft just saved is
+     * the newest); null when it is not there any more.
      */
-    fun draftFile(file: DraftFile): PickedFile = PickedFile(file.name, file.type, file.size) {
+    suspend fun openDraft(ref: DraftRef, identities: List<Identity>): ResumedDraft? {
+        val id = draftId(ref) ?: return null
+        val message = message(id)
+        val body = body(id)
+        return resumedDraftOf(message, body, ref, identities)
+    }
+
+    /** The message id of the saved draft [ref], null when it is not there: sent, deleted, or replaced by a newer copy. */
+    suspend fun draftId(ref: DraftRef): String? {
+        val page = mail.mailListMessages(accountId = ref.accountId, folder = ref.folder, limit = DRAFTS_PAGE).bodyOrThrow()
+        val rows = when (page) {
+            is MessageListResponse.FlatMessageListValue -> page.value.messages
+            is MessageListResponse.ThreadedMessageListValue -> return null
+        }
+        return rows.firstOrNull { it.uid == ref.uid.toString() }?.id
+    }
+
+    /**
+     * A file of a saved draft as a [PickedFile], read from the server when it is uploaded again: the draft is replaced
+     * by the next save, so the composer carries its files as its own uploads, never as parts of the old copy. Without a
+     * size: the server gives the one in the mail (base64, a third larger), and an upload announced so never ends.
+     */
+    fun draftFile(file: DraftFile): PickedFile =
+        PickedFile(file.name, file.type, null, source = "$DRAFT_SOURCE${file.messageId}/${file.part}") { draftFile(file.messageId, file.part) }
+
+    /** The bytes of a file of a saved draft; [FileNotFoundException] when it is not there any more. */
+    fun draftFile(messageId: String, part: String): InputStream {
         val request = Request.Builder()
-            .url(ServerUrlInterceptor.PLACEHOLDER_BASE + "api/mail/messages/${file.messageId}/attachments/${file.part}")
+            .url(ServerUrlInterceptor.PLACEHOLDER_BASE + "api/mail/messages/$messageId/attachments/$part")
             .build()
         val response = client.newCall(request).execute()
         if (!response.isSuccessful) {
             response.close()
-            throw IOException("draft file ${file.part}: HTTP ${response.code}")
+            if (response.code == 404) throw FileNotFoundException("draft file $part")
+            throw IOException("draft file $part: HTTP ${response.code}")
         }
-        response.body?.byteStream() ?: throw IOException("draft file ${file.part}: no body")
+        return response.body?.byteStream() ?: throw IOException("draft file $part: no body")
     }
 
     /**
@@ -115,11 +162,40 @@ class ComposeRepository @Inject constructor(
      */
     suspend fun aiReady(): Boolean = ai.aiGetSettings().bodyOrThrow().isReady()
 
+    /** One write action of the assistant on [AiRunBody.text] (`ai.run`: fix, improve, shorten), answered whole. */
+    suspend fun aiRun(body: AiRunBody): AiResult = ai.aiRun(body).bodyOrThrow()
+
+    /**
+     * Whether [copy], handed over after [LocalDraft.at], is in the Sent folder or among the scheduled mails: the same
+     * object and the same addresses, since then.
+     */
+    suspend fun whereabouts(copy: LocalDraft): Whereabouts {
+        val accountId = copy.from?.accountId ?: return Whereabouts.Unknown
+        val to = copy.to.evenAddresses()
+        fun same(subject: String?, addresses: List<Recipient>) = subject.orEmpty().evenSpaces() == copy.subject.evenSpaces() && addresses.evenAddresses() == to
+        if (copy.attempt?.kind == SendKind.Schedule) {
+            val waiting = send.mailSendListScheduled().bodyOrThrow().messages.any { m ->
+                m.accountId == accountId && m.status == ScheduledSendStatus.SCHEDULED && same(m.summary?.subject, m.summary?.to.orEmpty().flatMap(::parseRecipients))
+            }
+            if (waiting) return Whereabouts.Scheduled
+        }
+        val there = finder.sent(accountId).any { row -> row.since(copy.at) && same(row.subject, row.toAddresses.orEmpty().map { Recipient(it.email) }) }
+        return if (there) Whereabouts.Sent else Whereabouts.Unknown
+    }
+
+    /** The draft a save without an answer left on the server, null when it left none. */
+    suspend fun savedCopy(trace: DraftTrace): DraftRef? = finder.find(trace)
+
     suspend fun status(pendingId: String): HeldSendStatus = send.mailSendSendStatus(pendingId).bodyOrThrow()
 
     suspend fun cancel(pendingId: String): CancelSendResult = send.mailSendCancelSend(pendingId).bodyOrThrow()
 
     companion object {
+        private const val DRAFTS_PAGE = 100
+
+        /** The [PickedFile.source] of a file of a saved draft: `draft:<message>/<part>`. */
+        const val DRAFT_SOURCE = "draft:"
+
         const val DEFAULT_UNDO_SECONDS = 10
     }
 }

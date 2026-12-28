@@ -12,6 +12,10 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // LiveKit's audio routing comes from a fork of Twilio's AudioSwitch (Apache-2.0) that only JitPack serves.
+        maven("https://jitpack.io") {
+            content { includeGroup("com.github.davidliu") }
+        }
     }
 }
 
@@ -27,7 +31,8 @@ include(":feature:login")
 include(":feature:agenda")
 include(":feature:mail-list")
 include(":feature:contacts")
-include(":feature:tasks")
+include(":feature:chat")
+include(":feature:rooms")
 include(":feature:settings")
 include(":feature:mail-read")
 include(":feature:compose")
@@ -35,3 +40,4 @@ include(":feature:assistant")
 include(":feature:lock")
 include(":core:push")
 include(":core:database")
+include(":feature:widgets")

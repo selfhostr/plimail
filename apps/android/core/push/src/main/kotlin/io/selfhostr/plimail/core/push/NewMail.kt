@@ -29,16 +29,22 @@ data class NewMailPayload(
     }
 }
 
+/** Told of each new-mail push, shown or not. Must return at once. */
+fun interface NewMailListener {
+    fun newMail(payload: NewMailPayload)
+}
+
 /**
  * What the notification says, before the wording: the sender as title when the push carries it, else the
  * count ("Nouveau message", "3 nouveaux messages"); the subject as text when there is one.
  */
 data class MailNotice(val sender: String?, val count: Int, val subject: String?) {
     companion object {
-        fun of(p: NewMailPayload) = MailNotice(
-            sender = p.from?.trim()?.takeIf { it.isNotEmpty() },
+        /** [preview] leaves out what the user chose not to show, whatever the push carries. */
+        fun of(p: NewMailPayload, preview: NotificationPreview = NotificationPreview.Full) = MailNotice(
+            sender = p.from?.trim()?.takeIf { it.isNotEmpty() && preview != NotificationPreview.Hidden },
             count = p.count.coerceAtLeast(1),
-            subject = p.subject?.trim()?.takeIf { it.isNotEmpty() },
+            subject = p.subject?.trim()?.takeIf { it.isNotEmpty() && preview == NotificationPreview.Full },
         )
     }
 }

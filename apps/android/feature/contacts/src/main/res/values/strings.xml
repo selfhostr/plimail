@@ -5,6 +5,8 @@
     <string name="contacts_title">Contacts</string>
     <string name="contacts_new">Nouveau contact</string>
     <string name="contacts_search">Rechercher</string>
+    <string name="contacts_search_rest">Rechercher dans les contacts</string>
+    <string name="contacts_refresh">Actualiser</string>
     <string name="contacts_search_clear">Effacer la recherche</string>
     <plurals name="contacts_search_count">
         <item quantity="one">Rechercher %d contact</item>
@@ -14,13 +16,14 @@
     <string name="contacts_filter_all">Tous</string>
     <string name="contacts_filter_saved">Contacts</string>
     <string name="contacts_filter_collected">Collectés</string>
-    <string name="contacts_empty">Aucun contact pour l’instant.</string>
-    <string name="contacts_no_match">Aucun contact ne correspond à votre recherche.</string>
+    <string name="contacts_empty">Aucun contact.</string>
+    <string name="contacts_no_match">Aucun résultat.</string>
     <string name="contacts_truncated">D’autres contacts correspondent : précisez votre recherche.</string>
     <string name="contacts_retry">Réessayer</string>
 
     <string name="contacts_back">Retour</string>
     <string name="contacts_edit">Modifier</string>
+    <string name="contacts_actions">Actions du contact</string>
     <string name="contacts_edit_title">Modifier le contact</string>
     <string name="contacts_delete">Supprimer</string>
     <string name="contacts_deleting">Suppression…</string>
@@ -29,6 +32,7 @@
     <string name="contacts_delete_body_book">%1$s sera supprimé du carnet d’adresses, sur le serveur CardDAV aussi.</string>
     <string name="contacts_cancel">Annuler</string>
     <string name="contacts_save">Enregistrer</string>
+    <string name="contacts_add">Ajouter</string>
     <string name="contacts_write">Écrire</string>
     <string name="contacts_call">Appeler</string>
     <string name="contacts_no_app">Aucune application ne peut ouvrir ce lien.</string>
@@ -41,6 +45,7 @@
     <string name="contacts_field_last_name">Nom</string>
     <string name="contacts_field_organization">Organisation</string>
     <string name="contacts_field_email">E-mail</string>
+    <string name="contacts_field_email_address">Adresse e-mail</string>
     <string name="contacts_field_phone">Téléphone</string>
     <string name="contacts_field_address">Adresse</string>
     <string name="contacts_field_birthday">Anniversaire</string>

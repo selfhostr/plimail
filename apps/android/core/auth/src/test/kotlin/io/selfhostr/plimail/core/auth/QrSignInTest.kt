@@ -104,6 +104,18 @@ class QrSignInTest {
     }
 
     @Test
+    fun `a 403 without a known code is a refusal, not a server error`() = runTest {
+        val payload = QrPayload.Pair(ServerUrl.parse(base)!!, code)
+        mock.current.clear()
+        mock.enqueueJson(403, """{"error":"Missing required X-Requested-With header"}""")
+        assertEquals(QrError.Refused, assertThrows<QrException> { pairing.claim(payload, "P") }.error)
+        mock.enqueueJson(403, """{"error":"Pairing was refused","code":"denied"}""")
+        assertEquals(QrError.Denied, assertThrows<QrException> { pairing.claim(payload, "P") }.error)
+        mock.enqueueJson(500, """{"error":"Internal error"}""")
+        assertEquals(QrError.Server, assertThrows<QrException> { pairing.claim(payload, "P") }.error)
+    }
+
+    @Test
     fun `S256 challenge of RFC 7636 appendix B, fresh 43 character verifiers`() {
         assertEquals("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", Pkce.challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"))
         val a = Pkce.verifier()

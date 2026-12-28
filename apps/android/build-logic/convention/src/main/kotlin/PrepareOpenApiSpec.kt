@@ -23,6 +23,12 @@ import org.gradle.api.tasks.TaskAction
  *    `core/network/openapi-templates/data_class_opt_var.mustache` types as `Patch<T>` (absent, `null` or a
  *    value) instead of `T? = null`, which cannot send the `null` that clears a field. The same goes for the PUT
  *    routes of [PARTIAL_PUTS], which are partial updates too (a field left out keeps its value, `null` clears it).
+ * 4. A property of an answer that older servers do not send ([ADDED_LATER]) is optional: the app also talks to them,
+ *    and without this one missing field would make the whole answer unreadable. A code that a newer
+ *    server may add to is read as text ([OPEN_CODES]) for the same reason.
+ * 5. A union (`anyOf`) of objects gets `x-plimail-union`: what tells its branches apart (literal, required and known
+ *    fields), as the Kotlin the `anyof_class.mustache` template hands to `decodeUnion`. The stock decoder takes the
+ *    first branch that reads, and with models read leniently that is often the wrong one.
  */
 @CacheableTask
 abstract class PrepareOpenApiSpec : DefaultTask() {
@@ -64,10 +70,57 @@ internal class OpenApiPrep(private val spec: MutableMap<String, Any?>, private v
             ((item as Map<String, Any?>)["patch"] as? Map<String, Any?>)?.let(::markPatchBody)
             (item["put"] as? Map<String, Any?>)?.takeIf { it["operationId"] in PARTIAL_PUTS }?.let(::markPatchBody)
         }
+        ADDED_LATER.forEach { (name, properties) ->
+            (schemas[name] as? MutableMap<String, Any?>)?.let { schema ->
+                schema["required"] = (schema["required"] as? List<String>).orEmpty() - properties
+            }
+        }
+        OPEN_CODES.forEach { (name, properties) ->
+            ((schemas[name] as? Map<String, Any?>)?.get("properties") as? MutableMap<String, Any?>)?.let { fields ->
+                properties.forEach { fields[it] = mapOf("type" to "string") }
+            }
+        }
         val reached = linkedSetOf<String>()
         collectRefs(keptPaths, reached)
         (spec["components"] as MutableMap<String, Any?>)["schemas"] = schemas.filterKeys { it in reached }.toSortedMap()
+        markUnions(spec)
         return spec
+    }
+
+    private fun markUnions(node: Any?) {
+        when (node) {
+            is Map<*, *> -> {
+                node.values.forEach(::markUnions)
+                val shapes = (node["anyOf"] as? List<Map<String, Any?>>)?.filter { it["type"] != "null" }?.map(::shapes) ?: return
+                if (shapes.count { it.isNotEmpty() } > 1) {
+                    (node as MutableMap<String, Any?>)[UNION_MARK] = shapes.joinToString(", ", "listOf(", ")") { "listOf<UnionShape>(${it.joinToString(", ")})" }
+                }
+            }
+            is List<*> -> node.forEach(::markUnions)
+        }
+    }
+
+    /** The objects a branch may be, each as a `UnionShape(...)`: several when it is a union itself, none for no object. */
+    private fun shapes(branch: Map<String, Any?>): List<String> {
+        var schema = branch
+        while (schema["\$ref"] is String) schema = schemas[(schema["\$ref"] as String).removePrefix(REF)] as? Map<String, Any?> ?: return emptyList()
+        ((schema["anyOf"] ?: schema["oneOf"]) as? List<Map<String, Any?>>)?.let { return it.flatMap(::shapes) }
+        val fields = schema["properties"] as? Map<String, Map<String, Any?>> ?: return emptyList()
+        val literals = fields.mapNotNull { (name, field) -> literal(field)?.let { name to it } }
+        return listOf(
+            "UnionShape(literals = mapOf(${literals.joinToString(", ") { (name, value) -> "${quoted(name)} to ${quoted(value)}" }}), " +
+                "required = setOf(${(schema["required"] as? List<String>).orEmpty().joinToString(", ", transform = ::quoted)}), " +
+                "known = setOf(${fields.keys.joinToString(", ", transform = ::quoted)}))",
+        )
+    }
+
+    /** The one value a field always holds. The contract writes a boolean one as a description (`simplify` in its openapi.ts). */
+    private fun literal(field: Map<String, Any?>): String? =
+        (field["const"] as? String) ?: (field["description"] as? String)?.takeIf { field["type"] == "boolean" }?.let { ALWAYS.matchEntire(it)?.groupValues?.get(1) }
+
+    private fun quoted(text: String): String {
+        require(text.none { it in "\"\\$" }) { "a name or literal the generated Kotlin cannot hold: $text" }
+        return "\"$text\""
     }
 
     private fun tagged(op: Map<String, Any?>): Boolean = (op["tags"] as? List<String>).orEmpty().any { it in tags }
@@ -125,6 +178,19 @@ internal class OpenApiPrep(private val spec: MutableMap<String, Any?>, private v
 
         /** PUT operations that update only what the body holds, by `operationId`. Add one here, not every PUT. */
         val PARTIAL_PUTS = setOf("tasks_updateTask")
+
+        /** Properties of answers that servers before them leave out, by schema. */
+        val ADDED_LATER = mapOf(
+            "AutodiscoverResult" to setOf("signIn", "microsoftAccount"),
+            // Without its code, or with a new one, a failed connection test is still a failed one.
+            "ConnectionProbeFailed" to setOf("code"),
+        )
+
+        /** Codes read as text, by schema: with an enum, a value of a newer server makes the whole answer unreadable. */
+        val OPEN_CODES = mapOf("ConnectionProbeFailed" to setOf("code"))
+
+        const val UNION_MARK = "x-plimail-union"
+        val ALWAYS = Regex("Always `(true|false)`\\.")
         val METHODS = setOf("get", "post", "put", "patch", "delete")
     }
 }

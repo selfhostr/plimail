@@ -31,7 +31,7 @@ import java.time.Instant
 /** JVM screenshots of the QR scan and of flows A and B, light and dark (the mobile mockups/Scan, Approve). */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w390dp-h844dp-xxhdpi")
+@Config(sdk = [35], qualifiers = "fr-rFR-w390dp-h844dp-xxhdpi")
 class QrScreenshotTest {
     @get:Rule
     val compose = createComposeRule()
@@ -64,6 +64,11 @@ class QrScreenshotTest {
 
     @Test
     fun scan() = shot("scan") { QrScanScreen(CameraAccess.Granted, null, torch = false, actions = object : QrActions {}, camera = fakeCamera) }
+
+    @Test
+    fun scanSignedIn() = shot("scan_signed_in") {
+        QrScanScreen(CameraAccess.Granted, null, torch = false, actions = object : QrActions {}, signedIn = true, camera = fakeCamera)
+    }
 
     @Test
     fun scanNotPlimail() = shot("scan_not_plimail") {

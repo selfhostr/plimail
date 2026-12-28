@@ -1,9 +1,9 @@
 package io.selfhostr.plimail.core.push
 
+import android.app.KeyguardManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import androidx.core.app.NotificationManagerCompat
 import dagger.hilt.android.AndroidEntryPoint
 import io.selfhostr.plimail.api.endpoints.MailApi
 import io.selfhostr.plimail.api.models.MailBulkDeleteRequest
@@ -15,6 +15,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+
+/** Android asks for the unlocking before the action from 12 on; before, the action does nothing on a locked phone. */
+internal fun phoneLocked(context: Context): Boolean = context.getSystemService(KeyguardManager::class.java)?.isDeviceLocked == true
 
 /** « Marquer comme lu » of a new-mail notification: one `mail.bulkRead` on the message the push named. */
 class MarkRead @Inject constructor(private val mail: MailApi) {
@@ -54,12 +57,13 @@ class MarkReadReceiver : BroadcastReceiver() {
     lateinit var markRead: MarkRead
 
     override fun onReceive(context: Context, intent: Intent) {
+        if (phoneLocked(context)) return
         val id = intent.getStringExtra(EXTRA_MESSAGE_ID)?.takeIf { it.isNotBlank() } ?: return
         val pending = goAsync()
         scope.launch {
             try {
                 if (markRead.run(id)) {
-                    NewMailNotifier.cancel(NotificationManagerCompat.from(context), id)
+                    NewMailNotifier.cancel(context, id)
                 }
             } finally {
                 pending.finish()
@@ -80,12 +84,13 @@ class ArchiveReceiver : BroadcastReceiver() {
     lateinit var archive: ArchiveMail
 
     override fun onReceive(context: Context, intent: Intent) {
+        if (phoneLocked(context)) return
         val id = intent.getStringExtra(EXTRA_MESSAGE_ID)?.takeIf { it.isNotBlank() } ?: return
         val pending = goAsync()
         scope.launch {
             try {
                 if (archive.run(id)) {
-                    NewMailNotifier.cancel(NotificationManagerCompat.from(context), id)
+                    NewMailNotifier.cancel(context, id)
                 }
             } finally {
                 pending.finish()

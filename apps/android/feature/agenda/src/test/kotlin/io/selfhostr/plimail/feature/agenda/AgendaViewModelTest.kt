@@ -1,6 +1,10 @@
 package io.selfhostr.plimail.feature.agenda
 
+import kotlinx.serialization.encodeToString
+import io.selfhostr.plimail.core.network.AnswerLimitInterceptor
+import io.selfhostr.plimail.api.models.CalendarListEvents200Response
 import app.cash.turbine.test
+import io.selfhostr.plimail.api.endpoints.AuthApi
 import io.selfhostr.plimail.api.endpoints.CalendarApi
 import io.selfhostr.plimail.core.network.PlimailHttp
 import io.selfhostr.plimail.core.testing.MainDispatcherExtension
@@ -9,8 +13,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.Dispatcher
@@ -41,6 +47,8 @@ class AgendaViewModelTest {
             "GET /api/calendar/calendars" to (200 to Fixtures.CALENDARS),
             "GET /api/calendar/events" to (200 to Fixtures.EVENTS),
             "POST /api/calendar/events" to (200 to """{"ok":true,"eventId":"new-1"}"""),
+            "GET /api/calendar/invitations" to (200 to Fixtures.INVITATIONS),
+            "GET /api/auth/preferences" to (200 to """{"timeFormat":"24h","workingHours":{"start":7,"end":16}}"""),
         ),
     )
 
@@ -56,7 +64,10 @@ class AgendaViewModelTest {
     }
 
     private val store = InMemoryAgendaViewStore()
-    private val vm by lazy { AgendaViewModel(mock.api<CalendarApi>(), Fixtures.clock, store).also { it.undoWindowMs = Long.MAX_VALUE } }
+    private val hours by lazy { ServerWorkingHoursRepository(mock.api<AuthApi>()) }
+    private var rescheduled = 0
+    private val scheduler = ReminderScheduler { rescheduled++ }
+    private val vm by lazy { AgendaViewModel(mock.api<CalendarApi>(), Fixtures.clock, store, scheduler, hours).also { it.undoWindowMs = Long.MAX_VALUE } }
 
     @AfterEach
     fun close() = mock.close()
@@ -86,6 +97,13 @@ class AgendaViewModelTest {
 
     private fun json(body: String): JsonObject = Json.parseToJsonElement(body).jsonObject
 
+    /** [Fixtures.INVITATIONS] with only the invitations of these uids. */
+    private fun invitationsOnly(vararg uids: String): String {
+        val all = json(Fixtures.INVITATIONS)
+        val kept = all["invitations"]!!.jsonArray.filter { it.jsonObject["uid"]!!.jsonPrimitive.content in uids }
+        return JsonObject(all + ("invitations" to JsonArray(kept))).toString()
+    }
+
     @Test
     fun `loads the calendars and the month around today, in the device zone`() = runTest {
         val s = loaded()
@@ -102,14 +120,56 @@ class AgendaViewModelTest {
     }
 
     @Test
+    fun `a tapped reminder shows its day, then the occurrence it was for`() = runTest {
+        val requests = AgendaOpenRequests()
+        val vm = AgendaViewModel(mock.api<CalendarApi>(), Fixtures.clock, store, scheduler, hours, requests)
+        requests.open(EventToOpen("e-hebdo", "2026-12-10T09:00:00", "2026-12-10T08:00:00.000Z"))
+        val s = vm.state.let { flow ->
+            var found: AgendaUiState? = null
+            flow.test {
+                var st = awaitItem()
+                while (st.detail == null) st = awaitItem()
+                found = st
+                cancelAndIgnoreRemainingEvents()
+            }
+            found!!
+        }
+        assertEquals("e-hebdo:2026-12-10T09:00:00", s.detail!!.id)
+        assertEquals(LocalDate.of(2026, 12, 10), s.selected)
+        assertEquals(3, s.calendars.size)
+        assertNull(requests.pending.value)
+
+        // An all-day start, no occurrence: the event itself.
+        vm.closeDetail()
+        requests.open(EventToOpen("e-conge", null, "2026-12-07"))
+        vm.state.test {
+            var st = awaitItem()
+            while (st.detail?.id != "e-conge") st = awaitItem()
+            assertEquals(LocalDate.of(2026, 12, 7), st.selected)
+            cancelAndIgnoreRemainingEvents()
+        }
+
+        // An event no longer there: its day, no detail, the request taken.
+        vm.closeDetail()
+        requests.open(EventToOpen("e-gone", null, "2026-12-08T10:00:00.000Z"))
+        assertNull(requests.pending.value)
+        assertNull(vm.state.value.detail)
+        assertEquals(LocalDate.of(2026, 12, 8), vm.state.value.selected)
+    }
+
+    @Test
     fun `moving inside the loaded range does not reload, leaving it does`() = runTest {
         loaded()
         val before = requests.count { it.first.requestUrl!!.encodedPath == "/api/calendar/events" }
         vm.shift(forward = true)
-        assertEquals(LocalDate.of(2026, 12, 10), vm.state.value.selected)
+        assertEquals(LocalDate.of(2026, 12, 4), vm.state.value.selected)
+        vm.setView(AgendaView.ThreeDays)
+        vm.shift(forward = true)
+        assertEquals(LocalDate.of(2026, 12, 7), vm.state.value.selected)
         assertEquals(before, requests.count { it.first.requestUrl!!.encodedPath == "/api/calendar/events" })
         vm.setView(AgendaView.Month)
         vm.shift(forward = true)
+        assertEquals(LocalDate.of(2027, 1, 1), vm.state.value.visibleMonth)
         until { !it.loading && it.loaded?.start == LocalDate.of(2026, 12, 28) }
         assertEquals(before + 1, requests.count { it.first.requestUrl!!.encodedPath == "/api/calendar/events" })
         vm.today()
@@ -147,7 +207,7 @@ class AgendaViewModelTest {
         val e = vm.state.value.editor!!
         assertEquals("c-work", e.calendarId)
         assertEquals(LocalDate.of(2026, 12, 3).atTime(11, 0), e.start)
-        vm.updateEditor { it.copy(title = " Revue ", repeat = Repeat.Weekly, reminder = 10, location = "Salle 1") }
+        vm.updateEditor { it.copy(title = " Revue ", repeat = Repeat.Weekly, reminders = listOf(EventReminder.Before(10)), location = "Salle 1") }
         vm.onAttendeeInput("pas-une-adresse")
         vm.save()
         assertTrue(vm.state.value.editor!!.attendeeError)
@@ -201,8 +261,8 @@ class AgendaViewModelTest {
         vm.edit(EditScope.All)
         val e = vm.state.value.editor!!
         assertEquals(Repeat.Weekly, e.repeat)
-        assertEquals(10, e.reminder)
-        vm.updateEditor { it.copy(title = "Point hebdo (équipe)", reminder = null) }
+        assertEquals(listOf(EventReminder.Before(10)), e.reminders)
+        vm.updateEditor { it.copy(title = "Point hebdo (équipe)", reminders = emptyList()) }
         vm.save()
         until { it.editor == null }
         val body = json(sent("PATCH", "/api/calendar/events/e-hebdo").second)
@@ -220,7 +280,7 @@ class AgendaViewModelTest {
         loaded()
         vm.open(Fixtures.event("e-hebdo:2026-12-03T09:00:00"))
         vm.edit(EditScope.All)
-        vm.updateEditor { it.copy(repeat = Repeat.None, location = " ", reminder = 15) }
+        vm.updateEditor { it.copy(repeat = Repeat.None, location = " ", reminders = listOf(EventReminder.Before(15))) }
         vm.save()
         until { it.editor == null }
         val body = json(sent("PATCH", "/api/calendar/events/e-hebdo").second)
@@ -344,8 +404,65 @@ class AgendaViewModelTest {
         loaded()
         vm.setView(AgendaView.List)
         assertEquals(AgendaView.List, store.view)
-        val again = AgendaViewModel(mock.api<CalendarApi>(), Fixtures.clock, store)
+        val again = AgendaViewModel(mock.api<CalendarApi>(), Fixtures.clock, store, scheduler, hours)
         assertEquals(AgendaView.List, again.state.value.view)
+    }
+
+    @Test
+    fun `the working hours are read from the preferences`() = runTest {
+        val s = until { it.workingHours != WorkingHours.Default }
+        assertEquals(WorkingHours(7, 16), s.workingHours)
+    }
+
+    @Test
+    fun `missing or out of bounds working hours read as 8 to 18`() = runTest {
+        routes["GET /api/auth/preferences"] = 200 to """{"workingHours":{"start":18,"end":8}}"""
+        assertEquals(WorkingHours.Default, hours.load())
+        routes["GET /api/auth/preferences"] = 200 to """{"timeFormat":"auto"}"""
+        assertEquals(WorkingHours.Default, hours.load())
+    }
+
+    @Test
+    fun `a change is sent whole as workingHours in whole hours`() = runTest {
+        until { it.workingHours == WorkingHours(7, 16) }
+        vm.setWorkingHours(WorkingHours(7, 17))
+        assertEquals(WorkingHours(7, 17), vm.state.value.workingHours)
+        val deadline = System.currentTimeMillis() + 5_000
+        withContext(Dispatchers.IO) {
+            while (requests.none { it.first.method == "PATCH" } && System.currentTimeMillis() < deadline) Thread.sleep(10)
+        }
+        val body = json(sent("PATCH", "/api/auth/preferences").second)
+        assertEquals("""{"workingHours":{"start":7,"end":17}}""", body.toString())
+    }
+
+    @Test
+    fun `a value out of bounds is never sent`() = runTest {
+        loaded()
+        vm.setWorkingHours(WorkingHours(18, 18))
+        assertEquals(AgendaError.WorkingHours, vm.state.value.error)
+        assertTrue(requests.none { it.first.method == "PATCH" })
+        vm.setWorkingHours(WorkingHours(0, 25))
+        assertTrue(requests.none { it.first.method == "PATCH" })
+    }
+
+    @Test
+    fun `a 400 puts the previous hours back and says why`() = runTest {
+        routes["PATCH /api/auth/preferences"] = 400 to """{"error":"workingHours must be { start, end } in whole hours, 0 <= start < end <= 24"}"""
+        until { it.workingHours == WorkingHours(7, 16) }
+        vm.setWorkingHours(WorkingHours(6, 16))
+        val s = until { it.error != null }
+        assertEquals(AgendaError.WorkingHours, s.error)
+        assertEquals(WorkingHours(7, 16), s.workingHours)
+    }
+
+    @Test
+    fun `another failure puts the previous hours back too`() = runTest {
+        routes["PATCH /api/auth/preferences"] = 500 to """{"error":"boom"}"""
+        until { it.workingHours == WorkingHours(7, 16) }
+        vm.setWorkingHours(WorkingHours(7, 20))
+        val s = until { it.error != null }
+        assertEquals(AgendaError.Save, s.error)
+        assertEquals(WorkingHours(7, 16), s.workingHours)
     }
 
     @Test
@@ -353,5 +470,197 @@ class AgendaViewModelTest {
         routes["GET /api/calendar/calendars"] = 500 to """{"error":"boom"}"""
         val s = until { it.error != null }
         assertEquals(AgendaError.Load, s.error)
+    }
+
+    @Test
+    fun `a pinch steps along day, three days, month and year, and back on the day under the fingers`() = runTest {
+        loaded()
+        assertEquals(AgendaView.Day, vm.state.value.view)
+        assertFalse(vm.zoom(out = false))
+        assertTrue(vm.zoom(out = true))
+        assertEquals(AgendaView.ThreeDays, vm.state.value.view)
+        assertTrue(vm.zoom(out = true))
+        assertEquals(AgendaView.Month, vm.state.value.view)
+        assertEquals(LocalDate.of(2026, 12, 1), vm.state.value.visibleMonth)
+        assertTrue(vm.zoom(out = true))
+        assertEquals(AgendaView.Year, vm.state.value.view)
+        assertEquals(2026, vm.state.value.visibleYear)
+        assertFalse(vm.zoom(out = true))
+        assertTrue(vm.zoom(out = false, target = LocalDate.of(2026, 3, 1)))
+        assertEquals(AgendaView.Month, vm.state.value.view)
+        assertEquals(LocalDate.of(2026, 3, 1), vm.state.value.visibleMonth)
+        assertTrue(vm.zoom(out = false, target = LocalDate.of(2026, 3, 18)))
+        assertEquals(AgendaView.ThreeDays, vm.state.value.view)
+        assertEquals(LocalDate.of(2026, 3, 18), vm.state.value.selected)
+        assertTrue(vm.zoom(out = false, target = LocalDate.of(2026, 3, 19)))
+        assertEquals(AgendaView.Day, vm.state.value.view)
+        assertEquals(LocalDate.of(2026, 3, 19), vm.state.value.selected)
+        assertEquals(AgendaView.Day, store.view)
+    }
+
+    @Test
+    fun `the list button goes to the list and back to the view it came from`() = runTest {
+        loaded()
+        vm.setView(AgendaView.Month)
+        vm.toggleList()
+        assertEquals(AgendaView.List, vm.state.value.view)
+        assertFalse(vm.zoom(out = true))
+        vm.toggleList()
+        assertEquals(AgendaView.Month, vm.state.value.view)
+    }
+
+    @Test
+    fun `a long press on the grid starts an event at that half hour`() = runTest {
+        loaded()
+        vm.newAt(LocalDate.of(2026, 12, 5).atTime(14, 30))
+        val e = vm.state.value.editor!!
+        assertEquals(LocalDate.of(2026, 12, 5).atTime(14, 30), e.start)
+        assertEquals(LocalDate.of(2026, 12, 5).atTime(15, 30), e.end)
+        vm.closeEditor()
+        vm.newOn(LocalDate.of(2026, 12, 9))
+        assertEquals(LocalDate.of(2026, 12, 9).atTime(9, 0), vm.state.value.editor!!.start)
+    }
+
+    @Test
+    fun `several reminders are written by setEventReminders after the create`() = runTest {
+        loaded()
+        vm.newEvent()
+        vm.updateEditor { it.copy(title = "Revue") }
+        vm.addReminder()
+        vm.addReminder()
+        vm.setReminder(1, 1440)
+        assertEquals(listOf(EventReminder.Before(15), EventReminder.Before(1440)), vm.state.value.editor!!.reminders)
+        val before = rescheduled
+        vm.save()
+        until { it.editor == null }
+        val body = json(sent("POST", "/api/calendar/events").second)
+        assertNull(body["reminderMinutes"])
+        val put = json(sent("PUT", "/api/calendar/events/new-1/reminders").second)
+        assertEquals("""[{"kind":"relative","minutes":15},{"kind":"relative","minutes":1440}]""", put["reminders"].toString())
+        assertTrue(rescheduled > before)
+    }
+
+    @Test
+    fun `editing reads every reminder, and one left goes back to reminderMinutes only when it was alone`() = runTest {
+        routes["GET /api/calendar/events/e-hebdo/reminders"] = 200 to
+            """{"reminders":[{"kind":"relative","minutes":10},{"kind":"absolute","at":"2026-12-03T07:00:00.000Z"}]}"""
+        loaded()
+        vm.open(Fixtures.event("e-hebdo:2026-12-03T09:00:00"))
+        vm.edit(EditScope.All)
+        val e = until { it.editor?.reminders?.size == 2 }.editor!!
+        assertEquals(EventReminder.At("2026-12-03T07:00:00.000Z"), e.reminders[1])
+        vm.removeReminder(1)
+        vm.save()
+        until { it.editor == null }
+        val patch = json(sent("PATCH", "/api/calendar/events/e-hebdo").second)
+        assertNull(patch["reminderMinutes"])
+        val put = json(sent("PUT", "/api/calendar/events/e-hebdo/reminders").second)
+        assertEquals("""[{"kind":"relative","minutes":10}]""", put["reminders"].toString())
+        assertEquals("all", put["scope"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `the bell counts every invitation waiting, answers them, and Plus tard only closes the sheet`() = runTest {
+        val s = until { it.invitations.isNotEmpty() }
+        assertEquals(2, s.bellCount)
+        val first = s.invitations.first()
+        vm.showInvitations(true)
+        vm.later(first)
+        // As iOS 0.1.17: still waiting, still counted; the sheet closes.
+        assertEquals(2, vm.state.value.bellCount)
+        assertFalse(vm.state.value.showInvitations)
+        assertTrue(store.later.isEmpty())
+        val second = s.invitations[1]
+        vm.answerInvitation(second, Answer.Accepted)
+        until { it.invitations.size == 1 && it.answering == null }
+        val body = json(sent("POST", "/api/calendar/invitations/reply").second)
+        assertEquals("uid-2", body["uid"]!!.jsonPrimitive.content)
+        assertEquals("ACCEPTED", body["status"]!!.jsonPrimitive.content)
+        assertEquals("c-work", body["calendarId"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `the bell follows the invitations waiting, answered here or elsewhere`() = runTest {
+        val s = until { it.invitations.size == 2 }
+        // Answered elsewhere: the reload on the way back empties the bell.
+        routes["GET /api/calendar/invitations"] = 200 to """{"invitations":[],"answered":[]}"""
+        vm.reloadInvitations()
+        assertEquals(0, until { it.invitations.isEmpty() }.bellCount)
+        // A new one arrives: it shows again.
+        routes["GET /api/calendar/invitations"] = 200 to Fixtures.INVITATIONS
+        vm.reloadInvitations()
+        assertEquals(2, until { it.invitations.size == 2 }.bellCount)
+        // Answering both here leaves nothing to count (the server forgets each one answered, as the reload sees).
+        routes["GET /api/calendar/invitations"] = 200 to invitationsOnly("uid-2")
+        vm.answerInvitation(s.invitations[0], Answer.Accepted)
+        until { it.invitations.size == 1 && it.answering == null }
+        routes["GET /api/calendar/invitations"] = 200 to """{"invitations":[],"answered":[]}"""
+        vm.answerInvitation(s.invitations[1], Answer.Declined)
+        assertEquals(0, until { it.invitations.isEmpty() && it.answering == null }.bellCount)
+    }
+
+    @Test
+    fun `the Agendas sheet reads the shares, subscribes, answers and drops`() = runTest {
+        loaded()
+        routes["GET /api/calendar/shared-with-me"] = 200 to Fixtures.SHARES
+        vm.showCalendars(true)
+        assertEquals(2, until { it.shares.isNotEmpty() }.shares.size)
+
+        routes["POST /api/calendar/subscriptions"] = 200 to """{"id":"c-ferie","accountId":"sub-1","accountName":"Jours fériés","name":"Jours fériés","serverName":"Jours fériés","ignored":false,"color":"#8a7dff","visible":true,"readOnly":true,"displayName":null}"""
+        routes["GET /api/calendar/calendars"] = 200 to Fixtures.CALENDARS_MORE
+        vm.subscribe("  webcal://exemple.ch/feries.ics ")
+        until { s -> s.calendars.any { it.id == "c-ferie" } }
+        assertEquals("webcal://exemple.ch/feries.ics", json(sent("POST", "/api/calendar/subscriptions").second)["url"]!!.jsonPrimitive.content)
+
+        var before = requests.size
+        vm.answerShare(Fixtures.shares.first(), accept = true)
+        awaitRequests(before + 3)
+        assertEquals("true", json(sent("POST", "/api/calendar/shared-with-me/s-1").second)["accept"]!!.jsonPrimitive.content)
+
+        before = requests.size
+        vm.leaveShare(Fixtures.shares[1])
+        awaitRequests(before + 3)
+        sent("DELETE", "/api/calendar/shared-with-me/s-2")
+
+        before = requests.size
+        vm.unsubscribe("c-ferie")
+        awaitRequests(before + 3)
+        sent("DELETE", "/api/calendar/calendars/c-ferie")
+        assertNull(vm.state.value.error)
+    }
+
+    @Test
+    fun `a refused subscription says so in the sheet`() = runTest {
+        loaded()
+        routes["POST /api/calendar/subscriptions"] = 400 to """{"error":"bad url"}"""
+        vm.subscribe("https://nowhere")
+        assertEquals(AgendaError.Save, until { it.error != null }.error)
+    }
+
+    @Test
+    fun `an event every minute is cut and said, and an answer too large asks for the days on screen alone`() = runTest {
+        val first = Fixtures.now.toLocalDate().atStartOfDay(Fixtures.zone).toInstant()
+        val sport = Fixtures.events.first { it.id == "e-sport" }
+        val many = (0L until 3000L).map { i ->
+            val at = first.plusSeconds(60 * i).toString()
+            sport.copy(id = "minute:$i", eventId = "minute", start = at, end = at)
+        } + sport
+        routes["GET /api/calendar/events"] = 200 to PlimailHttp.json.encodeToString(CalendarListEvents200Response(many))
+        val s = loaded()
+        assertEquals(AgendaError.TooMany, s.error)
+        assertTrue(s.events.size < 700)
+        assertTrue(s.events.any { it.id == "e-sport" })
+
+        val limited = PlimailHttp.retrofit(PlimailHttp.client(mock.current).newBuilder().addInterceptor(AnswerLimitInterceptor(20_000)).build()).create(CalendarApi::class.java)
+        val asked = requests.size
+        val vm = AgendaViewModel(limited, Fixtures.clock, store, scheduler, hours)
+        vm.state.test {
+            var st = awaitItem()
+            while (st.error == null) st = awaitItem()
+            assertEquals(AgendaError.TooMany, st.error)
+            cancelAndIgnoreRemainingEvents()
+        }
+        val windows = requests.drop(asked).map { it.first.requestUrl!! }.filter { it.encodedPath == "/api/calendar/events" }.map { it.queryParameter("from") }
+        assertEquals(listOf("2026-11-29T23:00:00Z", "2026-12-01T23:00:00Z"), windows)
     }
 }

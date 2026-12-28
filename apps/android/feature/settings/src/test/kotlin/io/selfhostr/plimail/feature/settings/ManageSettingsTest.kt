@@ -5,6 +5,7 @@ import io.selfhostr.plimail.api.endpoints.AccountsApi
 import io.selfhostr.plimail.api.endpoints.AutoreplyApi
 import io.selfhostr.plimail.api.endpoints.LabelsApi
 import io.selfhostr.plimail.api.endpoints.RulesApi
+import io.selfhostr.plimail.api.endpoints.SieveApi
 import io.selfhostr.plimail.core.testing.MainDispatcherExtension
 import io.selfhostr.plimail.core.testing.MockServer
 import kotlinx.coroutines.test.runTest
@@ -33,6 +34,11 @@ private fun acct(id: String, extra: String = "") = """
      "signature_enabled":true,"categorization_enabled":false,"auto_cc_addresses":[],"auto_bcc_addresses":[],"aliases":[]$extra}
 """.trimIndent()
 
+private fun sieve(placement: String, exists: Boolean = true) = """
+    {"supported":true,"implementation":"Dovecot","extensions":[],"scripts":[],"active":"plimail","otherActive":null,"placement":"$placement",
+     "canInclude":true,"plimail":{"exists":$exists,"managed":true,"rules":[],"vacation":null,"content":null}}
+""".trimIndent()
+
 private fun body(r: RecordedRequest): JsonObject = Json.parseToJsonElement(r.body.readUtf8()).jsonObject
 
 private fun ruleRow(id: String, enabled: Boolean, conditions: String, actions: String) = """
@@ -57,60 +63,23 @@ class ManageSettingsTest {
     @AfterEach
     fun close() = mock.close()
 
-    private fun account(id: String?) = AccountFormViewModel(SavedStateHandle(if (id == null) emptyMap() else mapOf("id" to id)), mock.api<AccountsApi>())
+    private fun account(id: String) = AccountFormViewModel(SavedStateHandle(mapOf("id" to id)), mock.api<AccountsApi>(), mock.api<SieveApi>())
     private fun rules() = RulesViewModel(mock.api<RulesApi>(), mock.api<AccountsApi>())
     private fun rule(id: String?) = RuleEditViewModel(SavedStateHandle(if (id == null) emptyMap() else mapOf("id" to id)), mock.api<RulesApi>(), mock.api<AccountsApi>())
 
     // Accounts
 
     @Test
-    fun `autodiscover fills the servers, test sends them, and add posts the account`() = runTest {
-        routes.on(
-            "POST /api/accounts/autodiscover", 200,
-            """{"source":"ispdb","domain":"exemple.ch","imap":{"host":"imap.exemple.ch","port":993,"tls":"SSL"},
-                "smtp":{"host":"smtp.exemple.ch","port":587,"tls":"STARTTLS"},"username":"noe","smtpUsername":null,"oauth":null,"caldavUrl":null}""",
-        )
-        routes.on("POST /api/accounts/test", 200, """{"ok":true,"imap":{"ok":true},"smtp":{"ok":true}}""")
-        routes.on("POST /api/accounts", 200, acct("n"))
-        val vm = account(null)
-        vm.edit { it.copy(email = "noe@exemple.ch", password = "secret") }
-        vm.discover()
-        val found = vm.state.until { !it.discovering && it.form.imapHost.isNotEmpty() }.form
-        assertEquals("imap.exemple.ch", found.imapHost)
-        assertEquals("587", found.smtpPort)
-        assertEquals("STARTTLS", found.smtpSecurity)
-        assertEquals("noe", found.user)
-        assertEquals("noe@exemple.ch", found.name)
-        vm.test()
-        assertTrue(vm.state.until { it.result != null }.result!!.ok)
-        val test = body(routes.calls("POST /api/accounts/test").single())
-        assertEquals("imap.exemple.ch", test["imap_host"]!!.jsonPrimitive.content)
-        assertEquals("secret", test["auth_pass"]!!.jsonPrimitive.content)
-        vm.save()
-        assertTrue(vm.state.until { it.done }.done)
-        val sent = body(routes.calls("POST /api/accounts").single())
-        assertEquals("noe@exemple.ch", sent["email_address"]!!.jsonPrimitive.content)
-        assertEquals("993", sent["imap_port"]!!.jsonPrimitive.content)
-        assertEquals("STARTTLS", sent["smtp_tls"]!!.jsonPrimitive.content)
-        assertEquals("noe", sent["auth_user"]!!.jsonPrimitive.content)
-    }
-
-    @Test
-    fun `a failed test shows the server's sentence and an OAuth provider is pointed to the web`() = runTest {
+    fun `a failed test says the code in French, not the server's text`() = runTest {
+        routes.on("GET /api/accounts", 200, "[${acct("a")}]")
         routes.on("POST /api/accounts/test", 200, """{"ok":true,"imap":{"ok":false,"code":"auth_failed","error":"Mot de passe refusé"},"smtp":null}""")
-        routes.on(
-            "POST /api/accounts/autodiscover", 200,
-            """{"source":"wellknown","domain":"gmail.com","imap":{"host":"imap.gmail.com","port":993,"tls":"SSL"},
-                "smtp":{"host":"smtp.gmail.com","port":465,"tls":"SSL"},"username":"a@gmail.com","smtpUsername":null,"oauth":"google","caldavUrl":null}""",
-        )
-        val vm = account(null)
-        vm.edit { it.copy(email = "a@gmail.com", password = "x", imapHost = "imap.gmail.com") }
-        vm.discover()
-        assertEquals("google", vm.state.until { !it.discovering && it.oauthProvider != null }.oauthProvider)
+        val vm = account("a")
+        vm.state.until { !it.loading && it.form.email.isNotEmpty() }
         vm.test()
         val r = vm.state.until { it.result != null }.result!!
         assertFalse(r.ok)
-        assertEquals("Mot de passe refusé", r.message)
+        assertEquals(SettingsError.ProbeAuthFailed, r.error)
+        assertEquals("a", body(routes.calls("POST /api/accounts/test").single())["accountId"]!!.jsonPrimitive.content)
     }
 
     @Test
@@ -119,7 +88,6 @@ class ManageSettingsTest {
         routes.on("PUT /api/accounts/a", 200, acct("a"))
         val vm = account("a")
         val loaded = vm.state.until { !it.loading && it.form.email.isNotEmpty() }
-        assertFalse(loaded.isNew)
         assertEquals("STARTTLS", loaded.form.smtpSecurity)
         vm.edit { it.copy(imapHost = "autre.exemple.ch") }
         vm.save()
@@ -160,14 +128,69 @@ class ManageSettingsTest {
         assertEquals(1, routes.calls("DELETE /api/accounts/a").size)
     }
 
+    private suspend fun removal(sieve: String, answer: String): AccountFormViewModel {
+        routes.on("GET /api/accounts", 200, "[${acct("a")}]")
+        routes.on("GET /api/sieve/a", 200, sieve)
+        routes.on("DELETE /api/accounts/a", 200, answer)
+        val vm = account("a")
+        vm.state.until { !it.loading && it.form.email.isNotEmpty() }
+        vm.askDelete()
+        return vm
+    }
+
+    private fun asked() = routes.calls("DELETE /api/accounts/a").single().requestUrl!!.queryParameter("serverFilters")
+
     @Test
-    fun `a refusal of the server is shown as its own sentence`() = runTest {
-        routes.on("POST /api/accounts", 400, """{"error":"Adresse déjà utilisée"}""")
-        val vm = account(null)
-        vm.edit { it.copy(email = "noe@exemple.ch", password = "x", imapHost = "imap.exemple.ch") }
+    fun `removing an account also stops its filters on the server, unless unticked`() = runTest {
+        val vm = removal(sieve("active"), """{"ok":true,"serverFilters":"off"}""")
+        assertTrue(vm.state.value.offersStop && vm.state.value.stopFilters)
+        vm.delete()
+        assertFalse(vm.state.until { it.done }.filtersLeft)
+        assertEquals("off", asked())
+    }
+
+    @Test
+    fun `unticked, the server is not asked to stop anything`() = runTest {
+        val vm = removal(sieve("included"), """{"ok":true}""")
+        vm.setStopFilters(false)
+        vm.delete()
+        assertFalse(vm.state.until { it.done }.filtersLeft)
+        assertNull(asked())
+    }
+
+    @Test
+    fun `nothing is offered where nothing of Plimail runs, or for a Google account`() = runTest {
+        for (status in listOf(sieve("inactive"), sieve("active", exists = false), """{"supported":false,"reason":"unreachable"}""")) {
+            routes.reset("GET /api/sieve/a")
+            assertFalse(removal(status, """{"ok":true}""").state.until { !it.offersStop }.offersStop)
+        }
+        routes.reset("GET /api/accounts")
+        routes.on("GET /api/accounts", 200, "[${acct("g", ""","oauth_provider":"google"""")}]")
+        val google = account("g")
+        google.state.until { !it.loading && it.form.email.isNotEmpty() }
+        google.askDelete()
+        assertFalse(google.state.value.offersStop)
+        assertTrue(routes.calls("GET /api/sieve/g").isEmpty())
+    }
+
+    @Test
+    fun `filters that could not be stopped are said before the screen closes`() = runTest {
+        val vm = removal(sieve("active"), """{"ok":true,"serverFilters":"failed"}""")
+        vm.delete()
+        assertFalse(vm.state.until { it.filtersLeft }.done)
+        vm.filtersLeftRead()
+        assertTrue(vm.state.value.done)
+    }
+
+    @Test
+    fun `a refusal of the server reads in the app's words, never in its English`() = runTest {
+        routes.on("GET /api/accounts", 200, "[${acct("a")}]")
+        routes.on("PUT /api/accounts/a", 400, """{"error":"Fields cannot contain control characters"}""")
+        val vm = account("a")
+        vm.state.until { !it.loading && it.form.email.isNotEmpty() }
         vm.save()
         val s = vm.state.until { it.error != null }
-        assertEquals("Adresse déjà utilisée", s.detail)
+        assertEquals(SettingsError.Save, s.error)
         assertFalse(s.done)
     }
 
@@ -311,4 +334,34 @@ class ManageSettingsTest {
         assertEquals("custom", sent["subjectMode"]!!.jsonPrimitive.content)
         assertNotNull(sent["intervalDays"])
     }
+
+    @Test
+    fun `the end of the reply never goes before its start, and the interval stays between 1 and 30`() = runTest {
+        routes.on("GET /api/accounts", 200, "[${acct("a")}]")
+        routes.on("GET /api/autoreply/a", 200, reply(true, "2026-12-20", "2026-12-27"))
+        val vm = AutoReplyViewModel(mock.api<AutoreplyApi>(), mock.api<AccountsApi>())
+        vm.state.until { it.form != null }
+        vm.setStart("2026-12-30")
+        assertEquals("2026-12-30", vm.state.value.form!!.endDate)
+        vm.setEnd("2026-12-25")
+        assertEquals("2026-12-30", vm.state.value.form!!.endDate)
+        vm.setEnd("2027-01-04")
+        assertEquals("2027-01-04", vm.state.value.form!!.endDate)
+        vm.setStart("2026-12-31")
+        assertEquals("2027-01-04", vm.state.value.form!!.endDate)
+        vm.setInterval(0)
+        assertEquals(1, vm.state.value.form!!.intervalDays)
+        vm.setInterval(31)
+        assertEquals(30, vm.state.value.form!!.intervalDays)
+    }
+
+    @Test
+    fun `a rule that fails to load shows the error, not an empty form`() = runTest {
+        routes.on("GET /api/accounts", 200, "[]")
+        routes.on("GET /api/rules", 500, """{"error":"boom"}""")
+        val s = rule("r1").state.until { !it.loading }
+        assertFalse(s.loaded)
+        assertEquals(SettingsError.Load, s.error)
+    }
 }
+

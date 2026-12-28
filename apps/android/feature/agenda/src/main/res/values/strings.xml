@@ -23,9 +23,25 @@
     <string name="agenda_error_conflict">L\'événement a changé sur le serveur. Il a été rechargé, réessayez.</string>
     <string name="agenda_error_writes_off">Les modifications d\'agenda sont désactivées sur ce serveur pour le moment.</string>
     <string name="agenda_error_dates">La fin doit être après le début.</string>
+    <string name="agenda_error_color_unavailable">Cette couleur est déjà celle d\'un autre agenda : choisissez-en une autre.</string>
+    <string name="agenda_error_too_many">Il y a trop d\'événements sur cette période : ils ne sont pas tous affichés.</string>
     <string name="agenda_error_attendee">Adresse e-mail invalide.</string>
     <string name="agenda_retry">Réessayer</string>
-    <string name="agenda_calendars_hint">Les agendas masqués n\'apparaissent pas dans l\'agenda.</string>
+    <string name="calendars_done">OK</string>
+    <string name="calendars_subscriptions">Abonnements</string>
+    <string name="calendars_shared">Partagés avec moi</string>
+    <string name="calendars_shared_hint">Un agenda partagé reste affiché tant que vous le suivez. Appuyez longuement dessus pour ne plus le suivre.</string>
+    <string name="calendars_none">Aucun agenda.</string>
+    <string name="calendars_subscribe_row">S\'abonner à un agenda…</string>
+    <string name="calendars_subscribe_hint">Collez l\'adresse .ics d\'un agenda, par exemple le lien public qu\'une personne vous a envoyé.</string>
+    <string name="calendars_subscribe_title">S\'abonner à un agenda</string>
+    <string name="calendars_subscribe">S\'abonner</string>
+    <string name="calendars_shared_by">Partagé par %1$s</string>
+    <string name="calendars_shared_by_pending">Partagé par %1$s, à accepter</string>
+    <string name="calendars_unsubscribe">Se désabonner</string>
+    <string name="calendars_leave">Ne plus suivre</string>
+    <string name="calendars_refuse">Refuser</string>
+    <string name="calendars_accept">Accepter</string>
     <string name="agenda_read_only">Lecture seule</string>
     <string name="agenda_show_calendar">Afficher %1$s</string>
     <string name="agenda_close">Fermer</string>
@@ -49,6 +65,7 @@
     <string name="event_cancelled">Annulé</string>
     <string name="event_delete_title">Supprimer l\'événement ?</string>
     <string name="event_delete_body">Les participants recevront une annulation.</string>
+    <string name="event_delete_body_imported">Les participants venus d\'un fichier importé ne seront pas prévenus.</string>
     <string name="undo_deleted">Événement supprimé</string>
     <string name="undo_deleted_one">Occurrence supprimée</string>
     <string name="undo_answered">Réponse : %1$s</string>
@@ -64,6 +81,7 @@
     <string name="editor_new">Nouvel événement</string>
     <string name="editor_edit">Modifier l\'événement</string>
     <string name="editor_save">Enregistrer</string>
+    <string name="editor_add">Ajouter</string>
     <string name="editor_title">Titre</string>
     <string name="editor_title_placeholder">Ajouter un titre</string>
     <string name="editor_all_day">Toute la journée</string>
@@ -93,4 +111,63 @@
         <item quantity="many">%1$d jours avant</item>
         <item quantity="other">%1$d jours avant</item>
     </plurals>
+
+    <!-- Views, pinch, list -->
+    <string name="agenda_view_day">Jour</string>
+    <string name="agenda_view_three_days">3 jours</string>
+    <string name="agenda_view_year">Année</string>
+    <string name="agenda_zoom_out">Dézoomer</string>
+    <string name="agenda_zoom_in">Zoomer</string>
+    <string name="agenda_list">Liste</string>
+    <string name="agenda_all_day_short">Jour</string>
+    <string name="agenda_all_day_row">journée</string>
+    <string name="agenda_next_day">Jour suivant</string>
+    <string name="agenda_previous_day">Jour précédent</string>
+    <string name="agenda_next_days">3 jours suivants</string>
+    <string name="agenda_previous_days">3 jours précédents</string>
+    <string name="agenda_new_event_at">Nouvel événement à %1$s</string>
+
+    <!-- Invitations (the bell) -->
+    <string name="invitations_title">Invitations</string>
+    <string name="invitations_bell">Invitations</string>
+    <plurals name="invitations_bell_count">
+        <item quantity="one">%1$d invitation en attente</item>
+        <item quantity="many">%1$d invitations en attente</item>
+        <item quantity="other">%1$d invitations en attente</item>
+    </plurals>
+    <string name="invitations_empty">Aucune invitation en attente.</string>
+    <string name="invitations_later">Plus tard</string>
+    <string name="invitations_later_section">Mises de côté</string>
+    <string name="invitations_from">De %1$s</string>
+    <string name="invitations_conflict">En même temps que : %1$s</string>
+    <string name="invitations_unverified">Expéditeur non vérifié. Rien ne confirme que ce message vient de l\'organisateur. Si l\'événement est déjà dans votre agenda, il n\'y change que si vous répondez ici.</string>
+
+    <!-- Reminders -->
+    <string name="editor_color">Couleur</string>
+    <string name="editor_calendar_color">Couleur de l\'agenda</string>
+    <string name="color_blue">Bleu</string>
+    <string name="color_green">Vert</string>
+    <string name="color_yellow">Jaune</string>
+    <string name="color_red">Rouge</string>
+    <string name="color_purple">Violet</string>
+    <string name="color_cyan">Turquoise</string>
+    <string name="color_pink">Rose</string>
+    <string name="color_gray">Gris</string>
+    <string name="editor_reminders">Rappels</string>
+    <string name="editor_add_reminder">Ajouter un rappel</string>
+    <string name="editor_remove_reminder">Retirer le rappel %1$s</string>
+    <string name="editor_close">Fermer</string>
+    <string name="reminder_at">Le %1$s</string>
+    <string name="reminder_notification_public">Rappel d\'agenda</string>
+    <string name="reminder_notification_today">Aujourd\'hui</string>
+    <string name="reminder_notification_tomorrow">Demain</string>
+    <string name="working_hours_title">Heures de travail</string>
+    <string name="working_hours_start">Début</string>
+    <string name="working_hours_end">Fin</string>
+    <string name="working_hours_hint">En dehors de ces heures, et tout le samedi et le dimanche, la grille des vues Jour et 3 jours est teintée. Le web et l\'iPhone suivent le même réglage.</string>
+    <string name="working_hours_start_earlier">Commencer une heure plus tôt</string>
+    <string name="working_hours_start_later">Commencer une heure plus tard</string>
+    <string name="working_hours_end_earlier">Finir une heure plus tôt</string>
+    <string name="working_hours_end_later">Finir une heure plus tard</string>
+    <string name="agenda_error_working_hours">Ces heures de travail n\'ont pas été acceptées : le début doit précéder la fin, en heures entières de 0 à 24.</string>
 </resources>

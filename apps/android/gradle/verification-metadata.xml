@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Only the one artifact JitPack serves is checked: JitPack rebuilds from a Git host and signs nothing, so its files are
+     pinned by hash. Everything else comes from Google or Maven Central and is trusted as before. After a LiveKit update,
+     put the hashes of the new AudioSwitch commit here (sha256sum of its .pom and .aar). -->
+<verification-metadata xmlns="https://schema.gradle.org/dependency-verification" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="https://schema.gradle.org/dependency-verification https://schema.gradle.org/dependency-verification/dependency-verification-1.3.xsd">
+   <configuration>
+      <verify-metadata>true</verify-metadata>
+      <verify-signatures>false</verify-signatures>
+      <trusted-artifacts>
+         <trust group="^(?!com[.]github[.]davidliu$).*" regex="true"/>
+      </trusted-artifacts>
+   </configuration>
+   <components>
+      <component group="com.github.davidliu" name="audioswitch" version="039a35aefab7747c557242fa216c9ea11743b604">
+         <artifact name="audioswitch-039a35aefab7747c557242fa216c9ea11743b604.aar">
+            <sha256 value="c8240221daa9a96d4ea01a4dc6f6f6b10b4903d2a71f9b57f838bdfeb6c3fcbc" origin="JitPack"/>
+         </artifact>
+         <artifact name="audioswitch-039a35aefab7747c557242fa216c9ea11743b604.pom">
+            <sha256 value="b01278803fe0a007591a44143e1919a406c0c529794b13aa30e86a87532095fd" origin="JitPack"/>
+         </artifact>
+      </component>
+   </components>
+</verification-metadata>

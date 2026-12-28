@@ -68,13 +68,13 @@ class TabsSmokeTest {
 
     @Test
     fun signInThenEveryTabAndCompose() {
-        // The sign-in: server, then identifier and password.
-        waitForText("Identifiant et mot de passe")
-        compose.onAllNodes(hasSetTextAction()).onFirst().performTextReplacement(server.url("/").toString())
-        compose.onNodeWithText("Identifiant et mot de passe").performClick()
+        // The sign-in: credentials, then server, identifier and password in one form.
+        waitForText("Se connecter avec mes identifiants")
+        compose.onNodeWithText("Se connecter avec mes identifiants").performClick()
         waitForText("Nom d'utilisateur")
-        compose.onAllNodes(hasSetTextAction())[0].performTextInput("alice")
-        compose.onAllNodes(hasSetTextAction())[1].performTextInput("secret")
+        compose.onAllNodes(hasSetTextAction())[0].performTextReplacement(server.url("/").toString())
+        compose.onAllNodes(hasSetTextAction())[1].performTextInput("alice")
+        compose.onAllNodes(hasSetTextAction())[2].performTextInput("secret")
         compose.onNodeWithText("Se connecter").performClick()
 
         waitForText("Toutes les boîtes")
@@ -115,7 +115,7 @@ class TabsSmokeTest {
         compose.onAllNodesWithText("Se déconnecter").onFirst().performScrollTo().performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithText("Se déconnecter").fetchSemanticsNodes().size > 1 }
         compose.onAllNodesWithText("Se déconnecter").onLast().performClick()
-        waitForText("Identifiant et mot de passe")
+        waitForText("Se connecter avec mes identifiants")
     }
 
     private companion object {

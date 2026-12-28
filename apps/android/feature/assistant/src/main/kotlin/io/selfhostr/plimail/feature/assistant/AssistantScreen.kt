@@ -1,5 +1,6 @@
 package io.selfhostr.plimail.feature.assistant
 
+import io.selfhostr.plimail.core.network.isEncryptedSnippet
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -35,6 +37,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -47,8 +50,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.selfhostr.plimail.api.models.AiConversationSummary
 import io.selfhostr.plimail.api.models.AiFoundMessage
 import io.selfhostr.plimail.core.designsystem.FontSize
-import io.selfhostr.plimail.core.designsystem.MainTab
-import io.selfhostr.plimail.core.designsystem.MainTabBar
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.designsystem.Radius
 import io.selfhostr.plimail.core.designsystem.Size
@@ -70,10 +71,11 @@ interface AssistantActions {
     fun askDeleteAll(ask: Boolean) {}
     fun deleteAll() {}
     fun openMessage(id: String) {}
+    fun allowOtherMails() {}
 }
 
 @Composable
-fun AssistantRoute(onTab: (MainTab) -> Unit, onOpenMessage: (String) -> Unit, viewModel: AssistantViewModel = hiltViewModel()) {
+fun AssistantRoute(onBack: () -> Unit, onOpenMessage: (String) -> Unit, viewModel: AssistantViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val actions = object : AssistantActions {
         override fun setDraft(text: String) = viewModel.setDraft(text)
@@ -89,20 +91,21 @@ fun AssistantRoute(onTab: (MainTab) -> Unit, onOpenMessage: (String) -> Unit, vi
         override fun askDeleteAll(ask: Boolean) = viewModel.askDeleteAll(ask)
         override fun deleteAll() = viewModel.deleteAll()
         override fun openMessage(id: String) = onOpenMessage(id)
+        override fun allowOtherMails() = viewModel.allowOtherMails()
     }
-    AssistantScreen(state, actions, onTab)
+    AssistantScreen(state, actions, onBack)
 }
 
+/** The assistant, a page of its own (iOS `AIView`): no tab bar, a back arrow. */
 @Composable
-fun AssistantScreen(state: AssistantUiState, actions: AssistantActions, onTab: (MainTab) -> Unit = {}) {
+fun AssistantScreen(state: AssistantUiState, actions: AssistantActions, onBack: () -> Unit = {}) {
     val colors = PlimailTheme.colors
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
             val history = state.history
-            Box(modifier = Modifier.weight(1f).fillMaxWidth().imePadding()) {
-                if (history != null) History(history, actions) else Chat(state, actions)
+            Box(modifier = Modifier.weight(1f).fillMaxWidth().navigationBarsPadding().imePadding()) {
+                if (history != null) History(history, actions) else Chat(state, actions, onBack)
             }
-            MainTabBar(selected = MainTab.Assistant, onSelect = onTab)
         }
     }
     state.history?.takeIf { it.confirmDeleteAll }?.let {
@@ -118,11 +121,16 @@ fun AssistantScreen(state: AssistantUiState, actions: AssistantActions, onTab: (
 }
 
 @Composable
-private fun Header(title: String, content: @Composable () -> Unit) {
+private fun Header(title: String, onBack: (() -> Unit)? = null, content: @Composable () -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(start = Space.s8, end = Space.s4, top = Space.s6, bottom = Space.s4),
+        modifier = Modifier.fillMaxWidth().padding(start = if (onBack != null) Space.s2 else Space.s8, end = Space.s4, top = Space.s6, bottom = Space.s4),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (onBack != null) {
+            IconButton(onClick = onBack, modifier = Modifier.size(Size.touch)) {
+                Icon(Symbols.ArrowBack, contentDescription = stringResource(R.string.assistant_back), tint = PlimailTheme.colors.ink, modifier = Modifier.size(24.dp))
+            }
+        }
         Text(
             title,
             modifier = Modifier.weight(1f).semantics { heading() },
@@ -135,10 +143,10 @@ private fun Header(title: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun Chat(state: AssistantUiState, actions: AssistantActions) {
+private fun Chat(state: AssistantUiState, actions: AssistantActions, onBack: () -> Unit) {
     val colors = PlimailTheme.colors
     Column(modifier = Modifier.fillMaxSize()) {
-        Header(stringResource(R.string.assistant_title)) {
+        Header(stringResource(R.string.assistant_title), onBack) {
             TextButton(onClick = actions::openHistory, modifier = Modifier.heightIn(min = Size.touch)) {
                 Text(stringResource(R.string.assistant_history), color = colors.ink)
             }
@@ -162,7 +170,10 @@ private fun Chat(state: AssistantUiState, actions: AssistantActions) {
             if (state.turns.isEmpty()) {
                 item { Text(stringResource(R.string.assistant_intro), color = colors.ink2, style = TextStyle(fontSize = FontSize.lg)) }
             }
-            items(state.turns.size) { index -> Turn(state.turns[index], running = state.running && index == state.turns.lastIndex, actions) }
+            items(state.turns.size) { index ->
+                val isLast = index == state.turns.lastIndex
+                Turn(state.turns[index], running = state.running && isLast, last = isLast, actions)
+            }
             state.failure?.let { item { Text(stringResource(it.text()), color = colors.warningInk, style = TextStyle(fontSize = FontSize.base)) } }
             item { Box(Modifier.size(1.dp)) }
         }
@@ -171,7 +182,7 @@ private fun Chat(state: AssistantUiState, actions: AssistantActions) {
 }
 
 @Composable
-private fun Turn(turn: ChatTurn, running: Boolean, actions: AssistantActions) {
+private fun Turn(turn: ChatTurn, running: Boolean, last: Boolean, actions: AssistantActions) {
     val colors = PlimailTheme.colors
     Column(verticalArrangement = Arrangement.spacedBy(Space.s3), modifier = Modifier.fillMaxWidth()) {
         Box(modifier = Modifier.fillMaxWidth(), contentAlignment = if (turn.fromUser) Alignment.CenterEnd else Alignment.CenterStart) {
@@ -187,7 +198,40 @@ private fun Turn(turn: ChatTurn, running: Boolean, actions: AssistantActions) {
         turn.searches.forEach {
             Text(stringResource(R.string.assistant_searched, it), color = colors.ink2, style = TextStyle(fontSize = FontSize.md))
         }
+        // Beside the searches: the mails it opened by itself, each once, a tap opens the mail.
+        turn.reads.forEach { mail ->
+            Text(
+                stringResource(R.string.assistant_read, mail.subject?.takeIf { it.isNotBlank() } ?: stringResource(R.string.assistant_no_subject)),
+                modifier = Modifier.fillMaxWidth().heightIn(min = Size.touch).clickable(role = Role.Button) { actions.openMessage(mail.id) }
+                    .padding(vertical = Space.s3),
+                color = colors.info, style = TextStyle(fontSize = FontSize.md), maxLines = 2, overflow = TextOverflow.Ellipsis,
+            )
+        }
         if (turn.found.isNotEmpty()) Found(turn.found, actions::openMessage)
+        if (last && !running) turn.asks?.let { OtherMails(it, actions::allowOtherMails) }
+    }
+}
+
+/** The assistant wanted to look at other mails, with a stranger's text in front of it: the person says whether it may. */
+@Composable
+private fun OtherMails(asks: OtherMailsAsk, onAllow: () -> Unit) {
+    val colors = PlimailTheme.colors
+    val quoted = stringResource(R.string.assistant_quoted)
+    val wanted = asks.searches.map { quoted.format(it) } + listOfNotNull(
+        when (asks.inbox) {
+            "unread" -> stringResource(R.string.assistant_inbox_unread)
+            "waiting" -> stringResource(R.string.assistant_inbox_waiting)
+            else -> null
+        },
+    )
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            stringResource(R.string.assistant_other_mails, wanted.joinToString(", ")),
+            color = colors.ink2, style = TextStyle(fontSize = FontSize.md),
+        )
+        TextButton(onClick = onAllow, modifier = Modifier.heightIn(min = Size.touch)) {
+            Text(stringResource(R.string.assistant_search_toggle), color = colors.info)
+        }
     }
 }
 
@@ -213,7 +257,7 @@ private fun Found(found: List<AiFoundMessage>, onOpen: (String) -> Unit) {
                     mail.subject?.takeIf { it.isNotBlank() } ?: stringResource(R.string.assistant_no_subject),
                     color = colors.inkBody, style = TextStyle(fontSize = FontSize.base), maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
-                mail.snippet?.takeIf { it.isNotBlank() }?.let {
+                mail.snippet?.takeIf { it.isNotBlank() && !it.isEncryptedSnippet() }?.let {
                     Text(it, color = colors.ink2, style = TextStyle(fontSize = FontSize.md), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }

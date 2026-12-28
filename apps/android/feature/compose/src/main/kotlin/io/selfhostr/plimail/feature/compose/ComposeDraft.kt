@@ -1,19 +1,23 @@
 package io.selfhostr.plimail.feature.compose
 
+import io.selfhostr.plimail.core.ui.dateFormat
+import io.selfhostr.plimail.core.ui.decimalMark
+import io.selfhostr.plimail.core.ui.oneDecimal
+import io.selfhostr.plimail.core.ui.byteUnits
 import io.selfhostr.plimail.api.models.AccountWithAliases
 import io.selfhostr.plimail.api.models.DraftBodyContent
 import io.selfhostr.plimail.api.models.MailSendGetReplyDraft200Response
 import io.selfhostr.plimail.api.models.MailAddress
 import io.selfhostr.plimail.api.models.MessageBody
 import io.selfhostr.plimail.api.models.MessageDetail
+import io.selfhostr.plimail.core.network.fileSize
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import java.time.OffsetDateTime
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 /** How the composer was opened: the `mode` of [ComposeDestination]. */
 enum class ComposeMode(val arg: String) {
@@ -29,14 +33,23 @@ enum class ComposeMode(val arg: String) {
 }
 
 /** One address of To, Cc or Bcc. [name] only when known (a suggestion, the original message). */
+@Serializable
 data class Recipient(val email: String, val name: String? = null) {
     val valid: Boolean get() = isValidEmail(email)
-    val label: String get() = name?.takeIf { it.isNotBlank() } ?: email
+
+    /** The name, unless it could be taken for an address: then the address the message really goes to. */
+    val label: String get() = name?.takeIf { n -> n.isNotBlank() && n.none { it in AT_SIGNS } } ?: email
+
+    private companion object {
+        /** `@` and the characters drawn like it. */
+        const val AT_SIGNS = "@\uFF20\uFE6B"
+    }
 }
 
 enum class RecipientField { To, Cc, Bcc }
 
 /** Who a message goes out from: an account, or one of its aliases. */
+@Serializable
 data class Identity(
     val accountId: String,
     val aliasId: String?,
@@ -49,6 +62,7 @@ data class Identity(
 }
 
 /** The original of a reply or forward: sent as `quotedBody` and `quotedBodyHtml`, never edited. */
+@Serializable
 data class Quote(
     val text: String,
     val html: String,
@@ -62,6 +76,7 @@ data class Quote(
  * A file of the original message the new one carries (`forwardedAttachments`). With a [contentId] it is an inline image
  * of the quote (`cid:` in its HTML): it has no chip, and travels with the message so the image still shows.
  */
+@Serializable
 data class ForwardedFile(val messageId: String, val part: String, val name: String, val size: Long, val contentId: String? = null)
 
 /** A reply template of the user's preferences (`replyTemplates`): [text] is what "Modèles" puts in the message. */
@@ -76,6 +91,8 @@ data class StartingDraft(
     val forwarded: List<ForwardedFile> = emptyList(),
     /** The identity the original was addressed to, when it is one of the user's. */
     val fromKey: String? = null,
+    /** The addresses the sender asks to answer to (`Reply-To`) other than their own. */
+    val replyElsewhere: List<String> = emptyList(),
 )
 
 /** 25 MB over uploads and forwarded parts (spec mail-send, "25 MB total"). */
@@ -120,9 +137,9 @@ fun prefixSubject(prefix: String, subject: String?): String {
 
 /** `96 Ko`, `1,4 Mo`, as the web composer writes sizes. */
 fun formatSize(bytes: Long): String = when {
-    bytes < 1024 -> "$bytes o"
-    bytes < 1024 * 1024 -> "${Math.round(bytes / 1024.0)} Ko"
-    else -> String.format(Locale.FRANCE, "%.1f Mo", bytes / (1024.0 * 1024.0)).replace(",0 ", " ")
+    bytes < 1024 -> "$bytes ${byteUnits().bytes}"
+    bytes < 1024 * 1024 -> "${Math.round(bytes / 1024.0)} ${byteUnits().kilo}"
+    else -> "${oneDecimal(bytes / (1024.0 * 1024.0)).removeSuffix("${decimalMark()}0")} ${byteUnits().mega}"
 }
 
 /**
@@ -152,10 +169,8 @@ fun identitiesOf(accounts: List<AccountWithAliases>): List<Identity> = accounts.
     listOf(main) + aliases
 }
 
-private val QUOTE_DATE = DateTimeFormatter.ofPattern("d MMMM yyyy 'à' HH:mm", Locale.FRANCE)
-
-private fun dateLabel(iso: String?, zone: ZoneId): String =
-    iso?.let { runCatching { OffsetDateTime.parse(it).atZoneSameInstant(zone).format(QUOTE_DATE) }.getOrNull() }.orEmpty()
+private fun dateLabel(iso: String?, zone: ZoneId, pattern: String): String =
+    iso?.let { runCatching { OffsetDateTime.parse(it).atZoneSameInstant(zone).format(dateFormat(pattern)) }.getOrNull() }.orEmpty()
 
 private fun senderLabel(m: MessageDetail): String = when {
     !m.fromName.isNullOrBlank() && !m.fromEmail.isNullOrBlank() -> "${m.fromName} <${m.fromEmail}>"
@@ -179,10 +194,16 @@ internal fun escapeHtml(s: String): String = buildString {
  * The original as quoted text, built from its text part (escaped for the HTML copy), as the web composer
  * does: no mail HTML is put back into the message.
  */
-fun quoteOf(m: MessageDetail, body: MessageBody?, forward: Boolean, zone: ZoneId = ZoneId.systemDefault()): Quote {
+fun quoteOf(
+    m: MessageDetail,
+    body: MessageBody?,
+    forward: Boolean,
+    zone: ZoneId = ZoneId.systemDefault(),
+    words: QuoteWords = QuoteWords(),
+): Quote {
     val text = (body?.text ?: m.snippet ?: "").replace("\r\n", "\n").trimEnd()
     if (!forward) {
-        val head = "Le ${dateLabel(m.date, zone)}, ${senderLabel(m)} a écrit :"
+        val head = words.replyHead.format(dateLabel(m.date, zone, words.datePattern), senderLabel(m))
         val quoted = text.split('\n').joinToString("\n") { if (it.isEmpty()) ">" else "> $it" }
         val references = listOfNotNull(m.threadReferences, m.messageId).joinToString(" ").trim()
         return Quote(
@@ -196,11 +217,11 @@ fun quoteOf(m: MessageDetail, body: MessageBody?, forward: Boolean, zone: ZoneId
     }
     val to = m.toAddresses.orEmpty().joinToString(", ") { if (it.name.isNotBlank()) "${it.name} <${it.email}>" else it.email }
     val lines = listOf(
-        "---------- Message transféré ----------",
-        "De : ${senderLabel(m)}",
-        "Date : ${dateLabel(m.date, zone)}",
-        "Objet : ${m.subject.orEmpty()}",
-        "À : $to",
+        words.forwardTitle,
+        words.from.format(senderLabel(m)),
+        words.date.format(dateLabel(m.date, zone, words.datePattern)),
+        words.subject.format(m.subject.orEmpty()),
+        words.to.format(to),
     )
     return Quote(
         text = "\n\n${lines.joinToString("\n")}\n\n$text",
@@ -220,13 +241,14 @@ fun startingDraft(
     own: Set<String>,
     identities: List<Identity>,
     zone: ZoneId = ZoneId.systemDefault(),
+    words: QuoteWords = QuoteWords(),
 ): StartingDraft {
     val fromKey = fromKeyFor(m, identities)
     if (mode == ComposeMode.Forward) {
         val files = body?.attachments.orEmpty().filter { it.disposition != "inline" }.map {
-            ForwardedFile(m.id, it.part, it.filename, it.propertySize.toLong())
+            ForwardedFile(m.id, it.part, it.filename, it.fileSize)
         }
-        return StartingDraft(subject = prefixSubject("Fwd", m.subject), quote = quoteOf(m, body, forward = true, zone), forwarded = files, fromKey = fromKey)
+        return StartingDraft(subject = prefixSubject("Fwd", m.subject), quote = quoteOf(m, body, forward = true, zone, words), forwarded = files, fromKey = fromKey)
     }
     fun notOwn(a: MailAddress) = a.email.trim().lowercase() !in own
     fun toRecipient(a: MailAddress) = Recipient(a.email.trim(), a.name.trim().ifEmpty { null })
@@ -241,7 +263,11 @@ fun startingDraft(
         val inTo = to.map { it.email.lowercase() }.toSet()
         cc = addRecipients(emptyList(), m.ccAddresses.orEmpty().filter(::notOwn).filter { it.email.lowercase() !in inTo }.map(::toRecipient))
     }
-    return StartingDraft(to = to, cc = cc, subject = prefixSubject("Re", m.subject), quote = quoteOf(m, body, forward = false, zone), fromKey = fromKey)
+    val elsewhere = m.replyTo.orEmpty().filter(::notOwn).map { it.email.trim() }.filterNot { it.isEmpty() || it.equals(m.fromEmail?.trim(), ignoreCase = true) }
+    return StartingDraft(
+        to = to, cc = cc, subject = prefixSubject("Re", m.subject), quote = quoteOf(m, body, forward = false, zone, words), fromKey = fromKey,
+        replyElsewhere = elsewhere.distinctBy { it.lowercase() },
+    )
 }
 
 /** The identity the original was addressed to (an alias first), else the account it arrived in. */
@@ -288,6 +314,8 @@ data class ResumedDraft(
     val readReceipt: Boolean,
     val files: List<DraftFile>,
     val fromKey: String?,
+    /** The saved copy has files or a text that could not be read: it is not to be replaced by what is here. */
+    val incomplete: Boolean = false,
 )
 
 /** The [ResumedDraft] of an answer, or null when there is no saved draft (or it is not usable). */
@@ -308,8 +336,30 @@ fun resumedDraft(answer: MailSendGetReplyDraft200Response, identities: List<Iden
         references = d.threadReferences?.ifBlank { null },
         highPriority = body?.priority == DraftBodyContent.Priority.HIGH,
         readReceipt = body?.readReceipt == true,
-        files = body?.attachments.orEmpty().map { DraftFile(d.id, it.part, it.filename, it.type, it.propertySize.toLong()) },
+        files = body?.attachments.orEmpty().map { DraftFile(d.id, it.part, it.filename, it.type, null) },
         fromKey = from?.key,
+        incomplete = body == null || d.hasAttachments == true && body.attachments.isNullOrEmpty(),
+    )
+}
+
+/** The [ResumedDraft] of a saved message [message] with its [body] (the draft [ref] a failed send left in Drafts). */
+fun resumedDraftOf(message: MessageDetail, body: MessageBody, ref: DraftRef, identities: List<Identity>): ResumedDraft {
+    val ofAccount = identities.filter { it.accountId == message.accountId }
+    val from = ofAccount.firstOrNull { it.email.equals(message.fromEmail?.trim(), ignoreCase = true) } ?: ofAccount.firstOrNull { it.aliasId == null }
+    return ResumedDraft(
+        ref = ref,
+        to = message.toAddresses.orEmpty().map { Recipient(it.email, it.name.ifBlank { null }) }.let { addRecipients(emptyList(), it) },
+        cc = message.ccAddresses.orEmpty().map { Recipient(it.email, it.name.ifBlank { null }) }.let { addRecipients(emptyList(), it) },
+        bcc = body.bccAddresses.map { Recipient(it.email, it.name.ifBlank { null }) }.let { addRecipients(emptyList(), it) },
+        subject = message.subject.orEmpty(),
+        body = (body.text ?: body.html?.let(::signatureText)).orEmpty().replace("\r\n", "\n").trimEnd(),
+        inReplyTo = message.inReplyTo?.ifBlank { null },
+        references = message.threadReferences?.ifBlank { null },
+        highPriority = false,
+        readReceipt = false,
+        files = body.attachments.filter { it.disposition != "inline" }.map { DraftFile(message.id, it.part, it.filename, it.type, it.fileSize) },
+        fromKey = from?.key,
+        incomplete = message.hasAttachments == true && body.attachments.isEmpty(),
     )
 }
 

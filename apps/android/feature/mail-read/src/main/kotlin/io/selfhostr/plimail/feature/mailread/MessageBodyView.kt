@@ -18,7 +18,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.viewinterop.AndroidView
 import io.selfhostr.plimail.core.designsystem.DarkColors
 import io.selfhostr.plimail.core.designsystem.LightColors
@@ -31,20 +33,33 @@ private fun androidx.compose.ui.graphics.Color.css() = String.format("#%06X", to
 private val darkPalette = BodyPalette(DarkColors.inkBody.css(), DarkColors.info.css(), DarkColors.lineStrong.css(), DarkColors.canvas.css())
 private val lightPalette = BodyPalette(LightColors.inkBody.css(), LightColors.info.css(), LightColors.lineStrong.css(), "#FFFFFF")
 
+/** Compose lays nothing out from 2^24 px on, and throws: the message says how tall it is, and the reader adds to it. */
+internal const val MAX_BODY_PX = 8_000_000
+
+/** Cut at [MAX_BODY_PX], thousands of screens down. */
+internal fun Modifier.boundedHeight(): Modifier = clipToBounds().layout { measurable, constraints ->
+    val body = measurable.measure(constraints)
+    layout(body.width, body.height.coerceAtMost(MAX_BODY_PX)) { body.place(0, 0) }
+}
+
 /**
- * A message body in a WebView that can do nothing but show it: no JavaScript, no file or content access, no
- * network of its own (every load goes through [BodyResources]: only this message's image proxy), and a link
- * is never followed: it goes to [onLink], which asks before opening the browser.
+ * A message body in a WebView that can do nothing but show it: no file or content access, no network of its own
+ * (every load goes through [BodyResources]: only this message's image proxy), and a link is never followed: it goes
+ * to [onLink], which asks before opening the browser. JavaScript is on only for an HTML email recoloured for the dark
+ * theme ([BodyDarkening]), and then only the app's script runs: the page's Content-Security-Policy refuses its own.
  */
+// The app's darkening script is the only one that runs: see [BodyDocument.csp].
+@SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun MessageBodyView(messageId: String, body: ReaderBody, resources: BodyResources, onLink: (String) -> Unit, modifier: Modifier = Modifier) {
     val dark = PlimailTheme.colors == DarkColors
     val document = remember(body, dark) { BodyDocument.build(body, dark, darkPalette, lightPalette) }
+    val recolor = BodyDarkening.applies(body, dark)
     val link by rememberUpdatedState(onLink)
-    // A light-only email in the dark theme sits in a white card.
-    val card = if (dark && body.lightOnly) Modifier.clip(RoundedCornerShape(Radius.card)).background(androidx.compose.ui.graphics.Color.White) else Modifier
+    // A light-only text email in the dark theme sits in a white card; an HTML one is recoloured instead.
+    val card = if (dark && body.lightOnly && !recolor) Modifier.clip(RoundedCornerShape(Radius.card)).background(androidx.compose.ui.graphics.Color.White) else Modifier
     AndroidView(
-        modifier = modifier.fillMaxWidth().then(card),
+        modifier = modifier.fillMaxWidth().then(card).boundedHeight(),
         factory = { context ->
             WebView(context).apply {
                 layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -63,6 +78,9 @@ fun MessageBodyView(messageId: String, body: ReaderBody, resources: BodyResource
         update = { view ->
             if (view.tag != document) {
                 view.tag = document
+                val script = if (recolor) BodyDarkening.script(darkPalette) else null
+                view.settings.javaScriptEnabled = script != null
+                (view.webViewClient as? ReaderClient)?.darkening = script
                 view.loadDataWithBaseURL(BodyDocument.baseUrl, document, "text/html", "utf-8", null)
             }
         },
@@ -100,6 +118,15 @@ private class ReaderClient(
     private val resources: BodyResources,
     private val onLink: (String) -> Unit,
 ) : WebViewClient() {
+    /** The script that darkens the page once it is laid out ([BodyDarkening]), null when it is not recoloured. */
+    var darkening: String? = null
+
+    override fun onPageFinished(view: WebView, url: String?) {
+        val script = darkening ?: return
+        // The script shows the page when it is done, even after a failure; the page is shown again regardless.
+        view.evaluateJavascript(script) { view.evaluateJavascript(BodyDarkening.REVEAL, null) }
+    }
+
     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
         // Only a link the user touched; a redirect (meta refresh) is dropped.
         if (request.isForMainFrame && request.hasGesture()) {

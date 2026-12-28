@@ -2,9 +2,11 @@ package io.selfhostr.plimail.feature.login
 
 import app.cash.turbine.test
 import io.selfhostr.plimail.api.endpoints.AuthApi
+import io.selfhostr.plimail.core.auth.AppLock
 import io.selfhostr.plimail.core.auth.AuthState
 import io.selfhostr.plimail.core.auth.DeviceName
 import io.selfhostr.plimail.core.auth.DeviceSignIn
+import io.selfhostr.plimail.core.auth.InMemoryLockPrefs
 import io.selfhostr.plimail.core.auth.InMemorySessionStore
 import io.selfhostr.plimail.core.auth.SessionRepository
 import io.selfhostr.plimail.core.auth.SignInError
@@ -14,6 +16,7 @@ import io.selfhostr.plimail.core.testing.MockServer
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.RegisterExtension
@@ -28,37 +31,45 @@ class LoginViewModelTest {
     private val current = CurrentServer()
     private val retrofit = io.selfhostr.plimail.core.network.PlimailHttp.let { it.retrofit(it.client(current)) }
     private val sessions = SessionRepository(InMemorySessionStore(), current)
-    private val vm = LoginViewModel(DeviceSignIn(retrofit.create(AuthApi::class.java), current, sessions), DeviceName { "Pixel 8" })
+    private val lock = AppLock(InMemoryLockPrefs(), sessions, retrofit.create(AuthApi::class.java), java.time.Clock.systemUTC())
+    private val vm = LoginViewModel(DeviceSignIn(retrofit.create(AuthApi::class.java), current, sessions), DeviceName { "Pixel 8" }, sessions, lock)
     private val address = mock.server.url("/").toString()
 
     @AfterEach
     fun close() = mock.close()
 
     private fun fill() {
+        vm.useCredentials()
         vm.onServer(address)
-        vm.continueWithPassword()
         vm.onUsername(" alice ")
         vm.onPassword("secret")
     }
 
     @Test
-    fun `the server comes first, then empty fields are flagged without a call`() {
-        assertEquals(LoginStep.Server, vm.state.value.step)
-        vm.continueWithPassword()
-        assertEquals(FieldError.Required, vm.state.value.serverError)
-        vm.onServer("http://example.org")
-        vm.continueWithPassword()
-        assertEquals(FieldError.ServerUrl, vm.state.value.serverError)
-        assertEquals(LoginStep.Server, vm.state.value.step)
-
-        vm.onServer(address)
-        vm.continueWithPassword()
+    fun `the welcome has no server, the credentials form checks every field without a call`() {
+        assertEquals(LoginStep.Welcome, vm.state.value.step)
+        vm.useCredentials()
         assertEquals(LoginStep.Credentials, vm.state.value.step)
+
         vm.submitCredentials()
+        assertEquals(FieldError.Required, vm.state.value.serverError)
         assertEquals(FieldError.Required, vm.state.value.usernameError)
         assertEquals(FieldError.Required, vm.state.value.passwordError)
-        vm.changeServer()
-        assertEquals(LoginStep.Server, vm.state.value.step)
+
+        vm.onServer("http://example.org")
+        vm.onUsername("alice")
+        vm.onPassword("secret")
+        vm.submitCredentials()
+        assertEquals(FieldError.ServerUrl, vm.state.value.serverError)
+        assertEquals(null, vm.state.value.usernameError)
+        assertEquals(LoginStep.Credentials, vm.state.value.step)
+        assertEquals(false, vm.state.value.loading)
+
+        vm.backToWelcome()
+        assertEquals(LoginStep.Welcome, vm.state.value.step)
+        assertEquals(null, vm.state.value.serverError)
+        assertEquals("", vm.state.value.password)
+        assertEquals("alice", vm.state.value.username)
         assertEquals(0, mock.server.requestCount)
     }
 
@@ -136,6 +147,8 @@ class LoginViewModelTest {
         vm.state.test {
             var s = awaitItem()
             while (s.loading || (s.step as? LoginStep.Enrollment)?.setup == null) s = awaitItem()
+            // The secret, then the codes: out of screenshots and of the recents.
+            assertTrue(lock.secureNow())
             assertEquals("JBSWY3DPEHPK3PXP", (s.step as LoginStep.Enrollment).setup?.secret)
 
             vm.submitEnrollment()
@@ -161,8 +174,10 @@ class LoginViewModelTest {
             assertTrue(sessions.state.value !is AuthState.SignedIn)
             vm.onCodesNoted(true)
             awaitItem()
+            assertTrue(lock.secureNow())
             vm.finishEnrollment()
             assertEquals(LoginStep.Done, awaitItem().step)
+            assertFalse(lock.secureNow())
         }
         assertTrue(sessions.state.value is AuthState.SignedIn)
     }
@@ -184,6 +199,7 @@ class LoginViewModelTest {
             val back = awaitItem()
             assertEquals(LoginStep.Credentials, back.step)
             assertEquals(SignInError.TimedOut, back.error)
+            assertFalse(lock.secureNow())
         }
     }
 }

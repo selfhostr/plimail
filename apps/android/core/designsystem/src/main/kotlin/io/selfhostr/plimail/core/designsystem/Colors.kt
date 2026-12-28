@@ -11,7 +11,6 @@ import androidx.compose.ui.graphics.Color
 data class PlimailColors(
     val canvas: Color,
     val canvasDeep: Color,
-    val rail: Color,
     val surface: Color,
     val surfaceRaised: Color,
     val surface2: Color,
@@ -38,7 +37,6 @@ data class PlimailColors(
 val DarkColors = PlimailColors(
     canvas = Color(0xFF07080A),
     canvasDeep = Color(0xFF050607),
-    rail = Color(0xFF0D1014),
     surface = Color(0xFF0B0D10),
     surfaceRaised = Color(0xFF0D0F12),
     surface2 = Color(0xFF111419),
@@ -65,7 +63,6 @@ val DarkColors = PlimailColors(
 val LightColors = PlimailColors(
     canvas = Color(0xFFFCFCFC),
     canvasDeep = Color(0xFFF7F7F7),
-    rail = Color(0xFFF1F1F1),
     surface = Color(0xFFF6F6F6),
     surfaceRaised = Color(0xFFFFFFFF),
     surface2 = Color(0xFFEFEFEF),
@@ -93,7 +90,6 @@ val LightColors = PlimailColors(
 internal fun PlimailColors.byName(): Map<String, Color> = mapOf(
     "canvas" to canvas,
     "canvasDeep" to canvasDeep,
-    "rail" to rail,
     "surface" to surface,
     "surfaceRaised" to surfaceRaised,
     "surface2" to surface2,

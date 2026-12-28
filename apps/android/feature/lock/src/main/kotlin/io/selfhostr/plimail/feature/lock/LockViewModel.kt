@@ -6,9 +6,11 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import io.selfhostr.plimail.api.endpoints.AuthApi
 import io.selfhostr.plimail.api.models.AuthLogoutRequest
 import io.selfhostr.plimail.core.auth.AppLock
+import io.selfhostr.plimail.core.auth.BiometricRequest
 import io.selfhostr.plimail.core.auth.SessionRepository
 import io.selfhostr.plimail.core.auth.UnlockResult
-import kotlinx.coroutines.CancellationException
+import io.selfhostr.plimail.core.auth.shareOwner
+import io.selfhostr.plimail.core.ui.share.ShareStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -17,7 +19,7 @@ import kotlinx.coroutines.launch
 import javax.crypto.Cipher
 import javax.inject.Inject
 
-enum class LockError { WrongPin, Network, Failed }
+enum class LockError { WrongPin, WrongPinOffline, Network, Failed }
 
 data class LockUiState(
     /** The first letter of the user name, in the round avatar. */
@@ -27,13 +29,23 @@ data class LockUiState(
     val entered: Int = 0,
     val busy: Boolean = false,
     val error: LockError? = null,
+    /** The tries left before the phone signs out and erases its mail; 0 when none was used, or not known. */
+    val triesLeft: Int = 0,
     val biometric: Boolean = false,
+    /** The fingerprint or face is off until the PIN is typed once. */
+    val biometricWaits: Boolean = false,
     val signingOut: Boolean = false,
+    /** What other apps shared and is not sent yet: the confirmation says a sign-out deletes it. */
+    val waitingShares: Int = 0,
 ) {
     /** The dots shown: the known length, else 4 growing with the digits typed, up to 6. */
     val dots: Int get() = pinLength ?: entered.coerceIn(MIN, MAX)
 
-    /** A PIN of unknown length is sent with "Déverrouiller" once 4 digits are in (the 6th sends it). */
+    /**
+     * The PIN's length comes from the server (`lockPinLength`), so its last digit sends it, no button. Only a PIN
+     * of unknown length (set before the server counted them) shows "Déverrouiller" once 4 digits are in, so that
+     * it never burns one of the 5 tries at its 4th digit; the 6th sends it (as iOS).
+     */
     val canSubmit: Boolean get() = pinLength == null && entered >= MIN && !busy
 
     companion object {
@@ -44,13 +56,14 @@ data class LockUiState(
 
 /**
  * The lock screen (the mobile mockup Lock): the PIN pad sends the PIN to `auth.unlock` at its last
- * digit. The digits stay in this view model, never in the state the screen draws.
+ * digit; without the server, the phone checks it itself ([AppLock.unlock]). The digits stay in this view model, never in the state the screen draws.
  */
 @HiltViewModel
 class LockViewModel @Inject constructor(
     private val appLock: AppLock,
     private val sessions: SessionRepository,
     private val authApi: AuthApi,
+    private val shares: ShareStore? = null,
 ) : ViewModel() {
     private val digits = StringBuilder()
     private val _state = MutableStateFlow(LockUiState())
@@ -59,9 +72,15 @@ class LockViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             appLock.settings.collect { s ->
-                _state.update { it.copy(pinLength = s.pinLength, biometric = s.biometric && s.hasPin) }
+                _state.update { it.copy(pinLength = s.pinLength, biometric = s.biometric && s.hasPin, biometricWaits = s.biometricWaits && s.hasPin) }
             }
         }
+        viewModelScope.launch { shares?.items?.collect { _ -> _state.update { it.copy(waitingShares = shares.waiting(sessions.state.value.shareOwner)) } } }
+        // The server refused, late, the PIN the phone had accepted: the lock is back, and says why.
+        viewModelScope.launch { appLock.refusedLate.collect { late -> if (late) _state.update { it.copy(error = LockError.WrongPin, triesLeft = appLock.triesLeft()) } } }
+        // From the first drawing, and at each lock: this model outlives the screen.
+        viewModelScope.launch { appLock.locked.collect { locked -> if (locked) _state.update { it.copy(triesLeft = appLock.triesLeft()) } } }
+        _state.update { it.copy(triesLeft = appLock.triesLeft()) }
         _state.update { it.copy(initial = sessions.session?.username?.firstOrNull()?.uppercase().orEmpty()) }
     }
 
@@ -85,13 +104,19 @@ class LockViewModel @Inject constructor(
         _state.update { it.copy(busy = true, error = null) }
         viewModelScope.launch {
             val result = appLock.unlock(pin)
-            digits.setLength(0)
+            wipe()
             _state.update {
                 it.copy(
                     busy = false,
+                    triesLeft = when (result) {
+                        is UnlockResult.WrongPin -> result.triesLeft
+                        is UnlockResult.WrongPinOffline -> result.triesLeft
+                        else -> appLock.triesLeft()
+                    },
                     entered = 0,
                     error = when (result) {
-                        UnlockResult.WrongPin -> LockError.WrongPin
+                        is UnlockResult.WrongPin -> LockError.WrongPin
+                        is UnlockResult.WrongPinOffline -> LockError.WrongPinOffline
                         UnlockResult.Network -> LockError.Network
                         UnlockResult.Failed -> LockError.Failed
                         UnlockResult.Unlocked, UnlockResult.SignedOut -> null
@@ -101,10 +126,18 @@ class LockViewModel @Inject constructor(
         }
     }
 
-    /** The cipher the prompt is bound to (CryptoObject); null: no biometric, the PIN only. */
-    fun biometricCipher(): Cipher? = appLock.biometricCipher()
+    /** Emptied and overwritten: `setLength` alone leaves the digits in the buffer. */
+    private fun wipe() {
+        for (i in digits.indices) digits.setCharAt(i, '0')
+        digits.setLength(0)
+    }
 
-    /** The prompt succeeded: unlocks only when its cipher, now authenticated, works. */
+    override fun onCleared() = wipe()
+
+    /** What the prompt asks for: the strong kind bound to its cipher, or the weak kind; null: the PIN only. */
+    fun biometricRequest(): BiometricRequest? = appLock.biometricRequest()
+
+    /** The prompt succeeded: the strong kind unlocks only when its cipher, now authenticated, works. */
     fun biometricSucceeded(cipher: Cipher?) {
         appLock.unlockWithBiometric(cipher)
     }
@@ -113,15 +146,12 @@ class LockViewModel @Inject constructor(
     fun signOut() {
         if (_state.value.signingOut) return
         _state.update { it.copy(signingOut = true) }
+        // First: whatever ends the session during the call, the user asked for a sign-out.
+        val owner = sessions.state.value.shareOwner
+        shares?.erase(owner)
         viewModelScope.launch {
-            try {
-                authApi.authLogout(AuthLogoutRequest())
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                // Offline: the token idles out on the server.
-            }
-            appLock.signedOut()
+            // [last]: shared since, while the server answered.
+            appLock.leave(last = { shares?.erase(owner) }) { authApi.authLogout(AuthLogoutRequest()) }
             _state.update { it.copy(signingOut = false) }
         }
     }

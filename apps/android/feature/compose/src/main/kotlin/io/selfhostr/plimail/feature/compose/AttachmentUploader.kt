@@ -9,6 +9,7 @@ import io.selfhostr.plimail.core.network.ApiException
 import io.selfhostr.plimail.core.network.ErrorPayload
 import io.selfhostr.plimail.core.network.PlimailHttp
 import io.selfhostr.plimail.core.network.ServerUrlInterceptor
+import io.selfhostr.plimail.core.network.openPhoneFile
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
 import okhttp3.Callback
@@ -21,13 +22,17 @@ import okhttp3.Response
 import okio.BufferedSink
 import java.io.IOException
 import java.io.InputStream
+import java.net.ProtocolException
 import java.net.URLEncoder
 import javax.inject.Inject
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-/** A file the user picked: its name, type and size as the system gives them, and how to read it. */
-class PickedFile(val name: String, val type: String, val size: Long?, val open: () -> InputStream)
+/**
+ * A file the user picked: its name, type and size as the system gives them, and how to read it. [source]: where to find it
+ * after a restart ([LocalDraftStore.open]), when there is such a place.
+ */
+class PickedFile(val name: String, val type: String, val size: Long?, val source: String? = null, val open: () -> InputStream)
 
 /** Sends one file to `POST /api/mail/attachments` and reports the bytes sent. */
 fun interface AttachmentUploader {
@@ -40,7 +45,15 @@ fun interface AttachmentUploader {
  * OkHttp client, so the server address and the device token are those of every other call.
  */
 class HttpAttachmentUploader @Inject constructor(private val client: OkHttpClient) : AttachmentUploader {
-    override suspend fun upload(file: PickedFile, onProgress: (Long, Long?) -> Unit): AttachmentUpload {
+    override suspend fun upload(file: PickedFile, onProgress: (Long, Long?) -> Unit): AttachmentUpload = try {
+        post(file, onProgress)
+    } catch (e: ProtocolException) {
+        // Not the number of bytes announced: whoever gave the file was wrong about its size.
+        if (file.size == null) throw e
+        post(PickedFile(file.name, file.type, null, file.source, file.open), onProgress)
+    }
+
+    private suspend fun post(file: PickedFile, onProgress: (Long, Long?) -> Unit): AttachmentUpload {
         val request = Request.Builder()
             .url(ServerUrlInterceptor.PLACEHOLDER_BASE + "api/mail/attachments")
             .header("X-Filename", encodeFilename(file.name))
@@ -67,7 +80,7 @@ class HttpAttachmentUploader @Inject constructor(private val client: OkHttpClien
         override fun writeTo(sink: BufferedSink) {
             var sent = 0L
             onProgress(0, file.size)
-            file.open().use { input ->
+            openPhoneFile(file.open).use { input ->
                 val buffer = ByteArray(CHUNK)
                 while (true) {
                     val n = input.read(buffer)

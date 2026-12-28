@@ -113,6 +113,9 @@ enum class QrError {
     TooManyDevices,
     NotPlimail,
     Unreachable,
+
+    /** A `403` without a code this app knows: the server refused the request itself (e.g. a version mismatch). */
+    Refused,
     Server,
 }
 
@@ -263,7 +266,8 @@ private fun classify(e: ApiException): QrError = when (e.status) {
         "wrong_pin" -> QrError.WrongPin
         "reauth_required" -> QrError.ReauthRequired
         // A wrong verifier cannot come from this app; the fifth cancels the pairing anyway.
-        else -> QrError.Server
+        "wrong_verifier" -> QrError.Server
+        else -> QrError.Refused
     }
     404 -> if (e.payload == null) QrError.NotPlimail else QrError.Expired
     405 -> QrError.NotPlimail

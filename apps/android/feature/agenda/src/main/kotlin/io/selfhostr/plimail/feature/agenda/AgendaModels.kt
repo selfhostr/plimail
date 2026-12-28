@@ -1,8 +1,13 @@
 package io.selfhostr.plimail.feature.agenda
 
+import io.selfhostr.plimail.core.ui.dateFormat
+import io.selfhostr.plimail.core.ui.appLocale
+import io.selfhostr.plimail.core.ui.clockText
 import androidx.compose.ui.graphics.Color
 import io.selfhostr.plimail.api.models.Calendar
 import io.selfhostr.plimail.api.models.Occurrence
+import io.selfhostr.plimail.api.models.PendingInvitation
+import io.selfhostr.plimail.api.models.SharedWithMe
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -10,17 +15,18 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
-import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
-import java.util.Locale
 
 /** The time of the device, injected so the tests pick "today". */
 fun interface AgendaClock {
     fun now(): ZonedDateTime
 }
 
-/** How the days are shown: the week strip of the mockup, a month grid, or the coming days as a list. */
-enum class AgendaView { Week, Month, List }
+/**
+ * How the days are shown, as on the iOS app: [Day], [ThreeDays], [Month] and [Year] are one chain a pinch moves
+ * along (closing the fingers towards the year, opening them towards the day); [List] is the coming days, apart.
+ */
+enum class AgendaView { Day, ThreeDays, Month, Year, List }
 
 /** `this` edits one occurrence of a series, `all` the whole series (`calendar.updateEvent`). */
 enum class EditScope(val wire: String) { This("this"), All("all") }
@@ -29,12 +35,20 @@ enum class EditScope(val wire: String) { This("this"), All("all") }
 enum class Repeat { None, Daily, Weekly, Monthly, Yearly }
 
 /** Minutes before the start, as the web offers them. */
-val ReminderChoices: List<Int?> = listOf(null, 0, 5, 10, 15, 30, 60, 120, 1440, 2880, 10080)
+val ReminderChoices: List<Int> = listOf(0, 5, 10, 15, 30, 60, 120, 1440, 2880, 10080)
+
+/** The most reminders an event takes (`calendar.setEventReminders`). */
+const val MaxReminders = 5
+
+/** One reminder of the editor: minutes before the start, or a fixed instant (kept as the server wrote it). */
+sealed interface EventReminder {
+    data class Before(val minutes: Int) : EventReminder
+    data class At(val instant: String) : EventReminder
+}
 
 /** The answers to an invitation (`calendar.replyEvent`). */
 enum class Answer(val wire: String) { Accepted("ACCEPTED"), Tentative("TENTATIVE"), Declined("DECLINED") }
 
-internal val French: Locale = Locale.FRENCH
 
 /** The days a range of the agenda shows, `end` included. */
 data class DayRange(val start: LocalDate, val end: LocalDate) {
@@ -51,17 +65,20 @@ fun LocalDate.monthGrid(): List<LocalDate> {
     return (0L until 42L).map { first.plusDays(it) }
 }
 
-/** What the agenda must have loaded to show [view] around [selected]. */
-fun neededRange(view: AgendaView, selected: LocalDate): DayRange = when (view) {
-    AgendaView.Week -> selected.weekDays().let { DayRange(it.first(), it.last()) }
-    AgendaView.Month -> selected.monthGrid().let { DayRange(it.first(), it.last()) }
+/** The days [view] shows around [selected] (or [visibleMonth]), with the ones a swipe brings in; null: no events needed. */
+fun neededRange(view: AgendaView, selected: LocalDate, visibleMonth: LocalDate = selected.withDayOfMonth(1)): DayRange? = when (view) {
+    AgendaView.Day -> DayRange(selected.minusDays(1), selected.plusDays(1))
+    AgendaView.ThreeDays -> DayRange(selected.minusDays(3), selected.plusDays(5))
+    AgendaView.Month -> visibleMonth.monthGrid().let { DayRange(it.first(), it.last()) }
+    AgendaView.Year -> null
     AgendaView.List -> DayRange(selected, selected.plusDays(ListDays - 1L))
 }
 
-/** The range fetched for [view]: a bit wider than needed, so moving a day or a week rarely reloads. */
-fun fetchRange(view: AgendaView, selected: LocalDate): DayRange {
-    val grid = selected.monthGrid()
-    val needed = neededRange(view, selected)
+/** The range fetched for [view]: the month grid around it as well, so moving a day or a week rarely reloads. */
+fun fetchRange(view: AgendaView, selected: LocalDate, visibleMonth: LocalDate = selected.withDayOfMonth(1)): DayRange {
+    val anchor = if (view == AgendaView.Month || view == AgendaView.Year) visibleMonth else selected
+    val grid = anchor.monthGrid()
+    val needed = neededRange(view, selected, visibleMonth) ?: DayRange(grid.first(), grid.last())
     return DayRange(minOf(grid.first(), needed.start), maxOf(grid.last(), needed.end))
 }
 
@@ -90,17 +107,31 @@ fun Occurrence.endTime(zone: ZoneId): ZonedDateTime? = if (allDay) null else Ins
 val Occurrence.awaitsAnswer: Boolean get() = !organizerIsMe && myStatus == "NEEDS-ACTION" && status != "CANCELLED"
 
 /** The events of [day], all-day first, then by start. */
-fun List<Occurrence>.on(day: LocalDate, zone: ZoneId): List<Occurrence> =
-    filter { it.covers(day, zone) }.sortedWith(compareBy({ !it.allDay }, { it.start }, { it.summary }))
+fun List<Occurrence>.on(day: LocalDate, zone: ZoneId): List<Occurrence> = filter { it.covers(day, zone) }.sortedWith(ByDayOrder)
 
-private val timeFormat = DateTimeFormatter.ofPattern("HH:mm", French)
-private val dayMonthFormat = DateTimeFormatter.ofPattern("EEEE d MMMM", French)
-private val dayMonthYearFormat = DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", French)
-private val monthFormat = DateTimeFormatter.ofPattern("LLLL", French)
-private val monthYearFormat = DateTimeFormatter.ofPattern("LLLL yyyy", French)
-private val shortDateFormat = DateTimeFormatter.ofPattern("EEE d MMM yyyy", French)
+private val ByDayOrder = compareBy<Occurrence>({ !it.allDay }, { it.start }, { it.summary })
 
-fun String.capitalized(): String = replaceFirstChar { it.titlecase(French) }
+/** What [on] says of each day from [first] to [last], worked out once: the dates of an event are read a single time. */
+fun List<Occurrence>.byDay(first: LocalDate, last: LocalDate, zone: ZoneId): Map<LocalDate, List<Occurrence>> {
+    val days = HashMap<LocalDate, MutableList<Occurrence>>()
+    sortedWith(ByDayOrder).forEach { event ->
+        var day = maxOf(event.startDate(zone), first)
+        val end = minOf(event.endDate(zone), last)
+        while (!day.isAfter(end)) {
+            days.getOrPut(day) { mutableListOf() }.add(event)
+            day = day.plusDays(1)
+        }
+    }
+    return days
+}
+
+private val dayMonthFormat get() = dateFormat("EEEE d MMMM")
+private val dayMonthYearFormat get() = dateFormat("EEEE d MMMM yyyy")
+private val monthFormat get() = dateFormat("LLLL")
+private val monthYearFormat get() = dateFormat("LLLL yyyy")
+private val shortDateFormat get() = dateFormat("EEE d MMM yyyy")
+
+fun String.capitalized(): String = replaceFirstChar { it.titlecase(appLocale()) }
 
 /** "Décembre", with the year when it is not the current one. */
 fun monthTitle(day: LocalDate, today: LocalDate): String =
@@ -112,21 +143,22 @@ fun dayTitle(day: LocalDate, today: LocalDate): String =
 
 fun shortDate(day: LocalDate): String = shortDateFormat.format(day).capitalized()
 
-fun formatTime(time: LocalTime): String = timeFormat.format(time)
+/** "09:30", or "9:30 AM" when [h24] is off: the user's clock (Réglages > Apparence > Format de l'heure). */
+fun formatTime(time: LocalTime, h24: Boolean = true): String = clockText(time, h24)
 
 /** "L M M J V S D": the first letter of each day of the week. */
 fun dayLetter(day: LocalDate): String =
-    day.dayOfWeek.getDisplayName(java.time.format.TextStyle.NARROW_STANDALONE, French).uppercase(French)
+    day.dayOfWeek.getDisplayName(java.time.format.TextStyle.NARROW_STANDALONE, appLocale()).uppercase(appLocale())
 
-/** "09:00 – 09:30", or null for an all-day event (the screen says "Toute la journée"). */
-fun Occurrence.timeRange(zone: ZoneId): String? {
+/** "09:00 – 09:30", or null for an all-day event (the screen says "Toute la journée"); [h24] as [formatTime]. */
+fun Occurrence.timeRange(zone: ZoneId, h24: Boolean = true): String? {
     val s = startTime(zone) ?: return null
     val e = endTime(zone) ?: return null
     val sameDay = s.toLocalDate() == e.toLocalDate() || (e.toLocalTime() == LocalTime.MIDNIGHT && s.toLocalDate().plusDays(1) == e.toLocalDate())
     return if (sameDay) {
-        "${formatTime(s.toLocalTime())} – ${formatTime(e.toLocalTime())}"
+        "${formatTime(s.toLocalTime(), h24)} – ${formatTime(e.toLocalTime(), h24)}"
     } else {
-        "${shortDate(s.toLocalDate())} ${formatTime(s.toLocalTime())} – ${shortDate(e.toLocalDate())} ${formatTime(e.toLocalTime())}"
+        "${shortDate(s.toLocalDate())} ${formatTime(s.toLocalTime(), h24)} – ${shortDate(e.toLocalDate())} ${formatTime(e.toLocalTime(), h24)}"
     }
 }
 
@@ -156,7 +188,7 @@ data class EditorState(
     val repeat: Repeat = Repeat.None,
     /** The series has a rule the phone cannot write: the repeat is shown, not editable. */
     val customRepeat: Boolean = false,
-    val reminder: Int? = null,
+    val reminders: List<EventReminder> = emptyList(),
     val location: String = "",
     val notes: String = "",
     val attendees: List<String> = emptyList(),
@@ -164,6 +196,8 @@ data class EditorState(
     val saving: Boolean = false,
     val error: AgendaError? = null,
     val attendeeError: Boolean = false,
+    /** The event's own colour (`#rrggbb`), or null: it wears its calendar's. */
+    val color: String? = null,
 ) {
     val isNew: Boolean get() = occurrence == null
 
@@ -172,7 +206,7 @@ data class EditorState(
 }
 
 /** What went wrong, shown in French by the screen. */
-enum class AgendaError { Load, Network, Save, ReadOnly, Conflict, WritesOff, Dates }
+enum class AgendaError { Load, Network, Save, ReadOnly, Conflict, WritesOff, Dates, ColorUnavailable, WorkingHours, TooMany }
 
 /** A question asked before an edit or a delete of a repeated event (which part of the series), or the confirmation of a delete. */
 sealed interface Prompt {
@@ -194,15 +228,39 @@ sealed interface PendingChange {
 /** The view chosen last time, kept on the phone. */
 interface AgendaViewStore {
     var view: AgendaView
+
+    /** Invitations put off with "Plus tard": their key and until when (epoch milliseconds). */
+    var later: Map<String, Long>
+        get() = emptyMap()
+        set(_) {}
 }
 
-class InMemoryAgendaViewStore(override var view: AgendaView = AgendaView.Week) : AgendaViewStore
+class InMemoryAgendaViewStore(
+    override var view: AgendaView = AgendaView.Day,
+    override var later: Map<String, Long> = emptyMap(),
+) : AgendaViewStore
 
 data class AgendaUiState(
     val today: LocalDate,
     val zone: ZoneId,
     val selected: LocalDate = today,
-    val view: AgendaView = AgendaView.Week,
+    val view: AgendaView = AgendaView.Day,
+    /** The month at the top of the month view, its first day. */
+    val visibleMonth: LocalDate = selected.withDayOfMonth(1),
+    /** The year at the top of the year view. */
+    val visibleYear: Int = visibleMonth.year,
+    /** The view the list button goes back to. */
+    val gridView: AgendaView = if (view == AgendaView.List) AgendaView.Day else view,
+    /** The time on the device, for the line across today; moved by the screen every minute. */
+    val now: LocalDateTime = today.atTime(12, 0),
+    /** Bumped by "Aujourd'hui": the views scroll back to today and the current hour. */
+    val scrollRequest: Int = 0,
+    val invitations: List<PendingInvitation> = emptyList(),
+    /** The keys of the invitations put off with "Plus tard", still waiting. */
+    val later: Set<String> = emptySet(),
+    val showInvitations: Boolean = false,
+    /** The key of the invitation whose answer is on its way. */
+    val answering: String? = null,
     val calendars: List<Calendar> = emptyList(),
     val events: List<Occurrence> = emptyList(),
     val loaded: DayRange? = null,
@@ -210,15 +268,34 @@ data class AgendaUiState(
     val syncing: Boolean = false,
     val error: AgendaError? = null,
     val showCalendars: Boolean = false,
+    /** The calendars others share with the user, accepted or to accept; read when the Agendas sheet opens. */
+    val shares: List<SharedWithMe> = emptyList(),
     val detail: Occurrence? = null,
     val editor: EditorState? = null,
     val prompt: Prompt? = null,
     val pending: PendingChange? = null,
     val busy: Boolean = false,
+    /** Outside them the hour grid is shaded; the default until the stored value is read. */
+    val workingHours: WorkingHours = WorkingHours.Default,
 ) {
     private val byId = calendars.associateBy { it.id }
 
     fun calendar(id: String): Calendar? = byId[id]
 
     val writableCalendars: List<Calendar> get() = calendars.filter { !it.readOnly && !it.ignored }
+
+    val canCreate: Boolean get() = writableCalendars.isNotEmpty()
+
+    /** Whether today is on screen (iOS `todayInView`): the "Aujourd'hui" button shows only when it is not. */
+    val todayInView: Boolean get() = when (view) {
+        AgendaView.Day -> selected == today
+        AgendaView.ThreeDays -> !today.isBefore(selected) && today.isBefore(selected.plusDays(3))
+        AgendaView.Month -> visibleMonth.year == today.year && visibleMonth.month == today.month
+        AgendaView.Year -> visibleYear == today.year
+        // The list starts on today.
+        AgendaView.List -> true
+    }
+
+    /** The number on the bell and on the tab (iOS 0.1.17): every invitation waiting for an answer, nothing else. */
+    val bellCount: Int get() = invitations.size
 }

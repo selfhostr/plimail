@@ -1,5 +1,7 @@
 package io.selfhostr.plimail.feature.maillist
 
+import io.selfhostr.plimail.core.auth.ConversationGrouping
+import io.selfhostr.plimail.core.auth.InMemoryConversationGroupingPrefs
 import io.selfhostr.plimail.core.testing.MockServer
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -41,6 +43,12 @@ class Routes(mock: MockServer) {
         val response = MockResponse().setResponseCode(status).setHeader("Content-Type", "application/json").setBody(body)
         answers.getOrPut(route) { ArrayDeque() }.let { synchronized(it) { it.addLast(response) } }
         return this
+    }
+
+    /** Answers [body] to `METHOD /path` from now on, whatever was queued. */
+    fun replace(route: String, status: Int, body: String): Routes {
+        answers.remove(route)
+        return on(route, status, body)
     }
 
     /** The next request to `METHOD /path`, skipping the others; fails after 5 s. */
@@ -104,3 +112,9 @@ const val LABEL_WORK = "66666666-6666-4666-8666-666666666666"
 fun labels() = """{"labels":[
   {"id":"$LABEL_BILLS","name":"Factures","color":"#ff8800","keyword":"k1","created_at":"2026-12-01T00:00:00.000Z"},
   {"id":"$LABEL_WORK","name":"Travail","color":"#3366ff","keyword":"k2","created_at":"2026-12-01T00:00:00.000Z"}]}"""
+
+/**
+ * « Regrouper les mails par conversation », kept on the phone. On unless a test says otherwise: most tests read
+ * conversation rows; the default of the app (off) has its own tests.
+ */
+fun MockServer.grouping(on: Boolean = true) = ConversationGrouping(InMemoryConversationGroupingPrefs(on), api(), api())

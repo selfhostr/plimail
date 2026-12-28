@@ -2,13 +2,13 @@
 <!-- French copy of the sign-in. Wording of the mobile mockups (vouvoiement), and of the web
      (apps/web/src/screens/auth/strings.ts) for what the mockups do not show. -->
 <resources xmlns:tools="http://schemas.android.com/tools" tools:locale="fr">
-    <string name="login_tagline">Connectez-vous à votre serveur Plimail.</string>
+    <string name="login_welcome">Bienvenue</string>
+    <string name="login_session_ended">Le serveur a mis fin à votre session sur ce téléphone : reconnectez-vous pour retrouver votre courrier.</string>
     <string name="login_server">Serveur</string>
     <string name="login_server_placeholder">mail.exemple.ch</string>
-    <string name="login_scan_qr">Scanner un QR code</string>
-    <string name="login_with_password">Identifiant et mot de passe</string>
+    <string name="login_scan_qr">Scanner le QR code</string>
+    <string name="login_with_password">Se connecter avec mes identifiants</string>
     <string name="login_qr_where">Le QR code s\'affiche dans Plimail sur ordinateur :\nRéglages › Sécurité › Appareils.</string>
-    <string name="login_on_server">Sur %1$s</string>
     <string name="login_username">Nom d\'utilisateur</string>
     <string name="login_password">Mot de passe</string>
     <string name="login_show_password">Afficher le mot de passe</string>
@@ -16,7 +16,7 @@
     <string name="login_show">Afficher</string>
     <string name="login_hide">Masquer</string>
     <string name="login_submit">Se connecter</string>
-    <string name="login_change_server">Changer de serveur</string>
+    <string name="login_back">Retour</string>
 
     <string name="second_title">Vérification en deux étapes</string>
     <string name="second_totp_hint">Saisissez le code à 6 chiffres affiché par votre application d\'authentification.</string>
@@ -84,10 +84,12 @@
     <string name="qr_approve_now">à l\'instant</string>
     <plurals name="qr_approve_seconds">
         <item quantity="one">il y a %d seconde</item>
+        <item quantity="many">il y a %d secondes</item>
         <item quantity="other">il y a %d secondes</item>
     </plurals>
     <plurals name="qr_approve_minutes">
         <item quantity="one">il y a %d minute</item>
+        <item quantity="many">il y a %d minutes</item>
         <item quantity="other">il y a %d minutes</item>
     </plurals>
     <string name="qr_not_me">Ce n\'était pas moi</string>
@@ -116,6 +118,7 @@
     <string name="qr_error_too_many">Trop d\'essais. La demande est annulée : réessayez dans quelques minutes.</string>
     <string name="qr_error_reauth">Cette action demande votre mot de passe. Reconnectez ce téléphone avec votre identifiant et votre mot de passe, puis réessayez.</string>
     <string name="qr_error_locked">La session est verrouillée. Déverrouillez Plimail, puis réessayez.</string>
+    <string name="qr_error_refused">L\'app n\'est pas autorisée par ce serveur. Mettez-la à jour.</string>
     <string name="qr_error_signed_out">Ce téléphone n\'est plus connecté. Reconnectez-le, puis réessayez.</string>
 
     <string name="error_required">Remplissez ce champ.</string>

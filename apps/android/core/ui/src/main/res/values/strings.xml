@@ -1,5 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools" tools:locale="fr">
     <string name="toast_undo">Annuler</string>
+    <string name="toast_close">Fermer</string>
+    <!-- A toast about one mail told later: its subject, then what happened. -->
+    <string name="toast_about">« %1$s »</string>
+    <string name="toast_slow">Le serveur n\'a pas encore répondu.</string>
+    <string name="toast_missed_many">Pendant votre absence, %1$d actions n\'ont pas abouti.</string>
     <string name="offline_banner">Hors ligne</string>
+    <!-- The kind of a notification, shown next to the app's name; the same words as the web. -->
+    <string name="notice_kind_mail">Mail</string>
+    <string name="notice_kind_chat">Discussion</string>
+    <string name="notice_kind_calendar">Agenda</string>
+    <string name="notice_channel_mail">Nouveaux messages</string>
+    <string name="notice_channel_mail_description">Un nouveau message arrive dans un compte qui vous notifie.</string>
+    <string name="notice_channel_chat">Messagerie</string>
+    <string name="notice_channel_chat_description">Un message de la messagerie de votre organisation.</string>
+    <string name="notice_channel_calendar">Rappels d\'agenda</string>
+    <string name="notice_channel_calendar_description">Les rappels des événements de l\'agenda.</string>
+    <!-- In the confirmation of a sign-out: the shares from other apps not sent yet. -->
+    <plurals name="shares_erased">
+        <item quantity="one">%d envoi en attente sera supprimé.</item>
+        <item quantity="many">%d envois en attente seront supprimés.</item>
+        <item quantity="other">%d envois en attente seront supprimés.</item>
+    </plurals>
 </resources>

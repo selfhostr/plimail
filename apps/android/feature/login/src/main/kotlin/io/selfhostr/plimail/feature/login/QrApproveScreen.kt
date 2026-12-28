@@ -319,6 +319,7 @@ internal fun QrError.message(): Int = when (this) {
     QrError.TooManyDevices -> R.string.error_too_many_devices
     QrError.NotPlimail -> R.string.error_not_plimail
     QrError.Unreachable -> R.string.error_unreachable
+    QrError.Refused -> R.string.qr_error_refused
     QrError.Server -> R.string.error_server
 }
 

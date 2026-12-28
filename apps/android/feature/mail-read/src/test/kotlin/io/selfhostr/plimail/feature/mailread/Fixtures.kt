@@ -23,11 +23,11 @@ fun messageJson(id: String = MESSAGE, read: Boolean = false, starred: Boolean = 
 fun threadItemJson(id: String, read: Boolean = true, date: String = "2026-12-03T09:42:00.000Z") =
     messageJson(id, read = read, date = date, extra = ""","thread_id":"t1","is_bulk":null,"reaction_emoji":null,"is_draft":false,"in_trash":false""")
 
-fun bodyJson(blocked: Boolean = true, attachments: String = """[{"part":"2","filename":"Plan-salle-2.pdf","type":"application/pdf","size":188416,"encoding":"base64","disposition":"attachment"}]""") = """
+fun bodyJson(blocked: Boolean = true, attachments: String = """[{"part":"2","filename":"Plan-salle-2.pdf","type":"application/pdf","size":188416,"encoding":"base64","disposition":"attachment"}]""", pgp: String = "null", extra: String = "") = """
 {"html":"<p>Bonjour,</p>","darkCss":null,"lightOnly":false,"inlineImagesFitted":false,"text":"Bonjour,",
- "attachments":$attachments,"pgp":null,"hasBlockedRemoteImages":$blocked,"remoteImagesBlocked":$blocked,
+ "attachments":$attachments,"pgp":$pgp,"hasBlockedRemoteImages":$blocked,"remoteImagesBlocked":$blocked,
  "remoteImagesProxied":${!blocked},"trackersBlocked":0,"senderEmail":null,"senderName":null,
- "forwardedFromEmail":null,"forwardedFromName":null,"forwardedVia":null,"bccAddresses":[]}
+ "forwardedFromEmail":null,"forwardedFromName":null,"forwardedVia":null,"bccAddresses":[]$extra}
 """.trimIndent()
 
 fun folderJson(path: String, name: String = path, noSelect: Boolean = false) = """

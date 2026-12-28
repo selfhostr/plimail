@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="share_title">Teilen</string>
+    <string name="share_mail">Neue E-Mail</string>
+    <string name="share_search">Kanal oder Person suchen</string>
+    <string name="share_message">Nachricht</string>
+    <string name="share_send_to">An %1$s senden</string>
+    <string name="share_remove">%1$s entfernen</string>
+    <string name="share_too_large">%1$s überschreitet die maximale Grösse im Chat (%2$s).</string>
+    <string name="share_skipped_large">%1$s ist zu gross zum Teilen (höchstens 100 MB).</string>
+    <string name="share_skipped_many">%1$s wurde nicht übernommen: höchstens 30 Dateien pro Freigabe.</string>
+    <string name="share_skipped_unreadable">%1$s konnte nicht gelesen werden.</string>
+    <string name="share_skipped_empty">%1$s ist leer.</string>
+    <string name="share_skipped_refused">%1$s kann nicht geteilt werden.</string>
+    <string name="share_skipped_space">%1$s wurde nicht übernommen: Auf dem Telefon ist nicht mehr genug Platz.</string>
+    <string name="share_choose">Empfänger wählen</string>
+    <string name="share_skipped_full">%1$s wurde nicht übernommen: Ihre ausstehenden Freigaben belegen bereits den gesamten Speicher (1 GB).</string>
+    <string name="share_skipped_timeout">%1$s konnte nicht gelesen werden: Die Ursprungs-App antwortet nicht.</string>
+    <string name="share_failed_slow">Nicht an %1$s gesendet: Die Datei ist für diese Verbindung zu gross. Versuchen Sie es im WLAN.</string>
+    <string name="share_notice_ready">Ihre Freigabe ist bereit: Wählen Sie den Empfänger</string>
+    <string name="share_lost">Eine Freigabe konnte nicht wiederhergestellt werden. Beginnen Sie erneut in der Ursprungs-App.</string>
+    <string name="share_offline">Offline: Ihre Freigabe wird gesendet, sobald das Netz zurück ist.</string>
+    <string name="share_notice_held">Eine Freigabe wurde nicht gesendet. Sie bleibt 24 Stunden erhalten: Melden Sie sich beim selben Konto an.</string>
+    <string name="share_sign_in">Melden Sie sich an, um das Geteilte zu senden. Das Telefon behält es 24 Stunden.</string>
+    <string name="share_sending">Wird an %1$s gesendet</string>
+    <string name="share_waiting">Noch nicht an %1$s gesendet. Neuer Versuch so bald wie möglich.</string>
+    <string name="share_delete">Freigabe für %1$s löschen</string>
+    <plurals name="share_more">
+        <item quantity="one">Und %d weitere Freigabe</item>
+        <item quantity="other">Und %d weitere Freigaben</item>
+    </plurals>
+    <string name="share_failed_large">Nicht an %1$s gesendet: Eine Datei überschreitet die maximale Grösse.</string>
+    <string name="share_failed_files_full">Nicht an %1$s gesendet: Der Dateispeicher der Organisation ist voll. Fragen Sie den Administrator.</string>
+    <string name="share_failed_storage">Nicht an %1$s gesendet: Zu viele ausstehende Dateien auf dem Server.</string>
+    <string name="share_failed_closed">Nicht an %1$s gesendet: Diese Person ist nicht mehr in der Unterhaltung.</string>
+    <string name="share_failed_gone">Nicht an %1$s gesendet: Die Unterhaltung oder die Datei existiert nicht mehr.</string>
+    <string name="share_failed_refused">Nicht an %1$s gesendet: Der Server hat die Nachricht abgelehnt.</string>
+    <string name="share_failed_unknown">Die Nachricht an %1$s wurde möglicherweise schon gesendet: Prüfen Sie die Unterhaltung, bevor Sie es erneut versuchen.</string>
+    <string name="share_channel">Laufende Freigaben</string>
+    <string name="share_notice_sending">Freigabe wird gesendet</string>
+    <string name="share_notice_waiting">Freigabe noch nicht gesendet, neuer Versuch so bald wie möglich</string>
+    <string name="share_notice_failed">Eine Freigabe wurde nicht gesendet</string>
+</resources>

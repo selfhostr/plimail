@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="toast_undo">Annulla</string>
+    <string name="toast_close">Chiudi</string>
+    <string name="toast_about">«%1$s»</string>
+    <string name="toast_slow">Il server non ha ancora risposto.</string>
+    <string name="toast_missed_many">Durante la tua assenza, %1$d azioni non sono andate a buon fine.</string>
+    <string name="offline_banner">Offline</string>
+    <string name="notice_kind_mail">Posta</string>
+    <string name="notice_kind_chat">Chat</string>
+    <string name="notice_kind_calendar">Calendario</string>
+    <string name="notice_channel_mail">Nuovi messaggi</string>
+    <string name="notice_channel_mail_description">Arriva un nuovo messaggio in un account che ti invia notifiche.</string>
+    <string name="notice_channel_chat">Chat</string>
+    <string name="notice_channel_chat_description">Un messaggio dalla chat della tua organizzazione.</string>
+    <string name="notice_channel_calendar">Promemoria del calendario</string>
+    <string name="notice_channel_calendar_description">I promemoria degli eventi del calendario.</string>
+    <plurals name="shares_erased">
+        <item quantity="one">%d invio in attesa sarà eliminato.</item>
+        <item quantity="many">%d invii in attesa saranno eliminati.</item>
+        <item quantity="other">%d invii in attesa saranno eliminati.</item>
+    </plurals>
+</resources>

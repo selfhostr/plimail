@@ -1,7 +1,6 @@
 package io.selfhostr.plimail.feature.contacts
 
 import android.widget.Toast
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,15 +19,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -44,12 +47,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.selfhostr.plimail.core.designsystem.FontSize
 import io.selfhostr.plimail.core.designsystem.FootNote
 import io.selfhostr.plimail.core.designsystem.PlimailIcons
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.designsystem.RoundIconButton
 import io.selfhostr.plimail.core.designsystem.Space
+import io.selfhostr.plimail.core.designsystem.Symbols
 
 interface ContactDetailActions {
     fun back() {}
@@ -87,37 +90,30 @@ fun ContactDetailRoute(onBack: () -> Unit, onEdit: (ContactCard) -> Unit, viewMo
     )
 }
 
-/** A contact: initial, name, "Écrire" and "Appeler", then its addresses, numbers and notes. */
+/**
+ * A contact as on iOS (ContactDetailView): the back button and the « … » menu (Modifier, Supprimer), the initial,
+ * the name and the organisation, then a card of addresses (each writes a message), a card of numbers (each calls)
+ * and a card of the rest of the vCard.
+ */
 @Composable
 fun ContactDetailScreen(state: ContactDetailUiState, actions: ContactDetailActions) {
     val colors = PlimailTheme.colors
     val card = state.card
-    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+    Surface(modifier = Modifier.fillMaxSize(), color = colors.canvas) {
         Column(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = Space.s8, vertical = Space.s4),
-                horizontalArrangement = Arrangement.spacedBy(Space.s4),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 RoundIconButton(PlimailIcons.Back, stringResource(R.string.contacts_back), onClick = actions::back)
                 Spacer(Modifier.weight(1f))
-                if (card != null && !card.readOnly) {
-                    RoundIconButton(ContactsIcons.Edit, stringResource(R.string.contacts_edit), onClick = actions::edit)
-                    RoundIconButton(ContactsIcons.Delete, stringResource(R.string.contacts_delete), onClick = actions::askDelete)
-                }
+                if (card != null && !card.readOnly) Menu(actions)
             }
             when {
                 card == null && state.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.dp)
+                    CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.dp, color = colors.ink2)
                 }
-                card == null -> Column(
-                    Modifier.fillMaxSize().padding(Space.s12),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(Space.s4, Alignment.CenterVertically),
-                ) {
-                    FootNote(stringResource((state.error ?: ContactError.Load).message), center = true)
-                    TextButton(onClick = actions::retry) { Text(stringResource(R.string.contacts_retry)) }
-                }
+                card == null -> EmptyState(stringResource((state.error ?: ContactError.Load).message), Symbols.Warning, retry = actions::retry)
                 else -> Details(card, state, actions)
             }
         }
@@ -125,6 +121,10 @@ fun ContactDetailScreen(state: ContactDetailUiState, actions: ContactDetailActio
     if (state.confirmDelete && card != null) {
         AlertDialog(
             onDismissRequest = actions::cancelDelete,
+            containerColor = colors.surfaceRaised,
+            titleContentColor = colors.ink,
+            textContentColor = colors.ink2,
+            shape = RoundedCornerShape(20.dp),
             title = { Text(stringResource(R.string.contacts_delete_title)) },
             text = {
                 Text(
@@ -135,10 +135,41 @@ fun ContactDetailScreen(state: ContactDetailUiState, actions: ContactDetailActio
                 )
             },
             confirmButton = {
-                TextButton(onClick = actions::delete) { Text(stringResource(R.string.contacts_delete), color = colors.warningInk) }
+                TextButton(onClick = actions::delete) {
+                    Text(stringResource(R.string.contacts_delete), color = colors.warningInk, fontWeight = FontWeight.SemiBold)
+                }
             },
-            dismissButton = { TextButton(onClick = actions::cancelDelete) { Text(stringResource(R.string.contacts_cancel)) } },
+            dismissButton = { TextButton(onClick = actions::cancelDelete) { Text(stringResource(R.string.contacts_cancel), color = colors.ink) } },
         )
+    }
+}
+
+/** « Actions du contact »: Modifier, and Supprimer in the warning colour (it asks first). */
+@Composable
+private fun Menu(actions: ContactDetailActions) {
+    val colors = PlimailTheme.colors
+    var open by rememberSaveable { mutableStateOf(false) }
+    Box {
+        RoundIconButton(Symbols.MoreHoriz, stringResource(R.string.contacts_actions), onClick = { open = true })
+        DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            containerColor = colors.surfaceRaised,
+            shape = RoundedCornerShape(14.dp),
+        ) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.contacts_edit)) },
+                leadingIcon = { Icon(Symbols.Edit, contentDescription = null, modifier = Modifier.size(20.dp)) },
+                onClick = { open = false; actions.edit() },
+                colors = MenuDefaults.itemColors(textColor = colors.ink, leadingIconColor = colors.ink),
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.contacts_delete)) },
+                leadingIcon = { Icon(Symbols.Delete, contentDescription = null, modifier = Modifier.size(20.dp)) },
+                onClick = { open = false; actions.askDelete() },
+                colors = MenuDefaults.itemColors(textColor = colors.warningInk, leadingIconColor = colors.warningInk),
+            )
+        }
     }
 }
 
@@ -150,43 +181,37 @@ private fun Details(card: ContactCard, state: ContactDetailUiState, actions: Con
         verticalArrangement = Arrangement.spacedBy(Space.s10),
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(top = Space.s4),
+            modifier = Modifier.fillMaxWidth().padding(top = Space.s6),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(Space.s3),
+            verticalArrangement = Arrangement.spacedBy(Space.s4),
         ) {
-            Avatar(card.initial, size = 88, fontSize = 34)
-            Spacer(Modifier.size(Space.s2))
+            Avatar(card.initial, size = 72)
             Text(
                 card.name,
                 modifier = Modifier.semantics { heading() },
-                style = TextStyle(fontSize = 24.sp, fontWeight = FontWeight.SemiBold),
+                style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.SemiBold),
                 color = colors.ink,
                 textAlign = TextAlign.Center,
             )
             if (card.organization.isNotBlank() && card.organization != card.name) {
-                Text(card.organization, style = TextStyle(fontSize = FontSize.lg), color = colors.ink2, textAlign = TextAlign.Center)
+                Text(card.organization, style = TextStyle(fontSize = 15.sp), color = colors.ink2, textAlign = TextAlign.Center)
             }
-            if (card.collected) FootNote(stringResource(R.string.contacts_collected_note), center = true)
-        }
-
-        val email = card.emails.firstOrNull()?.value
-        val phone = card.phones.firstOrNull()?.value
-        if (email != null || phone != null) {
-            Row(horizontalArrangement = Arrangement.spacedBy(Space.s6), modifier = Modifier.fillMaxWidth()) {
-                if (email != null) QuickAction(ContactsIcons.Mail, stringResource(R.string.contacts_write), Modifier.weight(1f)) { actions.mail(email) }
-                if (phone != null) QuickAction(ContactsIcons.Phone, stringResource(R.string.contacts_call), Modifier.weight(1f)) { actions.call(phone) }
+            if (card.collected) {
+                Text(stringResource(R.string.contacts_collected_note), style = TextStyle(fontSize = 13.sp), color = colors.ink3, textAlign = TextAlign.Center)
             }
         }
 
-        state.error?.let { Text(stringResource(it.message), style = TextStyle(fontSize = FontSize.md), color = colors.warningInk) }
+        state.error?.let { Text(stringResource(it.message), style = TextStyle(fontSize = 13.sp), color = colors.warningInk) }
         if (state.deleting) FootNote(stringResource(R.string.contacts_deleting))
 
-        val rows = buildList {
-            card.emails.forEach { e -> add(Field(typeLabel(e.type, R.string.contacts_field_email), e.value) { actions.mail(e.value) }) }
-            card.phones.forEach { p -> add(Field(typeLabel(p.type, R.string.contacts_field_phone), p.value) { actions.call(p.value) }) }
+        val writeHint = stringResource(R.string.contacts_write)
+        val callHint = stringResource(R.string.contacts_call)
+        if (card.emails.isNotEmpty()) {
+            Group(card.emails.map { e -> Field(typeLabel(e.type, R.string.contacts_field_email), e.value, Symbols.EditSquare, writeHint) { actions.mail(e.value) } })
         }
-        if (rows.isNotEmpty()) Group(rows)
-
+        if (card.phones.isNotEmpty()) {
+            Group(card.phones.map { p -> Field(typeLabel(p.type, R.string.contacts_field_phone), p.value, Symbols.Call, callHint) { actions.call(p.value) } })
+        }
         val more = buildList {
             card.addresses.forEach { add(Field(stringResource(R.string.contacts_field_address), it)) }
             card.birthday?.let { add(Field(stringResource(R.string.contacts_field_birthday), formatBirthday(it))) }
@@ -200,56 +225,41 @@ private fun Details(card: ContactCard, state: ContactDetailUiState, actions: Con
                 card.bookName != null -> stringResource(R.string.contacts_in_book, card.bookName)
                 else -> stringResource(R.string.contacts_in_plimail)
             },
+            center = true,
+            modifier = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.navigationBarsPadding().padding(bottom = Space.s12))
     }
 }
 
-private data class Field(val label: String, val value: String, val onClick: (() -> Unit)? = null)
+private data class Field(
+    val label: String,
+    val value: String,
+    val icon: ImageVector? = null,
+    val actionLabel: String? = null,
+    val onClick: (() -> Unit)? = null,
+)
 
+/** A card of rows as on iOS (DetailRow): the label, the value (in the link colour when it acts), the symbol. */
 @Composable
 private fun Group(fields: List<Field>) {
     val colors = PlimailTheme.colors
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = colors.surfaceRaised,
-        border = BorderStroke(1.dp, colors.line),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column {
-            fields.forEachIndexed { i, f ->
-                if (i > 0) HorizontalDivider(color = colors.line, thickness = 1.dp)
-                Column(
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
-                        .then(if (f.onClick != null) Modifier.clickable(role = Role.Button, onClick = f.onClick) else Modifier)
-                        .padding(horizontal = Space.s7, vertical = Space.s5),
-                    verticalArrangement = Arrangement.spacedBy(Space.s1, Alignment.CenterVertically),
-                ) {
-                    Text(f.label, style = TextStyle(fontSize = FontSize.md), color = colors.ink2)
-                    Text(f.value, style = TextStyle(fontSize = FontSize.input), color = if (f.onClick != null) colors.info else colors.ink)
+    ContactsCard {
+        fields.forEachIndexed { i, f ->
+            if (i > 0) RowDivider()
+            Row(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                    .then(if (f.onClick != null) Modifier.clickable(role = Role.Button, onClickLabel = f.actionLabel, onClick = f.onClick) else Modifier)
+                    .padding(horizontal = Space.s7, vertical = Space.s4),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Space.s6),
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s1)) {
+                    Text(f.label, style = TextStyle(fontSize = 13.sp), color = colors.ink2)
+                    Text(f.value, style = TextStyle(fontSize = 16.sp), color = if (f.onClick != null) colors.info else colors.ink, maxLines = 3)
                 }
+                if (f.icon != null) Icon(f.icon, contentDescription = null, tint = colors.ink2, modifier = Modifier.size(18.dp))
             }
-        }
-    }
-}
-
-@Composable
-private fun QuickAction(icon: ImageVector, label: String, modifier: Modifier, onClick: () -> Unit) {
-    val colors = PlimailTheme.colors
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
-        color = colors.surfaceRaised,
-        border = BorderStroke(1.dp, colors.line),
-        modifier = modifier.heightIn(min = 64.dp),
-    ) {
-        Column(
-            modifier = Modifier.padding(vertical = Space.s5),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(Space.s2, Alignment.CenterVertically),
-        ) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp), tint = colors.ink)
-            Text(label, style = TextStyle(fontSize = FontSize.md, fontWeight = FontWeight.Medium), color = colors.ink)
         }
     }
 }

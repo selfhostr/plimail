@@ -1,7 +1,15 @@
 package io.selfhostr.plimail.feature.settings
 
+import io.selfhostr.plimail.core.ui.dateFormat
+import io.selfhostr.plimail.core.ui.appLocale
 import io.selfhostr.plimail.api.models.PushDevice
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,7 +35,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.size
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -43,30 +50,75 @@ import java.util.Locale
 
 @Composable
 fun AppearanceRoute(onBack: () -> Unit, viewModel: AppearanceViewModel = hiltViewModel()) {
-    val mode by viewModel.mode.collectAsStateWithLifecycle()
-    AppearanceScreen(mode, onBack = onBack, onSelect = viewModel::select)
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val phone24 = android.text.format.DateFormat.is24HourFormat(androidx.compose.ui.platform.LocalContext.current)
+    AppearanceScreen(state, phone24, onBack = onBack, onSelect = viewModel::select, onSelectTime = viewModel::select)
 }
 
-/** Système, Clair or Sombre; applied at once to the whole app. */
+/** iOS AppearanceView: Système, Sombre or Clair, on this phone; then « Format de l'heure », kept in the account. */
 @Composable
-fun AppearanceScreen(mode: ThemeMode, onBack: () -> Unit, onSelect: (ThemeMode) -> Unit) {
+fun AppearanceScreen(
+    state: AppearanceUiState,
+    phone24: Boolean = true,
+    onBack: () -> Unit,
+    onSelect: (ThemeMode) -> Unit,
+    onSelectTime: (TimeFormat) -> Unit = {},
+) {
     SettingsSubScreen(stringResource(R.string.settings_appearance), onBack = onBack) {
-        SettingsGroup {
-            ThemeMode.entries.forEachIndexed { i, m ->
-                if (i > 0) GroupDivider()
-                SettingsRow(
-                    themeLabel(m),
-                    role = Role.RadioButton,
-                    onClick = { onSelect(m) },
-                    trailing = {
-                        if (m == mode) {
-                            Icon(SettingsIcons.Check, contentDescription = stringResource(R.string.settings_selected), modifier = Modifier.size(20.dp), tint = PlimailTheme.colors.info)
-                        }
-                    },
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            IosCard {
+                listOf(ThemeMode.System, ThemeMode.Dark, ThemeMode.Light).forEach { m ->
+                    ChoiceRow(themeLabel(m), detail = null, selected = m == state.mode) { onSelect(m) }
+                }
+            }
+            Text(
+                stringResource(R.string.settings_time_format),
+                modifier = Modifier.padding(top = 10.dp, start = 4.dp, end = 4.dp).semantics { heading() },
+                style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+                color = PlimailTheme.colors.ink2,
+            )
+            IosCard {
+                TimeFormat.entries.forEach { f ->
+                    ChoiceRow(
+                        stringResource(
+                            when (f) {
+                                TimeFormat.Auto -> R.string.settings_time_auto
+                                TimeFormat.TwentyFourHour -> R.string.settings_time_24
+                                TimeFormat.TwelveHour -> R.string.settings_time_12
+                            },
+                        ),
+                        detail = f.example(phone24),
+                        selected = f == state.timeFormat,
+                        enabled = state.timeFormat != null,
+                    ) { onSelectTime(f) }
+                }
+            }
+            ErrorLine(state.error)
+        }
+    }
+}
+
+/** A choice of Apparence: title, its example in ink3, the check in `info`; 48 high, a line under it. */
+@Composable
+internal fun ChoiceRow(title: String, detail: String?, selected: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
+    val colors = PlimailTheme.colors
+    Column(Modifier.fillMaxWidth().selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 47.dp).padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(title, modifier = Modifier.weight(1f), style = TextStyle(fontSize = 16.sp), color = colors.ink)
+            if (detail != null) Text(detail, style = TextStyle(fontSize = 14.sp, fontFeatureSettings = "tnum"), color = colors.ink3)
+            if (selected) {
+                Icon(
+                    SettingsIcons.Check,
+                    contentDescription = stringResource(R.string.settings_selected),
+                    modifier = Modifier.padding(start = 8.dp).size(18.dp),
+                    tint = colors.info,
                 )
             }
         }
-        FootNote(stringResource(R.string.settings_appearance_note))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
     }
 }
 
@@ -186,7 +238,7 @@ fun DevicesScreen(state: DevicesUiState, actions: DevicesActions) {
 internal fun Section(title: String, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(Space.s4)) {
         Text(
-            title.uppercase(Locale.FRENCH),
+            title.uppercase(appLocale()),
             modifier = Modifier.padding(horizontal = Space.s7).semantics { heading() },
             style = TextStyle(fontSize = FontSize.sm, fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp),
             color = PlimailTheme.colors.ink3,
@@ -295,36 +347,5 @@ internal fun describeUserAgent(ua: String?): Pair<String?, String?> {
 
 /** `2026-12-03T10:00:00.000Z` as "3 déc. 2026"; the raw text if it does not parse. */
 internal fun formatDate(iso: String): String = runCatching {
-    OffsetDateTime.parse(iso).format(DateTimeFormatter.ofPattern("d MMM yyyy", Locale.FRENCH))
+    OffsetDateTime.parse(iso).format(dateFormat("d MMM yyyy"))
 }.getOrDefault(iso)
-
-// ---- À propos --------------------------------------------------------------------------------------------------
-
-@Composable
-fun AboutRoute(onBack: () -> Unit, appVersion: String, viewModel: AboutViewModel = hiltViewModel()) {
-    val state by viewModel.state.collectAsStateWithLifecycle()
-    AboutScreen(state.copy(appVersion = appVersion), onBack)
-}
-
-@Composable
-fun AboutScreen(state: AboutUiState, onBack: () -> Unit) {
-    val uri = LocalUriHandler.current
-    SettingsSubScreen(stringResource(R.string.settings_about), onBack = onBack) {
-        SettingsGroup {
-            SettingsRow(stringResource(R.string.settings_about_app), value = state.appVersion)
-            GroupDivider()
-            SettingsRow(
-                stringResource(R.string.settings_about_server),
-                supporting = state.server,
-                value = state.serverVersion ?: if (state.serverError) stringResource(R.string.settings_about_unknown) else "…",
-            )
-        }
-        SettingsGroup {
-            SettingsRow(stringResource(R.string.settings_about_source), supporting = SOURCE_URL, chevron = true, onClick = { uri.openUri(SOURCE_URL) })
-            GroupDivider()
-            SettingsRow(stringResource(R.string.settings_about_license), value = "MIT")
-        }
-    }
-}
-
-private const val SOURCE_URL = "https://github.com/selfhostr/plimail"

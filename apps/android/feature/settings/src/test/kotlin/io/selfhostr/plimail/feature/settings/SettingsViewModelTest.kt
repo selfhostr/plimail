@@ -11,11 +11,19 @@ import io.selfhostr.plimail.core.push.PushState
 import io.selfhostr.plimail.api.endpoints.SignaturesApi
 import io.selfhostr.plimail.core.auth.AppLock
 import io.selfhostr.plimail.core.auth.AuthState
+import io.selfhostr.plimail.core.auth.ConversationGrouping
+import io.selfhostr.plimail.core.auth.InMemoryConversationGroupingPrefs
+import io.selfhostr.plimail.core.auth.PreferencesJsonApi
 import io.selfhostr.plimail.core.auth.InMemoryLockPrefs
 import java.time.Clock
 import io.selfhostr.plimail.core.auth.InMemorySessionStore
 import io.selfhostr.plimail.core.auth.SessionRepository
 import io.selfhostr.plimail.core.auth.StoredSession
+import io.selfhostr.plimail.core.auth.shareOwner
+import io.selfhostr.plimail.core.ui.share.Outgoing
+import io.selfhostr.plimail.core.ui.share.ShareStore
+import io.selfhostr.plimail.core.ui.share.SharedFile
+import io.selfhostr.plimail.core.ui.share.SharedItem
 import io.selfhostr.plimail.core.network.ServerUrl
 import io.selfhostr.plimail.core.testing.MainDispatcherExtension
 import io.selfhostr.plimail.core.testing.MockServer
@@ -56,23 +64,102 @@ class SettingsViewModelTest {
     @AfterEach
     fun close() = mock.close()
 
-    private fun settings() = SettingsViewModel(sessions, mock.api<AuthApi>(), mock.api<AccountsApi>(), InMemoryAppearanceStore(ThemeMode.Dark), AppLock(InMemoryLockPrefs(), sessions, mock.api<AuthApi>(), Clock.systemUTC()))
+    private val groupingPrefs = InMemoryConversationGroupingPrefs()
+    private val grouping = ConversationGrouping(groupingPrefs, mock.api<AuthApi>(), mock.api<PreferencesJsonApi>())
+
+    private fun settings(shares: ShareStore? = null) = SettingsViewModel(
+        sessions, mock.api<AuthApi>(), mock.api<AccountsApi>(), InMemoryAppearanceStore(ThemeMode.Dark),
+        AppLock(InMemoryLockPrefs(), sessions, mock.api<AuthApi>(), Clock.systemUTC()), grouping, shares,
+    )
 
     @Test
-    fun `the card and the counts come from the session and the server`() = runTest {
+    fun `grouping by conversation is off by default and the switch saves groupByConversation`() = runTest {
+        routes.on("PATCH /api/auth/preferences", 200, """{"ok":true}""")
+        val vm = settings()
+        assertFalse(vm.state.value.groupConversations)
+        vm.setGroupConversations(true)
+        assertTrue(vm.state.until { it.groupConversations }.groupConversations)
+        assertTrue(groupingPrefs.grouped)
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            kotlinx.coroutines.withTimeout(5_000) { while (routes.calls("PATCH /api/auth/preferences").isEmpty()) kotlinx.coroutines.delay(10) }
+        }
+        val body = Json.parseToJsonElement(routes.calls("PATCH /api/auth/preferences").single().body.readUtf8()).jsonObject
+        assertEquals("true", body["groupByConversation"]!!.jsonPrimitive.content)
+        assertTrue(grouping.grouped.value)
+    }
+
+    @Test
+    fun `the accounts, the server and the device count come from the session and the server`() = runTest {
         routes.on("GET /api/accounts", 200, "[${account("a", false)},${account("b", true)}]")
         routes.on("GET /api/auth/devices", 200, """{"devices":[{"id":"d1","name":"Pixel 8","platform":"android","createdAt":"2026-12-01T10:00:00Z","current":true}]}""")
         routes.on("GET /api/auth/sessions", 200, """{"sessions":[$browser]}""")
         val vm = settings()
         vm.refresh()
-        val s = vm.state.until { it.accountCount != null && it.deviceCount != null }
-        assertEquals("noe", s.username)
+        val s = vm.state.until { it.accounts != null && it.deviceCount != null }
         assertEquals("mail.exemple.ch", s.server)
-        assertEquals(2, s.accountCount)
-        assertEquals(1, s.notifiedCount)
-        // Sessions et appareils: one app and one browser.
+        assertEquals(listOf("a@exemple.ch", "b@exemple.ch"), s.accounts!!.map { it.email })
+        // Appareils connectés: one app and one browser.
         assertEquals(2, s.deviceCount)
         assertEquals(ThemeMode.Dark, s.theme)
+    }
+
+    @Test
+    fun `the time format is read from the preferences, saved there, and goes back when the server refuses`() = runTest {
+        routes.on("GET /api/auth/preferences", 200, """{"timeFormat":"24"}""")
+        routes.on("PATCH /api/auth/preferences", 200, """{}""")
+        val clock = io.selfhostr.plimail.core.ui.TimeFormatStore()
+        val vm = AppearanceViewModel(InMemoryAppearanceStore(ThemeMode.Dark), mock.api<AuthApi>(), clock)
+        assertEquals(TimeFormat.TwentyFourHour, vm.state.until { it.timeFormat != null }.timeFormat)
+        // Mail and Agenda follow the account's clock, then each choice.
+        assertEquals(TimeFormat.TwentyFourHour, clock.format.value)
+        vm.select(TimeFormat.TwelveHour)
+        assertEquals(TimeFormat.TwelveHour, vm.state.value.timeFormat)
+        assertEquals(TimeFormat.TwelveHour, clock.format.value)
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            kotlinx.coroutines.withTimeout(5_000) { while (routes.calls("PATCH /api/auth/preferences").isEmpty()) kotlinx.coroutines.delay(10) }
+        }
+        val body = Json.parseToJsonElement(routes.calls("PATCH /api/auth/preferences").single().body.readUtf8()).jsonObject
+        assertEquals("12", body["timeFormat"]!!.jsonPrimitive.content)
+
+        routes.reset("PATCH /api/auth/preferences")
+        routes.on("PATCH /api/auth/preferences", 500, """{"error":"boom"}""")
+        vm.select(TimeFormat.Auto)
+        val back = vm.state.until { it.error != null }
+        assertEquals(TimeFormat.TwelveHour, back.timeFormat)
+        assertEquals(TimeFormat.TwelveHour, clock.format.value)
+    }
+
+    @Test
+    fun `an unknown or missing time format is the phone's`() {
+        assertEquals(TimeFormat.Auto, TimeFormat.of(null))
+        assertEquals(TimeFormat.Auto, TimeFormat.of("13"))
+        assertEquals(TimeFormat.TwelveHour, TimeFormat.of("12"))
+        assertEquals("2:30 PM", TimeFormat.Auto.example(phone24 = false))
+        assertEquals("14:30", TimeFormat.TwentyFourHour.example(phone24 = false))
+    }
+
+    @Test
+    fun `the quiet hours are read, then saved whole with this phone's zone, back on failure`() = runTest {
+        routes.on("GET /api/auth/preferences", 200, """{"quietHours":{"enabled":false,"start":"21:30","end":"06:45","days":[1,2,3,4,5],"timezone":"Europe/Paris"}}""")
+        routes.on("PATCH /api/auth/preferences", 200, """{}""")
+        val vm = QuietHoursViewModel(mock.api<AuthApi>())
+        val read = vm.state.until { it.loaded }.hours
+        assertEquals("21:30", read.start)
+        assertEquals(listOf(1, 2, 3, 4, 5), read.days)
+        vm.setEnabled(true)
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            kotlinx.coroutines.withTimeout(5_000) { while (routes.calls("PATCH /api/auth/preferences").isEmpty()) kotlinx.coroutines.delay(10) }
+        }
+        val body = Json.parseToJsonElement(routes.calls("PATCH /api/auth/preferences").single().body.readUtf8()).jsonObject["quietHours"]!!.jsonObject
+        assertEquals("true", body["enabled"]!!.jsonPrimitive.content)
+        assertEquals("06:45", body["end"]!!.jsonPrimitive.content)
+        assertEquals(java.time.ZoneId.systemDefault().id, body["timezone"]!!.jsonPrimitive.content)
+
+        routes.reset("PATCH /api/auth/preferences")
+        routes.on("PATCH /api/auth/preferences", 500, """{"error":"boom"}""")
+        vm.setStart("23:00")
+        val back = vm.state.until { it.error != null }
+        assertEquals("21:30", back.hours.start)
     }
 
     @Test
@@ -84,6 +171,36 @@ class SettingsViewModelTest {
         val call = routes.calls("POST /api/auth/logout").single()
         assertEquals("Bearer plmd_t", call.getHeader("Authorization"))
         assertFalse(vm.state.until { !it.signingOut }.signingOut)
+    }
+
+    @Test
+    fun `signing out deletes the waiting shares at once, a session refused by the server keeps them`() = runTest {
+        val dir = java.nio.file.Files.createTempDirectory("shares").toFile()
+        val shares = ShareStore(dir)
+        fun share(owner: String): String = shares.newId().also { id ->
+            shares.file(id, "f0").writeText("abc")
+            shares.save(SharedItem(id, 1, files = listOf(SharedFile("f0", "a.txt", "text/plain", 3)), owner = owner, outgoing = Outgoing("Léa", "c1", waiting = true)))
+        }
+        val owner = sessions.state.value.shareOwner!!
+        val kept = share(owner)
+        routes.on("GET /api/auth/devices", 401, """{"error":"no","code":"invalid_token"}""")
+        val vm = settings(shares)
+        assertEquals(1, vm.state.until { it.waitingShares > 0 }.waitingShares)
+        vm.refresh()
+        sessions.state.until { it is AuthState.SignedOut }
+        assertTrue(shares.file(kept, "f0").isFile)
+
+        sessions.signedIn(session)
+        mock.current.set(ServerUrl.parse(mock.server.url("/").toString())!!, "plmd_t")
+        routes.on("POST /api/auth/logout", 200, """{"ok":true}""")
+        val other = share("https://mail.exemple.ch|lea")
+        vm.signOut()
+        // Before the server answers.
+        assertEquals(listOf(other), shares.items.value.map { it.id })
+        assertEquals(listOf(other), dir.list().orEmpty().toList())
+        sessions.state.until { it is AuthState.SignedOut }
+        vm.state.until { !it.signingOut }
+        dir.deleteRecursively()
     }
 
     @Test

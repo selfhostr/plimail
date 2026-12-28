@@ -134,10 +134,66 @@ class RoomMailCacheTest {
         assertNull(cache.message("m1"))
     }
 
+    @Test
+    fun `sender_verified is kept as true, false and null, and survives a restart`() = runBlocking {
+        cache.replaceList(
+            UNIFIED, null,
+            listOf(row(1).copy(senderVerified = true), row(2).copy(senderVerified = false), row(3)),
+            total = 3,
+        )
+        cache.close()
+        cache = RoomMailCache.open(context, NAME)
+        assertEquals(listOf(true, false, null), cache.list(UNIFIED)!!.rows.map { it.senderVerified })
+    }
+
+    @Test
+    fun `a cache written before the column keeps its rows, with no verdict`() = runBlocking {
+        cache.close()
+        context.deleteDatabase(NAME)
+        // The schema of version 1, as Room wrote it: list_rows without senderVerified.
+        val raw = context.openOrCreateDatabase(NAME, android.content.Context.MODE_PRIVATE, null)
+        listOf(
+            "CREATE TABLE lists (listKey TEXT NOT NULL, listAccountId TEXT, total INTEGER NOT NULL, PRIMARY KEY(listKey))",
+            "CREATE TABLE list_rows (listKey TEXT NOT NULL, position INTEGER NOT NULL, id TEXT NOT NULL, accountId TEXT NOT NULL, " +
+                "folder TEXT NOT NULL, accountColor TEXT NOT NULL, subject TEXT, fromName TEXT, fromEmail TEXT, date TEXT, " +
+                "snippet TEXT, isRead INTEGER NOT NULL, isStarred INTEGER NOT NULL, hasAttachments INTEGER NOT NULL, " +
+                "threadId TEXT, messageCount INTEGER, unreadCount INTEGER, othersStarred INTEGER, PRIMARY KEY(listKey, id))",
+            "CREATE INDEX index_list_rows_id ON list_rows (id)",
+            "CREATE INDEX index_list_rows_accountId ON list_rows (accountId)",
+            "CREATE TABLE kept_values (key TEXT NOT NULL, accountId TEXT, json TEXT NOT NULL, PRIMARY KEY(key))",
+            "CREATE TABLE messages (id TEXT NOT NULL, accountId TEXT NOT NULL, detail TEXT NOT NULL, body TEXT, seq INTEGER NOT NULL, PRIMARY KEY(id))",
+            "CREATE INDEX index_messages_accountId ON messages (accountId)",
+            "INSERT INTO lists VALUES ('$UNIFIED', NULL, 1)",
+            "INSERT INTO list_rows VALUES ('$UNIFIED', 0, 'm1', '$A', 'INBOX', '', 'Sujet', 'Camille', 'c@example.ch', NULL, NULL, 1, 0, 0, NULL, NULL, NULL, NULL)",
+            "PRAGMA user_version = 1",
+        ).forEach(raw::execSQL)
+        raw.close()
+
+        cache = RoomMailCache.open(context, NAME)
+        val rows = cache.list(UNIFIED)!!.rows
+        assertEquals(listOf("m1"), rows.map { it.id })
+        assertNull(rows[0].senderVerified)
+        // And the new column is written from then on.
+        cache.replaceList(UNIFIED, null, listOf(row(2).copy(senderVerified = true)), total = 1)
+        assertEquals(true, cache.list(UNIFIED)!!.rows[0].senderVerified)
+    }
+
     private companion object {
         const val NAME = "mail-cache-test.db"
         const val UNIFIED = "unified"
         const val A = "aaaaaaaa-0000-4000-8000-000000000001"
         const val B = "bbbbbbbb-0000-4000-8000-000000000002"
+    }
+
+    @Test
+    fun `what a mail leaves elsewhere is told when it goes, or its account does`() = runBlocking<Unit> {
+        val told = mutableListOf<Set<String>>()
+        cache.onGone = { gone -> told += setOf("m1", "m2", "never kept").filterTo(HashSet(), gone) }
+        cache.putMessage("m1", "a1", "{}")
+        cache.putMessage("m2", "a2", "{}")
+        cache.remove(listOf("m1"))
+        assertEquals(setOf("m1"), told.single())
+        cache.keepAccounts(setOf("a1"))
+        assertTrue("m2" in told.last() && "never kept" in told.last())
     }
 }

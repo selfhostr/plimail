@@ -1,8 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools" tools:locale="fr">
-    <string name="app_name">Plimail</string>
+    <string name="app_name" translatable="false">Plimail</string>
     <string name="session_unavailable_title">Session momentanément illisible</string>
     <string name="session_unavailable_text">Le téléphone ne peut pas ouvrir votre session pour le moment. Elle est conservée : réessayez dans un instant.</string>
     <string name="session_unavailable_retry">Réessayer</string>
     <string name="session_unavailable_sign_out">Se déconnecter</string>
+    <!-- Sharing to Plimail from another app: the short copy before the share screen. -->
+    <string name="share_copying">Préparation du partage</string>
+    <string name="share_cancel">Annuler</string>
+    <string name="share_nothing">Ce contenu ne peut pas être partagé avec Plimail.</string>
+    <string name="share_full">Vos partages en attente occupent déjà toute la place prévue (1 Go). Envoyez-les ou supprimez-les, puis recommencez.</string>
+    <string name="share_timeout">L’application d’origine ne répond pas. Réessayez.</string>
+    <string name="share_no_space">Il n’y a plus assez de place sur le téléphone.</string>
+    <string name="share_too_heavy">Ce fichier est trop lourd pour être partagé (100 Mo au plus).</string>
+    <string name="share_shortcut_name">Conversation</string>
+    <string name="share_shortcut_off">Cette conversation n’est plus proposée.</string>
 </resources>

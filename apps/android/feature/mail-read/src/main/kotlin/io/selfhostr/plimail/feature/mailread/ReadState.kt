@@ -2,12 +2,16 @@ package io.selfhostr.plimail.feature.mailread
 
 import androidx.compose.ui.graphics.ImageBitmap
 import io.selfhostr.plimail.api.models.AttachmentInfo
+import io.selfhostr.plimail.api.models.AccountWithAliases
 import io.selfhostr.plimail.api.models.MailAddress
 import io.selfhostr.plimail.api.models.MailUnsubscribeResult
+import io.selfhostr.plimail.feature.maillist.data.Promotions
 import io.selfhostr.plimail.api.models.MessageBody
 import io.selfhostr.plimail.api.models.MessageDetail
 import io.selfhostr.plimail.api.models.ThreadMessage
+import io.selfhostr.plimail.core.network.fileSize
 import io.selfhostr.plimail.core.designsystem.LabelOption
+import io.selfhostr.plimail.feature.maillist.data.MailRow
 import java.io.File
 import java.time.Instant
 
@@ -39,10 +43,21 @@ data class ReaderMessage(
     val canUnsubscribe: Boolean = false,
     /** The user already unsubscribed (`unsubscribed_at`). */
     val unsubscribed: Boolean = false,
+    /** The name of the mailbox that received it ("Perso"): said in place of the user's own address. */
+    val accountName: String = "",
+    /**
+     * `sender_verified`: the server that received the mail vouches for its sender (true), or does not (false), or
+     * nothing is known (null, absent on an older server). Kept for later; no decoration is drawn from it.
+     */
+    val senderVerified: Boolean? = null,
 ) {
     /** The message sits in a junk folder: « Pas un spam » puts it back. */
     val inJunk: Boolean
         get() = folder.lowercase().let { it == "junk" || it == "spam" || it.endsWith(".junk") || it.endsWith("/junk") }
+
+    /** Where an answer goes when it is not to the sender: the addresses of Reply-To other than From, never their names. */
+    val replyElsewhere: List<String>
+        get() = replyTo.map { it.email.trim() }.filter { it.isNotEmpty() && !it.equals(fromEmail?.trim(), ignoreCase = true) }.distinctBy { it.lowercase() }
 
     /** The account's own address is among the recipients ("À moi"). */
     val toMe: Boolean get() = (to + cc).any { it.email.equals(accountEmail, ignoreCase = true) }
@@ -71,7 +86,16 @@ data class ReaderBody(
     val imagesHidden: Boolean,
     /** Loaded with `remoteImages=1` (the user asked to see the images). */
     val remoteImagesRequested: Boolean = false,
-)
+    /** The server blocks the remote images of this message (`remoteImagesBlocked`): after a tap it means the user's own setting says never. */
+    val remoteImagesBlocked: Boolean = false,
+    /** `senderWarning`: the server could not confirm that the mail comes from its address. Absent on an older server: false. */
+    val senderWarning: Boolean = false,
+    /** `pgp` is `encrypted`: the phone has no key, the body is not shown. */
+    val encrypted: Boolean = false,
+) {
+    /** The images are still hidden after the user asked for them: the setting « never » wins, nothing to tap. */
+    val imagesRefused: Boolean get() = imagesHidden && remoteImagesRequested && remoteImagesBlocked
+}
 
 sealed interface BodyState {
     data object Loading : BodyState
@@ -90,8 +114,11 @@ sealed interface DownloadState {
 
 enum class ReadError { NotFound, Network, ServerBusy, Unknown }
 
-/** A short message in the snackbar. [Offline]: an action refused because the phone has no network. */
-enum class ReadNotice { ActionFailed, DownloadFailed, NoApp, Offline, Unsubscribed, UnsubscribePage, UnsubscribeMail, UnsubscribeNone, LabelsFailed }
+/**
+ * A short message in the snackbar. [Offline]: an action refused because the phone has no network. [NotKept]: an
+ * attachment that is not on the phone, and the server does not answer.
+ */
+enum class ReadNotice { ActionFailed, DownloadFailed, NotKept, NoApp, Offline, Unsubscribed, UnsubscribeMail, UnsubscribeNone, LabelsFailed, Saved, SaveFailed, PromoFailed }
 
 data class FolderChoice(val path: String, val name: String)
 
@@ -111,8 +138,11 @@ data class ReadUiState(
     val error: ReadError? = null,
     /** The thread, newest first; just the message when it has no thread. */
     val thread: List<ReaderMessage> = emptyList(),
-    val expanded: Set<String> = emptySet(),
-    val detailsOpen: Set<String> = emptySet(),
+    /** The mail of the conversation shown (iOS `current`), picked in the conversation strip; null for the opened one. */
+    val selected: String? = null,
+    /** The other mails of the conversation are on their way; [threadCount]: how many it has in all, as the list said (0: unknown). */
+    val threadLoading: Boolean = false,
+    val threadCount: Int = 0,
     val bodies: Map<String, BodyState> = emptyMap(),
     val downloads: Map<AttachmentKey, DownloadState> = emptyMap(),
     val thumbnails: Map<AttachmentKey, ImageBitmap> = emptyMap(),
@@ -125,10 +155,17 @@ data class ReadUiState(
     /** The user's labels (`labels.list`), to draw the chips and fill the picker. */
     val labels: List<LabelOption> = emptyList(),
     val labelSheet: Boolean = false,
+    /** Which accounts file their promotions, when the server has them. */
+    val promotions: Promotions? = null,
+    /** « Ce n'est pas une promotion » was just said: the banner says where the mail is, with « Annuler ». */
+    val correction: PromoCorrection? = null,
     /** « Se désabonner » waits for the confirmation. */
     val confirmUnsubscribe: Boolean = false,
 ) {
     val message: ReaderMessage? get() = thread.firstOrNull { it.id == messageId }
+
+    /** The mail on screen: the one picked in the conversation, else the opened one. */
+    val shown: ReaderMessage? get() = selected?.let { id -> thread.firstOrNull { it.id == id } } ?: message
 
     /** The chips of the opened message: its labels the user still has. */
     val messageLabels: List<LabelOption>
@@ -141,6 +178,9 @@ sealed interface ReadEvent {
     /** [text]: a reply the assistant wrote, for the composer to open with. */
     data class Compose(val mode: ComposeMode, val messageId: String, val text: String? = null) : ReadEvent
     data class OpenLink(val url: String) : ReadEvent
+
+    /** The mail that asks the sender to stop, to write from the address that received theirs. */
+    data class PrepareMail(val mailto: String, val accountId: String, val recipients: List<String>) : ReadEvent
     data class OpenFile(val file: File, val type: String, val share: Boolean = false) : ReadEvent
 }
 
@@ -153,23 +193,41 @@ internal fun MessageDetail.toReader() = ReaderMessage(
     fromName = fromName, fromEmail = fromEmail, to = toAddresses.addresses(), cc = ccAddresses.addresses(),
     replyTo = replyTo.addresses(), date = date.instant(), snippet = snippet, isRead = isRead, isStarred = isStarred,
     labelIds = labels.orEmpty(), canUnsubscribe = !listUnsubscribe.isNullOrBlank(), unsubscribed = unsubscribedAt != null,
+    accountName = accountName, senderVerified = senderVerified,
+)
+
+/** The message as its row in the list knows it, until `mail.getMessage` answers. */
+internal fun MailRow.toReader(account: AccountWithAliases?) = ReaderMessage(
+    id = id, accountId = accountId, accountEmail = account?.emailAddress.orEmpty(), folder = folder, subject = subject,
+    fromName = fromName, fromEmail = fromEmail, to = to.addresses(), cc = cc.addresses(), replyTo = emptyList(),
+    date = date.instant(), snippet = snippet, isRead = isRead, isStarred = isStarred, labelIds = labels,
+    accountName = account?.name.orEmpty(), senderVerified = senderVerified,
 )
 
 internal fun ThreadMessage.toReader() = ReaderMessage(
     id = id, accountId = accountId, accountEmail = accountEmail, folder = folder, subject = subject,
     fromName = fromName, fromEmail = fromEmail, to = toAddresses.addresses(), cc = ccAddresses.addresses(),
     replyTo = replyTo.addresses(), date = date.instant(), snippet = snippet, isRead = isRead, isStarred = isStarred,
-    isDraft = isDraft,
+    isDraft = isDraft, accountName = accountName, senderVerified = senderVerified,
 )
 
-internal fun AttachmentInfo.toReader() = Attachment(part, filename, type, propertySize.toLong().coerceAtLeast(0))
+internal fun AttachmentInfo.toReader() = Attachment(part, filename, type, fileSize)
 
 internal fun MessageBody.toReader(remoteImagesRequested: Boolean) = ReaderBody(
     html = html, text = text, darkCss = darkCss, lightOnly = lightOnly,
     attachments = attachments.map { it.toReader() },
     imagesHidden = hasBlockedRemoteImages,
     remoteImagesRequested = remoteImagesRequested,
+    remoteImagesBlocked = remoteImagesBlocked,
+    senderWarning = senderWarning == true,
+    encrypted = pgp == MessageBody.Pgp.ENCRYPTED,
 )
+
+/**
+ * The mail [shownId] the person took out of Promotions: [id] is what the server calls it now, null when it did not say
+ * (then nothing can be taken back). [moved]: it left the folder.
+ */
+data class PromoCorrection(val shownId: String, val id: String?, val moved: Boolean, val busy: Boolean = false)
 
 /** What `mail.unsubscribe` did: nothing to do (one click), a page to open, a mail to send, or nothing to go on. */
 internal sealed interface UnsubscribeOutcome {
@@ -182,7 +240,8 @@ internal sealed interface UnsubscribeOutcome {
 internal fun MailUnsubscribeResult.toOutcome(): UnsubscribeOutcome = when (this) {
     is MailUnsubscribeResult.MailUnsubscribeResultAnyOf1Value -> UnsubscribeOutcome.OneClick
     is MailUnsubscribeResult.MailUnsubscribeResultAnyOfValue -> {
-        val page = value.url?.takeIf { it.isNotBlank() }
+        // Nothing but https is ever opened.
+        val page = value.url?.takeIf { it.startsWith("https://", ignoreCase = true) }
         val mail = value.mailto?.takeIf { it.isNotBlank() }
         when {
             page != null -> UnsubscribeOutcome.Page(page)

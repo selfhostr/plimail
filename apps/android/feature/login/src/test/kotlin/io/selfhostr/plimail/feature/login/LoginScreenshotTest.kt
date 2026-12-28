@@ -22,7 +22,7 @@ import org.robolectric.annotation.GraphicsMode
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w390dp-h844dp-xxhdpi")
+@Config(sdk = [35], qualifiers = "fr-rFR-w390dp-h844dp-xxhdpi")
 class LoginScreenshotTest {
     @get:Rule
     val compose = createComposeRule()
@@ -39,13 +39,28 @@ class LoginScreenshotTest {
     }
 
     @Test
-    fun server() = shot("server", LoginUiState(server = "mail.exemple.ch"))
+    fun welcome() = shot("welcome", LoginUiState())
 
     @Test
-    fun serverError() = shot("server_error", LoginUiState(server = "http://exemple.ch", serverError = FieldError.ServerUrl))
+    fun welcomeAfterTheSessionEnded() = shot("welcome_session_ended", LoginUiState(sessionEnded = true))
+
+    @Test
+    fun credentialsEmpty() = shot("credentials_empty", LoginUiState(step = LoginStep.Credentials))
 
     @Test
     fun credentials() = shot("credentials", filled.copy(step = LoginStep.Credentials, password = ""))
+
+    @Test
+    fun credentialsFieldErrors() = shot(
+        "credentials_field_errors",
+        LoginUiState(
+            step = LoginStep.Credentials,
+            server = "http://exemple.ch",
+            serverError = FieldError.ServerUrl,
+            usernameError = FieldError.Required,
+            passwordError = FieldError.Required,
+        ),
+    )
 
     @Test
     fun credentialsError() = shot(

@@ -5,23 +5,22 @@ import io.selfhostr.plimail.api.models.SearchResult
 import io.selfhostr.plimail.core.network.bodyOrThrow
 import javax.inject.Inject
 
-/** A page of `search.messages`: the rows, and whether the server may have more. */
-data class SearchPage(val rows: List<MailRow>, val more: Boolean)
-
-/** Searches the mail of every account of the user (`search.messages`), served from the server's index. */
+/**
+ * The server's search (`search.messages`, iOS `PlimailClient.search`): every account, one account (every folder of
+ * it), or one folder. Newest first, [PAGE_SIZE] at most.
+ */
 class SearchRepository @Inject constructor(private val search: SearchApi) {
-    suspend fun messages(query: String, offset: Int = 0): SearchPage {
-        val res = search.searchMessages(q = query, limit = PAGE_SIZE, offset = offset).bodyOrThrow()
-        return SearchPage(res.messages.map { it.toRow() }, more = res.messages.size >= PAGE_SIZE)
-    }
+    suspend fun messages(query: String, accountId: String? = null, folder: String? = null): List<MailRow> =
+        search.searchMessages(q = query, accountId = accountId, folder = folder, limit = PAGE_SIZE).bodyOrThrow()
+            .messages.map { it.toRow() }
 
     companion object {
-        const val PAGE_SIZE = 30
+        const val PAGE_SIZE = 50
     }
 }
 
-private fun SearchResult.toRow() = MailRow(
+internal fun SearchResult.toRow() = MailRow(
     id = id, folder = folder, accountId = accountId, accountColor = accountColor, subject = subject,
     fromName = fromName, fromEmail = fromEmail, date = date, snippet = snippet, isRead = isRead,
-    isStarred = isStarred, hasAttachments = hasAttachments,
+    isStarred = isStarred, hasAttachments = hasAttachments, labels = labels.orEmpty(), to = toAddresses, senderVerified = senderVerified,
 )

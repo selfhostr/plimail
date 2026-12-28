@@ -1,5 +1,6 @@
 package io.selfhostr.plimail.feature.contacts
 
+import io.selfhostr.plimail.core.ui.appLocale
 import io.selfhostr.plimail.api.models.AddressBook
 import io.selfhostr.plimail.api.models.Contact
 import io.selfhostr.plimail.api.models.ContactDetail
@@ -8,7 +9,6 @@ import io.selfhostr.plimail.api.models.RemoteContact
 import io.selfhostr.plimail.api.models.RemoteContactDetail
 import io.selfhostr.plimail.api.models.RemoteContactName
 import java.text.Normalizer
-import java.util.Locale
 
 /**
  * Where a contact lives: the server's own contacts (`/api/contacts`, with those collected from sent mail) or an
@@ -117,12 +117,12 @@ data class ContactDraft(
 internal fun initialOf(name: String): String {
     val first = name.trim().firstOrNull() ?: return "#"
     val folded = Normalizer.normalize(first.toString(), Normalizer.Form.NFD).firstOrNull() ?: return "#"
-    return if (folded.isLetter()) folded.uppercase(Locale.FRENCH) else "#"
+    return if (folded.isLetter()) folded.uppercase(appLocale()) else "#"
 }
 
 /** Groups by initial, letters first then `#`, names sorted the French way. */
 internal fun groupByLetter(contacts: List<ContactSummary>): List<Pair<String, List<ContactSummary>>> {
-    val collator = java.text.Collator.getInstance(Locale.FRENCH).apply { strength = java.text.Collator.PRIMARY }
+    val collator = java.text.Collator.getInstance(appLocale()).apply { strength = java.text.Collator.PRIMARY }
     return contacts
         .sortedWith { a, b -> collator.compare(a.name, b.name) }
         .groupBy { it.initial }

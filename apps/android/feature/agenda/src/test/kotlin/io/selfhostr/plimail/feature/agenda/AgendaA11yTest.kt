@@ -1,5 +1,8 @@
 package io.selfhostr.plimail.feature.agenda
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
@@ -22,7 +25,7 @@ import org.robolectric.annotation.GraphicsMode
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w390dp-h844dp-xxhdpi")
+@Config(sdk = [35], qualifiers = "fr-rFR-w390dp-h844dp-xxhdpi")
 class AgendaA11yTest {
     @get:Rule
     val compose = createComposeRule()
@@ -39,26 +42,44 @@ class AgendaA11yTest {
     fun `no calendar says so`() = show(AgendaUiState(today = base.today, zone = base.zone), "Aucun agenda", substring = true)
 
     @Test
-    fun `a day without event says so`() = show(base.copy(events = emptyList()), "Aucun événement ce jour-là.")
+    fun `the bell says how many invitations wait`() {
+        compose.setContent { PlimailTheme { AgendaScreen(base.copy(invitations = Fixtures.invitations), object : AgendaActions {}) } }
+        compose.onNodeWithContentDescription("2 invitations en attente").assertExists()
+    }
+
+    @Test
+    fun `no bell without an invitation waiting, and it follows the count live`() {
+        var state by mutableStateOf(base.copy(invitations = emptyList()))
+        compose.setContent { PlimailTheme { AgendaScreen(state, object : AgendaActions {}) } }
+        compose.onNodeWithContentDescription("Invitations").assertDoesNotExist()
+        state = base.copy(invitations = Fixtures.invitations)
+        compose.onNodeWithContentDescription("2 invitations en attente").assertIsDisplayed()
+        state = base.copy(invitations = Fixtures.invitations.take(1))
+        compose.onNodeWithContentDescription("1 invitation en attente").assertIsDisplayed()
+        state = base.copy(invitations = emptyList())
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("invitation", substring = true).assertDoesNotExist()
+        compose.onNodeWithContentDescription("Invitations").assertDoesNotExist()
+    }
 
     @Test
     fun `an empty list says so`() = show(base.copy(view = AgendaView.List, events = emptyList()), "Aucun événement dans les 30 prochains jours.")
 
     @Test
     fun `a load error says so and offers a retry`() {
-        show(base.copy(error = AgendaError.Load), "Impossible de charger l'agenda.")
+        show(base.copy(view = AgendaView.List, error = AgendaError.Load), "Impossible de charger l'agenda.")
         compose.onNodeWithText("Réessayer").assertIsDisplayed()
     }
 
     @Test
     fun `a network error says so and offers a retry`() {
-        show(base.copy(error = AgendaError.Network), "Le serveur ne répond pas. Vérifiez votre connexion.")
+        show(base.copy(view = AgendaView.List, error = AgendaError.Network), "Le serveur ne répond pas. Vérifiez votre connexion.")
         compose.onNodeWithText("Réessayer").assertIsDisplayed()
     }
 
     @Test
     fun `a save error can be dismissed by a named button`() {
-        show(base.copy(error = AgendaError.Save), "L'enregistrement a échoué.")
+        show(base.copy(view = AgendaView.List, error = AgendaError.Save), "L'enregistrement a échoué.")
         compose.onNodeWithContentDescription("Fermer").assertIsDisplayed()
     }
 
@@ -66,7 +87,7 @@ class AgendaA11yTest {
     fun `a calendar's row says whether it is shown`() {
         compose.setContent {
             PlimailTheme {
-                AtFontScale { CalendarsPanel(base.calendars.map { if (it.id == "c-team") it.copy(visible = false) else it }, object : AgendaActions {}) }
+                AtFontScale { CalendarsPanel(base.copy(calendars = Fixtures.calendarsMore, shares = Fixtures.shares), object : AgendaActions {}) }
             }
         }
         compose.onNodeWithText("Équipe", substring = true).assertIsOff()

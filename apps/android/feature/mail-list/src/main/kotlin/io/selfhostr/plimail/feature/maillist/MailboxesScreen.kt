@@ -1,14 +1,14 @@
 package io.selfhostr.plimail.feature.maillist
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -17,21 +17,26 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -45,17 +50,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.selfhostr.plimail.core.designsystem.Size
-import io.selfhostr.plimail.core.designsystem.FontSize
-import io.selfhostr.plimail.core.designsystem.LabelOption
-import io.selfhostr.plimail.core.designsystem.PlimailIcons
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
-import io.selfhostr.plimail.core.designsystem.SecondaryButton
-import io.selfhostr.plimail.core.designsystem.Space
+import io.selfhostr.plimail.core.designsystem.Symbols
+import io.selfhostr.plimail.feature.maillist.data.FolderKind
 import io.selfhostr.plimail.feature.maillist.data.Mailbox
 
 @Composable
-fun MailboxesRoute(onDone: () -> Unit, viewModel: MailboxesViewModel = hiltViewModel()) {
+fun MailboxesRoute(onDone: () -> Unit, onScheduled: () -> Unit, onNewsletters: () -> Unit = {}, viewModel: MailboxesViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val actions = object : MailboxesActions {
         override fun done() = onDone()
@@ -63,6 +64,12 @@ fun MailboxesRoute(onDone: () -> Unit, viewModel: MailboxesViewModel = hiltViewM
             viewModel.showUnified()
             onDone()
         }
+        override fun showScheduled() = onScheduled()
+        override fun showPromotions() {
+            viewModel.showPromotions()
+            onDone()
+        }
+        override fun showNewsletters() = onNewsletters()
         override fun showFolder(accountId: String, path: String) {
             viewModel.showFolder(accountId, path)
             onDone()
@@ -73,79 +80,165 @@ fun MailboxesRoute(onDone: () -> Unit, viewModel: MailboxesViewModel = hiltViewM
         }
         override fun toggleHidden(accountId: String) = viewModel.toggleHidden(accountId)
         override fun retry() = viewModel.refresh()
+        override fun askMarkAllRead(accountId: String, folder: FolderItem) = viewModel.askMarkAllRead(accountId, folder)
+        override fun confirmMarkAllRead() = viewModel.confirmMarkAllRead()
+        override fun dismissMarkAllRead() = viewModel.dismissMarkAllRead()
+        override fun newFolder(accountId: String, parent: FolderItem?) = viewModel.newFolder(accountId, parent)
+        override fun askRename(accountId: String, folder: FolderItem) = viewModel.askRename(accountId, folder)
+        override fun askMove(accountId: String, folder: FolderItem) = viewModel.askMove(accountId, folder)
+        override fun askDelete(accountId: String, folder: FolderItem) = viewModel.askDelete(accountId, folder)
+        override fun submitName(name: String) = viewModel.submitName(name)
+        override fun clearNameError() = viewModel.clearNameError()
+        override fun moveTo(parentPath: String?) = viewModel.moveTo(parentPath)
+        override fun confirmDelete() = viewModel.confirmDelete()
+        override fun dismissManage() = viewModel.dismissManage()
+        override fun undoNotice() = viewModel.undoNotice()
     }
     MailboxesScreen(state, actions)
 }
 
-private val CardShape = RoundedCornerShape(14.dp)
-
-/** Boîtes et dossiers (the mobile mockup Mailboxes): every account, its folders and unread counts. */
+/**
+ * Boîtes (iOS `MailboxesSheet`, full screen): the cross and the title, « Toutes les boîtes », « Programmés », then every account (its
+ * colour dot and its address, large) with its folders and their unread count, the folders left out of the sync under
+ * « Dossiers masqués », a red dot only when the account's sync failed and the labels.
+ * The « + » of an account makes a folder at its top; a long press on a folder offers « Tout marquer comme lu… »,
+ * « Nouveau sous-dossier » and, for the user's own folders only, « Renommer », « Déplacer vers… » and
+ * « Supprimer le dossier… ».
+ */
 @Composable
 fun MailboxesScreen(state: MailboxesUiState, actions: MailboxesActions) {
     val colors = PlimailTheme.colors
+    state.markingRead?.let { MarkAllDialog(folderLabel(it.kind), actions::confirmMarkAllRead, actions::dismissMarkAllRead) }
+    FolderManageHost(state.manage, actions)
     Column(Modifier.fillMaxSize().background(colors.canvas).statusBarsPadding()) {
-        Row(
-            Modifier.fillMaxWidth().padding(start = Space.s8, end = Space.s4, top = Space.s8, bottom = Space.s6),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            val close = stringResource(R.string.mailboxes_close)
+            Box(
+                Modifier.size(44.dp).clickable(role = Role.Button, onClick = actions::done).semantics { contentDescription = close },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Symbols.Close, contentDescription = null, tint = colors.ink, modifier = Modifier.size(22.dp))
+            }
             Text(
                 stringResource(R.string.mailboxes_title),
-                style = TextStyle(fontSize = 30.sp, fontWeight = FontWeight.SemiBold),
+                style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.SemiBold),
                 color = colors.ink,
-                modifier = Modifier.weight(1f).semantics { heading() },
+                modifier = Modifier.padding(start = 4.dp).semantics { heading() },
             )
-            TextButton(onClick = actions::done, modifier = Modifier.heightIn(min = Size.touch)) {
-                Text(stringResource(R.string.mailboxes_done), style = TextStyle(fontSize = FontSize.lg), color = colors.info)
-            }
         }
-        LazyColumn(
-            Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = Space.s8, end = Space.s8, bottom = Space.s12),
-            verticalArrangement = Arrangement.spacedBy(Space.s10),
-        ) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(top = 8.dp, bottom = 16.dp)) {
             item(key = "unified") {
-                Card {
-                    CardRow(
-                        label = stringResource(R.string.mail_unified),
-                        count = state.unreadTotal ?: 0,
-                        selected = state.current == Mailbox.Unified,
-                        height = 52,
-                        icon = { Icon(PlimailIcons.Inbox, contentDescription = null, tint = colors.ink, modifier = Modifier.size(20.dp)) },
-                        last = true,
-                        onClick = actions::showUnified,
+                MenuRow(
+                    title = stringResource(R.string.mail_unified),
+                    icon = Symbols.Inbox,
+                    count = state.unreadTotal,
+                    selected = state.current == Mailbox.Unified,
+                    onClick = actions::showUnified,
+                )
+            }
+            state.promotions?.let { unread ->
+                item(key = "promotions") {
+                    MenuRow(
+                        title = stringResource(R.string.promo_title),
+                        icon = Symbols.Sell,
+                        count = unread,
+                        selected = state.current == Mailbox.Promotions,
+                        onClick = actions::showPromotions,
                     )
                 }
+            }
+            if (state.newsletters) {
+                item(key = "newsletters") {
+                    MenuRow(
+                        title = stringResource(R.string.news_title),
+                        icon = Symbols.Unsubscribe,
+                        count = null,
+                        selected = false,
+                        onClick = actions::showNewsletters,
+                    )
+                }
+            }
+            item(key = "scheduled") {
+                MenuRow(
+                    title = stringResource(R.string.mailboxes_scheduled),
+                    icon = Symbols.Schedule,
+                    count = state.scheduled,
+                    selected = false,
+                    onClick = actions::showScheduled,
+                )
             }
             when {
                 state.loading -> item(key = "loading") { Progress() }
                 state.failed -> item(key = "failed") {
-                    Column(verticalArrangement = Arrangement.spacedBy(Space.s6)) {
-                        Text(stringResource(R.string.mailboxes_failed), style = TextStyle(fontSize = FontSize.base), color = colors.ink2)
-                        SecondaryButton(stringResource(R.string.mailboxes_retry), onClick = actions::retry)
-                    }
+                    EmptyState(stringResource(R.string.mailboxes_failed), Symbols.Warning, Modifier.fillMaxWidth(), retry = actions::retry)
                 }
                 else -> items(state.sections, key = { it.chip.id }) { section -> AccountBlock(section, state.current, actions) }
             }
-            if (state.labels.isNotEmpty()) item(key = "labels") { LabelsBlock(state.labels, state.current, actions) }
+            if (state.labels.isNotEmpty()) {
+                item(key = "labels") {
+                    Text(
+                        stringResource(R.string.mailboxes_labels),
+                        style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium),
+                        color = colors.ink2,
+                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 4.dp).semantics { heading() },
+                    )
+                }
+                items(state.labels, key = { "label-${it.id}" }) { label ->
+                    MenuRow(
+                        title = label.name,
+                        icon = Symbols.Sell,
+                        count = null,
+                        selected = (state.current as? Mailbox.Label)?.id == label.id,
+                        onClick = { actions.showLabel(label.id, label.name) },
+                    )
+                }
+            }
         }
-        Spacer(Modifier.navigationBarsPadding())
+        // The notice of a folder action is pinned under the list, behind a line. Réglages is on the Profil screen.
+        Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
+            state.notice?.let { notice ->
+                RowDivider()
+                val failed = notice is MailboxesNotice.MarkReadFailed || notice is MailboxesNotice.FolderFailed
+                Row(
+                    Modifier.fillMaxWidth().background(colors.surface).padding(start = 16.dp, end = 8.dp).heightIn(min = 44.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        noticeText(notice),
+                        style = TextStyle(fontSize = 14.sp),
+                        color = if (failed) colors.warningInk else colors.ink,
+                        modifier = Modifier.weight(1f).padding(vertical = 12.dp),
+                    )
+                    if (notice is MailboxesNotice.FolderMoved) {
+                        Box(
+                            Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClick = actions::undoNotice).padding(horizontal = 8.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(stringResource(R.string.mail_cancel), style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Medium), color = colors.info)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
 @Composable
 private fun AccountBlock(section: AccountSection, current: Mailbox, actions: MailboxesActions) {
     val colors = PlimailTheme.colors
-    Column(verticalArrangement = Arrangement.spacedBy(Space.s3)) {
+    Column(Modifier.fillMaxWidth()) {
+        // The account heads its folders: bigger and darker than the rows under it.
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = Space.s2),
+            // The « + » is a 44 dp target: the row keeps the text where it was, 20 dp under the previous block.
+            Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Space.s5),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            AccountBadge(section.chip, size = 24.dp, fontSize = 10.sp)
+            Box(Modifier.size(12.dp).clip(CircleShape).background(Color(section.chip.color)))
             Text(
                 section.email,
-                style = TextStyle(fontSize = FontSize.md, fontWeight = FontWeight.Medium),
-                color = colors.ink2,
+                style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold),
+                color = colors.ink,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f).semantics { heading() },
@@ -154,57 +247,34 @@ private fun AccountBlock(section: AccountSection, current: Mailbox, actions: Mai
                 val label = stringResource(R.string.mailboxes_error)
                 Box(Modifier.size(8.dp).clip(CircleShape).background(colors.warning).semantics { contentDescription = label })
             }
-        }
-        Card {
-            if (section.loading) {
-                Progress()
-                return@Card
-            }
-            val accountId = section.chip.id
-            val hasHidden = section.hidden.isNotEmpty()
-            section.folders.forEachIndexed { i, f ->
-                FolderRow(f, accountId, current, last = i == section.folders.lastIndex && !hasHidden, actions)
-            }
-            if (hasHidden) {
-                Box(
-                    Modifier.fillMaxWidth().height(Size.touch).clickable(role = Role.Button) { actions.toggleHidden(accountId) }
-                        .padding(horizontal = Space.s7),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    Text(stringResource(R.string.mailboxes_hidden, section.hidden.size), style = TextStyle(fontSize = FontSize.base), color = colors.ink2)
-                }
-                if (section.showHidden) {
-                    section.hidden.forEachIndexed { i, f ->
-                        HorizontalDivider(color = colors.line)
-                        FolderRow(f, accountId, current, last = i == section.hidden.lastIndex, actions)
-                    }
-                }
+            val newFolder = stringResource(R.string.folder_new)
+            Box(
+                Modifier.size(44.dp).clickable(role = Role.Button) { actions.newFolder(section.chip.id, null) }
+                    .semantics { contentDescription = newFolder },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Symbols.Add, contentDescription = null, tint = colors.ink2, modifier = Modifier.size(20.dp))
             }
         }
-    }
-}
-
-/** « Étiquettes »: each one opens the messages that hold it, in every account. */
-@Composable
-private fun LabelsBlock(labels: List<LabelOption>, current: Mailbox, actions: MailboxesActions) {
-    val colors = PlimailTheme.colors
-    Column(verticalArrangement = Arrangement.spacedBy(Space.s3)) {
-        Text(
-            stringResource(R.string.mailboxes_labels),
-            style = TextStyle(fontSize = FontSize.md, fontWeight = FontWeight.Medium),
-            color = colors.ink2,
-            modifier = Modifier.padding(horizontal = Space.s2).semantics { heading() },
-        )
-        Card {
-            labels.forEachIndexed { i, label ->
-                CardRow(
-                    label = label.name,
-                    count = 0,
-                    selected = (current as? Mailbox.Label)?.id == label.id,
-                    height = 48,
-                    last = i == labels.lastIndex,
-                    onClick = { actions.showLabel(label.id, label.name) },
-                    icon = { Box(Modifier.size(10.dp).clip(CircleShape).background(label.color?.let(::Color) ?: colors.ink3)) },
+        if (section.loading) {
+            Box(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(horizontal = 20.dp), contentAlignment = Alignment.CenterStart) {
+                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = colors.ink2)
+            }
+            return@Column
+        }
+        val accountId = section.chip.id
+        val shown = section.folders + if (section.showHidden) section.hidden else emptyList()
+        shown.forEach { folder -> FolderRow(folder, accountId, current, actions) }
+        if (section.hidden.isNotEmpty()) {
+            Box(
+                Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(role = Role.Button) { actions.toggleHidden(accountId) }
+                    .padding(horizontal = 20.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Text(
+                    if (section.showHidden) stringResource(R.string.mailboxes_hide_hidden) else stringResource(R.string.mailboxes_hidden, section.hidden.size),
+                    style = TextStyle(fontSize = 14.sp),
+                    color = colors.ink2,
                 )
             }
         }
@@ -212,66 +282,128 @@ private fun LabelsBlock(labels: List<LabelOption>, current: Mailbox, actions: Ma
 }
 
 @Composable
-private fun FolderRow(folder: FolderItem, accountId: String, current: Mailbox, last: Boolean, actions: MailboxesActions) {
-    CardRow(
-        label = folderLabel(folder.kind),
-        count = folder.unread,
-        selected = current == Mailbox.Folder(accountId, folder.path),
-        height = 48,
-        indent = folder.depth,
-        enabled = folder.selectable,
-        last = last,
-        onClick = { actions.showFolder(accountId, folder.path) },
-    )
-}
-
-@Composable
-private fun Card(content: @Composable () -> Unit) {
-    val colors = PlimailTheme.colors
-    Column(Modifier.fillMaxWidth().clip(CardShape).background(colors.surfaceRaised).border(1.dp, colors.line, CardShape)) {
-        content()
+private fun FolderRow(folder: FolderItem, accountId: String, current: Mailbox, actions: MailboxesActions) {
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        MenuRow(
+            title = menuTitle(folder.kind),
+            icon = folderIcon(folder.kind),
+            count = folder.unread,
+            selected = current == Mailbox.Folder(accountId, folder.path),
+            quiet = true,
+            enabled = folder.selectable,
+            onClick = { actions.showFolder(accountId, folder.path) },
+            onLongClick = { menu = true },
+        )
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = PlimailTheme.colors.surfaceRaised) {
+            @Composable
+            fun item(label: Int, icon: ImageVector, danger: Boolean = false, action: () -> Unit) {
+                val tint = if (danger) PlimailTheme.colors.warningInk else PlimailTheme.colors.ink
+                DropdownMenuItem(
+                    text = { Text(stringResource(label), style = TextStyle(fontSize = 16.sp), color = tint) },
+                    leadingIcon = { Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp)) },
+                    onClick = {
+                        menu = false
+                        action()
+                    },
+                )
+            }
+            item(R.string.mailboxes_mark_all_read, Symbols.Drafts) { actions.askMarkAllRead(accountId, folder) }
+            item(R.string.folder_new_sub, Symbols.Add) { actions.newFolder(accountId, folder) }
+            // INBOX and the special folders keep their place and their name: only the others can change.
+            if (folder.own) {
+                item(R.string.folder_rename, Symbols.Edit) { actions.askRename(accountId, folder) }
+                item(R.string.folder_move, Symbols.DriveFileMove) { actions.askMove(accountId, folder) }
+                item(R.string.folder_delete, Symbols.Delete, danger = true) { actions.askDelete(accountId, folder) }
+            }
+        }
     }
 }
 
 @Composable
-private fun CardRow(
-    label: String,
-    count: Int,
+private fun noticeText(notice: MailboxesNotice): String = when (notice) {
+    is MailboxesNotice.MarkedRead -> stringResource(R.string.mailboxes_marked_read, folderLabel(notice.kind))
+    MailboxesNotice.MarkReadFailed -> stringResource(R.string.mailboxes_mark_read_failed)
+    is MailboxesNotice.FolderCreated -> stringResource(R.string.folder_done_created, notice.name)
+    is MailboxesNotice.FolderDeleted -> stringResource(R.string.folder_done_deleted, folderLabel(notice.kind))
+    is MailboxesNotice.FolderMoved -> stringResource(R.string.folder_done_moved, folderLabel(notice.kind))
+    is MailboxesNotice.FolderFailed -> stringResource(
+        when (notice.failure) {
+            FolderFailure.Create -> R.string.folder_error_create
+            FolderFailure.Rename -> R.string.folder_error_rename
+            FolderFailure.Delete -> R.string.folder_error_delete
+            FolderFailure.Move -> R.string.folder_error_move
+            FolderFailure.Protected -> R.string.folder_error_protected
+            FolderFailure.IntoItself -> R.string.folder_error_into_itself
+            FolderFailure.Exists -> R.string.folder_error_exists
+            FolderFailure.NoHierarchy -> R.string.folder_error_no_hierarchy
+            FolderFailure.NotFound -> R.string.folder_error_not_found
+            FolderFailure.Network -> R.string.mail_error_network
+            FolderFailure.Offline -> R.string.mail_error_offline
+        },
+    )
+}
+
+/** The short names of the menu (« Réception », « Spam »); the list's title keeps the long ones. */
+@Composable
+private fun menuTitle(kind: FolderKind): String = when (kind) {
+    FolderKind.Inbox -> stringResource(R.string.mailboxes_inbox_short)
+    FolderKind.Archive -> stringResource(R.string.mailboxes_archive_short)
+    FolderKind.Junk -> stringResource(R.string.mailboxes_junk_short)
+    else -> folderLabel(kind)
+}
+
+private fun folderIcon(kind: FolderKind): ImageVector = when (kind) {
+    FolderKind.Inbox -> Symbols.Inbox
+    FolderKind.Drafts -> Symbols.EditSquare
+    FolderKind.Sent -> Symbols.Send
+    FolderKind.Archive -> Symbols.Archive
+    FolderKind.Junk -> Symbols.Warning
+    FolderKind.Trash -> Symbols.Delete
+    is FolderKind.Other -> Symbols.Folder
+}
+
+/** A row of the menu (iOS `MenuRow`): 44 dp, the glyph, the name, the unread count; the open one on a rounded fill. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun MenuRow(
+    title: String,
+    icon: ImageVector,
+    count: Int?,
     selected: Boolean,
-    height: Int,
-    last: Boolean,
     onClick: () -> Unit,
-    indent: Int = 0,
+    quiet: Boolean = false,
     enabled: Boolean = true,
-    icon: (@Composable () -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
 ) {
     val colors = PlimailTheme.colors
     Row(
-        Modifier.fillMaxWidth().height(height.dp)
-            .background(if (selected) colors.selected else colors.surfaceRaised)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+        Modifier.padding(horizontal = 8.dp).fillMaxWidth().height(44.dp).clip(RoundedCornerShape(10.dp))
+            .background(if (selected) colors.selected else Color.Transparent)
+            .combinedClickable(enabled = enabled, role = Role.Button, onClick = onClick, onLongClick = onLongClick)
             .semantics { this.selected = selected }
-            .padding(start = Space.s7 + (Space.s8 * indent), end = Space.s7),
+            .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Space.s6),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        icon?.invoke()
+        Box(Modifier.width(20.dp), contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = null, tint = if (quiet && !selected) colors.ink2 else colors.ink, modifier = Modifier.size(21.dp))
+        }
         Text(
-            label,
-            style = TextStyle(fontSize = FontSize.input),
+            title,
+            style = TextStyle(fontSize = 15.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal),
             color = if (enabled) colors.ink else colors.ink2,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        if (count > 0) Text(count.toString(), style = TextStyle(fontSize = FontSize.base), color = colors.ink2)
+        if (count != null && count > 0) Text(count.toString(), style = TextStyle(fontSize = 13.sp), color = colors.ink2)
     }
-    if (!last) HorizontalDivider(color = colors.line)
 }
 
 @Composable
 private fun Progress() {
-    Box(Modifier.fillMaxWidth().padding(Space.s8), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
         CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = PlimailTheme.colors.ink2)
     }
 }

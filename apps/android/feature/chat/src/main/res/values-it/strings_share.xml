@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="share_title">Condividi</string>
+    <string name="share_mail">Nuova mail</string>
+    <string name="share_search">Cerca un canale o una persona</string>
+    <string name="share_message">Messaggio</string>
+    <string name="share_send_to">Invia a %1$s</string>
+    <string name="share_remove">Rimuovi %1$s</string>
+    <string name="share_too_large">%1$s supera la dimensione massima della chat (%2$s).</string>
+    <string name="share_skipped_large">%1$s è troppo grande per essere condiviso (al massimo 100 MB).</string>
+    <string name="share_skipped_many">%1$s non è stato ripreso: al massimo 30 file per condivisione.</string>
+    <string name="share_skipped_unreadable">Impossibile leggere %1$s.</string>
+    <string name="share_skipped_empty">%1$s è vuoto.</string>
+    <string name="share_skipped_refused">%1$s non può essere condiviso.</string>
+    <string name="share_skipped_space">%1$s non è stato ripreso: non c’è più spazio sul telefono.</string>
+    <string name="share_choose">Scegli a chi inviare</string>
+    <string name="share_skipped_full">%1$s non è stato ripreso: le condivisioni in attesa occupano già tutto lo spazio previsto (1 GB).</string>
+    <string name="share_skipped_timeout">Impossibile leggere %1$s: l’app di origine non risponde.</string>
+    <string name="share_failed_slow">Non inviato a %1$s: il file è troppo grande per questa connessione. Riprova in Wi-Fi.</string>
+    <string name="share_notice_ready">La condivisione è pronta: scegli a chi inviarla</string>
+    <string name="share_lost">Non è stato possibile recuperare una condivisione. Ricomincia dall’app di origine.</string>
+    <string name="share_offline">Offline: la condivisione partirà al ritorno della rete.</string>
+    <string name="share_notice_held">Una condivisione non è stata inviata. È conservata 24 ore: accedi di nuovo allo stesso account.</string>
+    <string name="share_sign_in">Accedi per inviare ciò che ha condiviso. Il telefono lo conserva per 24 ore.</string>
+    <string name="share_sending">Invio a %1$s</string>
+    <string name="share_waiting">Non ancora inviato a %1$s. Nuovo tentativo appena possibile.</string>
+    <string name="share_delete">Elimina la condivisione per %1$s</string>
+    <plurals name="share_more">
+        <item quantity="one">E %d altra condivisione</item>
+        <item quantity="many">E altre %d condivisioni</item>
+        <item quantity="other">E altre %d condivisioni</item>
+    </plurals>
+    <string name="share_failed_large">Non inviato a %1$s: un file supera la dimensione massima.</string>
+    <string name="share_failed_files_full">Non inviato a %1$s: lo spazio file dell’organizzazione è pieno. Chiedi all’amministratore.</string>
+    <string name="share_failed_storage">Non inviato a %1$s: troppi file in attesa sul server.</string>
+    <string name="share_failed_closed">Non inviato a %1$s: questa persona non è più nella conversazione.</string>
+    <string name="share_failed_gone">Non inviato a %1$s: la conversazione o il file non esiste più.</string>
+    <string name="share_failed_refused">Non inviato a %1$s: il server ha rifiutato il messaggio.</string>
+    <string name="share_failed_unknown">Il messaggio a %1$s potrebbe essere già partito: controlla la conversazione prima di riprovare.</string>
+    <string name="share_channel">Condivisioni in corso</string>
+    <string name="share_notice_sending">Invio di una condivisione</string>
+    <string name="share_notice_waiting">Condivisione non ancora inviata, nuovo tentativo appena possibile</string>
+    <string name="share_notice_failed">Una condivisione non è stata inviata</string>
+</resources>

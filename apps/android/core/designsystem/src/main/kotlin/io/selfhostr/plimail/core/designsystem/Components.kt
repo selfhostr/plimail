@@ -32,7 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 
-/** The filled button of a screen (`Scanner un QR code`, `Se connecter`); a spinner while [loading]. */
+/** The filled button of a screen (`Scanner le QR code`, `Se connecter`); a spinner while [loading]. */
 @Composable
 fun PrimaryButton(
     text: String,
@@ -58,7 +58,7 @@ fun PrimaryButton(
     }
 }
 
-/** The outlined button under a primary one (`Identifiant et mot de passe`). */
+/** The outlined button under a primary one (`Se connecter avec mes identifiants`). */
 @Composable
 fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, icon: ImageVector? = null) {
     OutlinedButton(

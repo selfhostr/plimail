@@ -1,9 +1,12 @@
 package io.selfhostr.plimail.feature.settings
 
+import io.selfhostr.plimail.core.push.PushProblem
+import io.selfhostr.plimail.core.push.PushState
 import io.selfhostr.plimail.api.endpoints.PushApi
 import io.selfhostr.plimail.core.push.FcmTokens
 import io.selfhostr.plimail.core.push.InMemoryPushStore
 import io.selfhostr.plimail.core.push.PushAppInfo
+import io.selfhostr.plimail.core.push.PushDeviceApi
 import io.selfhostr.plimail.core.push.PushRegistrar
 import io.selfhostr.plimail.core.push.PushRelayClient
 import io.selfhostr.plimail.core.testing.MainDispatcherExtension
@@ -38,7 +41,7 @@ class PushSettingsViewModelTest {
     fun close() = mock.close()
 
     private fun viewModel(fcm: Boolean = true) = PushSettingsViewModel(
-        PushRegistrar(mock.api<PushApi>(), PushRelayClient(), store, TestFcm(fcm), mock.current, PushAppInfo("0.1.0", "fr-CH")),
+        PushRegistrar(mock.api<PushApi>(), mock.api<PushDeviceApi>(), PushRelayClient(), store, TestFcm(fcm), mock.current, PushAppInfo("0.1.0", "fr-CH")),
     )
 
     private fun serverReady() {
@@ -124,5 +127,26 @@ class PushSettingsViewModelTest {
         assertEquals(PushError.PermissionDenied, vm.state.value.error)
         assertFalse(vm.state.value.enabled)
         assertTrue(routes.calls("POST /api/push/devices").isEmpty())
+    }
+
+    @Test
+    fun `a phone that gets nothing any more says so, and the button puts it right`() = runTest {
+        serverReady()
+        store.state = PushState.fresh().copy(enabled = true, problem = PushProblem.NotRegistered, triedAt = System.currentTimeMillis())
+        val vm = viewModel()
+        val lost = vm.state.until { it.availability == PushAvailability.Ready && it.problem != null }
+        assertTrue(lost.enabled)
+        vm.repair()
+        val back = vm.state.until { !it.busy && it.problem == null }
+        assertTrue(back.enabled)
+        assertEquals("i-1", store.state!!.registration!!.installId)
+    }
+
+    @Test
+    fun `what opening the screen can repair is never shown`() = runTest {
+        serverReady()
+        store.state = PushState.fresh().copy(enabled = true, problem = PushProblem.NotRegistered)
+        viewModel().state.until { it.availability == PushAvailability.Ready && it.problem == null }
+        assertEquals("i-1", store.state!!.registration!!.installId)
     }
 }

@@ -10,6 +10,9 @@ sheets, date pickers). Use the design system: `PlimailTheme.colors.<token>`, `Sp
 `Size`, `PrimaryButton` / `SecondaryButton` (52 high, 14 corners), `PlimailTextField` (label above, 50 high,
 12 corners), `RoundIconButton` (44, top bars), `FootNote`, `PlimailIcons`. Touch targets of 44 dp at least.
 Strings live in each module's `res/values/strings.xml` (French, `tools:locale="fr"`).
+Icons come from one set, `Symbols` (Material Symbols Rounded, weight 500, Apache-2.0), the closest open match to
+the SF Symbols of iOS: `core/designsystem/symbols/generate.mjs` writes it and holds the map to each SF Symbol. Never
+copy SF Symbols, they may not be redistributed.
 
 ## Build
 
@@ -31,11 +34,10 @@ JDK 17 and the Android SDK (platform 35). From this folder:
 | `core/auth` | `SessionRepository` (signed in or not), `KeystoreSessionStore` (device token sealed with a Keystore key), `DeviceSignIn`, `DeviceTokenRefresher`, `AppLock`, `QrPairing` and `QrApproval` (QR sign-in) |
 | `core/designsystem` | `PlimailTheme` (light and dark, colours of `packages/tokens`), `Space`, `Radius`, `FontSize`, buttons |
 | `core/push` | native push: `PushRegistrar` (relay and `push.register/unregisterDevice`), `WebPush` (aes128gcm decryption), `PlimailMessagingService` (FCM), `NewMailNotifier`, keys sealed by a Keystore key |
-| `core/database` | `MailCache` (Room): the last mail lists, accounts, folders and opened messages, for the start and without network |
+| `core/database` | `MailCache` and `KeptMail` (Room, private files): the last lists, accounts, folders and opened messages, and the recent mail kept by itself with its attachments |
 | `core/testing` | `MainDispatcherExtension` (JUnit 5), `MockServer` (MockWebServer wired like the app), `MemoryMailCache`, `TestNetwork` |
 | `feature/lock` | the lock screen (PIN pad, biometric prompt), drawn over the app by `MainActivity` while locked |
 | `feature/login` | sign-in with password and second factor (TOTP, recovery code, email code); the QR scan (CameraX and ZXing): pair this phone (flow A) or approve a browser (flow B) |
-| `feature/tasks` | the Tâches tab (lists and tasks of the CalDAV accounts: tick, create, edit, delete with « Annuler »), shown only while `tasksEnabled` is on in the preferences (`TasksTabViewModel`, `LocalTasksTab` of the bottom bar) |
 
 A screen is a `feature/<name>` module with `plugins { id("plimail.android.feature") }`: Compose, Hilt,
 navigation, the core modules and the test stack come with it (`build-logic/`). It exposes a
@@ -84,10 +86,22 @@ Every other property and request is unchanged.
 accounts and their folders, and the last 200 messages opened with their bodies (as first shown, without the
 remote images). The server is the truth: a first page read replaces the list kept, a next page is appended,
 archived or deleted mail leaves it, and nothing kept is ever sent back. A list not yet read since the start
-shows what was kept, then the server's answer; the reader falls back on the kept message when the server
-cannot be reached (network, 5xx), and forgets one the server answers 404 for. An account gone from
-`accounts.list` takes its mail off the phone; sign-out (or a dead token) deletes the whole file. The file is
-in the app's private storage and never backed up.
+shows what was kept, then the server's answer; the reader shows the kept message at once and replaces it by the
+server's, and forgets one the server answers 404 for. An account gone from
+`accounts.list` takes its mail off the phone; sign-out (or a dead token) deletes everything, and an erase
+cut short by the end of the process is finished before the next start reads anything. All of it is in the app's
+private storage and never backed up.
+
+`OfflineMail` (`feature/mail-list`, `offline/`) fills `KeptMail` without the user doing anything, by the rule of
+`specs/mobile-offline.md`: 30 days of the inboxes and sent folders and their starred mail, bodies and attachments,
+500 MB at most. Its numbers are in `OfflineRules`. A pass runs after a list refresh, and as ordinary WorkManager
+work on a new-mail push, when the app leaves the screen before the end, and every hour (`OfflineWork`). It uses the
+`@Background` client (two requests at a time) and gives way to the requests of the user (`UserRequests`). Whatever
+is written after a request goes through `guarded(generation)`, so that nothing is written after an erase.
+
+Background work never renews the device token (`AppOnScreen`). A `401` of the API on the session ends it and erases the
+mail wherever it is found out (`SessionRepository.refused`), but one that may be of a token just replaced is first checked
+with the kept token. The sign-in screen then says why (`SessionRepository.ended`).
 
 `NetworkMonitor` (`core/network`) follows the default network: without one, a thin « Hors ligne » banner sits
 over the app, actions that change mail (read, star, archive, delete, move) are refused at once with a toast
@@ -121,3 +135,29 @@ carries them when the repository variables `PLIMAIL_FCM_PROJECT_ID`, `PLIMAIL_FC
 Push stays off until the user turns on "Sur ce téléphone" (which asks for the notification permission on
 Android 13 and later); sign-out unregisters the phone from the instance and the relay and forgets the keys.
 
+
+## Voice rooms (LiveKit) and their licences
+
+`feature/rooms` carries the media of the voice rooms with the LiveKit Android SDK, behind the `RoomEngine`
+interface (only `LiveKitRoomEngine` touches it; tests use a fake). The app has no licence screen; what it ships
+for the rooms, checked in the POMs on Maven Central (and JitPack for the one fork):
+
+| Artifact | Version | Licence |
+|---|---|---|
+| io.livekit:livekit-android | 2.32.0 | Apache-2.0 |
+| io.livekit:livekit-ffi-android | 0.13.2 | Apache-2.0 |
+| io.github.webrtc-sdk:android-prefixed | 150.7871.10 | BSD-3-Clause |
+| com.github.davidliu:audioswitch (fork of Twilio's AudioSwitch) | commit 039a35ae (JitPack) | Apache-2.0 |
+| javax.sip:android-jain-sip-ri (and its parent jain-sip) | 1.3.0-91 | public domain (NIST) |
+| com.google.protobuf:protobuf-javalite | 3.25.9 | BSD-3-Clause |
+| com.auth0.android:jwtdecode | 2.0.2 | MIT |
+| com.vdurmont:semver4j | 3.1.0 | MIT |
+| net.java.dev.jna:jna | 5.19.1 | LGPL-2.1-or-later or Apache-2.0: we take Apache-2.0 |
+
+The AudioSwitch fork is the only artifact outside Maven Central; `settings.gradle.kts` lets JitPack serve that
+group only. The original `com.twilio:audioswitch` (Central) cannot replace it: LiveKit calls members only the fork
+has (`CommDeviceAudioSwitch`, `focusMode`, `audioAttributeUsageType`). Without it the app would need its own
+audio routing and `AudioSwitchHandler` replaced.
+
+The release APK keeps the `arm64-v8a` and `armeabi-v7a` native libraries (WebRTC is about 12 MB per CPU); debug
+adds `x86_64` for emulators.

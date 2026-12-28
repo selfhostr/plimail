@@ -1,9 +1,12 @@
 package io.selfhostr.plimail.core.network
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.serializer
 import kotlinx.serialization.modules.SerializersModule
 import kotlinx.serialization.modules.contextual
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Call
+import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody
 import okhttp3.ResponseBody
@@ -37,20 +40,38 @@ object PlimailHttp {
      */
     val requestJson: Json = Json(json) { explicitNulls = true }
 
-    fun client(current: CurrentServer, builder: OkHttpClient.Builder = OkHttpClient.Builder()): OkHttpClient =
-        builder
-            .addInterceptor(ServerBusyInterceptor())
+    fun client(
+        current: CurrentServer,
+        builder: OkHttpClient.Builder = OkHttpClient.Builder(),
+        now: () -> Long = System::currentTimeMillis,
+    ): OkHttpClient {
+        val connections = ConnectionPool()
+        return builder
+            .connectionPool(connections)
             .addInterceptor(ServerUrlInterceptor(current))
+            .addInterceptor(RequestedWithInterceptor())
             .addInterceptor(BearerInterceptor(current))
             .addInterceptor(InvalidTokenInterceptor(current))
+            .addInterceptor(SentOnceInterceptor(connections, now))
+            .addNetworkInterceptor(SentOnceInterceptor.Redirected)
+            .addNetworkInterceptor(PublicNoRedirectInterceptor())
+            .addNetworkInterceptor(SameHostRedirectInterceptor())
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .build()
+    }
 
-    fun retrofit(client: OkHttpClient): Retrofit =
+    /**
+     * [client] for a WebSocket, never redirected: OkHttp does not run the network interceptors on it, so
+     * [SameHostRedirectInterceptor] would not see where it goes.
+     */
+    fun socketClient(client: OkHttpClient): OkHttpClient.Builder =
+        client.newBuilder().followRedirects(false).followSslRedirects(false)
+
+    fun retrofit(client: Call.Factory): Retrofit =
         Retrofit.Builder()
             .baseUrl(ServerUrlInterceptor.PLACEHOLDER_BASE)
-            .client(client)
+            .callFactory(BusyCallFactory(client))
             .addConverterFactory(EnumValueConverterFactory)
             .addConverterFactory(ScalarsConverterFactory.create())
             .addConverterFactory(JsonConverterFactory)
@@ -63,6 +84,12 @@ internal object JsonConverterFactory : Converter.Factory() {
     private val requests = PlimailHttp.requestJson.asConverterFactory(mediaType)
     private val responses = PlimailHttp.json.asConverterFactory(mediaType)
 
+    /** Not the stock reader: an enumeration value of a later server must not lose the whole answer ([decodeLenient]). */
+    private fun lenient(type: Type): Converter<ResponseBody, Any?>? {
+        val serializer = runCatching { PlimailHttp.json.serializersModule.serializer(type) }.getOrNull() ?: return null
+        return Converter { body -> body.use { PlimailHttp.json.decodeLenient(serializer, it.string()) } }
+    }
+
     override fun requestBodyConverter(
         type: Type,
         parameterAnnotations: Array<out Annotation>,
@@ -74,5 +101,5 @@ internal object JsonConverterFactory : Converter.Factory() {
         type: Type,
         annotations: Array<out Annotation>,
         retrofit: Retrofit,
-    ): Converter<ResponseBody, *>? = responses.responseBodyConverter(type, annotations, retrofit)
+    ): Converter<ResponseBody, *>? = lenient(type) ?: responses.responseBodyConverter(type, annotations, retrofit)
 }

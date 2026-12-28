@@ -5,7 +5,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import com.github.takahirom.roborazzi.captureRoboImage
 import io.selfhostr.plimail.api.models.AuthDevice
 import io.selfhostr.plimail.api.models.AuthSession
@@ -20,7 +23,7 @@ import org.robolectric.annotation.GraphicsMode
 /** JVM screenshots of Réglages and its screens, light and dark (see LoginScreenshotTest). */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w390dp-h844dp-xxhdpi")
+@Config(sdk = [35], qualifiers = "fr-rFR-w390dp-h844dp-xxhdpi")
 class SettingsScreenshotTest {
     @get:Rule
     val compose = createComposeRule()
@@ -44,17 +47,28 @@ class SettingsScreenshotTest {
     @Test
     fun main() = shot("main") {
         SettingsScreen(
-            SettingsUiState(username = "noe", server = "mail.exemple.ch", accountCount = 4, notifiedCount = 4, deviceCount = 3, theme = ThemeMode.Dark, lock = io.selfhostr.plimail.core.auth.LockSettings(hasPin = true, autoLockMinutes = 30)),
+            SettingsUiState(server = "mail.exemple.ch", accounts = accounts, deviceCount = 3, theme = ThemeMode.Dark),
+            object : SettingsActions {},
+        )
+    }
+
+    /** « Regrouper les mails par conversation » turned on (off, the default, is in [main]). */
+    @Test
+    fun mainGroupingOn() = shot("main_grouping_on") {
+        SettingsScreen(
+            SettingsUiState(server = "mail.exemple.ch", accounts = accounts, deviceCount = 3, theme = ThemeMode.Dark, groupConversations = true),
             object : SettingsActions {},
         )
     }
 
     @Test
-    fun accounts() = shot("accounts") { AccountsScreen(AccountsUiState(accounts = accounts, loading = false), object : AccountsActions {}) }
-
-    @Test
     fun notifications() = shot("notifications") {
-        NotificationsScreen(AccountsUiState(accounts = accounts, loading = false), object : AccountsActions {})
+        NotificationsScreen(
+            AccountsUiState(accounts = accounts, loading = false),
+            object : AccountsActions {},
+            PushUiState(PushAvailability.Ready, enabled = true, preview = io.selfhostr.plimail.core.push.NotificationPreview.Sender),
+            quiet = QuietHoursUiState(QuietHours(enabled = true, start = "22:00", end = "07:00"), loaded = true),
+        )
     }
 
     private val signatureList = listOf(SignatureItem("s1", "Travail", "Noé, Atelier Martin"), SignatureItem("s2", "Perso", "Noé"))
@@ -123,21 +137,57 @@ class SettingsScreenshotTest {
     @Test
     fun lock() = shot("lock") {
         LockSettingsScreen(
-            LockSettingsUiState(lock = io.selfhostr.plimail.core.auth.LockSettings(hasPin = true, autoLockMinutes = 30, biometric = true), biometricAvailable = true),
+            LockSettingsUiState(lock = io.selfhostr.plimail.core.auth.LockSettings(hasPin = true, autoLockMinutes = 30, biometric = true), biometricLevel = io.selfhostr.plimail.core.auth.BiometricLevel.Strong),
             object : LockSettingsActions {},
         )
+    }
+
+    @Test
+    fun lockWidgetsHidden() = shot("lock_widgets_hidden") {
+        LockSettingsScreen(
+            LockSettingsUiState(lock = io.selfhostr.plimail.core.auth.LockSettings(hasPin = true, autoLockMinutes = 5), widgetsHideContent = true),
+            object : LockSettingsActions {},
+        )
+    }
+
+    @Test
+    fun lockWidgetsToggleSendsTheChoice() {
+        val sent = mutableListOf<Boolean>()
+        var hidden by mutableStateOf(false)
+        compose.setContent {
+            PlimailTheme {
+                LockSettingsScreen(
+                    LockSettingsUiState(widgetsHideContent = hidden),
+                    object : LockSettingsActions {
+                        override fun setWidgetsHideContent(hides: Boolean) {
+                            sent += hides
+                            hidden = hides
+                        }
+                    },
+                )
+            }
+        }
+        compose.onNodeWithText("Masquer le contenu des widgets").performScrollTo().performClick()
+        compose.onNodeWithText("Masquer le contenu des widgets").performClick()
+        org.junit.Assert.assertEquals(listOf(true, false), sent)
     }
 
     @Test
     fun lockNoPin() = shot("lock_no_pin") { LockSettingsScreen(LockSettingsUiState(), object : LockSettingsActions {}) }
 
     @Test
-    fun pinChange() = shot("pin_change") {
-        PinEditScreen(PinEditUiState(mode = PinEditMode.Change, current = "1234", pin = "56", error = PinFormError.Format), object : PinEditActions {})
+    fun lockPinTyped() = shot("lock_pin_typed") {
+        LockSettingsScreen(
+            LockSettingsUiState(lock = io.selfhostr.plimail.core.auth.LockSettings(hasPin = true, autoLockMinutes = 5), newPin = "56", pinError = PinFormError.CurrentWrong),
+            object : LockSettingsActions {},
+        )
     }
 
     @Test
-    fun appearance() = shot("appearance") { AppearanceScreen(ThemeMode.System, onBack = {}, onSelect = {}) }
+    fun appearance() = shot("appearance") { AppearanceScreen(AppearanceUiState(ThemeMode.System, TimeFormat.Auto), onBack = {}, onSelect = {}) }
+
+    @Test
+    fun agenda() = shot("agenda") { AgendaSettingsScreen(AgendaSettingsUiState(DefaultReminder.Hour1), onBack = {}, onSelect = {}) }
 
     private val devicesState = DevicesUiState(
         devices = listOf(
@@ -160,10 +210,5 @@ class SettingsScreenshotTest {
     @Test
     fun devicesAfterRefusal() = shot("devices_after_refusal") {
         DevicesScreen(devicesState.copy(afterRefusal = true, confirm = RevokeTarget.Others), object : DevicesActions {})
-    }
-
-    @Test
-    fun about() = shot("about") {
-        AboutScreen(AboutUiState(appVersion = "0.1.0", server = "https://mail.exemple.ch", serverVersion = "0.4.2"), onBack = {})
     }
 }

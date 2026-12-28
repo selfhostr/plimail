@@ -1,20 +1,26 @@
 package io.selfhostr.plimail.feature.compose
 
+import io.selfhostr.plimail.core.ui.uses24Hour
 import androidx.activity.compose.BackHandler
+import androidx.annotation.PluralsRes
+import androidx.annotation.StringRes
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -28,11 +34,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -41,31 +47,38 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -77,14 +90,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.selfhostr.plimail.core.designsystem.Size
+import io.selfhostr.plimail.core.designsystem.EditorHeader
+import io.selfhostr.plimail.core.designsystem.EditorTitle
 import io.selfhostr.plimail.core.designsystem.FontSize
-import io.selfhostr.plimail.core.designsystem.PlimailIcons
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.designsystem.Radius
 import io.selfhostr.plimail.core.designsystem.SecondaryButton
+import io.selfhostr.plimail.core.designsystem.Size
 import io.selfhostr.plimail.core.designsystem.Space
+import io.selfhostr.plimail.core.designsystem.Symbols
 
 /** What the composer can do; the ViewModel in the app, no-ops in screenshot tests. */
 interface ComposeActions {
@@ -104,8 +121,6 @@ interface ComposeActions {
     fun bold() {}
     fun italic() {}
     fun list() {}
-    fun insert(text: String) {}
-    fun toggleQuote() {}
     fun toggleSignature() {}
     fun toggleHighPriority() {}
     fun toggleReadReceipt() {}
@@ -115,6 +130,10 @@ interface ComposeActions {
     fun attachFiles() {}
     fun attachPhotos() {}
     fun removeAttachment(key: String) {}
+    fun retryFiles() {}
+    fun withoutFiles() {}
+    fun sendAnyway() {}
+    fun seeScheduled() {}
     fun undo() {}
     fun confirmSend() {}
     fun dismissDialog() {}
@@ -123,14 +142,15 @@ interface ComposeActions {
     fun discard() {}
     fun openAi() {}
     fun closeAi() {}
-    fun onAiInput(text: String) {}
-    fun askAi() {}
-    fun insertAi() {}
+    fun runAi(action: DraftAction) {}
+    fun applyAi() {}
 }
 
 @Composable
-fun ComposeRoute(mode: ComposeMode, sourceId: String?, onClose: () -> Unit, initialText: String? = null, viewModel: ComposeViewModel = hiltViewModel()) {
-    LaunchedEffect(mode, sourceId) { viewModel.start(mode, sourceId, initialText) }
+fun ComposeRoute(mode: ComposeMode, sourceId: String?, onClose: () -> Unit, initialText: String? = null, link: MailtoLink? = null, sharedId: String? = null, draft: DraftRef? = null, options: ReopenOptions = ReopenOptions(), localId: String? = null, onScheduled: () -> Unit = {}, viewModel: ComposeViewModel = hiltViewModel()) {
+    LaunchedEffect(mode, sourceId) { viewModel.start(mode, sourceId, initialText, link, sharedId, draft, options, localId) }
+    // The process may end any time from here.
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.keepNow() }
     val state by viewModel.state.collectAsStateWithLifecycle()
     LaunchedEffect(state.closed) { if (state.closed) onClose() }
     val context = LocalContext.current
@@ -140,6 +160,7 @@ fun ComposeRoute(mode: ComposeMode, sourceId: String?, onClose: () -> Unit, init
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
         viewModel.addFiles(uris.mapNotNull { context.pickedFile(it) })
     }
+    val toScheduled by rememberUpdatedState(onScheduled)
     val actions = remember(viewModel) {
         object : ComposeActions {
             override fun cancel() = viewModel.cancel()
@@ -158,8 +179,6 @@ fun ComposeRoute(mode: ComposeMode, sourceId: String?, onClose: () -> Unit, init
             override fun bold() = viewModel.bold()
             override fun italic() = viewModel.italic()
             override fun list() = viewModel.list()
-            override fun insert(text: String) = viewModel.insert(text)
-            override fun toggleQuote() = viewModel.toggleQuote()
             override fun toggleSignature() = viewModel.toggleSignature()
             override fun toggleHighPriority() = viewModel.toggleHighPriority()
             override fun insertTemplate(template: MailTemplate) = viewModel.insertTemplate(template)
@@ -170,6 +189,13 @@ fun ComposeRoute(mode: ComposeMode, sourceId: String?, onClose: () -> Unit, init
             override fun attachPhotos() =
                 photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
             override fun removeAttachment(key: String) = viewModel.removeAttachment(key)
+            override fun retryFiles() = viewModel.retryFiles()
+            override fun withoutFiles() = viewModel.withoutFiles()
+            override fun sendAnyway() = viewModel.sendAnyway()
+            override fun seeScheduled() {
+                viewModel.seeScheduled()
+                toScheduled()
+            }
             override fun undo() = viewModel.undo()
             override fun confirmSend() = viewModel.confirmSend()
             override fun dismissDialog() = viewModel.dismissDialog()
@@ -178,9 +204,8 @@ fun ComposeRoute(mode: ComposeMode, sourceId: String?, onClose: () -> Unit, init
             override fun discard() = viewModel.discard()
             override fun openAi() = viewModel.openAi()
             override fun closeAi() = viewModel.closeAi()
-            override fun onAiInput(text: String) = viewModel.onAiInput(text)
-            override fun askAi() = viewModel.askAi()
-            override fun insertAi() = viewModel.insertAi()
+            override fun runAi(action: DraftAction) = viewModel.runAi(action)
+            override fun applyAi() = viewModel.applyAi()
         }
     }
     BackHandler { if (state.ai != null) actions.closeAi() else actions.cancel() }
@@ -201,17 +226,17 @@ fun ComposeScreen(state: ComposeUiState, actions: ComposeActions) {
                 }
                 state.loadError != null -> LoadError(state.loadError, actions, Modifier.weight(1f))
                 else -> {
-                    Column(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                    Column(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
                         Header(state, actions)
-                        Body(state, actions)
                         Attachments(state, actions)
+                        Body(state, actions)
                     }
                     if (state.rich) FormatBar(actions)
                     BottomBar(state, actions)
                 }
             }
         }
-        state.ai?.let { AiSheet(it, actions) }
+        state.ai?.let { AiSheet(it, state, actions) }
     }
     when (state.dialog) {
         ComposeDialog.NoSubject -> AlertDialog(
@@ -227,54 +252,92 @@ fun ComposeScreen(state: ComposeUiState, actions: ComposeActions) {
             text = { Text(stringResource(R.string.compose_discard_hint)) },
             confirmButton = { TextButton(onClick = actions::saveAndClose) { Text(stringResource(R.string.compose_keep_draft)) } },
             dismissButton = {
-                Row {
-                    TextButton(onClick = actions::discard) {
-                        Text(stringResource(R.string.compose_delete_draft), color = colors.warning)
-                    }
-                    TextButton(onClick = actions::dismissDialog) { Text(stringResource(R.string.compose_keep_writing)) }
-                }
+                TextButton(onClick = actions::discard) { Text(stringResource(R.string.compose_delete_draft), color = colors.warning) }
+                TextButton(onClick = actions::dismissDialog) { Text(stringResource(R.string.compose_keep_writing)) }
             },
         )
         ComposeDialog.Schedule -> ScheduleDialog(
             onPick = { actions.schedule(it.toInstant(), it.zone) },
             onDismiss = actions::dismissDialog,
         )
+        ComposeDialog.SendWithoutFiles, ComposeDialog.ScheduleWithoutFiles -> WithoutFiles(R.plurals.compose_send_without, state, actions)
+        ComposeDialog.SendChanged -> MaybeSent(R.string.compose_changed_title, R.string.compose_changed_text, actions)
+        ComposeDialog.SendAgain -> MaybeSent(R.string.compose_again_title, R.string.compose_again_text, actions)
+        ComposeDialog.ScheduleChanged -> MaybeSent(R.string.compose_schedule_changed_title, R.string.compose_schedule_changed_text, actions, R.string.compose_schedule)
+        ComposeDialog.ScheduleExists -> AlertDialog(
+            onDismissRequest = actions::dismissDialog,
+            title = { Text(stringResource(R.string.compose_schedule_exists_title)) },
+            text = { Text(stringResource(R.string.compose_schedule_exists_text)) },
+            confirmButton = { TextButton(onClick = actions::seeScheduled) { Text(stringResource(R.string.compose_see_scheduled)) } },
+            // Not in a Row: the dialog puts them one under the other when the text is large.
+            dismissButton = {
+                TextButton(onClick = actions::sendAnyway) { Text(stringResource(R.string.compose_schedule_too)) }
+                TextButton(onClick = actions::dismissDialog) { Text(stringResource(R.string.compose_back_to_message)) }
+            },
+        )
+        ComposeDialog.SaveWithoutFiles -> WithoutFiles(R.plurals.compose_save_without, state, actions)
         null -> Unit
     }
 }
 
+/** An earlier try may have gone: this one goes only on the person's word. */
+@Composable
+private fun MaybeSent(@StringRes title: Int, @StringRes text: Int, actions: ComposeActions, @StringRes go: Int = R.string.compose_send) = AlertDialog(
+    onDismissRequest = actions::dismissDialog,
+    title = { Text(stringResource(title)) },
+    text = { Text(stringResource(text)) },
+    confirmButton = { TextButton(onClick = actions::sendAnyway) { Text(stringResource(go)) } },
+    dismissButton = { TextButton(onClick = actions::dismissDialog) { Text(stringResource(R.string.compose_back_to_message)) } },
+)
+
+/** Files could not be attached: tried again, or left out on purpose. */
+@Composable
+private fun WithoutFiles(@PluralsRes question: Int, state: ComposeUiState, actions: ComposeActions) {
+    val files = state.missing
+    AlertDialog(
+        onDismissRequest = actions::dismissDialog,
+        title = { Text(pluralStringResource(question, files.size)) },
+        text = { Text(pluralStringResource(R.plurals.compose_files_missing, files.size, files.joinToString { it.name })) },
+        confirmButton = { TextButton(onClick = actions::retryFiles) { Text(stringResource(R.string.compose_retry)) } },
+        dismissButton = {
+            TextButton(onClick = actions::withoutFiles) { Text(stringResource(R.string.compose_go_without), color = PlimailTheme.colors.warning) }
+        },
+    )
+}
+
+/** iOS `EditorHeader`: the round cross, the title with the draft's state under it, the round send button. */
 @Composable
 private fun TopBar(state: ComposeUiState, actions: ComposeActions) {
     val colors = PlimailTheme.colors
     val title = when (state.mode) {
-        ComposeMode.New -> R.string.compose_title_new
         ComposeMode.Reply, ComposeMode.ReplyAll -> R.string.compose_title_reply
-        ComposeMode.Forward -> R.string.compose_title_forward
+        ComposeMode.New, ComposeMode.Forward -> R.string.compose_title_new
     }
-    Box(modifier = Modifier.fillMaxWidth().padding(start = Space.s4, end = Space.s4, top = Space.s4, bottom = Space.s3)) {
-        // Always there, top left (retour 90): closes at once when nothing was written, else offers to keep the
-        // draft.
-        IconButton(onClick = actions::cancel, modifier = Modifier.align(Alignment.CenterStart).size(Size.touch)) {
-            Icon(PlimailIcons.Close, contentDescription = stringResource(R.string.compose_close), tint = colors.ink, modifier = Modifier.size(24.dp))
-        }
-        Text(
-            stringResource(title),
-            modifier = Modifier.align(Alignment.Center).semantics { heading() },
-            style = TextStyle(fontSize = FontSize.navTitle, fontWeight = FontWeight.SemiBold),
-            color = colors.ink,
-        )
-        val busy = state.phase != SendPhase.Editing
-        val description = stringResource(R.string.compose_send)
-        Box(
-            modifier = Modifier.align(Alignment.CenterEnd).padding(end = Space.s3).size(Size.touch).background(colors.primary, CircleShape)
-                .clickable(enabled = state.editable, onClick = actions::send)
-                .semantics { contentDescription = description },
-            contentAlignment = Alignment.Center,
-        ) {
-            if (busy && state.phase !is SendPhase.Unknown) {
-                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = colors.onPrimary)
-            } else {
-                Icon(ComposeIcons.Send, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(20.dp))
+    // Always there: closing with something written offers to keep the draft.
+    EditorHeader(
+        onClose = actions::cancel,
+        confirmIcon = Symbols.ArrowUpward,
+        confirmLabel = stringResource(R.string.compose_send),
+        canConfirm = state.editable && state.hasRecipient,
+        busy = state.phase != SendPhase.Editing && state.phase !is SendPhase.Unknown,
+        onConfirm = actions::send,
+        closeLabel = stringResource(R.string.compose_close),
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            EditorTitle(stringResource(title))
+            val status = when (state.draftStatus) {
+                DraftStatus.Saving -> stringResource(R.string.compose_saving)
+                is DraftStatus.Saved -> stringResource(R.string.compose_saved)
+                DraftStatus.Failed -> stringResource(R.string.compose_save_failed)
+                DraftStatus.Idle -> null
+            }
+            if (status != null) {
+                Text(
+                    status,
+                    color = if (state.draftStatus == DraftStatus.Failed) colors.warningInk else colors.ink3,
+                    style = TextStyle(fontSize = FontSize.sm),
+                    maxLines = 1,
+                )
             }
         }
     }
@@ -311,9 +374,10 @@ internal fun errorText(error: ComposeError): String = when (error) {
     ComposeError.StorageFull -> stringResource(R.string.compose_error_storage_full)
     is ComposeError.UploadFailed -> stringResource(R.string.compose_error_upload, error.name)
     ComposeError.RateLimited -> stringResource(R.string.compose_error_rate_limited)
+    ComposeError.DraftEncrypted -> stringResource(R.string.compose_error_draft_encrypted)
     ComposeError.SmtpDisabled -> stringResource(R.string.compose_error_smtp_disabled)
     is ComposeError.SendFailed ->
-        error.detail?.takeIf { it.isNotBlank() }?.let { stringResource(R.string.compose_error_send_detail, it) }
+        (error.reason?.let { stringResource(it.message) } ?: error.said)?.let { stringResource(R.string.compose_error_send_detail, it) }
             ?: stringResource(R.string.compose_error_send)
     ComposeError.SendUnknown -> stringResource(R.string.compose_error_unknown)
     ComposeError.ScheduleFailed -> stringResource(R.string.compose_error_schedule)
@@ -323,6 +387,9 @@ internal fun errorText(error: ComposeError): String = when (error) {
     ComposeError.UndoTooLate -> stringResource(R.string.compose_error_undo_late)
     ComposeError.UndoFailed -> stringResource(R.string.compose_error_undo_failed)
     ComposeError.SaveFailed -> stringResource(R.string.compose_save_failed)
+    ComposeError.DraftIncomplete -> stringResource(R.string.compose_error_draft_incomplete)
+    ComposeError.DraftElsewhere -> stringResource(R.string.compose_error_draft_elsewhere)
+    is ComposeError.FilesLost -> stringResource(R.string.compose_error_files_lost, error.names)
     ComposeError.DeleteFailed -> stringResource(R.string.compose_error_delete)
 }
 
@@ -342,9 +409,17 @@ private fun LoadError(error: ComposeError, actions: ComposeActions, modifier: Mo
 
 @Composable
 private fun Header(state: ComposeUiState, actions: ComposeActions) {
-    Column(modifier = Modifier.padding(horizontal = Space.s8)) {
+    Column {
         FromRow(state, actions)
         RecipientRow(RecipientField.To, stringResource(R.string.compose_to), state, actions)
+        if (state.replyTo.isNotEmpty()) {
+            Text(
+                stringResource(R.string.compose_reply_to, state.replyTo.joinToString(", ")),
+                modifier = Modifier.fillMaxWidth().padding(vertical = Space.s3).testTag("replyTo"),
+                color = PlimailTheme.colors.ink,
+                style = TextStyle(fontSize = FontSize.md),
+            )
+        }
         if (state.showCcBcc) {
             RecipientRow(RecipientField.Cc, stringResource(R.string.compose_cc), state, actions)
             RecipientRow(RecipientField.Bcc, stringResource(R.string.compose_bcc), state, actions)
@@ -362,17 +437,17 @@ private fun Header(state: ComposeUiState, actions: ComposeActions) {
     }
 }
 
-/** A line of the header: the label in a 40 wide column, a line under it. */
+/** iOS `EditorRow`: the label 15 sp in a 44 dp column, 48 dp high at least, a line under it. */
 @Composable
 private fun FieldRow(label: String, content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
     val colors = PlimailTheme.colors
     Column {
         Row(
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = Space.s3),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Space.s5),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(label, modifier = Modifier.width(40.dp), color = colors.ink2, style = TextStyle(fontSize = FontSize.lg))
+            Text(label, modifier = Modifier.widthIn(min = 44.dp), color = colors.ink2, style = TextStyle(fontSize = FontSize.lg))
             content()
         }
         HorizontalDivider(color = colors.line)
@@ -564,90 +639,112 @@ private fun Body(state: ComposeUiState, actions: ComposeActions) {
     val colors = PlimailTheme.colors
     val bodyStyle = TextStyle(fontSize = FontSize.input, lineHeight = 24.sp, color = colors.inkBody)
     val description = stringResource(R.string.compose_body)
-    Column(modifier = Modifier.padding(Space.s8), verticalArrangement = Arrangement.spacedBy(Space.s6)) {
-        BasicTextField(
-            value = state.body,
-            onValueChange = actions::onBody,
-            enabled = state.editable,
-            textStyle = bodyStyle,
-            cursorBrush = SolidColor(colors.ink),
-            visualTransformation = if (state.rich) RichText.transformation(colors.ink3) else VisualTransformation.None,
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-            modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp).semantics { contentDescription = description },
-        )
-        val signature = state.signature
-        if (!state.signatureInText && (signature != null || (state.signatureRemoved && state.from?.signatureHtml != null))) {
-            Column(verticalArrangement = Arrangement.spacedBy(Space.s2)) {
-                if (signature != null) Text("--\n$signature", color = colors.ink2, style = bodyStyle.copy(color = colors.ink2))
-                SmallAction(stringResource(if (state.signatureRemoved) R.string.compose_add_signature else R.string.compose_remove_signature), actions::toggleSignature)
-            }
+    Column {
+        Box(Modifier.fillMaxWidth().padding(vertical = 16.dp)) {
+            if (state.body.text.isEmpty()) Text(stringResource(R.string.compose_body_prompt), style = bodyStyle.copy(color = colors.ink3))
+            BasicTextField(
+                value = state.body,
+                onValueChange = actions::onBody,
+                enabled = state.editable,
+                textStyle = bodyStyle,
+                cursorBrush = SolidColor(colors.ink),
+                visualTransformation = if (state.rich) RichText.transformation(colors.ink3) else VisualTransformation.None,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 200.dp).semantics { contentDescription = description },
+            )
         }
+        SignatureBlock(state, actions)
         // A reopened draft keeps only the reply headers here: its quote is in the text.
         val quote = state.quote?.takeIf { it.text.isNotBlank() }
         if (quote != null) {
-            Column(verticalArrangement = Arrangement.spacedBy(Space.s2)) {
-                SmallAction(stringResource(if (state.showQuote) R.string.compose_hide_quote else R.string.compose_show_quote), actions::toggleQuote)
-                if (state.showQuote) {
-                    Text(
-                        quote.text.trim(),
-                        modifier = Modifier.fillMaxWidth().border(1.dp, colors.line, RoundedCornerShape(Radius.block)).padding(Space.s6),
-                        color = colors.ink2,
-                        style = TextStyle(fontSize = FontSize.base, lineHeight = 20.sp),
-                    )
-                } else {
-                    Text(stringResource(R.string.compose_quoted_note), color = colors.ink3, style = TextStyle(fontSize = FontSize.md))
-                }
+            val label = stringResource(R.string.compose_quoted)
+            Row(Modifier.padding(bottom = 24.dp).height(IntrinsicSize.Min).semantics(mergeDescendants = true) { contentDescription = label }) {
+                Box(Modifier.width(2.dp).fillMaxHeight().background(colors.lineStrong))
+                Text(
+                    quote.text.trim(),
+                    modifier = Modifier.padding(start = 10.dp),
+                    color = colors.ink2,
+                    style = TextStyle(fontSize = FontSize.base, lineHeight = 20.sp),
+                )
             }
         }
     }
 }
 
+/** iOS: the signature that will go, in grey, with a cross that takes it off; once off, "Ajouter la signature". */
 @Composable
-private fun SmallAction(text: String, onClick: () -> Unit) {
-    Text(
-        text,
-        modifier = Modifier.heightIn(min = Size.touch).clickable(onClick = onClick).padding(vertical = 12.dp),
-        color = PlimailTheme.colors.info,
-        style = TextStyle(fontSize = FontSize.base),
-    )
+private fun SignatureBlock(state: ComposeUiState, actions: ComposeActions) {
+    if (state.signatureInText || state.from?.signatureHtml == null) return
+    val colors = PlimailTheme.colors
+    val signature = state.signature?.trim()
+    if (state.signatureRemoved || signature.isNullOrEmpty()) {
+        if (!state.signatureRemoved) return
+        Text(
+            stringResource(R.string.compose_add_signature),
+            modifier = Modifier.padding(bottom = 8.dp).heightIn(min = 48.dp).clickable(enabled = state.editable, role = Role.Button, onClick = actions::toggleSignature)
+                .padding(vertical = 12.dp),
+            color = colors.ink, style = TextStyle(fontSize = FontSize.base),
+        )
+        return
+    }
+    Row(Modifier.padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            signature,
+            modifier = Modifier.weight(1f).semantics { contentDescription = signature },
+            color = colors.ink2, style = TextStyle(fontSize = FontSize.base, lineHeight = 20.sp),
+        )
+        val remove = stringResource(R.string.compose_remove_signature)
+        Box(
+            Modifier.size(48.dp).clickable(enabled = state.editable, role = Role.Button, onClick = actions::toggleSignature)
+                .semantics { contentDescription = remove },
+            contentAlignment = Alignment.Center,
+        ) { Icon(ComposeIcons.Close, contentDescription = null, tint = colors.ink2, modifier = Modifier.size(14.dp)) }
+    }
 }
 
 // ---- Attachments ------------------------------------------------------------------------------------------
 
+/** iOS: the files as capsules in a line that scrolls sideways, under the subject; a spinner while one uploads. */
 @Composable
 private fun Attachments(state: ComposeUiState, actions: ComposeActions) {
     if (state.chips.isEmpty()) return
     val colors = PlimailTheme.colors
-    Column(modifier = Modifier.padding(horizontal = Space.s8).padding(bottom = Space.s8), verticalArrangement = Arrangement.spacedBy(Space.s4)) {
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         state.chips.forEach { a ->
             val remove = stringResource(R.string.compose_remove, a.name)
+            val upload = a as? ComposeAttachment.Upload
             Row(
-                modifier = Modifier.fillMaxWidth().background(colors.surface2, RoundedCornerShape(Radius.field))
-                    .border(1.dp, colors.line, RoundedCornerShape(Radius.field)).padding(start = Space.s6),
+                Modifier.height(32.dp).clip(RoundedCornerShape(16.dp)).background(colors.selected).padding(start = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Icon(ComposeIcons.File, contentDescription = null, tint = colors.ink2, modifier = Modifier.size(20.dp))
-                Column(modifier = Modifier.weight(1f).padding(horizontal = Space.s5, vertical = Space.s4), verticalArrangement = Arrangement.spacedBy(Space.s1)) {
-                    Text(a.name, color = colors.ink, style = TextStyle(fontSize = FontSize.base), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    val upload = a as? ComposeAttachment.Upload
-                    val detail = when {
-                        upload?.uploading == true && upload.progress != null ->
-                            stringResource(R.string.compose_uploading, a.size?.let(::formatSize).orEmpty(), (upload.progress * 100).toInt())
-                        a is ComposeAttachment.Forwarded -> "${formatSize(a.size)} · ${stringResource(R.string.compose_forwarded)}"
-                        else -> a.size?.let(::formatSize).orEmpty()
-                    }
-                    Text(detail, color = colors.ink2, style = TextStyle(fontSize = FontSize.sm))
-                    if (upload?.uploading == true) {
-                        val p = upload.progress
-                        if (p != null) {
-                            LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth().height(3.dp), color = colors.ink, trackColor = colors.lineStrong)
-                        } else {
-                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(3.dp), color = colors.ink, trackColor = colors.lineStrong)
-                        }
+                Icon(ComposeIcons.File, contentDescription = null, tint = colors.ink, modifier = Modifier.size(15.dp))
+                Text(a.name, color = colors.ink, style = TextStyle(fontSize = FontSize.md), maxLines = 1, overflow = TextOverflow.MiddleEllipsis, modifier = Modifier.widthIn(max = 200.dp))
+                val size = when {
+                    upload?.failed == true -> stringResource(R.string.compose_file_missing)
+                    upload?.uploading == true && upload.progress != null ->
+                        stringResource(R.string.compose_uploading, a.size?.let(::formatSize).orEmpty(), (upload.progress * 100).toInt())
+                    else -> a.size?.let(::formatSize).orEmpty()
+                }
+                if (size.isNotEmpty()) Text(size, color = if (upload?.failed == true) colors.warningInk else colors.ink2, style = TextStyle(fontSize = FontSize.sm), maxLines = 1)
+                if (upload?.uploading == true) {
+                    val p = upload.progress
+                    if (p != null) {
+                        CircularProgressIndicator(progress = { p }, modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = colors.ink, trackColor = colors.lineStrong)
+                    } else {
+                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = colors.ink)
                     }
                 }
-                IconButton(onClick = { actions.removeAttachment(a.key) }, enabled = state.editable, modifier = Modifier.size(Size.touch)) {
-                    Icon(ComposeIcons.Close, contentDescription = remove, tint = colors.ink2, modifier = Modifier.size(16.dp))
+                // A 32 dp slot in the 32 dp capsule, with a 48 dp touch target centred on it.
+                Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
+                    Box(
+                        Modifier.requiredSize(Size.touch).clickable(enabled = state.editable, role = Role.Button) { actions.removeAttachment(a.key) }
+                            .semantics { contentDescription = remove },
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(ComposeIcons.Close, contentDescription = null, tint = colors.ink, modifier = Modifier.size(12.dp)) }
                 }
             }
         }
@@ -669,11 +766,7 @@ private fun FormatBar(actions: ComposeActions) {
     }
 }
 
-private val EMOJIS = listOf(
-    "😀", "😊", "😉", "😂", "🙂", "😍", "🤔", "😅", "👍", "👎", "👏", "🙏",
-    "🎉", "❤️", "🔥", "✅", "❌", "⚠️", "📎", "📅", "☕", "🚀", "💡", "👋",
-)
-
+/** iOS toolbar: file, photo, the assistant to their right, then the options at the far end. */
 @Composable
 private fun BottomBar(state: ComposeUiState, actions: ComposeActions) {
     val colors = PlimailTheme.colors
@@ -681,29 +774,32 @@ private fun BottomBar(state: ComposeUiState, actions: ComposeActions) {
         HorizontalDivider(color = colors.line)
         when (val phase = state.phase) {
             is SendPhase.Held -> HeldBar(stringResource(R.string.compose_held, phase.secondsLeft), actions::undo)
-            is SendPhase.Scheduled -> HeldBar(stringResource(R.string.compose_scheduled, scheduleLabel(phase.at)), null)
-            SendPhase.Sending, SendPhase.Delivering, SendPhase.Sent -> HeldBar(stringResource(R.string.compose_sending), null)
+            is SendPhase.Scheduled -> HeldBar(stringResource(R.string.compose_scheduled, scheduleLabel(phase.at, h24 = uses24Hour())), null)
+            SendPhase.Delivering -> when (state.waiting) {
+                0 -> HeldBar(stringResource(R.string.compose_sending), null)
+                1 -> HeldBar(stringResource(R.string.compose_waiting), null)
+                // After a minute: the send goes on without this screen, which may be closed.
+                else -> HeldBar(stringResource(R.string.compose_waiting_long), actions::cancel, stringResource(R.string.compose_leave))
+            }
+            SendPhase.Sending, SendPhase.Sent -> HeldBar(stringResource(R.string.compose_sending), null)
             else -> Row(
-                modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 10.dp, end = 10.dp, top = Space.s4, bottom = Space.s4),
+                modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 val enabled = state.editable
                 ToolButton(ComposeIcons.Attach, stringResource(R.string.compose_attach), actions::attachFiles, enabled)
                 ToolButton(ComposeIcons.Photo, stringResource(R.string.compose_photo), actions::attachPhotos, enabled)
-                ToolButton(ComposeIcons.Format, stringResource(R.string.compose_formatting), actions::toggleRich, enabled, selected = state.rich)
-                EmojiButton(enabled, actions)
                 if (state.aiReady) ToolButton(ComposeIcons.Assistant, stringResource(R.string.compose_ai), actions::openAi, enabled)
-                OptionsButton(state, actions)
                 Spacer(Modifier.weight(1f))
-                DraftLine(state.draftStatus)
+                OptionsButton(state, actions)
             }
         }
     }
 }
 
 @Composable
-private fun HeldBar(text: String, onUndo: (() -> Unit)?) {
+private fun HeldBar(text: String, onUndo: (() -> Unit)?, action: String = stringResource(R.string.compose_undo)) {
     val colors = PlimailTheme.colors
     Row(
         modifier = Modifier.fillMaxWidth().navigationBarsPadding().heightIn(min = 60.dp).padding(horizontal = Space.s8)
@@ -713,60 +809,20 @@ private fun HeldBar(text: String, onUndo: (() -> Unit)?) {
         Text(text, modifier = Modifier.weight(1f), color = colors.ink, style = TextStyle(fontSize = FontSize.lg))
         if (onUndo != null) {
             TextButton(onClick = onUndo, modifier = Modifier.heightIn(min = Size.touch)) {
-                Text(stringResource(R.string.compose_undo), color = colors.info, style = TextStyle(fontSize = FontSize.input, fontWeight = FontWeight.SemiBold))
+                Text(action, color = colors.info, style = TextStyle(fontSize = FontSize.input, fontWeight = FontWeight.SemiBold))
             }
         }
     }
 }
 
+/** An icon of the toolbar: 22 dp, `inkSoft`, in a 48 dp target. */
 @Composable
-private fun DraftLine(status: DraftStatus) {
-    val text = when (status) {
-        DraftStatus.Idle -> return
-        DraftStatus.Saving -> stringResource(R.string.compose_saving)
-        is DraftStatus.Saved -> stringResource(R.string.compose_saved_at, status.at)
-        DraftStatus.Failed -> stringResource(R.string.compose_save_failed)
-    }
-    Text(
-        text,
-        modifier = Modifier.padding(end = Space.s3).widthIn(max = 120.dp),
-        color = if (status == DraftStatus.Failed) PlimailTheme.colors.warningInk else PlimailTheme.colors.ink3,
-        style = TextStyle(fontSize = FontSize.xs),
-        maxLines = 2,
-    )
-}
-
-@Composable
-private fun ToolButton(icon: ImageVector, label: String, onClick: () -> Unit, enabled: Boolean = true, selected: Boolean = false) {
+private fun ToolButton(icon: ImageVector, label: String, onClick: () -> Unit, enabled: Boolean = true) {
     val colors = PlimailTheme.colors
-    IconButton(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = Modifier.size(Size.touch).background(if (selected) colors.selected else colors.surface, RoundedCornerShape(10.dp)),
-    ) { Icon(icon, contentDescription = label, tint = if (enabled) colors.inkSoft else colors.ink3, modifier = Modifier.size(20.dp)) }
-}
-
-@Composable
-private fun EmojiButton(enabled: Boolean, actions: ComposeActions) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        ToolButton(ComposeIcons.Emoji, stringResource(R.string.compose_emoji), { open = true }, enabled)
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            EMOJIS.chunked(6).forEach { row ->
-                Row {
-                    row.forEach { e ->
-                        Box(
-                            modifier = Modifier.size(Size.touch).clickable {
-                                open = false
-                                actions.insert(e)
-                            },
-                            contentAlignment = Alignment.Center,
-                        ) { Text(e, style = TextStyle(fontSize = 22.sp)) }
-                    }
-                }
-            }
-        }
-    }
+    Box(
+        modifier = Modifier.size(Size.touch).clickable(enabled = enabled, role = Role.Button, onClick = onClick).semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) { Icon(icon, contentDescription = null, tint = if (enabled) colors.inkSoft else colors.ink3, modifier = Modifier.size(22.dp)) }
 }
 
 @Composable
@@ -793,7 +849,7 @@ private fun OptionsButton(state: ComposeUiState, actions: ComposeActions) {
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.compose_high_priority)) },
-                trailingIcon = { if (state.highPriority) Text("✓", color = colors.ink) },
+                trailingIcon = { if (state.highPriority) Icon(Symbols.Check, contentDescription = null, tint = colors.ink) },
                 onClick = {
                     open = false
                     actions.toggleHighPriority()
@@ -801,24 +857,35 @@ private fun OptionsButton(state: ComposeUiState, actions: ComposeActions) {
             )
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.compose_read_receipt)) },
-                trailingIcon = { if (state.readReceipt) Text("✓", color = colors.ink) },
+                trailingIcon = { if (state.readReceipt) Icon(Symbols.Check, contentDescription = null, tint = colors.ink) },
                 onClick = {
                     open = false
                     actions.toggleReadReceipt()
                 },
             )
             DropdownMenuItem(
+                text = { Text(stringResource(R.string.compose_send_later)) },
+                enabled = state.hasRecipient,
+                onClick = {
+                    open = false
+                    actions.openSchedule()
+                },
+            )
+            DropdownMenuItem(
                 text = { Text(stringResource(R.string.compose_templates)) },
+                leadingIcon = { Icon(Symbols.Notes, contentDescription = null, tint = colors.ink) },
                 onClick = {
                     open = false
                     templates = true
                 },
             )
+            // Not on iOS, kept from the Android composer: the bold/italic/list bar, sent as HTML.
             DropdownMenuItem(
-                text = { Text(stringResource(R.string.compose_send_later)) },
+                text = { Text(stringResource(R.string.compose_formatting)) },
+                trailingIcon = { if (state.rich) Icon(Symbols.Check, contentDescription = null, tint = colors.ink) },
                 onClick = {
                     open = false
-                    actions.openSchedule()
+                    actions.toggleRich()
                 },
             )
             DropdownMenuItem(
@@ -835,92 +902,81 @@ private fun OptionsButton(state: ComposeUiState, actions: ComposeActions) {
 // ---- Assistant -----------------------------------------------------------------------------------------------
 
 /**
- * "Assistant IA": a sheet over the composer with the conversation, the answer as it streams in, a field to ask, and
- * "Insérer", which puts the last answer into the message.
+ * iOS `AIDraftSheet`: Corriger, Reformuler, Raccourcir the text being written, the answer under them, then
+ * "Remplacer mon texte" (which puts it in place of the text) and "Copier". Drawn over the composer, as a sheet.
  */
 @Composable
-private fun AiSheet(chat: AiChatState, actions: ComposeActions) {
+private fun AiSheet(ai: AiDraftState, state: ComposeUiState, actions: ComposeActions) {
     val colors = PlimailTheme.colors
-    val title = stringResource(R.string.compose_ai)
     val close = stringResource(R.string.compose_ai_close)
+    val clipboard = LocalClipboardManager.current
+    val empty = state.body.text.isBlank()
     Box(modifier = Modifier.fillMaxSize()) {
         Box(
             modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f))
                 .clickable(onClickLabel = close, onClick = actions::closeAi),
         )
         Surface(
-            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().heightIn(max = 560.dp),
-            color = colors.surfaceRaised,
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().heightIn(max = 620.dp),
+            color = colors.canvas,
             shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
         ) {
-            Column(modifier = Modifier.navigationBarsPadding().imePadding().padding(horizontal = Space.s8, vertical = Space.s4)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.navigationBarsPadding()) {
+                Box(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 8.dp)) {
                     Text(
-                        title,
-                        modifier = Modifier.weight(1f).semantics { heading() },
-                        color = colors.ink,
-                        style = TextStyle(fontSize = FontSize.navTitle, fontWeight = FontWeight.SemiBold),
+                        stringResource(R.string.compose_ai_title),
+                        modifier = Modifier.align(Alignment.Center).semantics { heading() },
+                        color = colors.ink, style = TextStyle(fontSize = FontSize.navTitle, fontWeight = FontWeight.SemiBold),
                     )
-                    IconButton(onClick = actions::closeAi, modifier = Modifier.size(Size.touch)) {
-                        Icon(ComposeIcons.Close, contentDescription = close, tint = colors.ink2, modifier = Modifier.size(16.dp))
-                    }
+                    Text(
+                        stringResource(R.string.compose_ai_ok),
+                        modifier = Modifier.align(Alignment.CenterEnd).heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp))
+                            .clickable(role = Role.Button, onClick = actions::closeAi).padding(horizontal = 8.dp, vertical = 11.dp),
+                        color = colors.info, style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold),
+                    )
                 }
                 Column(
-                    modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(vertical = Space.s4),
-                    verticalArrangement = Arrangement.spacedBy(Space.s4),
+                    Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(20.dp),
                 ) {
-                    if (chat.turns.isEmpty()) {
-                        Text(stringResource(R.string.compose_ai_hint), color = colors.ink3, style = TextStyle(fontSize = FontSize.base))
+                    if (empty) AiCard { Text(stringResource(R.string.compose_ai_empty), color = colors.ink, style = TextStyle(fontSize = 17.sp), modifier = Modifier.padding(16.dp)) }
+                    AiCard {
+                        val enabled = !ai.running && !empty
+                        AiRow(Symbols.CheckCircle, stringResource(R.string.compose_ai_fix), enabled) { actions.runAi(DraftAction.Fix) }
+                        HorizontalDivider(Modifier.padding(start = 54.dp), color = colors.line)
+                        AiRow(Symbols.Sync, stringResource(R.string.compose_ai_improve), enabled) { actions.runAi(DraftAction.Improve) }
+                        HorizontalDivider(Modifier.padding(start = 54.dp), color = colors.line)
+                        AiRow(Symbols.CloseFullscreen, stringResource(R.string.compose_ai_shorten), enabled) { actions.runAi(DraftAction.Shorten) }
                     }
-                    chat.turns.forEach { turn -> AiBubble(turn, streaming = chat.streaming && turn === chat.turns.last()) }
-                    chat.failure?.let { failure ->
-                        val text = stringResource(
-                            when (failure) {
-                                AiFailure.NotConfigured -> R.string.compose_ai_not_configured
-                                AiFailure.Quota -> R.string.compose_ai_quota
-                                AiFailure.Unreachable -> R.string.compose_ai_unreachable
-                                AiFailure.Failed -> R.string.compose_ai_failed
-                            },
-                        )
-                        Text(text, color = colors.warningInk, style = TextStyle(fontSize = FontSize.base), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                    }
-                }
-                val answer = chat.lastAnswer
-                if (answer != null) {
-                    SecondaryButton(stringResource(R.string.compose_ai_insert), onClick = actions::insertAi, modifier = Modifier.fillMaxWidth())
-                    Spacer(Modifier.height(Space.s4))
-                }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s3)) {
-                    val field = stringResource(R.string.compose_ai_field)
-                    Box(
-                        modifier = Modifier.weight(1f).heightIn(min = Size.touch).border(1.dp, colors.lineStrong, RoundedCornerShape(Radius.field))
-                            .padding(horizontal = Space.s6, vertical = Space.s4),
-                        contentAlignment = Alignment.CenterStart,
-                    ) {
-                        if (chat.input.isEmpty()) Text(field, color = colors.ink3, style = TextStyle(fontSize = FontSize.lg))
-                        BasicTextField(
-                            value = chat.input,
-                            onValueChange = actions::onAiInput,
-                            enabled = !chat.streaming,
-                            textStyle = TextStyle(fontSize = FontSize.lg, color = colors.ink),
-                            cursorBrush = SolidColor(colors.ink),
-                            maxLines = 4,
-                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send),
-                            keyboardActions = KeyboardActions(onSend = { actions.askAi() }),
-                            modifier = Modifier.fillMaxWidth().semantics { contentDescription = field },
-                        )
-                    }
-                    val ask = stringResource(R.string.compose_ai_ask)
-                    val canAsk = !chat.streaming && chat.input.isNotBlank()
-                    Box(
-                        modifier = Modifier.size(Size.touch).background(if (canAsk) colors.primary else colors.selected, CircleShape)
-                            .clickable(enabled = canAsk, onClick = actions::askAi).semantics { contentDescription = ask },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (chat.streaming) {
-                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = colors.ink2)
-                        } else {
-                            Icon(ComposeIcons.Send, contentDescription = null, tint = if (canAsk) colors.onPrimary else colors.ink3, modifier = Modifier.size(18.dp))
+                    if (ai.action != null) {
+                        AiCard {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (ai.running && ai.text.isEmpty()) CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = colors.ink2)
+                                if (ai.text.isNotEmpty()) {
+                                    SelectionContainer { Text(ai.text, color = colors.ink, style = TextStyle(fontSize = 17.sp, lineHeight = 24.sp)) }
+                                }
+                                ai.failure?.let { failure ->
+                                    val text = stringResource(
+                                        when (failure) {
+                                            AiFailure.NotConfigured -> R.string.compose_ai_not_configured
+                                            AiFailure.Quota -> R.string.compose_ai_quota
+                                            AiFailure.Unreachable -> R.string.compose_ai_unreachable
+                                            AiFailure.Failed -> R.string.compose_ai_failed
+                                        },
+                                    )
+                                    Text(text, color = colors.warningInk, style = TextStyle(fontSize = 17.sp), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                                }
+                            }
+                        }
+                        val answer = ai.answer
+                        if (answer != null) {
+                            AiCard {
+                                AiRow(Symbols.Undo, stringResource(R.string.compose_ai_replace), true, tint = colors.info, onClick = actions::applyAi)
+                                HorizontalDivider(Modifier.padding(start = 54.dp), color = colors.line)
+                                AiRow(Symbols.ContentCopy, stringResource(R.string.compose_ai_copy), true, tint = colors.info) {
+                                    clipboard.setText(AnnotatedString(answer))
+                                }
+                            }
                         }
                     }
                 }
@@ -930,17 +986,19 @@ private fun AiSheet(chat: AiChatState, actions: ComposeActions) {
 }
 
 @Composable
-private fun AiBubble(turn: AiTurn, streaming: Boolean) {
-    val colors = PlimailTheme.colors
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = if (turn.fromUser) Arrangement.End else Arrangement.Start) {
-        Text(
-            turn.text.ifEmpty { if (streaming) "…" else "" },
-            modifier = Modifier.widthIn(max = 300.dp)
-                .background(if (turn.fromUser) colors.selected else colors.surface, RoundedCornerShape(Radius.block))
-                .padding(horizontal = Space.s6, vertical = Space.s4)
-                .then(if (streaming) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier),
-            color = colors.ink,
-            style = TextStyle(fontSize = FontSize.base, lineHeight = 20.sp),
-        )
+private fun AiCard(content: @Composable () -> Unit) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(PlimailTheme.colors.surfaceRaised)) { content() }
+}
+
+@Composable
+private fun AiRow(icon: ImageVector, label: String, enabled: Boolean, tint: Color = PlimailTheme.colors.ink, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp).alpha(if (enabled) 1f else 0.4f),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+        Text(label, color = tint, style = TextStyle(fontSize = 17.sp))
     }
 }

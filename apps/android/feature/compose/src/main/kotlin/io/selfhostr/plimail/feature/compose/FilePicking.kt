@@ -1,6 +1,7 @@
 package io.selfhostr.plimail.feature.compose
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
 
@@ -21,5 +22,7 @@ internal fun Context.pickedFile(uri: Uri): PickedFile? {
     }
     val type = resolver.getType(uri) ?: "application/octet-stream"
     val fileName = name ?: uri.lastPathSegment?.substringAfterLast('/') ?: return null
-    return PickedFile(fileName, type, size) { resolver.openInputStream(uri) ?: throw java.io.FileNotFoundException(uri.toString()) }
+    // Read again after a restart, for a message taken back (LocalDraftStore); not every app that gives a file allows it.
+    runCatching { resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+    return PickedFile(fileName, type, size, source = uri.toString()) { resolver.openInputStream(uri) ?: throw java.io.FileNotFoundException(uri.toString()) }
 }

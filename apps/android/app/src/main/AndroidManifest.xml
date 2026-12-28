@@ -3,6 +3,8 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- The fingerprint or face of the lock screen (androidx.biometric declares it too; kept explicit). -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
 
     <!-- No backup: the device token is sealed with a Keystore key that a restore would not bring along. -->
     <application
@@ -15,13 +17,70 @@
         android:networkSecurityConfig="@xml/network_security_config"
         android:supportsRtl="true"
         android:theme="@style/Theme.Plimail">
+        <!-- No affinity: until Android 10, an app that declared this one's (by default its package name) could have its own
+             screen in Plimail's task, in front after a tap on the icon. The task of a running MainActivity is still found, by
+             its component. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:taskAffinity=""
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+                <!-- « Open the mail app » buttons of other apps find it. -->
+                <category android:name="android.intent.category.APP_EMAIL" />
+            </intent-filter>
+            <!-- The conversations proposed by the system's share sheet (ShareShortcuts). -->
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/share_targets" />
+        </activity>
+
+        <!-- The same activity for the app's own notifications, widgets, shortcuts and hand-offs (core/ui OwnEntry). Not
+             exported, no filter: MainActivity reads what to open from here only, never from another app's intent. -->
+        <activity-alias
+            android:name=".OwnEntry"
+            android:exported="false"
+            android:targetActivity=".MainActivity" />
+
+        <!-- A mailto: link from any app: this activity has no screen. It parses the link and hands only the parsed link
+             to the running MainActivity (see MailtoEntryActivity), so MainActivity keeps its normal launch mode. -->
+        <activity
+            android:name=".MailtoEntryActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.SENDTO" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="mailto" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="mailto" />
+            </intent-filter>
+        </activity>
+
+        <!-- « Partager » from any app: this activity copies what is shared into private storage while the system lets it
+             read it, then opens MainActivity, which gets nothing from outside (see ShareEntryActivity). It keeps its history: a
+             copy of several files goes on while the user looks elsewhere. -->
+        <activity
+            android:name=".ShareEntryActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
             </intent-filter>
         </activity>
 

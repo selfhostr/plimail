@@ -1,5 +1,8 @@
 package io.selfhostr.plimail.feature.compose
 
+import io.selfhostr.plimail.core.ui.dateFormat
+import io.selfhostr.plimail.core.ui.clockText
+import io.selfhostr.plimail.core.ui.uses24Hour
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -35,8 +38,6 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 /**
  * "Envoyer plus tard": three ready times (1 hour, tomorrow 08:00, next Monday 08:00) and "Choisir une date et une
@@ -88,7 +89,7 @@ internal fun ScheduleDialog(onPick: (ZonedDateTime) -> Unit, onDismiss: () -> Un
             ) { DatePicker(state = state) }
         }
         ScheduleStep.Time -> {
-            val state = rememberTimePickerState(initialHour = 8, initialMinute = 0, is24Hour = true)
+            val state = rememberTimePickerState(initialHour = 8, initialMinute = 0, is24Hour = uses24Hour())
             AlertDialog(
                 onDismissRequest = onDismiss,
                 title = { Text(stringResource(R.string.compose_pick_time)) },
@@ -114,10 +115,12 @@ private fun PresetRow(label: String, at: ZonedDateTime, onPick: (ZonedDateTime) 
         verticalArrangement = Arrangement.Center,
     ) {
         Text(label, color = colors.ink, style = TextStyle(fontSize = FontSize.input))
-        Text(scheduleLabel(at.toInstant(), at.zone), color = colors.ink3, style = TextStyle(fontSize = FontSize.xs, textAlign = TextAlign.Start))
+        Text(scheduleLabel(at.toInstant(), at.zone, uses24Hour()), color = colors.ink3, style = TextStyle(fontSize = FontSize.xs, textAlign = TextAlign.Start))
     }
 }
 
-/** "lundi 8 décembre, 08:00" in the phone's language. */
-internal fun scheduleLabel(at: Instant, zone: ZoneId = ZoneId.systemDefault()): String =
-    DateTimeFormatter.ofPattern("EEEE d MMMM, HH:mm", Locale.getDefault()).format(at.atZone(zone))
+/** "lundi 8 décembre, 08:00" in the phone's language; [h24]: the user's clock (Réglages > Apparence). */
+internal fun scheduleLabel(at: Instant, zone: ZoneId = ZoneId.systemDefault(), h24: Boolean = true): String {
+    val moment = at.atZone(zone)
+    return dateFormat("EEEE d MMMM").format(moment) + ", " + clockText(moment.toLocalTime(), h24)
+}

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The notification sounds are set on the channels by a resource uri built at run time: resource shrinking must keep them. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@raw/notify_mail,@raw/notify_chat,@raw/notify_calendar" />

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="session_unavailable_title">Sessione temporaneamente illeggibile</string>
+    <string name="session_unavailable_text">Il telefono non riesce ad aprire la sessione in questo momento. È conservata: riprova tra un istante.</string>
+    <string name="session_unavailable_retry">Riprova</string>
+    <string name="session_unavailable_sign_out">Esci</string>
+    <string name="share_copying">Preparazione della condivisione</string>
+    <string name="share_cancel">Annulla</string>
+    <string name="share_nothing">Questo contenuto non può essere condiviso con Plimail.</string>
+    <string name="share_full">Le condivisioni in attesa occupano già tutto lo spazio previsto (1 GB). Inviale o eliminale, poi riprova.</string>
+    <string name="share_timeout">L’app di origine non risponde. Riprova.</string>
+    <string name="share_no_space">Non c’è più spazio sufficiente sul telefono.</string>
+    <string name="share_too_heavy">Questo file è troppo grande per essere condiviso (al massimo 100 MB).</string>
+    <string name="share_shortcut_name">Conversazione</string>
+    <string name="share_shortcut_off">Questa conversazione non è più proposta.</string>
+</resources>

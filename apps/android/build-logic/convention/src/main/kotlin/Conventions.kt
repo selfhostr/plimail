@@ -19,8 +19,8 @@ internal fun VersionCatalog.lib(alias: String) = findLibrary(alias).get()
 
 internal object Sdk {
     const val MIN = 26
-    const val COMPILE = 35
-    const val TARGET = 35
+    const val COMPILE = 36
+    const val TARGET = 36
 }
 
 /** Shared Android and Kotlin settings of every module, plus JUnit 5 for the JVM unit tests. */
@@ -35,6 +35,7 @@ internal fun Project.configureAndroidKotlin(android: CommonExtension<*, *, *, *,
         }
         testOptions.unitTests.isIncludeAndroidResources = true
         testOptions.unitTests.isReturnDefaultValues = true
+        sourceSets.getByName("test").resources.srcDir(rootDir.resolve("build-logic/test-resources"))
         lint {
             warningsAsErrors = false
             abortOnError = true
@@ -49,6 +50,9 @@ internal fun Project.configureAndroidKotlin(android: CommonExtension<*, *, *, *,
     }
     tasks.withType<Test>().configureEach {
         useJUnitPlatform()
+        // The tests read the app in French, its source language; Robolectric takes it from test-resources.
+        systemProperty("user.language", "fr")
+        systemProperty("user.country", "FR")
     }
     // JVM tests run on the debug variant only (the Compose test manifest is debug only); release is linted
     // and built, not unit tested twice.

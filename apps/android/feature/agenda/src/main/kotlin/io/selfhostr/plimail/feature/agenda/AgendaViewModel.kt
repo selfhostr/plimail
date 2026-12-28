@@ -27,7 +27,12 @@ import io.selfhostr.plimail.core.network.AnswerTooLargeException
 import io.selfhostr.plimail.core.network.ApiException
 import io.selfhostr.plimail.core.network.isSwitchedOff
 import io.selfhostr.plimail.core.network.Patch
+import io.selfhostr.plimail.core.network.CannotTellException
+import io.selfhostr.plimail.core.network.LookFailedException
+import io.selfhostr.plimail.core.network.SentWithoutAnswer
 import io.selfhostr.plimail.core.network.bodyOrThrow
+import io.selfhostr.plimail.core.network.leavesDoubt
+import io.selfhostr.plimail.core.network.look
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -76,11 +81,20 @@ class AgendaViewModel @Inject constructor(
 
     /** The editor as it opened, to send only what changed. */
     private var initialEditor: EditorState? = null
+
+    /** The new event of the editor that is open. */
+    private var creation: EventCreation? = null
+
+    /** The last answer to an invitation of the bell (by its key) or to an event (by its id) that had no answer itself. */
+    private val doubtfulAnswers = mutableMapOf<String, Answer>()
     private var loadJob: Job? = null
     private var pendingJob: Job? = null
 
     /** Tests stretch it: runTest's virtual clock would otherwise run the window out at once. */
     internal var undoWindowMs = DefaultUndoWindowMs
+
+    /** How long an event sent without an answer may still appear; tests shorten it. */
+    internal var settleMs = SentWithoutAnswer.SETTLE_MS
 
     init {
         refresh()
@@ -358,16 +372,18 @@ class AgendaViewModel @Inject constructor(
         _state.update { it.copy(answering = invitation.key, error = null) }
         viewModelScope.launch {
             try {
-                api.calendarReplyInvitation(
-                    CalendarReplyInvitationRequest(
-                        uid = invitation.uid,
-                        lang = appLanguage(),
-                        status = CalendarReplyInvitationRequest.Status.valueOf(answer.wire),
-                        recurrenceId = invitation.recurrenceId,
-                        calendarId = invitation.calendarId,
-                        timezone = _state.value.zone.id,
-                    ),
-                ).bodyOrThrow()
+                answerOnce(invitation.key, answer, recorded = { invitationAnswered(invitation.key, answer) }) {
+                    api.calendarReplyInvitation(
+                        CalendarReplyInvitationRequest(
+                            uid = invitation.uid,
+                            lang = appLanguage(),
+                            status = CalendarReplyInvitationRequest.Status.valueOf(answer.wire),
+                            recurrenceId = invitation.recurrenceId,
+                            calendarId = invitation.calendarId,
+                            timezone = _state.value.zone.id,
+                        ),
+                    ).bodyOrThrow()
+                }
                 forgetLater(invitation.key)
                 _state.update { s -> s.copy(answering = null, invitations = s.invitations.filterNot { it.key == invitation.key }) }
                 fetchEvents()
@@ -375,10 +391,36 @@ class AgendaViewModel @Inject constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.update { it.copy(answering = null, error = writeError(e)) }
+                _state.update { it.copy(answering = null, error = if (e is LookFailedException) AgendaError.AnswerUnchecked else writeError(e)) }
             }
         }
     }
+
+    /**
+     * Sends an answer, unless the same one went before without an answer and the server has it ([recorded]): the organizer
+     * would get a second mail. Another answer than that one always goes.
+     */
+    private suspend fun answerOnce(key: String, answer: Answer, recorded: suspend () -> Boolean, send: suspend () -> Unit) {
+        if (doubtfulAnswers[key] == answer && look { recorded() } == true) {
+            doubtfulAnswers -= key
+            return
+        }
+        try {
+            send()
+            doubtfulAnswers -= key
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (e.leavesDoubt()) doubtfulAnswers[key] = answer
+            throw e
+        }
+    }
+
+    private suspend fun invitationAnswered(key: String, answer: Answer): Boolean =
+        api.calendarListInvitations().bodyOrThrow().answered.any { it.key == key && it.status.value == answer.wire }
+
+    private suspend fun eventAnswered(event: Occurrence, answer: Answer): Boolean =
+        api.eventsAround(event.start, event.allDay, _state.value.zone).events.any { it.eventId == event.eventId && it.myStatus == answer.wire }
 
     /**
      * "Plus tard", as iOS 0.1.17: the invitation stays open and counted (the bell counts what waits for an answer),
@@ -560,21 +602,35 @@ class AgendaViewModel @Inject constructor(
                 // The screen showed the change as done: put it back as the server has it, then say what failed.
                 try {
                     fetchEvents()
+                    if (change is PendingChange.Reply && arrived(change)) {
+                        doubtfulAnswers -= change.event.eventId
+                        reminders.reschedule()
+                        return@launch
+                    }
                 } catch (reload: CancellationException) {
                     throw reload
                 } catch (_: Exception) {
                     _state.update { it.copy(loading = false) }
                 }
-                _state.update { it.copy(error = writeError(e)) }
+                _state.update { it.copy(error = if (e is LookFailedException) AgendaError.AnswerUnchecked else writeError(e)) }
             }
         }
     }
 
+    /** The answer had none itself, and the events just read have it. Not while another change waits: they show that one. */
+    private fun arrived(change: PendingChange.Reply): Boolean = _state.value.let { s ->
+        doubtfulAnswers[change.event.eventId] == change.answer && s.pending == null &&
+            s.events.any { it.eventId == change.event.eventId && it.myStatus == change.answer.wire }
+    }
+
     private suspend fun sendReply(change: PendingChange.Reply) {
-        api.calendarReplyEvent(
-            change.event.eventId,
-            CalendarReplyEventRequest(status = CalendarReplyEventRequest.Status.valueOf(change.answer.wire), lang = appLanguage(), timezone = _state.value.zone.id),
-        ).bodyOrThrow()
+        val id = change.event.eventId
+        answerOnce(id, change.answer, recorded = { eventAnswered(change.event, change.answer) }) {
+            api.calendarReplyEvent(
+                id,
+                CalendarReplyEventRequest(status = CalendarReplyEventRequest.Status.valueOf(change.answer.wire), lang = appLanguage(), timezone = _state.value.zone.id),
+            ).bodyOrThrow()
+        }
     }
 
     private suspend fun sendDelete(change: PendingChange.Delete) {
@@ -618,6 +674,7 @@ class AgendaViewModel @Inject constructor(
         val calendar = s.writableCalendars.firstOrNull { it.visible } ?: s.writableCalendars.firstOrNull()
         val editor = EditorState(calendarId = calendar?.id.orEmpty(), start = start, end = start.plusHours(1))
         initialEditor = editor
+        creation = EventCreation(api, s.zone, settleMs) { id -> _state.value.calendar(id) }
         _state.update { it.copy(editor = editor) }
     }
 
@@ -660,6 +717,7 @@ class AgendaViewModel @Inject constructor(
             color = event.color?.trim()?.lowercase(),
         )
         initialEditor = editor
+        creation = null
         _state.update { it.copy(prompt = null, editor = editor) }
         loadReminders(event, scope)
     }
@@ -700,7 +758,11 @@ class AgendaViewModel @Inject constructor(
 
     fun closeEditor() {
         initialEditor = null
+        // An event that may have arrived shows in the agenda, rather than being typed again.
+        val mayBeThere = creation?.mayBeThere == true
+        creation = null
         _state.update { it.copy(editor = null) }
+        if (mayBeThere) loadEvents()
     }
 
     fun updateEditor(change: (EditorState) -> EditorState) =
@@ -748,13 +810,19 @@ class AgendaViewModel @Inject constructor(
             return
         }
         _state.update { s -> s.copy(editor = e.copy(saving = true, error = null)) }
+        val made = creation
         viewModelScope.launch {
             try {
                 val occurrence = e.occurrence
-                if (occurrence == null) create(e) else update(occurrence, e)
-                initialEditor = null
+                if (occurrence == null) made?.save(e.toWanted()) else update(occurrence, e)
                 reminders.reschedule()
+                // Closed meanwhile, and maybe another one opened: that one stays.
+                if (creation === made) {
+                    initialEditor = null
+                    creation = null
+                }
                 _state.update { s ->
+                    if (occurrence == null && s.editor?.saving != true) return@update s
                     val target = e.start.toLocalDate()
                     s.copy(editor = null, detail = null, selected = if (occurrence == null) target else s.selected)
                 }
@@ -762,8 +830,9 @@ class AgendaViewModel @Inject constructor(
             } catch (ex: CancellationException) {
                 throw ex
             } catch (ex: Exception) {
-                _state.update { s -> s.copy(editor = s.editor?.copy(saving = false, error = writeError(ex))) }
-                if (ex is ApiException && ex.status == 409) loadEvents()
+                val closed = creation !== made
+                if (!closed) _state.update { s -> s.copy(editor = s.editor?.copy(saving = false, error = writeError(ex))) }
+                if (ex is ApiException && ex.status == 409 || closed && made?.mayBeThere == true) loadEvents()
             }
         }
     }
@@ -780,27 +849,26 @@ class AgendaViewModel @Inject constructor(
     private fun Repeat.toWire(): CreateEventBodyRecurrence? =
         if (this == Repeat.None) null else CreateEventBodyRecurrence(freq = CreateEventBodyRecurrence.Freq.valueOf(name.uppercase()))
 
-    private suspend fun create(e: EditorState) {
-        val (start, end) = wireDates(e)
-        val full = !e.reminders.fitsMinutes()
-        val created = api.calendarCreateEvent(
-            CreateEventBody(
-                calendarId = e.calendarId,
-                summary = e.title.trim(),
-                location = e.location.trim().ifEmpty { null },
-                description = e.notes.trim().ifEmpty { null },
-                allDay = e.allDay,
-                start = start,
-                end = end,
-                timezone = if (e.allDay) null else _state.value.zone.id,
-                recurrence = e.repeat.toWire(),
-                attendees = e.attendees.map { CreateEventBodyAttendeesInner(email = it) }.ifEmpty { null },
-                reminderMinutes = if (full) null else e.reminders.firstMinutes(),
-                color = e.color,
+    private fun EditorState.toWanted(): WantedEvent {
+        val (from, to) = wireDates(this)
+        return WantedEvent(
+            event = CreateEventBody(
+                calendarId = calendarId,
+                summary = title.trim(),
+                location = location.trim().ifEmpty { null },
+                description = notes.trim().ifEmpty { null },
+                allDay = allDay,
+                start = from,
+                end = to,
+                timezone = if (allDay) null else _state.value.zone.id,
+                recurrence = repeat.toWire(),
+                attendees = attendees.map { CreateEventBodyAttendeesInner(email = it) }.ifEmpty { null },
+                color = color,
                 lang = appLanguage(),
             ),
-        ).bodyOrThrow()
-        if (full) api.calendarSetEventReminders(created.eventId, CalendarSetEventRemindersRequest(reminders = e.reminders.toWire())).bodyOrThrow()
+            reminders = reminders.toWire(),
+            minutes = if (reminders.fitsMinutes()) reminders.firstMinutes() else null,
+        )
     }
 
     /** Sends only what changed; a cleared field is an explicit `null` ([Patch.Null]). */
@@ -877,6 +945,8 @@ class AgendaViewModel @Inject constructor(
     }
 
     private fun writeError(e: Exception): AgendaError = when {
+        e is LookFailedException -> AgendaError.EventUnchecked
+        e is CannotTellException -> AgendaError.EventCannotTell
         e is IOException -> AgendaError.Network
         e !is ApiException -> AgendaError.Save
         e.isSwitchedOff -> AgendaError.WritesOff

@@ -24,6 +24,9 @@
     <string name="agenda_error_dates">Das Ende muss nach dem Beginn liegen.</string>
     <string name="agenda_error_color_unavailable">Diese Farbe gehört bereits zu einem anderen Kalender: Wählen Sie eine andere.</string>
     <string name="agenda_error_too_many">In diesem Zeitraum gibt es zu viele Termine: Nicht alle werden angezeigt.</string>
+    <string name="agenda_error_event_unchecked">Der Server ist nicht erreichbar, um zu prüfen, ob der Termin bereits hinzugefügt wurde. Es wurde nichts erneut gesendet, Ihre Eingaben bleiben erhalten. Versuchen Sie es erneut, sobald die Verbindung wieder besteht.</string>
+    <string name="agenda_error_event_cannot_tell">Der erste Versuch blieb ohne Antwort und Plimail kann nicht prüfen, ob der Termin bereits in diesem Kalender steht, zum Beispiel weil der Kalender ausgeblendet ist. Speichern Sie erneut, um ihn trotzdem hinzuzufügen.</string>
+    <string name="agenda_error_answer_unchecked">Der Server ist nicht erreichbar, um zu prüfen, ob Ihre Antwort bereits gesendet wurde. Es wurde nichts erneut gesendet. Versuchen Sie es erneut, sobald die Verbindung wieder besteht.</string>
     <string name="agenda_error_attendee">Ungültige E-Mail-Adresse.</string>
     <string name="agenda_retry">Erneut versuchen</string>
     <string name="calendars_done">OK</string>

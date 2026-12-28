@@ -64,5 +64,7 @@
     <string name="contacts_error_read_only_book">Dieses Adressbuch ist schreibgeschützt.</string>
     <string name="contacts_error_writes_off">Adressbücher sind auf diesem Server schreibgeschützt.</string>
     <string name="contacts_error_save">Der Kontakt konnte nicht gespeichert werden.</string>
+    <string name="contacts_error_unchecked">Der Server ist nicht erreichbar, um zu prüfen, ob der Kontakt bereits hinzugefügt wurde. Es wurde nichts erneut gesendet, Ihre Eingaben bleiben erhalten. Versuchen Sie es erneut, sobald die Verbindung wieder besteht.</string>
+    <string name="contacts_error_cannot_tell">Der erste Versuch blieb ohne Antwort und Plimail kann nicht prüfen, ob der Kontakt bereits existiert. Speichern Sie erneut, um ihn trotzdem hinzuzufügen.</string>
     <string name="contacts_error_delete">Der Kontakt konnte nicht gelöscht werden.</string>
 </resources>

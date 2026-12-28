@@ -57,6 +57,9 @@ private const val BODY = """{"lightOnly":false,"inlineImagesFitted":false,"hasBl
 
 private const val HELD = """{"ok":true,"pending":true,"pendingId":"22222222-2222-4222-8222-222222222222","sendAt":"2026-12-03T10:00:10Z","remainingMs":10000}"""
 private const val LOST_FILE = "/api/mail/messages/33333333-3333-4333-8333-333333333333/attachments/2"
+
+/** Enough for the phone's copy, too little for the save on the server: a slow disk must not bring that one on. */
+private const val BEFORE_AUTOSAVE = 2_000L
 private const val PENDING_ID = "22222222-2222-4222-8222-222222222222"
 
 class ComposeViewModelTest {
@@ -1714,11 +1717,16 @@ class ComposeViewModelTest {
         this.kept, shares, watcher, locals, handle,
     )
 
-    private fun ComposeViewModel.wait(what: String, step: Long = 0, condition: (ComposeUiState) -> Boolean) {
+    /** [most]: how far the clock of the app may go; the disk and the network are then waited for with the clock stopped. */
+    private fun ComposeViewModel.wait(what: String, step: Long = 0, most: Long = Long.MAX_VALUE, condition: (ComposeUiState) -> Boolean) {
         val end = System.currentTimeMillis() + 8_000
+        var gone = 0L
         while (!condition(state.value)) {
             check(System.currentTimeMillis() < end) { "timed out waiting for $what: ${state.value}" }
-            if (step > 0) advance(step)
+            if (step > 0 && gone + step <= most) {
+                advance(step)
+                gone += step
+            }
             Thread.sleep(10)
         }
     }
@@ -1732,7 +1740,7 @@ class ComposeViewModelTest {
         onSubject("Devis")
         toggleReadReceipt()
         onBody(TextFieldValue(text, TextRange(text.length)))
-        wait("kept", step = 600) { keptText() == text }
+        wait("kept", step = 100, most = BEFORE_AUTOSAVE) { keptText() == text }
         assertTrue(locals.waiting(emptySet()).isEmpty())
     }
 
@@ -2062,7 +2070,7 @@ class ComposeViewModelTest {
         assertNull(keptText())
         vm.undo()
         vm.wait("undone") { it.phase == SendPhase.Editing }
-        vm.wait("kept again", step = 600) { keptText() == "Encore" }
+        vm.wait("kept again", step = 100, most = BEFORE_AUTOSAVE) { keptText() == "Encore" }
     }
 
     @Test
@@ -2082,7 +2090,7 @@ class ComposeViewModelTest {
         same.end()
         // Written on here after, while the web saved another copy of it (43).
         vm.onBody(TextFieldValue("Un deux", TextRange(7)))
-        vm.wait("kept", step = 100) { keptText() == "Un deux" }
+        vm.wait("kept", step = 100, most = BEFORE_AUTOSAVE) { keptText() == "Un deux" }
         vm.end()
         drafts(43)
         val mine = reopened()
@@ -2128,7 +2136,7 @@ class ComposeViewModelTest {
         vm.start(ComposeMode.Reply, id)
         vm.wait("ready") { !it.loading }
         vm.onBody(TextFieldValue("Oui, à jeudi.", TextRange(13)))
-        vm.wait("kept", step = 100) { keptText() == "Oui, à jeudi." }
+        vm.wait("kept", step = 100, most = BEFORE_AUTOSAVE) { keptText() == "Oui, à jeudi." }
         routesOfReply("Une autre réponse")
         val mine = reopened().state.value
         assertEquals("Oui, à jeudi.", mine.body.text)
@@ -2143,6 +2151,28 @@ class ComposeViewModelTest {
         assertEquals("Écrite au bureau", newer.state.value.body.text)
         assertEquals(17L, newer.state.value.draft?.uid)
         assertNull(keptText())
+    }
+
+    @Test
+    fun `a save refused, whose trace is still on the phone, does not hide the reply that is on the server`() {
+        val id = "11111111-1111-4111-8111-111111111111"
+        baseRoutes()
+        on("GET /api/mail/messages/$id", 200, MESSAGE)
+        on("GET /api/mail/messages/$id/body", 200, BODY)
+        on("GET /api/mail/messages/$id/reply-draft", 200, """{"draft":null}""")
+        val vm = composer(phone())
+        vm.start(ComposeMode.Reply, id)
+        vm.wait("ready") { !it.loading }
+        vm.onBody(TextFieldValue("Oui, à jeudi.", TextRange(13)))
+        // No route for the save nor for the list of the drafts: the server answers 404 to both.
+        vm.wait("refused", step = 1_000) { it.draftStatus == DraftStatus.Failed }
+        assertNotNull(phone().let { p -> p.read(p.waiting(emptySet()).single())!!.unanswered })
+        reset("GET /api/mail/messages/$id/reply-draft")
+        on("GET /api/mail/messages/$id/reply-draft", 200, """{"draft":{"id":"44444444-4444-4444-8444-444444444444","account_id":"a1","folder":"Drafts","uid":17,
+            "message_id":"<d@exemple.ch>","subject":"Re: Réunion de jeudi","from_email":"noe@exemple.ch",
+            "to_addresses":[{"name":"","email":"camille@exemple.ch"}],"cc_addresses":[],"bcc_addresses":[]},
+            "body":{"html":null,"text":"Oui, à jeudi.","attachments":[]}}""")
+        assertEquals(17L, reopened().state.value.draft?.uid)
     }
 
     @Test

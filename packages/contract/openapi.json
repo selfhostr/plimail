@@ -61927,6 +61927,9 @@
           },
           "hasNew": {
             "type": "boolean"
+          },
+          "isNew": {
+            "type": "boolean"
           }
         },
         "required": [

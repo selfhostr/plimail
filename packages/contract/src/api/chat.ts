@@ -139,6 +139,11 @@ export const ChatConversation = z.object({
   hidden: z.boolean().optional(),
   /** Muted (`none`) or hidden, `unread` is 0 and `mentioned` false: this says that something is unread. Since v2.6. */
   hasNew: z.boolean().optional(),
+  /**
+   * Someone else put the caller in this team and they have not opened it yet (specs/api/chat.md#new-channels): a dot, never
+   * a count. Absent from an older server.
+   */
+  isNew: z.boolean().optional(),
 });
 export type ChatConversation = z.infer<typeof ChatConversation>;
 

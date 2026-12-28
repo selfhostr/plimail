@@ -129,15 +129,6 @@ export function IconContacts(props: IconProps) {
   );
 }
 
-export function IconTasks(props: IconProps) {
-  return (
-    <Svg {...props}>
-      <rect x="4" y="4" width="16" height="16" rx="3" />
-      <path d="m8.5 12 2.5 2.5 4.5-5" />
-    </Svg>
-  );
-}
-
 export function IconSettings(props: IconProps) {
   return (
     <Svg {...props}>
@@ -240,7 +231,6 @@ export const icons = {
   Mail: IconMail,
   Calendar: IconCalendar,
   Contacts: IconContacts,
-  Tasks: IconTasks,
   Settings: IconSettings,
   Plus: IconPlus,
   Search: IconSearch,
@@ -255,4 +245,4 @@ export const icons = {
 } as const;
 
 /** Icons drawn for the app, not taken from a mockup. */
-export const iconsNotInMockups = ['Folder', 'Spam', 'Menu'] as const;
+export const iconsNotInMockups = ['Folder', 'Spam', 'Menu', 'Settings', 'ChevronLeft'] as const;

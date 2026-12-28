@@ -1,8 +1,10 @@
 // What shows beside a channel in the column when someone posts in it, and what is marked read: nothing nobody saw.
 import { act, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
+import { HttpResponse, http } from 'msw';
 import { afterEach, describe, expect, it } from 'vitest';
 import * as fx from '../../mocks/fixtures.ts';
+import { server } from '../../mocks/server.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 import { tc } from './strings.ts';
 
@@ -101,6 +103,36 @@ describe('a new post in a posts channel', () => {
     await waitFor(() => expect(row('wiki').textContent).toContain('1'));
     expect(await unreadOf(wiki)).toBe(1);
     await user.click(screen.getByRole('button', { name: tc.posts.back }));
+    await waitFor(async () => expect(await unreadOf(wiki)).toBe(0));
+  });
+});
+
+describe('a computer that wakes up without a network', () => {
+  it('marks the conversation read once the network is back, without asking in a loop meanwhile', async () => {
+    const wiki = await makePosts('wiki');
+    await send(wiki, { title: 'Premier', text: 'a' });
+    await renderApp(`/chat?c=${wiki}`);
+    await screen.findByRole('button', { name: /^Premier/ });
+    focusWindow(false);
+    await incoming(wiki, 'Pendant la veille');
+    await waitFor(() => expect(row('wiki').textContent).toContain('1'));
+    let asked = 0;
+    let down = true;
+    server.use(
+      http.post('*/api/chat/conversations/:id/read', () => {
+        if (!down) return undefined;
+        asked += 1;
+        return HttpResponse.error();
+      }),
+    );
+    focusWindow(true);
+    await waitFor(() => expect(asked).toBe(1));
+    await act(() => new Promise((r) => setTimeout(r, 500)));
+    expect(asked).toBe(1);
+    expect(await unreadOf(wiki)).toBe(1);
+    down = false;
+    focusWindow(false);
+    focusWindow(true);
     await waitFor(async () => expect(await unreadOf(wiki)).toBe(0));
   });
 });

@@ -364,6 +364,9 @@ final class MailStore {
                 if opened {
                     scheduleRead()
                     Task { await chat.refresh() }
+                } else {
+                    // Back without a network at first: the conversation on screen may still wait to be read again.
+                    chat.catchUp()
                 }
                 opened = true
             case .flags(let changes):

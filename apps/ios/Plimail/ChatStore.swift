@@ -103,14 +103,23 @@ final class ChatStore {
         didSet { if openId != oldValue { tellShown() } }
     }
 
-    /// The Messagerie tab is the one on screen and the app is in front. The tabs stay alive behind one another: an open
-    /// conversation there is not one the user sees, and nothing of it is marked read.
-    var inFront = true {
+    /// The user really has the Messagerie tab in front of them (`ChatSight`). An open conversation behind another tab,
+    /// another app or the lock screen is not one they see, and nothing of it is marked read.
+    private(set) var inFront = true {
         didSet {
             guard inFront != oldValue else { return }
             tellShown()
-            if inFront, let openId { markRead(openId) }
+            catchUp()
         }
+    }
+
+    /// Which threads were read since the app was last away.
+    @ObservationIgnored private var freshness = ChatFreshness()
+
+    /// What covers the chat changed. The absence is counted first: a thread from before it is read again, not marked.
+    func see(_ sight: ChatSight) {
+        freshness.set(appActive: sight.appActive)
+        inFront = sight.inFront
     }
 
     /// The post open over the list of its channel: the other posts are not in view.
@@ -199,11 +208,7 @@ final class ChatStore {
             // With the list, not after it: which conversations differ from the default depends on both.
             await loadOrder()
             // The thread of a tapped notification can be there before this first list: what is on screen is read.
-            if let openId, let shown = threads[openId]?.last?.seq, let last = conversation(openId)?.lastMessage?.seq,
-                !ChatThread.isAfter(last, shown)
-            {
-                markRead(openId)
-            }
+            catchUp()
             // The members carry the photo, the status and the job title: one read, not `profiles` and `presence` too.
             await loadMembers()
             await refreshRooms()
@@ -561,6 +566,7 @@ final class ChatStore {
     func loadThread(_ id: String) async {
         guard let client, !isSample else { markRead(id); return }
         let wasDetached = detached.contains(id)
+        let begun = freshness.begin()
         do {
             let page = try await client.chatMessages(conversationId: id, limit: 50)
             if detached.contains(id) {
@@ -576,8 +582,10 @@ final class ChatStore {
                 threads[id] = ChatThread.merged(threads[id] ?? [], with: page.messages)
                 if !known { hasOlder[id] = page.hasMore }
             }
+            freshness.end(id, begun)
             if let last = page.messages.last(where: { !$0.isDeleted }) { noteLast(last) }
-            markRead(id)
+            // The app was away while this answer was on its way: it is asked for once more.
+            if openId == id, !isCurrent(id) { catchUp() } else { markRead(id) }
         } catch {
             if threads[id] == nil { threads[id] = [] }
         }
@@ -938,12 +946,11 @@ final class ChatStore {
 
     /// Moves the read mark to the newest message of the conversation, here at once and then on the server.
     /// Not while an old page is on the screen: the newest messages were not seen, and its last one is no read mark. Nor
-    /// while the user sees something else: another tab, another app, another post of the channel.
+    /// while the user sees something else (another tab, another app, the lock screen, another post of the channel), nor
+    /// while the thread misses a message: its notification stays too (`ChatReadMark`).
     func markRead(_ id: String) {
-        guard inFront, !detached.contains(id), let index = conversations.firstIndex(where: { $0.id == id }),
-            let last = threads[id]?.last?.seq ?? conversations[index].lastMessage?.seq,
-            ChatPostList.mayMarkRead(
-                threads[id] ?? [], after: conversations[index].lastReadSeq, openPost: openPost, me: me?.userId)
+        guard let index = conversations.firstIndex(where: { $0.id == id }),
+            let last = readMark(conversations[index]).seq
         else { return }
         if !isSample { PushCenter.shared.clearChat(id) }
         let conversation = conversations[index]
@@ -952,6 +959,24 @@ final class ChatStore {
         conversations[index].lastReadSeq = last
         guard let client, !isSample else { return }
         Task { try? await client.chatMarkRead(conversationId: id, seq: last) }
+    }
+
+    private func readMark(_ conversation: ChatConversation) -> ChatReadMark {
+        let id: String = conversation.id
+        return ChatReadMark(
+            inFront: inFront, detached: detached.contains(id), current: isCurrent(id), loaded: threads[id],
+            lastMessage: conversation.lastMessage?.seq, lastRead: conversation.lastReadSeq, openPost: openPost,
+            me: me?.userId)
+    }
+
+    /// The sample has no server to miss anything from.
+    private func isCurrent(_ id: String) -> Bool { client == nil || isSample || freshness.isCurrent(id) }
+
+    /// The conversation on screen is marked read, after its thread was read again when messages are missing in it.
+    func catchUp() {
+        guard let openId, let conversation = conversation(openId) else { return }
+        guard readMark(conversation).readsAgain else { return markRead(openId) }
+        Task { await coalesced("T:" + openId) { await loadThread(openId) } }
     }
 
     // MARK: Posts
@@ -1148,10 +1173,11 @@ final class ChatStore {
         conversation.lastMessageAt = max(conversation.lastMessageAt ?? message.createdAt, message.createdAt)
         let mine = !message.webhook && message.authorId == me?.userId
         let covered = openPost.map { $0 != message.id && $0 != message.parentId } ?? false
-        if isNew && !mine && (openId != id || away || !inFront || covered) { conversation.countArrival() }
+        let unseen: Bool = openId != id || away || !inFront || covered || !isCurrent(id)
+        if isNew && !mine && unseen { conversation.countArrival() }
         conversations[index] = conversation
         conversations = Self.sorted(conversations)
-        if openId == id { markRead(id) }
+        if openId == id { catchUp() }
     }
 
     /// Keeps the list's one-line preview of a conversation current with a message just read.

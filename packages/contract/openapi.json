@@ -24858,7 +24858,6 @@
                         "eventId",
                         "calendarId",
                         "readOnly",
-                        "verified",
                         "conflicts",
                         "method",
                         "updated",
@@ -57412,12 +57411,7 @@
             ]
           }
         },
-        "required": [
-          "last_success_at",
-          "last_error_at",
-          "last_error_reason",
-          "last_error_message"
-        ]
+        "required": []
       },
       "AccountWithAliases": {
         "type": "object",
@@ -60249,10 +60243,6 @@
           "username",
           "smtpUsername",
           "oauth",
-          "provider",
-          "oauthAvailable",
-          "signIn",
-          "microsoftAccount",
           "caldavUrl"
         ]
       },
@@ -61156,8 +61146,7 @@
           "lastSyncAt",
           "lastError",
           "calendarCount",
-          "eventCount",
-          "reminders"
+          "eventCount"
         ]
       },
       "CalendarSubscription": {
@@ -66403,8 +66392,7 @@
           "accountName",
           "eventId",
           "calendarId",
-          "readOnly",
-          "verified"
+          "readOnly"
         ]
       },
       "InvitationConflict": {
@@ -68744,7 +68732,6 @@
           "organizer",
           "attendees",
           "reminderMinutes",
-          "color",
           "recurrenceId",
           "isRecurring",
           "recurrence",
@@ -69050,7 +69037,6 @@
           "eventId",
           "calendarId",
           "readOnly",
-          "verified",
           "conflicts"
         ]
       },
@@ -73393,7 +73379,6 @@
           "organizer",
           "attendees",
           "reminderMinutes",
-          "color",
           "recurrenceId",
           "isRecurring",
           "recurrence",

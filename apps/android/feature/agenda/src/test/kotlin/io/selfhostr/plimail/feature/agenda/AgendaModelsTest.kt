@@ -69,4 +69,25 @@ class AgendaModelsTest {
         assertEquals(listOf(true, false), shared.map { it.pending })
         assertFalse(shared.any { it.canToggle })
     }
+
+    @Test
+    fun `the events by day are those of each day, in the same order`() {
+        val base = Fixtures.event("e-sport")
+        val odd = listOf(
+            // Over a night and the end of a month, no length at all, ending at midnight, over a change of clocks.
+            base.copy(id = "night", start = "2026-11-30T21:00:00.000Z", end = "2026-12-02T05:00:00.000Z"),
+            base.copy(id = "none", start = "2026-12-05T10:00:00.000Z", end = "2026-12-05T10:00:00.000Z"),
+            base.copy(id = "midnight", start = "2026-12-06T20:00:00.000Z", end = "2026-12-06T23:00:00.000Z"),
+            base.copy(id = "clocks", start = "2026-10-24T20:00:00.000Z", end = "2026-10-25T23:30:00.000Z"),
+            base.copy(id = "long", allDay = true, start = "2026-01-01", end = "2028-01-01"),
+        )
+        val all = Fixtures.events + odd
+        val first = LocalDate.of(2026, 10, 1)
+        val last = LocalDate.of(2027, 1, 31)
+        val byDay = all.byDay(first, last, zone)
+        for (day in generateSequence(first) { it.plusDays(1) }.takeWhile { !it.isAfter(last) }) {
+            assertEquals(all.on(day, zone).map { it.id }, byDay[day].orEmpty().map { it.id }, "$day")
+        }
+        assertTrue(byDay.keys.none { it.isBefore(first) || it.isAfter(last) })
+    }
 }

@@ -107,8 +107,23 @@ fun Occurrence.endTime(zone: ZoneId): ZonedDateTime? = if (allDay) null else Ins
 val Occurrence.awaitsAnswer: Boolean get() = !organizerIsMe && myStatus == "NEEDS-ACTION" && status != "CANCELLED"
 
 /** The events of [day], all-day first, then by start. */
-fun List<Occurrence>.on(day: LocalDate, zone: ZoneId): List<Occurrence> =
-    filter { it.covers(day, zone) }.sortedWith(compareBy({ !it.allDay }, { it.start }, { it.summary }))
+fun List<Occurrence>.on(day: LocalDate, zone: ZoneId): List<Occurrence> = filter { it.covers(day, zone) }.sortedWith(ByDayOrder)
+
+private val ByDayOrder = compareBy<Occurrence>({ !it.allDay }, { it.start }, { it.summary })
+
+/** What [on] says of each day from [first] to [last], worked out once: the dates of an event are read a single time. */
+fun List<Occurrence>.byDay(first: LocalDate, last: LocalDate, zone: ZoneId): Map<LocalDate, List<Occurrence>> {
+    val days = HashMap<LocalDate, MutableList<Occurrence>>()
+    sortedWith(ByDayOrder).forEach { event ->
+        var day = maxOf(event.startDate(zone), first)
+        val end = minOf(event.endDate(zone), last)
+        while (!day.isAfter(end)) {
+            days.getOrPut(day) { mutableListOf() }.add(event)
+            day = day.plusDays(1)
+        }
+    }
+    return days
+}
 
 private val dayMonthFormat get() = dateFormat("EEEE d MMMM")
 private val dayMonthYearFormat get() = dateFormat("EEEE d MMMM yyyy")

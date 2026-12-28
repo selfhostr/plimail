@@ -74,13 +74,22 @@ internal fun MonthScroll(state: AgendaUiState, actions: AgendaActions, targets: 
     LaunchedEffect(state.scrollRequest) {
         if (state.scrollRequest != request) list.animateScrollToItem(indexOf(state.today))
     }
+    // Once for the whole scroll, not in each day: with many events the days cost more than a frame.
+    val byDay = remember(state.events, state.zone, weeks) { state.events.byDay(first, weeks.last().plusDays(6), state.zone) }
     LazyColumn(state = list, modifier = Modifier.fillMaxSize().reportsScroll(list), contentPadding = PaddingValues(bottom = 120.dp)) {
-        items(weeks, key = { it.toEpochDay() }) { monday -> WeekRow(state, actions, targets, monday, prepare) }
+        items(weeks, key = { it.toEpochDay() }) { monday -> WeekRow(state, byDay, actions, targets, monday, prepare) }
     }
 }
 
 @Composable
-private fun WeekRow(state: AgendaUiState, actions: AgendaActions, targets: ZoomTargets, monday: LocalDate, prepare: (Boolean, Offset?) -> Unit) {
+private fun WeekRow(
+    state: AgendaUiState,
+    byDay: Map<LocalDate, List<Occurrence>>,
+    actions: AgendaActions,
+    targets: ZoomTargets,
+    monday: LocalDate,
+    prepare: (Boolean, Offset?) -> Unit,
+) {
     val colors = PlimailTheme.colors
     val month = monthOfWeek(monday)
     Column(Modifier.fillMaxWidth().height(RowHeight).zoomTarget(targets, targets.weeks, monday)) {
@@ -88,7 +97,7 @@ private fun WeekRow(state: AgendaUiState, actions: AgendaActions, targets: ZoomT
         Row(Modifier.fillMaxSize()) {
             (0L until 7L).forEach { offset ->
                 val day = monday.plusDays(offset)
-                DayCell(state, actions, day, outside = day.month != month.month, Modifier.weight(1f).fillMaxHeight()) {
+                DayCell(state, byDay[day].orEmpty(), actions, day, outside = day.month != month.month, Modifier.weight(1f).fillMaxHeight()) {
                     prepare(false, targets.center(day))
                     actions.openDay(day)
                 }
@@ -99,13 +108,22 @@ private fun WeekRow(state: AgendaUiState, actions: AgendaActions, targets: ZoomT
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun DayCell(state: AgendaUiState, actions: AgendaActions, day: LocalDate, outside: Boolean, modifier: Modifier, open: () -> Unit) {
+private fun DayCell(
+    state: AgendaUiState,
+    items: List<Occurrence>,
+    actions: AgendaActions,
+    day: LocalDate,
+    outside: Boolean,
+    modifier: Modifier,
+    open: () -> Unit,
+) {
     val colors = PlimailTheme.colors
     val today = day == state.today
-    val items = state.events.on(day, state.zone)
     val shown = items.take(MaxChips)
-    val label = dayTitle(day, state.today)
-    val description = if (items.isEmpty()) label else "$label, ${items.joinToString(", ") { it.summary }}"
+    val description = remember(day, state.today, items) {
+        val label = dayTitle(day, state.today)
+        if (items.isEmpty()) label else "$label, ${items.joinToString(", ") { it.summary }}"
+    }
     Column(
         modifier
             .then(if (day.isWeekend) Modifier.background(weekendWash()) else Modifier)

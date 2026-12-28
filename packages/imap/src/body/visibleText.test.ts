@@ -201,14 +201,16 @@ describe('visibleText', () => {
 
   it('applies no more rules once they have cost enough, and shows the text', () => {
     const rules = Array.from({ length: 10 }, (_, i) => `.x.y${i}{color:red;top:${i}px}`).join('');
+    // A clock that stands still: what is held here is the budget of work, not the one of time.
+    const still = () => 0;
     const css = `<style>.h{display:none}${rules}</style>`;
     const p = `<p class="h x ${Array.from({ length: 10 }, (_, i) => `y${i}`).join(' ')}">h</p>`;
-    expect(visibleText(`${css}${p.repeat(100)}<p>seen</p>`, 1_000_000)).toBe('seen');
-    const long = visibleText(`${css}${p.repeat(20_000)}<p>seen</p>`, 1_000_000);
+    expect(visibleText(`${css}${p.repeat(100)}<p>seen</p>`, 1_000_000, still)).toBe('seen');
+    const long = visibleText(`${css}${p.repeat(20_000)}<p>seen</p>`, 1_000_000, still);
     expect(long).toMatch(/^h\n/);
     expect(long).toMatch(/seen$/);
     // What an element says of itself still counts: reading it does not multiply.
-    expect(visibleText(`${css}${p.repeat(20_000)}<p style="display:none">x</p>y`, 1_000_000)).toMatch(
+    expect(visibleText(`${css}${p.repeat(20_000)}<p style="display:none">x</p>y`, 1_000_000, still)).toMatch(
       /h\ny$/,
     );
   });

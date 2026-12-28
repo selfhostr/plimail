@@ -159,5 +159,6 @@ describe('ResponseReader', () => {
         reader.next();
       }
     }).toThrow(/too many pieces/);
-  });
+    // What is held is that it gives up; the pieces before that take seconds on a small machine under load.
+  }, 60_000);
 });

@@ -234,15 +234,25 @@ describe('the content of a send', () => {
     expect(contentOf(contentKey('11'.repeat(32)), 'u', input)?.hash).not.toBe(of()?.hash);
   });
 
+  // The growth of the time with the size is held, not a number of seconds that depends on the machine: four times
+  // the markup takes about four times as long in one pass, and sixteen times as long if each tag reads the rest.
   it('reads hostile markup in one pass', () => {
-    const t = Date.now();
-    of({ body: '<img '.repeat(400_000) });
-    of({ body: '<img "'.repeat(400_000) });
-    of({ body: `<a ${' href'.repeat(400_000)}>` });
-    of({ body: `<a ${' '.repeat(400_000)}>` });
-    of({ body: '<a>'.repeat(400_000) });
-    of({ body: '&amp'.repeat(400_000) });
-    of({ body: '<a href=x><img src=y>'.repeat(100_000) });
-    expect(Date.now() - t).toBeLessThan(3_000);
-  });
+    const cost = (n: number) => {
+      const bodies = [
+        '<img '.repeat(n),
+        '<img "'.repeat(n),
+        `<a ${' href'.repeat(n)}>`,
+        `<a ${' '.repeat(n)}>`,
+        '<a>'.repeat(n),
+        '&amp'.repeat(n),
+        '<a href=x><img src=y>'.repeat(n / 4),
+      ];
+      const t = performance.now();
+      for (const body of bodies) of({ body });
+      return performance.now() - t;
+    };
+    const small = Math.min(cost(100_000), cost(100_000));
+    // Never held against less than a tenth of a second: under that, a pause of the machine decides.
+    expect(cost(400_000)).toBeLessThan(10 * Math.max(small, 100));
+  }, 60_000);
 });

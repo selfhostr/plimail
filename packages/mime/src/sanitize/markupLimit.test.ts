@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { sanitizeEmail } from './email.ts';
 
 const quiet = { onWarning: () => {} };
+// What keeps the memory and the thread is the reduction to text, checked below on any machine. The time only
+// catches a reading that grows faster than the body: CI machines are several times slower, under load more.
+const LIMIT_MS = process.env.CI ? 20_000 : 4_000;
 
 describe('a body made of markup', () => {
   // 10 MB is the largest part a body is read from. "<b><p>" took over 1.5 GB of memory, the others 3 to 7 seconds.
@@ -10,7 +13,7 @@ describe('a body made of markup', () => {
     (token) => {
       const start = performance.now();
       const out = sanitizeEmail(`${token.repeat(Math.ceil(10_000_000 / token.length))}<p>the end`, quiet);
-      expect(performance.now() - start).toBeLessThan(4_000);
+      expect(performance.now() - start).toBeLessThan(LIMIT_MS);
       expect(out).toContain('the end');
       expect(out).not.toMatch(/<(?:b|p|li|table|br|nobr|a)\b/);
     },

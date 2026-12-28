@@ -3,17 +3,17 @@ import PlimailKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Tells the store what the user really sees of the chat: nothing behind another tab or another app, and one post when one
-/// is open over its channel. From the stack itself, not from the screens' appearing and disappearing, which do not always
-/// come in pairs.
-private struct ChatSight: ViewModifier {
+/// Tells the store what the user really sees of the chat: nothing behind another tab, another app or the lock screen, and
+/// one post when one is open over its channel. From the stack itself, not from the screens' appearing and disappearing,
+/// which do not always come in pairs.
+private struct ChatSightReport: ViewModifier {
     let chat: ChatStore
-    let front: Bool
+    let sight: ChatSight
     let path: [ChatRoute]
 
     func body(content: Content) -> some View {
         content
-            .onChange(of: front, initial: true) { _, now in chat.inFront = now }
+            .onChange(of: sight, initial: true) { _, now in chat.see(now) }
             .onChange(of: path) { _, now in
                 switch now.last {
                 case .post(_, let post)?:
@@ -34,6 +34,7 @@ private struct ChatSight: ViewModifier {
 /// thread. A user in no organisation sees why the chat is closed to them.
 struct ChatView: View {
     @Environment(MailStore.self) private var store
+    @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.shellTabActive) private var tabActive
     @Environment(\.timeFormat) private var timeFormat
@@ -57,6 +58,10 @@ struct ChatView: View {
     }
 
     private var chat: ChatStore { store.chat }
+
+    private var sight: ChatSight {
+        ChatSight(tabActive: tabActive, appActive: scenePhase == .active, locked: model.locked)
+    }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -97,7 +102,7 @@ struct ChatView: View {
             guard scenePhase == .active else { return }
             await chat.refresh()
         }
-        .modifier(ChatSight(chat: chat, front: tabActive && scenePhase == .active, path: path))
+        .modifier(ChatSightReport(chat: chat, sight: sight, path: path))
         // A tapped notification opens its conversation (ChatLinkCenter, the app delegate).
         .onChange(of: ChatLinkCenter.shared.opening, initial: true) { _, id in
             guard let id else { return }
@@ -708,12 +713,7 @@ struct ChatThreadView: View {
     }
 
     private func readPostsAgain() async {
-        if let postId {
-            await chat.loadPost(conversationId, postId)
-        } else {
-            await chat.loadPosts(conversationId)
-            await chat.loadThread(conversationId)
-        }
+        if let postId { await chat.loadPost(conversationId, postId) } else { await chat.loadPosts(conversationId) }
     }
 
     /// The next page of older posts. The scroll view keeps the row at the top where it is; when that row was the button
@@ -947,7 +947,8 @@ struct ChatThreadView: View {
             recorder = nil
         }
         // Leaving the screen finishes the file at once (an unfinished MP4 cannot be played): the user finds the take.
-        // Back in front: the live events of the meantime are not replayed, the posts are read again.
+        // Back in front: the live events of the meantime are not replayed, the posts are read again. The messages are too,
+        // once the user really sees them (ChatStore.see).
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { recorder?.appWentToBackground() }
             if phase == .active, mode != .messages { Task { await readPostsAgain() } }

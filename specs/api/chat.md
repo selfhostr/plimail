@@ -438,8 +438,13 @@ forward to `seq` (never back, never past the last message). 200 `{ "ok": true }`
 `chat` event `read`.
 
 A client marks read only what someone can have seen: not in a hidden browser tab or a window without the focus, not with
-the app in the background or on another of its tabs, and, while a post is open, not the other posts of its channel (they
-are read when the list is back). The marks follow as soon as the conversation is looked at again.
+the app in the background, on another of its tabs or under its lock screen, and, while a post is open, not the other posts
+of its channel (they are read when the list is back). The marks follow as soon as the conversation is looked at again.
+
+Nor does it mark a conversation whose last message it has not loaded: it reads the newest messages first. The iPhone app
+does so on each return to the front, since the events of its absence are not replayed, and leaves the notifications of the
+conversation alone until then. A mark that failed is tried again: the web app does it when the page is looked at again, when
+`/ws` is back, and on a timer that starts at 5 s and doubles up to 1 min (not after a final answer such as `404`).
 
 ## Mute and hide
 

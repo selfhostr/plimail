@@ -394,6 +394,22 @@ describe('writes', () => {
     expect(seen[0]?.headers['If-None-Match']).toBe('*');
   });
 
+  it('reads a card back at the address it was created under, null when there is none', async () => {
+    const { transport, seen } = fakeTransport((req) =>
+      req.url.endsWith('/a_b.vcf')
+        ? new Response(card('a b', 'x'), { status: 200, headers: { etag: '"e1"' } })
+        : new Response('', { status: 404 }),
+    );
+    const client = new CarddavClient(transport);
+    expect(await client.getCreated(BOOK, 'a b', creds())).toEqual({
+      url: `${BOOK}a_b.vcf`,
+      etag: '"e1"',
+      vcard: card('a b', 'x'),
+    });
+    expect(await client.getCreated(BOOK, 'c', creds())).toBeNull();
+    expect(seen.map((r) => r.method)).toEqual(['GET', 'GET']);
+  });
+
   it('deletes under If-Match and reports a 412 as a conflict', async () => {
     const { transport, seen } = fakeTransport(() => new Response('', { status: 412 }));
     await expect(

@@ -118,7 +118,7 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - id: relay-meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ghcr.io/selfhostr/plimail-push-relay
           tags: |
@@ -126,7 +126,7 @@ jobs:
             type=sha,prefix=sha-,format=short,enable=${{ github.ref_type == 'branch' }}
             type=semver,pattern={{version}}
             type=raw,value=latest,enable=${{ github.ref_type == 'tag' }}
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: apps/push-relay/Dockerfile

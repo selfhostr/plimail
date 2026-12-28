@@ -7,6 +7,7 @@ import {
   eventTimes,
   expandResource,
   expandResourceAsync,
+  hasReplied,
   inviteContent,
   inviteInfo,
   itipMessage,
@@ -630,6 +631,16 @@ describe('invitations (iTIP)', () => {
     const { ical } = setReply(fixture('weekly-zurich.ics'), ['bob@example.net'], 'DECLINED');
     expect(ical.match(/PARTSTAT=DECLINED/g)).toHaveLength(2);
     expect(ical).not.toMatch(/RSVP=TRUE[^\r\n]*bob@example.net/);
+  });
+
+  it('knows an answer already given, on every component', () => {
+    const mine = ['Bob@example.net'];
+    const copy = fixture('weekly-zurich.ics');
+    const { ical } = setReply(copy, mine, 'DECLINED');
+    expect(hasReplied(copy, mine, 'DECLINED')).toBe(false);
+    expect(hasReplied(ical, mine, 'DECLINED')).toBe(true);
+    expect(hasReplied(ical.replace('PARTSTAT=DECLINED', 'PARTSTAT=ACCEPTED'), mine, 'DECLINED')).toBe(false);
+    expect(hasReplied(ical, ['nobody@example.net'], 'DECLINED')).toBe(false);
   });
 
   it('a CANCEL to removed attendees keeps the organizer', () => {

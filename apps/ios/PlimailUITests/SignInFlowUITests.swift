@@ -498,6 +498,17 @@ final class SignInFlowUITests: XCTestCase {
             if field.waitForKeyboardFocus() { break }
         }
         field.typeText(text)
+        // The same offer, sliding in while the keys go, swallows the last ones: the rest is typed once it is closed.
+        guard field.elementType == .textField else { return }
+        for _ in 0..<3 {
+            sleep(1)
+            guard field.exists else { return }
+            let typed = field.value as? String ?? ""
+            guard typed != text, text.hasPrefix(typed) else { return }
+            tap(field, in: app)
+            _ = field.waitForKeyboardFocus()
+            field.typeText(String(text.dropFirst(typed.count)))
+        }
     }
 
     /// Taps `element` until `target` shows: once more when the first tap was lost (it can land while the keyboard

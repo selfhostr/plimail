@@ -138,7 +138,13 @@ final class ConversationUITests: XCTestCase {
         XCTAssertTrue(element(app, containing: "Les billets sont pris").exists)
         // On a small screen the row starts behind the bar, which would take the tap.
         let compose = app.buttons["composeButton"]
-        for _ in 0..<4 where more.frame.maxY > compose.frame.minY { app.swipeUp(velocity: .slow) }
+        // By short drags held at their end: a swipe goes on by itself, and took the row past the top.
+        for _ in 0..<8 where more.frame.maxY > compose.frame.minY {
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.6))
+            from.press(
+                forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -120)), withVelocity: .slow,
+                thenHoldForDuration: 0.3)
+        }
         XCTAssertLessThanOrEqual(more.frame.maxY, compose.frame.minY)
         more.tap()
         XCTAssertTrue(more.waitForDisappearance(timeout: 5))

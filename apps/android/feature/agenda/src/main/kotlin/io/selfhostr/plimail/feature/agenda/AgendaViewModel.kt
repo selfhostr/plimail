@@ -342,6 +342,15 @@ class AgendaViewModel @Inject constructor(
 
     fun dismissError() = _state.update { it.copy(error = null) }
 
+    fun dismissNotice(notice: AgendaNotice) = _state.update { it.copy(notices = it.notices - notice) }
+
+    /** Says [kind] of an event in the banner of the agenda, which stays whatever is read or opened next. */
+    private fun tell(kind: AgendaNotice.Kind?, event: String) {
+        if (kind == null) return
+        val notice = AgendaNotice(kind, event.trim())
+        _state.update { it.copy(notices = it.notices - notice + notice) }
+    }
+
     // ---- Invitations (the bell) ---------------------------------------------------------------------------
 
     /** The invitations not answered yet; the bell keeps what it had when the list cannot be read. */
@@ -385,7 +394,7 @@ class AgendaViewModel @Inject constructor(
                             calendarId = invitation.calendarId,
                             timezone = _state.value.zone.id,
                         ),
-                    ).bodyOrThrow()
+                    ).bodyOrThrow().let { tell(mailFailure(it.inviteError, it.inviteErrorCode), invitation.summary) }
                 }
                 forgetLater(invitation.key)
                 _state.update { s -> s.copy(answering = null, invitations = s.invitations.filterNot { it.key == invitation.key }) }
@@ -632,7 +641,7 @@ class AgendaViewModel @Inject constructor(
             api.calendarReplyEvent(
                 id,
                 CalendarReplyEventRequest(status = CalendarReplyEventRequest.Status.valueOf(change.answer.wire), lang = appLanguage(), timezone = _state.value.zone.id),
-            ).bodyOrThrow()
+            ).bodyOrThrow().let { tell(mailFailure(it.inviteError, it.inviteErrorCode), change.event.summary) }
         }
     }
 
@@ -643,7 +652,7 @@ class AgendaViewModel @Inject constructor(
             CalendarDeleteEventRequest(lang = appLanguage(), timezone = _state.value.zone.id),
             scope = change.scope.wire,
             recurrenceId = if (one) change.event.recurrenceId else null,
-        ).bodyOrThrow()
+        ).bodyOrThrow().let { tell(mailFailure(it.inviteError, it.inviteErrorCode), change.event.summary) }
     }
 
     private fun List<Occurrence>.applying(change: PendingChange?): List<Occurrence> = when (change) {
@@ -763,6 +772,8 @@ class AgendaViewModel @Inject constructor(
 
     fun closeEditor() {
         initialEditor = null
+        // Of a save that then failed; one still running says it itself.
+        _state.value.editor?.takeIf { !it.saving }?.let { tell(creation?.mailFailure, it.title) }
         // An event that may have arrived shows in the agenda, rather than being typed again.
         val mayBeThere = creation?.mayBeThere == true
         creation = null
@@ -820,26 +831,33 @@ class AgendaViewModel @Inject constructor(
         // Closed meanwhile, and maybe another one opened: that one, and the day and the event on screen, stay as they are.
         fun open() = _state.value.editor?.key == e.key
         viewModelScope.launch {
+            val occurrence = e.occurrence
+            var part = false
             try {
-                val occurrence = e.occurrence
-                if (occurrence == null) made?.save(e.toWanted()) else update(occurrence, e, initial)
-                reminders.reschedule()
-                if (open()) {
-                    initialEditor = null
-                    creation = null
-                    _state.update { s ->
-                        s.copy(editor = null, detail = null, selected = if (occurrence == null) e.start.toLocalDate() else s.selected)
-                    }
-                }
-                if (occurrence == null && made?.guestsUnsure == true) _state.update { s -> s.copy(error = AgendaError.GuestsUnsure) }
-                fetchEvents()
+                if (occurrence == null) made?.save(e.toWanted()) else update(occurrence, e, initial, written = { part = true })
             } catch (ex: CancellationException) {
                 throw ex
             } catch (ex: Exception) {
-                val closed = !open()
-                if (!closed) _state.update { s -> s.copy(editor = s.editor?.copy(saving = false, error = writeError(ex))) }
-                if (ex is ApiException && ex.status == 409 || closed && made?.mayBeThere == true) loadEvents()
+                val unsure = if (occurrence == null) made?.mayBeThere == true else part || ex.leavesDoubt()
+                if (open()) {
+                    _state.update { s -> s.copy(editor = s.editor?.copy(saving = false, error = writeError(ex))) }
+                } else {
+                    tell(made?.mailFailure, e.title)
+                    tell(if (unsure) AgendaNotice.Kind.SaveUnsure else AgendaNotice.Kind.SaveFailed, e.title)
+                }
+                if (ex is ApiException && ex.status == 409 || !open() && unsure) loadEvents()
+                return@launch
             }
+            tell(made?.mailFailure, e.title)
+            if (open()) {
+                initialEditor = null
+                creation = null
+                _state.update { s ->
+                    s.copy(editor = null, detail = null, selected = if (occurrence == null) e.start.toLocalDate() else s.selected)
+                }
+            }
+            reminders.reschedule()
+            loadEvents()
         }
     }
 
@@ -878,7 +896,8 @@ class AgendaViewModel @Inject constructor(
     }
 
     /** Sends only what changed; a cleared field is an explicit `null` ([Patch.Null]). */
-    private suspend fun update(event: Occurrence, e: EditorState, initial: EditorState) {
+    /** [written]: the event is changed, whatever becomes of its reminders. */
+    private suspend fun update(event: Occurrence, e: EditorState, initial: EditorState, written: () -> Unit) {
         val one = e.scope == EditScope.This
         val datesChanged = one || e.allDay != initial.allDay || e.start != initial.start || e.end != initial.end
         val (start, end) = wireDates(e)
@@ -908,7 +927,8 @@ class AgendaViewModel @Inject constructor(
             // Null: the calendar's colour again (an explicit null); unchanged: not sent.
             color = if (e.color != initial.color) Patch.of(e.color) else Patch.Absent,
         )
-        api.calendarUpdateEvent(event.eventId, body).bodyOrThrow()
+        api.calendarUpdateEvent(event.eventId, body).bodyOrThrow().let { tell(mailFailure(it.inviteError, it.inviteErrorCode), e.title) }
+        written()
         if (full && e.reminders != initial.reminders) {
             api.calendarSetEventReminders(
                 event.eventId,

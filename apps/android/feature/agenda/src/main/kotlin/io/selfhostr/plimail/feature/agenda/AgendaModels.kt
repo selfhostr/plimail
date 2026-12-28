@@ -211,7 +211,34 @@ data class EditorState(
  * What went wrong, in words by the screen. [EventUnchecked] and [AnswerUnchecked]: sent before without an answer, and the
  * server cannot be asked whether it arrived; [EventCannotTell]: it answers, but cannot say.
  */
-enum class AgendaError { Load, Network, Save, ReadOnly, Conflict, WritesOff, Dates, ColorUnavailable, WorkingHours, TooMany, EventUnchecked, EventCannotTell, EventNoAnswer, EventDeleted, GuestsUnsure, AnswerUnchecked }
+enum class AgendaError { Load, Network, Save, ReadOnly, Conflict, WritesOff, Dates, ColorUnavailable, WorkingHours, TooMany, EventUnchecked, EventCannotTell, EventNoAnswer, EventDeleted, AnswerUnchecked }
+
+/**
+ * What the person must know of the [event] (its title) once the screen that wrote it is gone. Kept apart from
+ * [AgendaUiState.error], which each reading of the events clears: it stays until it is dismissed.
+ */
+data class AgendaNotice(val kind: Kind, val event: String) {
+    enum class Kind {
+        /** Written, but the mail to the guests or the organizer did not go. */
+        GuestsUntold,
+
+        /** Written, and the server does not know whether that mail went (`check_sent`). */
+        GuestsUnsure,
+
+        /** The save failed after its form was closed: nothing changed. */
+        SaveFailed,
+
+        /** The same, and it may have been done, or a part of it. */
+        SaveUnsure,
+    }
+}
+
+/** What an answer says of the mail that goes with a write that succeeded: null when there is nothing to say. */
+internal fun mailFailure(inviteError: String?, inviteErrorCode: String?): AgendaNotice.Kind? = when {
+    inviteErrorCode == "check_sent" -> AgendaNotice.Kind.GuestsUnsure
+    inviteError != null || inviteErrorCode != null -> AgendaNotice.Kind.GuestsUntold
+    else -> null
+}
 
 /** A question asked before an edit or a delete of a repeated event (which part of the series), or the confirmation of a delete. */
 sealed interface Prompt {
@@ -272,6 +299,7 @@ data class AgendaUiState(
     val loading: Boolean = false,
     val syncing: Boolean = false,
     val error: AgendaError? = null,
+    val notices: List<AgendaNotice> = emptyList(),
     val showCalendars: Boolean = false,
     /** The calendars others share with the user, accepted or to accept; read when the Agendas sheet opens. */
     val shares: List<SharedWithMe> = emptyList(),

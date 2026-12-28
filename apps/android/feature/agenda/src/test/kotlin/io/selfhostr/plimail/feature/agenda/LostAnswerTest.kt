@@ -75,7 +75,14 @@ class LostAnswerTest {
     private val silent = AtomicInteger()
     private val keys = CopyOnWriteArrayList<String?>()
     private val byKey = ConcurrentHashMap<String, Pair<String, JsonObject>>()
-    private var inviteErrorCode: String? = null
+    private var unsureOfMail = false
+
+    @Volatile
+    private var failReminders = false
+
+    /** What each write says of its mail. */
+    @Volatile
+    private var mail = ""
 
     init {
         mock.server.dispatcher = object : Dispatcher() {
@@ -104,7 +111,7 @@ class LostAnswerTest {
         return when {
             !events.containsKey(id) -> json("""{"error":"x","code":"create_gone"}""", 409)
             content != body -> json("""{"error":"x","code":"create_changed","id":"$id"}""", 409)
-            else -> json("""{"ok":true,"eventId":"$id"${inviteErrorCode?.let { ""","inviteError":"x","inviteErrorCode":"$it"""" }.orEmpty()}}""")
+            else -> json("""{"ok":true,"eventId":"$id"${if (unsureOfMail) CHECK_SENT else ""}}""")
         }
     }
 
@@ -148,26 +155,27 @@ class LostAnswerTest {
     private fun act(method: String, path: String, body: JsonObject?): MockResponse {
         val id = path.removePrefix("/api/calendar/events/").substringBefore('/')
         return when {
+            failReminders && path.endsWith("/reminders") -> json("""{"error":"x"}""", 400)
             method == "POST" && path == "/api/calendar/events" -> {
                 val new = "new-${events.size}"
                 events[new] = stored(new, body!!)
-                json("""{"ok":true,"eventId":"$new"}""")
+                json("""{"ok":true,"eventId":"$new"$mail}""")
             }
             method == "POST" && path == "/api/calendar/invitations/reply" -> {
                 answered += body!!["uid"]!!.jsonPrimitive.content to body["status"]!!.jsonPrimitive.content
-                json("""{"ok":true}""")
+                json("""{"ok":true$mail}""")
             }
             path.endsWith("/reply") -> {
                 events[id] = JsonObject(events[id]!! + ("myStatus" to body!!["status"]!!))
-                json("""{"ok":true}""")
+                json("""{"ok":true$mail}""")
             }
             method == "PATCH" -> {
                 val old = events[id] ?: return json("""{"error":"Event not found"}""", 404)
-                events[id] = JsonObject(old + stored(id, body!!))
-                json("""{"ok":true}""")
+                events[id] = JsonObject(old + if ("allDay" in body!!) stored(id, body) else body.filterKeys(old::containsKey))
+                json("""{"ok":true$mail}""")
             }
-            method == "DELETE" -> json("""{"ok":true}""").also { events.remove(id) }
-            else -> json("""{"ok":true}""")
+            method == "DELETE" -> json("""{"ok":true$mail}""").also { events.remove(id) }
+            else -> json("""{"ok":true$mail}""")
         }
     }
 
@@ -447,10 +455,10 @@ class LostAnswerTest {
     fun `guests that may not have been told are said once the form is closed`() {
         takesKeys = true
         silent.set(1)
-        inviteErrorCode = "check_sent"
+        unsureOfMail = true
         form { it.copy(attendees = listOf("lea@example.com")) }
         assertNull(save(Way.Answers))
-        assertEquals(AgendaError.GuestsUnsure, until { it.error != null && it.events.isNotEmpty() }.error)
+        assertEquals(listOf(AgendaNotice(AgendaNotice.Kind.GuestsUnsure, "Point projet")), until { it.events.isNotEmpty() }.notices)
     }
 
     @Test
@@ -469,6 +477,79 @@ class LostAnswerTest {
         form()
         assertNull(save(Way.Answers))
         assertEquals(listOf<String?>(null), keys)
+    }
+
+    // ---- A mail that did not go ----------------------------------------------------------------------------
+
+    private fun untold(event: String) = listOf(AgendaNotice(AgendaNotice.Kind.GuestsUntold, event))
+
+    @Test
+    fun `an event written without its invitation says so, once, until it is dismissed`() {
+        mail = NOT_SENT
+        form { it.copy(attendees = listOf("lea@example.com")) }
+        assertNull(save(Way.Answers))
+        val s = until { it.notices.isNotEmpty() }
+        assertEquals(untold("Point projet"), s.notices)
+        assertNull(s.error)
+        // Reading the agenda again does not take it away.
+        vm.refresh()
+        assertEquals(untold("Point projet"), until { !it.loading }.notices)
+        vm.dismissNotice(s.notices.single())
+        assertTrue(vm.state.value.notices.isEmpty())
+    }
+
+    @Test
+    fun `a change, an answer and a delete whose mail did not go say so`() {
+        mail = NOT_SENT
+        invited()
+        val event = vm.state.value.events.single()
+        vm.open(event)
+        vm.edit(EditScope.All)
+        vm.updateEditor { it.copy(title = "Réunion de rentrée") }
+        assertNull(save(Way.Answers))
+        assertEquals(untold("Réunion de rentrée"), until { it.notices.isNotEmpty() }.notices)
+        vm.dismissNotice(vm.state.value.notices.single())
+        vm.answer(event, Answer.Accepted)
+        vm.commitPending()
+        assertEquals(untold(event.summary), until { it.notices.isNotEmpty() }.notices)
+        vm.dismissNotice(vm.state.value.notices.single())
+        vm.open(event)
+        vm.delete(EditScope.All)
+        vm.commitPending()
+        assertEquals(untold(event.summary), until { it.notices.isNotEmpty() }.notices)
+    }
+
+    @Test
+    fun `an answer from the bell whose mail did not go says so`() {
+        mail = NOT_SENT
+        until { it.invitations.size == 2 && !it.loading && it.loaded != null }
+        val s = answerBell(Answer.Accepted, Way.Answers)
+        assertEquals(untold(Fixtures.invitations.first { it.uid == "uid-2" }.summary), s.notices)
+        assertNull(s.error)
+    }
+
+    @Test
+    fun `a mail that went says nothing, and makes up for the one before`() {
+        form { it.copy(attendees = listOf("lea@example.com"), reminders = listOf(EventReminder.Before(10), EventReminder.Before(60))) }
+        mail = NOT_SENT
+        failReminders = true
+        assertEquals(AgendaError.Save, save(Way.Answers))
+        assertTrue(vm.state.value.notices.isEmpty())
+        failReminders = false
+        mail = ""","invitesSent":1"""
+        vm.updateEditor { it.copy(title = "Point budget") }
+        assertNull(save(Way.Answers))
+        assertTrue(vm.state.value.notices.isEmpty())
+    }
+
+    @Test
+    fun `a form left after its reminders failed still says that the guests were not told`() {
+        form { it.copy(attendees = listOf("lea@example.com"), reminders = listOf(EventReminder.Before(10), EventReminder.Before(60))) }
+        mail = NOT_SENT
+        failReminders = true
+        save(Way.Answers)
+        vm.closeEditor()
+        assertEquals(untold("Point projet"), vm.state.value.notices)
     }
 
     // ---- Answers to an invitation ------------------------------------------------------------------------
@@ -556,5 +637,10 @@ class LostAnswerTest {
         answerEvent(Answer.Declined, Way.Answers)
         eventually { events["e-jeudi"]!!.text("myStatus") == "DECLINED" }
         assertEquals(3, replies(reply).size)
+    }
+
+    private companion object {
+        const val NOT_SENT = ""","inviteError":"Sending is off","inviteErrorCode":"smtp_disabled""""
+        const val CHECK_SENT = ""","inviteError":"x","inviteErrorCode":"check_sent""""
     }
 }

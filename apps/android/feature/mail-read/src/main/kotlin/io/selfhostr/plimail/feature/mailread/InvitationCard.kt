@@ -71,6 +71,8 @@ data class InvitationCardState(
     val gone: Boolean = false,
     /** The answer went, but no agenda takes the event: nothing was put in an agenda. */
     val noCalendar: Boolean = false,
+    /** The answer is kept, but its mail to the organizer did not go. */
+    val untold: Boolean = false,
 )
 
 /**
@@ -110,7 +112,7 @@ class InvitationCardViewModel @Inject constructor(private val calendar: Calendar
         val id = messageId ?: return
         val i = _state.value.invitation ?: return
         if (_state.value.busy) return
-        _state.update { it.copy(busy = true, failed = false, unchecked = false, gone = false, noCalendar = false) }
+        _state.update { it.copy(busy = true, failed = false, unchecked = false, gone = false, noCalendar = false, untold = false) }
         viewModelScope.launch {
             try {
                 // Sent once already: the organizer would get a second mail. Another answer than that one always goes.
@@ -134,7 +136,13 @@ class InvitationCardViewModel @Inject constructor(private val calendar: Calendar
                     ),
                 ).bodyOrThrow()
                 doubtful = null
-                _state.update { it.copy(busy = false, noCalendar = sent.noCalendar == true && status != CalendarReplyInvitationRequest.Status.DECLINED) }
+                _state.update {
+                    it.copy(
+                        busy = false,
+                        noCalendar = sent.noCalendar == true && status != CalendarReplyInvitationRequest.Status.DECLINED,
+                        untold = sent.inviteError != null || sent.inviteErrorCode != null,
+                    )
+                }
                 read(id)
             } catch (e: CancellationException) {
                 throw e
@@ -153,7 +161,7 @@ class InvitationCardViewModel @Inject constructor(private val calendar: Calendar
 fun InvitationCard(messageId: String, viewModel: InvitationCardViewModel = hiltViewModel(key = "invitation-$messageId")) {
     LaunchedEffect(messageId) { viewModel.load(messageId) }
     val state by viewModel.state.collectAsState()
-    state.invitation?.let { InvitationCardContent(it, state.busy, state.failed, viewModel::answer, gone = state.gone, noCalendar = state.noCalendar, unchecked = state.unchecked) }
+    state.invitation?.let { InvitationCardContent(it, state.busy, state.failed, viewModel::answer, gone = state.gone, noCalendar = state.noCalendar, unchecked = state.unchecked, untold = state.untold) }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -166,6 +174,7 @@ internal fun InvitationCardContent(
     gone: Boolean = false,
     noCalendar: Boolean = false,
     unchecked: Boolean = false,
+    untold: Boolean = false,
 ) {
     val colors = PlimailTheme.colors
     val cancelled = i.method == Invitation.Method.CANCEL
@@ -243,6 +252,7 @@ internal fun InvitationCardContent(
         }
         if (noCalendar) Text(stringResource(R.string.invite_no_calendar), style = small, color = colors.ink2, modifier = Modifier.testTag("invitationNoCalendar"))
         if (gone) Text(stringResource(R.string.invite_gone), style = small, color = colors.warningInk, modifier = Modifier.testTag("invitationGone"))
+        if (untold) Text(stringResource(R.string.invite_untold), style = small, color = colors.warningInk, modifier = Modifier.testTag("invitationUntold"))
         if (failed) Text(stringResource(R.string.invite_failed), style = small, color = colors.warningInk)
         if (unchecked) Text(stringResource(R.string.invite_unchecked), style = small, color = colors.warningInk, modifier = Modifier.testTag("invitationUnchecked"))
     }

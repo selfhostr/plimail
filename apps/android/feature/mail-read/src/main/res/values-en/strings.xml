@@ -116,6 +116,7 @@
     <string name="invite_no_calendar">No calendar can take the event: nothing was added to a calendar. You can add a calendar account in Plimail on the web.</string>
     <string name="invite_failed">The reply could not be sent.</string>
     <string name="invite_unchecked">The server cannot be reached to check whether your reply was already sent. Nothing was sent again. Try again once you are back online.</string>
+    <string name="invite_untold">Your reply is saved, but the email to the organizer was not sent. Let them know yourself if needed.</string>
     <string name="read_promo_filed">Filed here as a promotion.</string>
     <string name="read_promo_not">This is not a promotion</string>
     <string name="read_promo_back">Moved back to the inbox. Future emails from this sender will stay there.</string>

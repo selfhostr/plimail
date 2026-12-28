@@ -72,6 +72,17 @@ class InvitationCardViewModelTest {
     }
 
     @Test
+    fun `an answer kept without its mail to the organizer says so`() {
+        val vm = vm { json(200, """{"ok":true,"inviteError":"Sending is off","inviteErrorCode":"smtp_disabled"}""") }
+        vm.settled { it.invitation != null }
+        val s = vm.send(CalendarReplyInvitationRequest.Status.ACCEPTED)
+        assertTrue(s.untold)
+        assertFalse(s.failed)
+        routes.routes[reply] = { json(200, """{"ok":true}""") }
+        assertFalse(vm.send(CalendarReplyInvitationRequest.Status.ACCEPTED).untold)
+    }
+
+    @Test
     fun `an answer that went into an agenda says nothing more`() {
         val vm = vm { json(200, """{"ok":true,"eventId":"11111111-1111-4111-8111-111111111111","calendarId":"c"}""") }
         vm.settled { it.invitation != null }

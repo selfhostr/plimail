@@ -60,9 +60,17 @@ internal class EventCreation(
     /** The server has the event, or may have it. */
     val mayBeThere: Boolean get() = made != null || tries.inDoubt
 
-    /** The server stopped while it was inviting the guests: they may not have been told. */
-    var guestsUnsure = false
-        private set
+    private var cancellation: AgendaNotice.Kind? = null
+    private var invitation: AgendaNotice.Kind? = null
+
+    /** What the guests were not told, of what the server did for this form. */
+    val mailFailure: AgendaNotice.Kind? get() = cancellation ?: invitation
+
+    /** A later mail to the guests makes up for one that failed. */
+    private fun invited(sent: Int?, error: String?, code: String?) {
+        val failure = mailFailure(error, code)
+        if (failure != null || (sent ?: 0) > 0) invitation = failure
+    }
 
     suspend fun prepare() = tries.prepare()
 
@@ -72,7 +80,7 @@ internal class EventCreation(
         shown = null
         when (val created = tries.create(wanted)) {
             is Created.Now -> {
-                guestsUnsure = created.value.inviteErrorCode == CHECK_SENT
+                created.value.run { invited(invitesSent, inviteError, inviteErrorCode) }
                 finish(wanted.madeAs(created.value.eventId).also { made = it }, wanted)
             }
             is Created.Before -> {
@@ -96,12 +104,14 @@ internal class EventCreation(
         if (event.calendars.any { it != form.calendarId && calendar(it)?.accountId != calendar(form.calendarId)?.accountId }) {
             // The server moves no event from one account to another.
             ifThere { api.calendarDeleteEvent(event.id, CalendarDeleteEventRequest(lang = form.lang, timezone = zone.id), scope = EditScope.All.wire).bodyOrThrow() }
+                ?.let { cancellation = mailFailure(it.inviteError, it.inviteErrorCode) }
             return false
         }
         if (event.has != form) {
             event.has = null
             event.guests = event.guests || !form.attendees.isNullOrEmpty()
-            ifThere { api.calendarUpdateEvent(event.id, form.asUpdate(event.guests)).bodyOrThrow() } ?: return false
+            val done = ifThere { api.calendarUpdateEvent(event.id, form.asUpdate(event.guests)).bodyOrThrow() } ?: return false
+            invited(done.invitesSent, done.inviteError, done.inviteErrorCode)
             event.has = form
             event.calendars = setOf(form.calendarId)
         }
@@ -145,10 +155,6 @@ internal class EventCreation(
         val answer = api.eventsAround(event.start.orEmpty(), event.allDay == true, zone)
         if (answer.truncated == true) return null
         return answer.events.filter { it.says(event) }.map { it.eventId }.toSet()
-    }
-
-    private companion object {
-        const val CHECK_SENT = "check_sent"
     }
 }
 

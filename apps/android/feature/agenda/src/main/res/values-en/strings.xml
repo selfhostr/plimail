@@ -28,7 +28,10 @@
     <string name="agenda_error_event_cannot_tell">The first attempt got no answer and Plimail cannot check whether the event is already in this calendar, for example because the calendar is hidden. Save again to add it anyway.</string>
     <string name="agenda_error_event_no_answer">The server still gives no answer. The event may already have been added. What you typed is kept: save again, it will not be added twice.</string>
     <string name="agenda_error_event_deleted">This event was added by an earlier attempt, then deleted. Save again to create it anew.</string>
-    <string name="agenda_error_guests_unsure">The event is saved, but the invitation may not have been sent. Check your sent messages or ask the guests.</string>
+    <string name="agenda_notice_guests_untold">“%1$s”: the calendar is up to date, but the email telling the other participants was not sent. Let them know yourself if needed.</string>
+    <string name="agenda_notice_guests_unsure">“%1$s”: the calendar is up to date, but the invitation may not have been sent. Check your sent messages or ask the guests.</string>
+    <string name="agenda_notice_save_failed">Saving “%1$s” failed after the form was closed. Nothing was changed in the calendar.</string>
+    <string name="agenda_notice_save_unsure">Saving “%1$s” did not complete after the form was closed. It may have been done, fully or in part: check the calendar before trying again.</string>
     <string name="agenda_error_answer_unchecked">The server cannot be reached to check whether your reply was already sent. Nothing was sent again. Try again once you are back online.</string>
     <string name="agenda_error_attendee">Invalid email address.</string>
     <string name="agenda_retry">Try again</string>

@@ -1,6 +1,29 @@
 {
   "sourceLanguage" : "fr",
   "strings" : {
+    "Mail prêt : envoyez-le pour terminer." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Email ready: send it to finish."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "E-Mail bereit: Senden Sie sie zum Abschliessen."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Email pronta: inviala per completare."
+          }
+        }
+      }
+    },
     "« %@ » déplacé." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -16274,6 +16297,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Apri comunque"
+          }
+        }
+      }
+    },
+    "Page ouverte : terminez chez eux." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Page opened: finish on their site."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seite geöffnet: dort abschliessen."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pagina aperta: completa sul loro sito."
           }
         }
       }

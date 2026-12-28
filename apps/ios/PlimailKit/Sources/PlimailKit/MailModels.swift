@@ -86,6 +86,18 @@ public enum UnsubscribeOutcome: Sendable, Equatable {
     case unavailable
 }
 
+/// What became of an unsubscription from a message's list (`unsubscribe_state`).
+public enum UnsubscribeState: String, Sendable, Hashable, Codable {
+    /// Accepted by the sender's server, or said by the person.
+    case done
+    /// The sender's page or mail was only given: it is finished there.
+    case page, mail
+    /// The one-click request did not work.
+    case failed
+    /// Marked by an earlier server, which did not tell these apart.
+    case unknown
+}
+
 /// The headers of one message (`MessageDetail`).
 public struct MessageDetail: Sendable, Hashable, Codable, Identifiable {
     public var id: String
@@ -112,8 +124,10 @@ public struct MessageDetail: Sendable, Hashable, Codable, Identifiable {
     public var labels: [String]?
     /// The sender's `List-Unsubscribe` header: set when the mail can be unsubscribed from.
     public var listUnsubscribe: String?
-    /// The user already unsubscribed from this mail's list.
-    public var unsubscribed: Bool?
+    /// Nil when nothing was tried, or from a server that does not say.
+    public var unsubscribeState: UnsubscribeState?
+    /// Only when the server says it is done: its date alone once marked a page or a mail that was merely given.
+    public var unsubscribed: Bool { unsubscribeState == .done }
     /// The addresses it was delivered to, beside To and Cc: which of the user's addresses receives it.
     public var deliveryAddresses: [String]?
     /// Replied, replied to all, forwarded; nil from a server that does not say.
@@ -127,13 +141,13 @@ public struct MessageDetail: Sendable, Hashable, Codable, Identifiable {
         id: String, accountId: String, accountEmail: String, folder: String, uid: String = "", messageId: String? = nil,
         inReplyTo: String? = nil, references: String? = nil, subject: String?, from: MailAddress?, to: [MailAddress],
         cc: [MailAddress] = [], replyTo: [MailAddress] = [], date: Date?, isRead: Bool, isStarred: Bool = false,
-        labels: [String]? = nil, listUnsubscribe: String? = nil, unsubscribed: Bool? = nil,
+        labels: [String]? = nil, listUnsubscribe: String? = nil, unsubscribeState: UnsubscribeState? = nil,
         replyMarks: ReplyMarks? = nil
     ) {
         self.replyMarks = replyMarks
         self.labels = labels
         self.listUnsubscribe = listUnsubscribe
-        self.unsubscribed = unsubscribed
+        self.unsubscribeState = unsubscribeState
         self.id = id
         self.accountId = accountId
         self.accountEmail = accountEmail

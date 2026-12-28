@@ -207,11 +207,11 @@ struct ComposeView: View {
     /// The way to the scheduled mails when an earlier version is there, then sending this one all the same.
     private var againActions: [MenuAction] {
         guard let question else { return [] }
-        let send = MenuAction(title: question.action.text, identifier: "sendAgain") {
+        let sendAgain = MenuAction(title: question.action.text, identifier: "sendAgain") {
             Task { if let againAt { await schedule(at: againAt, again: true) } else { await send(again: true) } }
         }
-        guard question.showsScheduled else { return [send] }
-        return [MenuAction(title: SendQuestion.seeScheduled.text, symbol: "clock", identifier: "seeScheduled") { showingScheduled = true }, send]
+        guard question.showsScheduled else { return [sendAgain] }
+        return [MenuAction(title: SendQuestion.seeScheduled.text, symbol: "clock", identifier: "seeScheduled") { showingScheduled = true }, sendAgain]
     }
 
     private var form: some View {

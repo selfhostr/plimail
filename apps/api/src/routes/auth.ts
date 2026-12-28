@@ -776,6 +776,7 @@ export function registerAuthRoutes(api: Api): void {
           ? pinVersion(user.id, user.lock_pin_hash, deps.config.encryptionKey)
           : null,
         locked: session.data.locked === true,
+        createKeys: true,
       },
     });
   });

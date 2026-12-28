@@ -154,6 +154,52 @@ work; any other verb (`PUT`, `DELETE`, `MOVE`, `MKCALENDAR`, `PROPPATCH`, `POST`
   `removeAccount`, `setReminderDefaults`), which change only the local database or read from the server; the internal CardDAV server
   ([contacts](contacts.md)), which writes only to the local database and never contacts a remote server.
 
+### Create keys
+
+An app that lost the answer of a creation cannot tell whether the event is there. `calendar.createEvent`,
+`contacts.create` ([contacts](contacts.md#contactscreate)) and `addressBooks.createContact`
+([address books](address-books.md#addressbookscreatecontact)) take the header of a send, `X-Idempotency-Key`: here a
+UUID, one per item, made by the app and sent again with every retry. New in V1. It is optional: without it nothing
+changes. Another value than a UUID is a 400 (letter case does not count). Code: `apps/api/src/create/keys.ts`.
+
+**Whether the server takes it**: `auth.me` says `createKeys: true`. An older server leaves the field out and ignores the
+header, so two calls make two items there: an app reads the field before it sends a creation again by itself.
+
+**The same key again** answers as the first call did, with the same item (`invitesSent` and `inviteError` included; a
+contact as it is now), and creates and mails nothing. Otherwise 409, with a `code`:
+
+- `busy`: another try with this key is running, or a sync of the account is. The app sends the same request again a little
+  later.
+- `create_changed`: the item exists, made by this key with another content, and was left as it is. `id` is the event,
+  contact or card (absent when the key made an item of another kind): the app updates it with what the person wrote last.
+- `create_gone`: the item was made, then deleted. The app says so; a new key creates it again.
+
+Rules:
+
+- Same content: the calendar or book, the texts (their ends and kind of line break aside), the times as instants, the
+  recurrence, the addresses of the guests in any order, the reminder and the colour; for a contact every field. Left out,
+  as two tries may differ there: the names of the guests, `lang`, `mailLabels`, and `timezone` unless the event is a timed
+  series. Absent, null and empty are the same.
+- The key is the user's. The same one from somebody else is another key: it creates their own item and says nothing of
+  the first.
+- **On the server**: the UID, so the name of the file, is derived from the user and the key under a key of the instance.
+  It is never the key itself, which reaches no address, file name or iCalendar text. With `If-None-Match: *` the calendar
+  or contact server refuses a second item by itself, even when the row below is gone.
+- **In the database**: table `create_keys` (migration `0111_create_keys`), one row per key, with a hash of the content under
+  a key of the instance (never the text) and what was reached: `claimed`, `sent` (the write left: the item may be
+  there), `stored`, `mailing`, `done`, `gone`. One statement gives the key to one try, for 5 minutes from its last step, in
+  one process or several.
+- **After a lost answer** (`sent`), the next try first reads the address on the server, then syncs the account and looks
+  for the UID (a server may name the file itself), and only then writes. When the item is there it ends the first
+  creation, guests included, whatever its own content; then it answers, `create_changed` if that differs.
+- **Guests** get one invitation. A try that failed after the event was stored leaves it to the next one. One that stopped
+  while the mail was leaving is not repeated: the answer is a 200 with `inviteErrorCode: "check_sent"`.
+- A refusal (4xx) of the calendar or contact server frees the key, unless an earlier try had no answer.
+- A key is remembered 30 days after its first use; the old ones of a user go with each new one, and all with the user. A
+  key used again later: the server still has the item, and what it said is no longer known, so `create_changed`.
+- Limits: on a server that names the files itself, a lost answer followed by a sync that fails can still make a second
+  item. An item stored without an answer, then deleted by another program than Plimail before the retry, is made again.
+
 ### CardDAV
 
 There is no CardDAV client in the old code (the `0027` migration columns `source`, `external_url` exist but no
@@ -519,6 +565,9 @@ against a simple address regexp, max 320; duplicates dropped; name max 200, CR/L
 `reminderMinutes` (integer 0..100000 or null), `color` (`#rrggbb` of the calendar's `eventColors`, or null; see
 [Event colour](#event-colour)). Mail options: `lang`, `timezone`, `mailLabels` (see iMIP).
 
+Header: `X-Idempotency-Key` (optional), one UUID per event, so that a retry does not make a second one: see
+[Create keys](#create-keys), with its three 409.
+
 Response 200 `{ "ok": true, "eventId": "uuid", "invitesSent"?: number, "inviteError"?: string,
 "inviteErrorCode"?: string }`.
 
@@ -533,7 +582,7 @@ switched off, checked first (see [Calendar writes switched off](#calendar-writes
 
 Side effects: creates the object on the CalDAV server (`PUT` with `If-None-Match: *`, href
 `<calendar url>/<uid>.ics`), re-reads it and stores what the server holds; with attendees, sets the organizer
-and mails a `REQUEST` (mode mail only). A new UID is a random UUID. A timed event with a `timezone` gets a
+and mails a `REQUEST` (mode mail only). A new UID is a random UUID, or comes from the key. A timed event with a `timezone` gets a
 generated VTIMEZONE block. Sharp edge: with no `timezone`, a timed event is written in UTC.
 
 Source: `routes/calendar.js` 389-458 (validation), 621-647; `services/icalEvents.js` 749-772.
@@ -840,7 +889,12 @@ Body: `status` (`ACCEPTED`, `DECLINED`, `TENTATIVE`, else 400 `Invalid answer`),
 invited to this event`.
 
 Writes PARTSTAT (and removes RSVP) on every VEVENT that invites one of the user's addresses, PUTs it, stores it,
-then mails a `REPLY` to the organizer (mode mail only). Response 200 `{ "ok": true, ...mail result }`. Errors as
+then mails a `REPLY` to the organizer (mode mail only). Response 200 `{ "ok": true, ...mail result }`.
+
+The answer the event holds already, on every VEVENT that invites the user: 200 `{ "ok": true, "unchanged": true }`,
+nothing written and no mail (as `calendar.replyInvitation`). Except when the organizer may not know it: an answer is
+noted in `calendar_untold_replies` (migration 0111) before it is written and struck off once its mail left, so one whose
+mail failed, or that the server never got to mail, goes again when it is given again. Errors as
 `calendar.updateEvent` (`read_only`, `conflict`, 404, 502, 503 `caldav_read_only`). Source: `routes/calendar.js` 770-787 and 752-768
 (`answerEvent`).
 

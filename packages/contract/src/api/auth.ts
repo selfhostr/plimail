@@ -47,6 +47,11 @@ export const MeUser = AuthUser.extend({
   /** Changes with the lock PIN and says nothing else of it; null without a PIN. Absent from an older server. */
   lockPinVersion: z.string().nullable().optional(),
   locked: z.boolean(),
+  /**
+   * True: a new event or contact takes a key (`CreateHeaders`, specs/api/calendar.md#create-keys), so it can be sent again
+   * after a lost answer. Absent from an older server, which ignores the key and would make a second one.
+   */
+  createKeys: z.boolean().optional(),
 });
 
 /** The second step the login page must show after a right password. */

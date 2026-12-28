@@ -101,6 +101,32 @@ export const queryInt = <T extends z.ZodType>(schema: T) =>
     },
   });
 
+/** The header of a creation's key: the one of a send (`SendHeaders`), under the rules of specs/api/calendar.md#create-keys. */
+export const CREATE_KEY_HEADER = 'X-Idempotency-Key';
+
+/** What `calendar.createEvent`, `contacts.create` and `addressBooks.createContact` read (`MeUser.createKeys`). */
+export const CreateHeaders = z.object({
+  [CREATE_KEY_HEADER]: z
+    .uuid()
+    .optional()
+    .meta({
+      description:
+        'One UUID per item to create, made by the app and reused on every retry, scoped to the user: the item is made ' +
+        'once, and the retry gets it. 409 `busy` while another try runs, `create_changed` (with the `id`) when it was ' +
+        'made with another content, `create_gone` when it was deleted since. Only a server whose `auth.me` says ' +
+        '`createKeys` reads it.',
+    }),
+});
+
+/**
+ * The 409 of a creation. With a key (`CreateHeaders`), `code` is `busy`, `create_changed` or `create_gone`; `id` is the
+ * item that `create_changed` found, to be updated.
+ */
+export const CreateRefusedBody = ErrorBody.extend({
+  code: z.string().optional(),
+  id: z.string().optional(),
+});
+
 /** Where something notifies its user: `computer` is a browser, `phone` a native app, `none` nowhere. */
 export const NotificationPlaces = z.enum(['all', 'computer', 'phone', 'none']);
 export type NotificationPlaces = z.infer<typeof NotificationPlaces>;

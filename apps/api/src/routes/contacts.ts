@@ -9,13 +9,16 @@ import {
   type ContactFields,
   createContact,
   deleteContact,
+  findCreated,
   getContact,
+  isUidConflict,
   isUniqueViolation,
   listContacts,
   photoDataFor,
   primaryOf,
   updateContact,
 } from '../contacts/store.ts';
+import { contentOf, createKeyOf, createOnce, createRefusal, uidOf } from '../create/keys.ts';
 import type { AppEnv } from '../env.ts';
 import type { InputPart, RouteModule } from '../route.ts';
 
@@ -158,8 +161,27 @@ export const registerContactsRoutes: RouteModule = (api) => {
       if (!fields.displayName && !primaryOf(fields.emails)) {
         return c.json({ error: 'A name or email address is required' }, 400);
       }
+      const key = createKeyOf(c);
+      if (key instanceof Response) return key;
+      const userId = c.get('userId');
       try {
-        return c.json(await createContact(deps.db, c.get('userId'), fields), 201);
+        if (!key) return c.json(await createContact(deps.db, userId, fields), 201);
+        const { encryptionKey } = deps.config;
+        const uid = uidOf(encryptionKey, userId, key);
+        const made = await createOnce(
+          deps.db,
+          { userId, key, kind: 'contact', uid, place: null, content: contentOf(encryptionKey, fields) },
+          {
+            find: async (u, id) => (await findCreated(deps.db, userId, u, id))?.id ?? null,
+            look: async () => null,
+            create: async (u) => (await createContact(deps.db, userId, fields, u)).id,
+            taken: isUidConflict,
+            refused: isUniqueViolation,
+          },
+        );
+        if (!made.made) return c.json(createRefusal(made), 409);
+        const row = await findCreated(deps.db, userId, uid, made.id);
+        return row ? c.json(row, 201) : c.json(createRefusal({ made: false, code: 'create_gone' }), 409);
       } catch (err) {
         if (isUniqueViolation(err)) {
           return c.json({ error: 'A contact with that email already exists' }, 409);

@@ -31,6 +31,7 @@ import { serverUrlError } from '../addressBooks/serverUrl.ts';
 import {
   type CardRow,
   type CardSummary,
+  findCreatedCard,
   fold,
   listAccounts,
   listBooks,
@@ -47,6 +48,15 @@ import {
 import { AddressBookSync } from '../addressBooks/sync.ts';
 import { exportBook, importCards } from '../addressBooks/vcf.ts';
 import { findOwnedMailAccount, type OwnedMailAccount } from '../calendar/store.ts';
+import {
+  contentOf,
+  createKeyOf,
+  createOnce,
+  createRefusal,
+  forgetCreated,
+  saidNo,
+  uidOf,
+} from '../create/keys.ts';
 import { mailPasswordGate } from '../davDiscovery/mailPassword.ts';
 import type { AppDeps } from '../env.ts';
 import { unreachableAnswer } from '../remoteDavErrors.ts';
@@ -400,6 +410,22 @@ export const registerAddressBookRoutes: RouteModule = (api: Api) => {
     return c.json(detailOf(card), 200);
   });
 
+  /** The card `uid` on the server of the book `place`: at its address, else wherever the server put it. */
+  async function lookForCard(userId: string, uid: string, place: string | null): Promise<string | null> {
+    const book = place ? await loadBook(db, userId, place) : null;
+    const account = book ? await loadAccount(db, userId, book.account_id) : null;
+    if (!book || !account) return null;
+    const there = await client().getCreated(book.url, uid, await rt.sync.credentials(account));
+    if (there) {
+      const { url: href, etag, vcard } = there;
+      return (await upsertCard(db, { bookId: book.id, userId, href, etag, vcard })).id;
+    }
+    // A run in progress may have read the server before the card was there.
+    if (rt.sync.isSyncing(account.id)) await rt.sync.syncAccount(account);
+    await rt.sync.syncAccount(account);
+    return findCreatedCard(db, userId, uid, null);
+  }
+
   davRouted(R['addressBooks.createContact'], async (c, { params, body }) => {
     const userId = c.get('userId');
     const book = UUID_RE.test(params.id) ? await loadBook(db, userId, params.id) : null;
@@ -407,18 +433,47 @@ export const registerAddressBookRoutes: RouteModule = (api: Api) => {
     const off = writesOff(c);
     if (off) return off;
     if (book.read_only) return bad(c, 'This address book is read-only', 'read_only_book');
-    const contact = applied(c, emptyContact(randomUUID()), body as ContactInput);
+    const key = createKeyOf(c);
+    if (key instanceof Response) return key;
+    const { encryptionKey } = deps.config;
+    const uid = key ? uidOf(encryptionKey, userId, key) : randomUUID();
+    const contact = applied(c, emptyContact(uid), body as ContactInput);
     if (contact instanceof Response) return contact;
     if (!hasContent(contact))
       return bad(c, 'Give a name, an organization, an email address or a phone number');
     const account = await loadAccount(db, userId, book.account_id);
     if (!account) return notFound(c);
-    const vcard = serializeVCard(contact);
-    try {
+    const create = async () => {
+      const vcard = serializeVCard(contact);
       const creds = await rt.sync.credentials(account);
-      const saved = await client().createCard(book.url, vcard, creds, { uid: contact.uid ?? undefined });
-      const row = await upsertCard(db, { bookId: book.id, userId, href: saved.url, etag: saved.etag, vcard });
-      return c.json(detailOf(row), 201);
+      const saved = await client().createCard(book.url, vcard, creds, { uid });
+      return upsertCard(db, { bookId: book.id, userId, href: saved.url, etag: saved.etag, vcard });
+    };
+    try {
+      if (!key) return c.json(detailOf(await create()), 201);
+      const made = await createOnce(
+        db,
+        {
+          userId,
+          key,
+          kind: 'card',
+          uid,
+          place: book.id,
+          content: contentOf(encryptionKey, { book: book.id, ...body }),
+        },
+        {
+          find: (u, id) => findCreatedCard(db, userId, u, id),
+          look: (u, place) => lookForCard(userId, u, place),
+          create: async () => (await create()).id,
+          taken: (err) => err instanceof CarddavConflictError,
+          refused: (err) => isCarddavReadOnly(err) || (err instanceof CarddavError && saidNo(err.status)),
+        },
+      );
+      if (!made.made) return c.json(createRefusal(made), 409);
+      const card = await loadCard(db, userId, made.id);
+      return card
+        ? c.json(detailOf(card), 201)
+        : c.json(createRefusal({ made: false, code: 'create_gone' }), 409);
     } catch (err) {
       return writeFailed(c, err);
     }
@@ -498,6 +553,7 @@ export const registerAddressBookRoutes: RouteModule = (api: Api) => {
       .where('id', '=', card.id)
       .where('user_id', '=', userId)
       .execute();
+    await forgetCreated(db, userId, card.summary.uid);
     return c.json({ ok: true as const }, 200);
   });
 

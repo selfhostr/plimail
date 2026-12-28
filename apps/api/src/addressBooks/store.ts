@@ -242,6 +242,23 @@ export async function loadCard(
   return book ? { ...card, book } : null;
 }
 
+/** The id of a card of the user: the row `id`, else the one that holds `uid`. */
+export async function findCreatedCard(
+  db: Database,
+  userId: string,
+  uid: string,
+  id: string | null,
+): Promise<string | null> {
+  const row = await tables(db)
+    .selectFrom('carddav_cards')
+    .select('id')
+    .where('user_id', '=', userId)
+    .where((eb) => eb.or([sql<boolean>`summary->>'uid' = ${uid}`, ...(id ? [eb('id', '=', id)] : [])]))
+    .limit(1)
+    .executeTakeFirst();
+  return row?.id ?? null;
+}
+
 /** The key of a card's address (hrefKey), without NUL: a `%00` in an href must not stop the sync. */
 export const cardKey = (href: string): string => hrefKey(href).replaceAll('\0', '');
 

@@ -10,7 +10,13 @@ import { carddavTransport } from './transport.ts';
 
 export type CarddavApi = Pick<
   CarddavClient,
-  'discover' | 'listAddressBooks' | 'syncAddressBook' | 'createCard' | 'updateCard' | 'deleteCard'
+  | 'discover'
+  | 'listAddressBooks'
+  | 'syncAddressBook'
+  | 'createCard'
+  | 'getCreated'
+  | 'updateCard'
+  | 'deleteCard'
 >;
 
 export type TasksApi = Pick<

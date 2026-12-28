@@ -3,7 +3,7 @@
 public enum ColorToken: String, CaseIterable, Sendable {
     case canvas, canvasDeep, rail, surface, surfaceRaised, surface2, line, lineStrong, selected, selectedLine
     case connector, ink, inkBright, inkBody, inkSoft, ink2, ink3, primary, onPrimary
-    case signal, advisory, warning, warningInk, info
+    case signal, advisory, warning, warningInk, info, switchOff, switchKnob
 
     /// `#rrggbb` of the dark theme, the one the mockups draw.
     public var dark: String {
@@ -32,6 +32,8 @@ public enum ColorToken: String, CaseIterable, Sendable {
         case .warning: "#ff5c5c"
         case .warningInk: "#ff8a8a"
         case .info: "#7da9ff"
+        case .switchOff: "#2b3038"
+        case .switchKnob: "#ffffff"
         }
     }
 
@@ -62,6 +64,8 @@ public enum ColorToken: String, CaseIterable, Sendable {
         case .warning: "#d12a2a"
         case .warningInk: "#b01f1f"
         case .info: "#1f5fc4"
+        case .switchOff: "#8f8f8f"
+        case .switchKnob: "#ffffff"
         }
     }
 }

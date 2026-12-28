@@ -33,6 +33,8 @@ data class PlimailColors(
     val warning: Color,
     val warningInk: Color,
     val info: Color,
+    val switchOff: Color,
+    val switchKnob: Color,
 )
 
 val DarkColors = PlimailColors(
@@ -60,6 +62,8 @@ val DarkColors = PlimailColors(
     warning = Color(0xFFFF5C5C),
     warningInk = Color(0xFFFF8A8A),
     info = Color(0xFF7DA9FF),
+    switchOff = Color(0xFF2B3038),
+    switchKnob = Color(0xFFFFFFFF),
 )
 
 val LightColors = PlimailColors(
@@ -87,6 +91,8 @@ val LightColors = PlimailColors(
     warning = Color(0xFFD12A2A),
     warningInk = Color(0xFFB01F1F),
     info = Color(0xFF1F5FC4),
+    switchOff = Color(0xFF8F8F8F),
+    switchKnob = Color(0xFFFFFFFF),
 )
 
 /** Token name (`ink2`) to colour, for the parity test. */
@@ -115,4 +121,6 @@ internal fun PlimailColors.byName(): Map<String, Color> = mapOf(
     "warning" to warning,
     "warningInk" to warningInk,
     "info" to info,
+    "switchOff" to switchOff,
+    "switchKnob" to switchKnob,
 )

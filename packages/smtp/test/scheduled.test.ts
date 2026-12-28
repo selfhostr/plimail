@@ -41,7 +41,7 @@ CREATE TABLE scheduled_messages (
   attempts SMALLINT NOT NULL DEFAULT 0, claim_token UUID, claimed_at TIMESTAMPTZ,
   smtp_started_at TIMESTAMPTZ, smtp_accepted_at TIMESTAMPTZ, edit_token UUID, edit_lease_until TIMESTAMPTZ,
   pause_reason TEXT, status_before TEXT, failure_code VARCHAR(64), result_enc BYTEA, sent_at TIMESTAMPTZ,
-  sent_late BOOLEAN NOT NULL DEFAULT false, purge_after TIMESTAMPTZ,
+  sent_late BOOLEAN NOT NULL DEFAULT false, purge_after TIMESTAMPTZ, content JSONB,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   UNIQUE (user_id, client_key),
   CHECK (smtp_accepted_at IS NULL OR smtp_started_at IS NOT NULL));

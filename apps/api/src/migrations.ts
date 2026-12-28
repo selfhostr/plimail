@@ -1845,9 +1845,9 @@ const APP_MIGRATIONS: Migration[] = [
         at       TIMESTAMPTZ NOT NULL DEFAULT now(),
         PRIMARY KEY (user_id, uid)
       )`,
-      ],
-    },
-    {
+    ],
+  },
+  {
     // specs/api/chat.md#new-channels: someone else put this person in the conversation and they have not opened it yet.
     // False says nothing, and is what a row has that does not name the column: the members of before, and those an older
     // image adds while it still runs. So there is no backfill, which would run at every start and wipe the marks.

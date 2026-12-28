@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { BinaryBody, ErrorBody, NoBody, queryInt } from '../common.ts';
+import { BinaryBody, CreateHeaders, CreateRefusedBody, ErrorBody, NoBody, queryInt } from '../common.ts';
 import { defineRoutes } from '../route.ts';
 
 const SPEC = 'specs/api/contacts.md';
@@ -115,8 +115,9 @@ export const contactsRoutes = defineRoutes([
     method: 'POST',
     path: '/api/contacts',
     auth: 'session',
+    headers: CreateHeaders,
     body: ContactBody,
-    responses: { 201: Contact, 400: ErrorBody, 401: ErrorBody, 409: ErrorBody },
+    responses: { 201: Contact, 400: ErrorBody, 401: ErrorBody, 409: CreateRefusedBody },
     spec: `${SPEC}#contactscreate`,
   },
   {

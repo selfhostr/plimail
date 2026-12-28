@@ -1,5 +1,6 @@
 package io.selfhostr.plimail
 
+import android.os.ParcelFileDescriptor
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
@@ -54,10 +55,14 @@ class TabsSmokeTest {
 
     private fun shot(name: String) {
         compose.waitForIdle()
-        val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
-        ui.executeShellCommand("mkdir -p /data/local/tmp/plimail-shots").close()
-        ui.executeShellCommand("screencap -p /data/local/tmp/plimail-shots/$name.png").close()
-        Thread.sleep(500)
+        shell("mkdir -p /data/local/tmp/plimail-shots")
+        shell("screencap -p /data/local/tmp/plimail-shots/$name.png")
+    }
+
+    /** Runs [command] as the shell user, to its end. */
+    private fun shell(command: String) {
+        val out = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)
+        ParcelFileDescriptor.AutoCloseInputStream(out).use { it.readBytes() }
     }
 
     private fun waitForText(text: String, timeoutMs: Long = 10_000) =
@@ -81,7 +86,15 @@ class TabsSmokeTest {
     }
 
     @Test
-    fun signInThenEveryTabAndCompose() {
+    fun signInThenEveryTabAndCompose() = try {
+        everyTab()
+    } catch (e: Throwable) {
+        // What was on screen: the emulator of the CI is the only place this runs.
+        shot("failure")
+        throw e
+    }
+
+    private fun everyTab() {
         // The sign-in: credentials, then server, identifier and password in one form.
         waitForText("Se connecter avec mes identifiants")
         compose.onNodeWithText("Se connecter avec mes identifiants").performClick()
@@ -91,8 +104,8 @@ class TabsSmokeTest {
         compose.onAllNodes(hasSetTextAction())[2].performTextInput("secret")
         compose.onNodeWithText("Se connecter").performClick()
 
-        waitForText("Toutes les boîtes")
-        waitForText("Réunion de jeudi")
+        // The first account's inbox: « Toutes les boîtes » is only the title until the accounts are known.
+        waitForText("Réunion de jeudi", timeoutMs = 30_000)
         assertTabBar()
         shot("1-inbox")
 

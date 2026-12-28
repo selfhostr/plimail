@@ -470,6 +470,32 @@ describe('0062_send_idempotency', () => {
   });
 });
 
+describe('0111_create_keys', () => {
+  let t: TestDb;
+  afterEach(() => t.close());
+
+  it('adds its two tables, runs again without error, and both go with their user', async () => {
+    t = await createTestDb();
+    const m = MIGRATIONS.find((x) => x.name === '0111_create_keys');
+    expect(m).toBeDefined();
+    for (const statement of m?.statements ?? []) await t.pool.query(statement);
+    const { rows: users } = await t.pool.query(
+      "INSERT INTO users (username, password_hash) VALUES ('erin', 'x') RETURNING id",
+    );
+    const id = users[0].id;
+    await t.pool.query(
+      `INSERT INTO create_keys (user_id, key, kind, state, uid, content, claim, claimed_until)
+       VALUES ($1, gen_random_uuid(), 'event', 'claimed', 'u', '', gen_random_uuid(), now())`,
+      [id],
+    );
+    await t.pool.query("INSERT INTO calendar_untold_replies (user_id, uid) VALUES ($1, 'u')", [id]);
+    await t.pool.query('DELETE FROM users WHERE id = $1', [id]);
+    for (const table of ['create_keys', 'calendar_untold_replies']) {
+      expect((await t.pool.query(`SELECT count(*)::int AS n FROM ${table}`)).rows[0].n, table).toBe(0);
+    }
+  });
+});
+
 describe('0068_account_deletions', () => {
   let t: TestDb;
   afterEach(() => t.close());
@@ -771,6 +797,7 @@ describe('applying to a database in each state', () => {
       'calendar_shares',
       'calendar_subscription_events',
       'calendar_subscriptions',
+      'calendar_untold_replies',
       'carddav_accounts',
       'carddav_books',
       'carddav_cards',
@@ -802,6 +829,7 @@ describe('applying to a database in each state', () => {
       'chat_rooms',
       'chat_voice_notes',
       'chat_webhooks',
+      'create_keys',
       'device_token_history',
       'device_tokens',
       'email_account_verifications',

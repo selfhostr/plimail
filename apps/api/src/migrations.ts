@@ -1818,6 +1818,35 @@ const APP_MIGRATIONS: Migration[] = [
       )`,
     ],
   },
+  {
+    // specs/api/calendar.md#create-keys: what the creation of an event or a contact got to, by the key its app gave it, so
+    // that a second try ends the first. `content` is a keyed hash. And the answers to an invitation whose organizer may
+    // not have been told (specs/api/calendar.md#calendarreplyevent). New tables only: an older image ignores both.
+    name: '0111_create_keys',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS create_keys (
+        user_id        UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        key            UUID NOT NULL,
+        kind           TEXT NOT NULL CHECK (kind IN ('event', 'contact', 'card')),
+        state          TEXT NOT NULL CHECK (state IN ('claimed', 'sent', 'stored', 'mailing', 'done', 'gone')),
+        uid            TEXT NOT NULL,
+        place          UUID,
+        content        TEXT NOT NULL,
+        item_id        UUID,
+        answer         JSONB,
+        claim          UUID NOT NULL,
+        claimed_until  TIMESTAMPTZ NOT NULL,
+        created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+        PRIMARY KEY (user_id, key)
+      )`,
+      `CREATE TABLE IF NOT EXISTS calendar_untold_replies (
+        user_id  UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        uid      TEXT NOT NULL,
+        at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+        PRIMARY KEY (user_id, uid)
+      )`,
+    ],
+  },
 ];
 /**
  * Every migration, apps/api's and the mail engine's (@plimail/core: pending_flag_pushes, ...), run in the

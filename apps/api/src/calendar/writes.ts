@@ -6,6 +6,7 @@ import {
   CaldavError,
   CalendarCodeError,
   CalendarNotFoundError,
+  hasReplied,
   type InvitePlan,
   type ItipMethod,
   inviteInfo,
@@ -20,6 +21,7 @@ import {
   setReply,
 } from '@plimail/calendar';
 import { redactHref } from '@plimail/core';
+import { sql } from 'kysely';
 import type { AppDeps } from '../env.ts';
 import { importedGuests } from './received.ts';
 import { type CalendarRuntime, calendarRuntime } from './runtime.ts';
@@ -80,7 +82,12 @@ export function mailOptions(
   return { labels: mailLabels(body?.mailLabels), lang, timeZone: zoneName(body?.timezone) || 'UTC' };
 }
 
-export type MailResult = { invitesSent?: number; inviteError?: string; inviteErrorCode?: string };
+export type MailResult = {
+  unchanged?: true;
+  invitesSent?: number;
+  inviteError?: string;
+  inviteErrorCode?: string;
+};
 
 type Outgoing = {
   from?: string;
@@ -313,12 +320,22 @@ export class EventWrites {
     if (!organizer || plan.myEmails.includes(organizer)) {
       throw new BadRequestError('This is not an invitation from someone else');
     }
+    // The same answer again (a retry): the organizer has it, unless its mail failed or never left.
+    if (
+      !recurrenceId &&
+      hasReplied(event.ical, plan.myEmails, partstat) &&
+      !(await this.#untold(userId, event.uid))
+    ) {
+      return { unchanged: true };
+    }
     const { ical, email } = recurrenceId
       ? setInviteReply(event.ical, plan.myEmails, partstat, recurrenceId)
       : setReply(event.ical, plan.myEmails, partstat);
-    await this.#rt.client.putEvent(event.href, ical, creds, { etag: await this.versionOf(event, creds) });
+    const etag = await this.versionOf(event, creds);
+    await this.#noteUntold(userId, event.uid);
+    await this.#rt.client.putEvent(event.href, ical, creds, { etag });
     await this.storeFromServer(event.calendar_id, event.user_id, event.href, ical, creds);
-    return this.mailAfterWrite(
+    const mailed = await this.mailAfterWrite(
       userId,
       { ...plan, organizer: plan.organizer || { email, name: null } },
       [
@@ -332,6 +349,34 @@ export class EventWrites {
         },
       ],
       opts,
+    );
+    if (!mailed.inviteError) await this.#noteTold(userId, event.uid);
+    return mailed;
+  }
+
+  // The answers whose organizer may not have been told (`calendar_untold_replies`), noted before the write.
+  async #untold(userId: string, uid: string | null): Promise<boolean> {
+    const { rows } = await sql`
+      SELECT 1 FROM calendar_untold_replies WHERE user_id = ${userId}::uuid AND uid = ${uid}`.execute(
+      this.#deps.db,
+    );
+    return rows.length > 0;
+  }
+
+  async #noteUntold(userId: string, uid: string | null): Promise<void> {
+    if (!uid) return;
+    await sql`
+      INSERT INTO calendar_untold_replies (user_id, uid) VALUES (${userId}::uuid, ${uid})
+      ON CONFLICT (user_id, uid) DO UPDATE SET at = now()`.execute(this.#deps.db);
+    await sql`
+      DELETE FROM calendar_untold_replies
+       WHERE user_id = ${userId}::uuid AND at < now() - interval '30 days'`.execute(this.#deps.db);
+  }
+
+  async #noteTold(userId: string, uid: string | null): Promise<void> {
+    await sql`
+      DELETE FROM calendar_untold_replies WHERE user_id = ${userId}::uuid AND uid = ${uid}`.execute(
+      this.#deps.db,
     );
   }
 

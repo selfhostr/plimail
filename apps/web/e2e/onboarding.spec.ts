@@ -108,6 +108,8 @@ test('the offline banner shows when the network goes and leaves when it is back'
 }) => {
   await page.goto('/mail');
   await expect(page.getByRole('link', { name: /Réception/ }).first()).toBeVisible();
+  // The mail screen is a file of its own: without it the network would go before the page is whole.
+  await expect(page.getByRole('main')).toBeVisible();
   await context.setOffline(true);
   await expect(page.getByText('Hors ligne')).toBeVisible();
   await shot(page, '6-hors-ligne');

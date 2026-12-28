@@ -99,6 +99,13 @@ function tooLargeError(url: string, limit: number): CarddavError {
   });
 }
 
+/** Where `createCard` writes the card of `uid`. */
+const cardUrl = (bookUrl: string, uid: string): string =>
+  new URL(
+    `${encodeURIComponent(uid.replace(/[^A-Za-z0-9._-]/g, '_'))}.vcf`,
+    bookUrl.endsWith('/') ? bookUrl : `${bookUrl}/`,
+  ).href;
+
 const discard = (res: Response): Promise<void> => res.body?.cancel().catch(() => {}) ?? Promise.resolve();
 
 // The body as text, refused past `limit` bytes as they arrive rather than once they are all held.
@@ -582,10 +589,31 @@ export class CarddavClient {
     creds: CarddavCredentials,
     opts: { uid?: string } = {},
   ): Promise<WriteResult> {
-    const name = (opts.uid ?? randomUUID()).replace(/[^A-Za-z0-9._-]/g, '_');
-    const url = new URL(`${encodeURIComponent(name)}.vcf`, bookUrl.endsWith('/') ? bookUrl : `${bookUrl}/`)
-      .href;
-    return this.#put(url, vcard, { 'If-None-Match': '*' }, null, creds);
+    return this.#put(
+      cardUrl(bookUrl, opts.uid ?? randomUUID()),
+      vcard,
+      { 'If-None-Match': '*' },
+      null,
+      creds,
+    );
+  }
+
+  /** The card at the address `createCard` gives `uid`, or null. */
+  async getCreated(bookUrl: string, uid: string, creds: CarddavCredentials): Promise<FetchedCard | null> {
+    const url = cardUrl(bookUrl, uid);
+    const res = await this.#request('GET', url, creds);
+    if (res.status === 404 || res.status === 410) {
+      await discard(res);
+      return null;
+    }
+    if (!res.ok) {
+      await discard(res);
+      throw new CarddavError(`CardDAV request failed (${res.status} ${res.statusText})`, {
+        status: res.status,
+      });
+    }
+    const at = this.#landed.get(res) ?? url;
+    return { url: at, etag: res.headers.get('etag'), vcard: await readBody(res, at, MAX_RESPONSE_BYTES) };
   }
 
   /** Replaces the card at `url`, only if it is still at `etag`; otherwise CarddavConflictError. */

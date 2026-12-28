@@ -33,6 +33,7 @@ import type { Context } from 'hono';
 import { sql } from 'kysely';
 import { davRoute } from '../addressBooks/davSlots.ts';
 import { InvitationService } from '../calendar/invitations.ts';
+import { ColorUnavailableError, NewEvent } from '../calendar/newEvent.ts';
 import { importedGuests } from '../calendar/received.ts';
 import { remindersOnSql, setAccountReminders, setCalendarReminders } from '../calendar/reminderMutes.ts';
 import { defaultReach, reminderSettings } from '../calendar/reminderSettings.ts';
@@ -77,6 +78,7 @@ import {
   zoneName,
 } from '../calendar/validation.ts';
 import { EventWrites, type Failure, mailOptions, readOnly, writeFailure } from '../calendar/writes.ts';
+import { createKeyOf, createRefusal, forgetCreated } from '../create/keys.ts';
 import { mailPasswordGate } from '../davDiscovery/mailPassword.ts';
 import type { AppEnv } from '../env.ts';
 import { unreachableAnswer } from '../remoteDavErrors.ts';
@@ -931,38 +933,23 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
       const parsed = eventInput(body, { requireDates: true });
       if (parsed.error) return c.json(parsed.error, 400);
       const input = parsed.input as NonNullable<typeof parsed.input>;
-      if (input.color && !(await colorAllowed(userId, calendar.id, input.color))) {
-        return c.json(colorUnavailable, 400);
-      }
+      const key = createKeyOf(c);
+      if (key instanceof Response) return key;
+      const event = new NewEvent(deps, writes, userId, calendar, input, mailOptions(body));
+      const allowed = !input.color || (await colorAllowed(userId, calendar.id, input.color));
+      // With a key, only a creation still to be made is refused: the palette may have changed since the first try.
+      if (!allowed && !key) return c.json(colorUnavailable, 400);
       try {
-        let creds: Awaited<ReturnType<typeof writes.credentialsFor>>;
-        let plan: Awaited<ReturnType<typeof writes.planFor>>['plan'] | null = null;
-        if (input.attendees?.length) {
-          ({ creds, plan } = await writes.planFor(userId, { ...calendar, calendar_url: calendar.url }));
-          input.organizer = plan.organizer;
-        } else {
-          creds = await writes.credentialsFor(calendar);
+        if (!key) {
+          await event.prepare();
+          const eventId = await event.create();
+          return c.json({ ok: true as const, eventId, ...(await event.tell(eventId, true)) }, 200);
         }
-        const { uid, ical } = buildEvent(input as Parameters<typeof buildEvent>[0]);
-        const put = await rt.client.putEvent(writes.hrefFor(calendar.url, uid), ical, creds, {
-          create: true,
-        });
-        const eventId = await writes.storeFromServer(
-          calendar.id,
-          calendar.user_id,
-          put.url,
-          ical,
-          creds,
-          put.etag,
-        );
-        const mailed = await writes.mailAfterWrite(
-          userId,
-          plan,
-          [{ to: inviteInfo(ical).attendees, method: 'REQUEST', ics: ical, kind: 'invite' }],
-          mailOptions(body),
-        );
-        return c.json({ ok: true as const, eventId, ...mailed }, 200);
+        const made = await event.createOnce(key, allowed);
+        if (!made.made) return c.json(createRefusal(made), 409);
+        return c.json({ ok: true as const, eventId: made.id, ...made.answer }, 200);
       } catch (err) {
+        if (err instanceof ColorUnavailableError) return c.json(colorUnavailable, 400);
         return fail(c, await writeFailure(deps, err, calendar.account_id));
       }
     },
@@ -1186,6 +1173,7 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
         } else {
           await rt.client.deleteEvent(event.href, creds, { etag });
           await writes.dropLocal(event);
+          await forgetCreated(db, userId, event.uid);
         }
         const mailed = await writes.mailAfterWrite(
           userId,

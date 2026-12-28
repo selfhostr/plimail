@@ -6,7 +6,7 @@ import { VCardText } from '@plimail/contract';
 import type { Database } from '@plimail/core';
 import type { Context } from 'hono';
 import { Hono } from 'hono';
-import { bumpSyncToken, isUniqueViolation, md5, UUID_RE } from '../contacts/store.ts';
+import { bumpSyncToken, isUidConflict, isUniqueViolation, md5, UUID_RE } from '../contacts/store.ts';
 import type { AppEnv } from '../env.ts';
 import { runForUser } from '../guards.ts';
 import { authenticate } from './auth.ts';
@@ -69,10 +69,6 @@ async function ownedBook(db: Database, userId: string, bookId: string): Promise<
     .executeTakeFirst();
   return row ?? null;
 }
-
-/** True when a unique violation is the (book, uid) key, not the book's primary email. */
-const uidConflict = (err: unknown): boolean =>
-  String((err as { constraint?: unknown }).constraint ?? '').includes('uid');
 
 const uidOf = (filename: string): string => filename.replace(/\.vcf$/i, '');
 const cardHref = (bookPath: string, uid: string): string => `${bookPath}${encodeURIComponent(uid)}.vcf`;
@@ -383,7 +379,7 @@ export function mountDav(app: Hono<AppEnv>): void {
       return c.body(null, status, { ETag: `"${etag}"` });
     } catch (err) {
       // Two creates of the same uid at once: the loser of an If-None-Match: * create failed its condition.
-      if (isUniqueViolation(err) && uidConflict(err) && c.req.header('if-none-match')?.trim() === '*') {
+      if (isUidConflict(err) && c.req.header('if-none-match')?.trim() === '*') {
         return c.body(null, 412);
       }
       if (isUniqueViolation(err)) return c.body(null, 409);

@@ -1526,6 +1526,19 @@ export function setReply(ics: string, myEmails: string[], partstat: string): { i
   return { ical: root.toString(), email };
 }
 
+/** Whether `partstat` is one's answer already, everywhere `setReply` would write it. */
+export function hasReplied(ics: string, myEmails: string[], partstat: string): boolean {
+  const mine = new Set(myEmails.map((e) => e.toLowerCase()));
+  const asked = parseRoot(ics)
+    .getAllSubcomponents('vevent')
+    .flatMap((v) => v.getAllProperties('attendee'))
+    .filter((prop) => mine.has(emailOf(prop)));
+  return (
+    asked.length > 0 &&
+    asked.every((p) => String(p.getParameter('partstat') ?? '').toUpperCase() === partstat)
+  );
+}
+
 export type ItipMethod = 'REQUEST' | 'CANCEL' | 'REPLY';
 
 /**

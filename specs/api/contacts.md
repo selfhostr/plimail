@@ -133,9 +133,13 @@ Rules: `emails` or `phones` present and not an array: 400 `emails must be an arr
 neither `displayName` nor a first email (trimmed, so blanks do not count): 400 `A name or email address is required`; same primary email already in
 the address book: 409 `A contact with that email already exists`.
 
+Header: `X-Idempotency-Key` (optional), one UUID per contact, so that a retry does not make a second one: the same row
+again (201), or a 409 with a `code`; see [Create keys](calendar.md#create-keys). The 409 of an address already there has
+no `code`.
+
 Response **201** with the new row (list fields without `has_contact_photo`; no `photo_data`, no `vcard`).
 Side effects: creates the default address book if absent; generates a vCard 3.0 and its etag (md5 of the card);
-`uid` is a random UUID; `is_auto = false`; bumps the sync token. Errors 500 `Failed to create contact`.
+`uid` is a random UUID, or comes from the key; `is_auto = false`; bumps the sync token. Errors 500 `Failed to create contact`.
 Source: `routes/contacts.js` 234-283, `utils/vcard.js` `generateVCard`.
 
 ## contacts.update

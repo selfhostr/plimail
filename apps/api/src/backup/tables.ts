@@ -1371,6 +1371,8 @@ export const EXCLUDED: Readonly<Record<string, string>> = {
   device_tokens: 'tied to a device',
   device_token_history: 'tied to a device',
   send_idempotency: 'retry guard of the sends of this instance (24 h)',
+  create_keys: 'retry guard of the events and contacts created on this instance (30 days)',
+  calendar_untold_replies: 'answers whose mail failed on this instance, sent again when given again',
   account_deletions: 'pending account deletions of this instance: asked again after a restore',
   push_subscriptions: 'tied to a browser and to the VAPID key of the .env',
   push_subscription_sign_ins: 'the sign-in each push_subscriptions belongs to',

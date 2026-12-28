@@ -14,6 +14,10 @@ export function isUniqueViolation(err: unknown): boolean {
   return typeof err === 'object' && err !== null && (err as { code?: unknown }).code === '23505';
 }
 
+/** True when a unique violation is the (book, uid) key, not the book's primary email. */
+export const isUidConflict = (err: unknown): boolean =>
+  isUniqueViolation(err) && String((err as { constraint?: unknown }).constraint ?? '').includes('uid');
+
 /** The user's default address book id, created by the first write. */
 export async function defaultAddressBook(db: Database, userId: string): Promise<string> {
   const row = await db
@@ -131,6 +135,18 @@ export async function getContact(db: Database, userId: string, id: string) {
   return row ?? null;
 }
 
+/** A contact as `contacts.create` answers it: the row `id`, else the one that holds `uid`. */
+export async function findCreated(db: Database, userId: string, uid: string, id: string | null) {
+  const row = await db
+    .selectFrom('contacts')
+    .select([...ROW_COLUMNS])
+    .where('user_id', '=', userId)
+    .where((eb) => eb.or([eb('uid', '=', uid), ...(id ? [eb('id', '=', id)] : [])]))
+    .limit(1)
+    .executeTakeFirst();
+  return row ?? null;
+}
+
 export async function photoDataFor(db: Database, userId: string, email: string): Promise<string | null> {
   const row = await db
     .selectFrom('contacts')
@@ -162,12 +178,16 @@ export const primaryOf = (emails: Record<string, unknown>[] | undefined): string
 
 type CardEntries = { value?: string | null; type?: string | null }[];
 
-export async function createContact(db: Database, userId: string, f: ContactFields) {
+export async function createContact(
+  db: Database,
+  userId: string,
+  f: ContactFields,
+  uid: string = randomUUID(),
+) {
   const emails = f.emails ?? [];
   const phones = f.phones ?? [];
   const primary = primaryOf(emails);
   const bookId = await defaultAddressBook(db, userId);
-  const uid = randomUUID();
   const vcard = generateVCard({
     uid,
     displayName: f.displayName,

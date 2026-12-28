@@ -777,7 +777,8 @@ Source: `backend/src/routes/auth.js:592-631`, `frontend/src/utils/signOut.js:27-
 
 `401 "Not authenticated"` without session user or when the user row is gone.
 
-`200 { "user": AuthUser & { hasPassword: boolean, hasLockPin: boolean, lockPinLength: number | null, lockPinVersion: string | null, locked: boolean } }`.
+`200 { "user": AuthUser & { hasPassword: boolean, hasLockPin: boolean, lockPinLength: number | null, lockPinVersion: string | null, locked: boolean, createKeys: true } }`.
+`createKeys`: this server takes the key of a creation ([Create keys](calendar.md#create-keys)); absent from an older one.
 `lockPinVersion` changes each time a lock PIN is set, even the same one, and is null without a PIN: an opaque keyed
 value. A phone that keeps a check of the PIN for when there is no network (specs/mobile-offline.md) drops it when this
 value is not the one it knew. An older server does not send it.

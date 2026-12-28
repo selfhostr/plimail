@@ -337,34 +337,35 @@ describe('chat: files on their way', () => {
     await new Promise<void>((r) => (server.listening ? r() : server.once('listening', r)));
     const { port } = server.address() as AddressInfo;
     const sockets: Socket[] = [];
-    let answered = 0;
+    // In the order of the answers: the server may take the connections in another order than they were opened.
+    const answered: Socket[] = [];
     /** Asks for the file and takes the first bytes of the answer only. */
     const stall = (who: string) => {
       const s = connect(port, '127.0.0.1');
       sockets.push(s);
       s.on('error', () => {});
       s.once('data', () => {
-        answered += 1;
+        answered.push(s);
         s.pause();
       });
       s.write(`GET ${url} HTTP/1.1\r\nHost: x\r\nCookie: ${w.cookies.get(who)}\r\n\r\n`);
     };
     const until = async (count: number) => {
       // Up to 30 s, returning as soon as they are there: a loaded machine is slow to hand the places on.
-      for (let i = 0; i < 1200 && answered < count; i++) await new Promise((r) => setTimeout(r, 25));
+      for (let i = 0; i < 1200 && answered.length < count; i++) await new Promise((r) => setTimeout(r, 25));
     };
     try {
       for (let i = 0; i < DOWNLOADS_AT_ONCE.perUser + 4; i++) stall(w.ext);
       await until(DOWNLOADS_AT_ONCE.perUser);
       await new Promise((r) => setTimeout(r, 300));
-      expect(answered).toBe(DOWNLOADS_AT_ONCE.perUser);
+      expect(answered.length).toBe(DOWNLOADS_AT_ONCE.perUser);
       const other = await fetch(`http://127.0.0.1:${port}${url}`, {
         headers: { cookie: w.cookies.get(w.bob) as string },
       });
       expect((await other.arrayBuffer()).byteLength).toBe(24 * 1024 * 1024);
-      for (const s of sockets.slice(0, DOWNLOADS_AT_ONCE.perUser)) s.destroy();
+      for (const s of answered.slice(0, DOWNLOADS_AT_ONCE.perUser)) s.destroy();
       await until(DOWNLOADS_AT_ONCE.perUser + 4);
-      expect(answered).toBe(DOWNLOADS_AT_ONCE.perUser + 4);
+      expect(answered.length).toBe(DOWNLOADS_AT_ONCE.perUser + 4);
     } finally {
       for (const s of sockets) s.destroy();
       server.closeAllConnections();

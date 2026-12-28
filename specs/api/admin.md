@@ -678,7 +678,7 @@ the protection backups already have, and no more: an administrator makes one aft
 opens every mailbox. The page says it before the backup is made, and again when it is ready.
 
 **In it**, small tables, as records of the entity `chat`: organisations, people and members, conversations, who is in
-them with their read marks, mute and hide choices, posts channels, incoming webhooks, bots, their commands and channel,
+them with their read marks and the channels they have not opened yet, mute and hide choices, posts channels, incoming webhooks, bots, their commands and channel,
 voice rooms, their members and who hid them, profile (photo, status, title, presence settings) and member addresses.
 **Streamed**, in `chat/<n>.enc`: messages (their `seq` kept: read marks and links point at it), edits and deletions,
 replies, posts, reactions, link previews, authorship of the bots, files and voice notes with their transcription.

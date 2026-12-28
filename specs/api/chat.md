@@ -122,8 +122,9 @@ member of the organisation », it is not them, except as said here.
 person](#external-people), whose `role` is `member`; left out otherwise, and always for a caller who is external.
 - `ChatConversation`: `{ id, kind: "team" | "direct", name, peer: ChatMember | null, unread, mentioned,
   lastMessageAt: ISO | null, lastReadSeq, lastMessage: ChatLastMessage | null, createdBy: uuid | null,
-  notifications: "all" | "computer" | "phone" | "none", hidden: boolean, hasNew: boolean }`; the last three are the
-  caller's own ([Mute and hide](#mute-and-hide), since v2.6). `name` is the team's name, or
+  notifications: "all" | "computer" | "phone" | "none", hidden: boolean, hasNew: boolean, isNew: boolean }`; the last four are the
+  caller's own ([Mute and hide](#mute-and-hide), since v2.6; [New channels](#new-channels), optional in the contract for older
+  servers). `name` is the team's name, or
   for a direct message the other member's display name (else username); `peer` is that member (null for a team).
   `lastMessage` is null while the conversation has no message. `createdBy` is a team's creator (null for a direct
   message, or once that user is deleted): with `chat.me`'s `role`, it tells a client whether the caller may manage
@@ -222,7 +223,7 @@ this name already exists", "code": "chat_team_exists" }`. The caller and the
 
 `PATCH /api/chat/teams/:id`. The team's creator, while in it, or an organisation admin. Body `{ "name"?: string, "memberIds"?: uuid[], "posts"?: boolean }`, same rules (`posts` switches the channel; its messages stay).
 `memberIds` replaces the member list: who leaves keeps nothing of the conversation (no history, no unread); who joins sees the
-history, already read. A list that takes an [organisation admin](#organisation-admins) out is `409 chat_admin_stays`.
+history, already read, and a [new channel](#new-channels). A list that takes an [organisation admin](#organisation-admins) out is `409 chat_admin_stays`.
 
 200 `{ "team": ChatTeam }`. Members before and after get a `conversations` event.
 
@@ -426,7 +427,34 @@ key and foreign key to `chat_messages` ON DELETE CASCADE, the org and conversati
 
 `POST /api/chat/conversations/:id/read`. Body `{ "seq": string (digits) }`. Moves the caller's read mark
 forward to `seq` (never back, never past the last message). 200 `{ "ok": true }`; the caller's other tabs get a
-`chat` event `read`.
+`chat` event `read`. It opens the conversation ([New channels](#new-channels)), also one without a message: `seq` is then
+`"0"`.
+
+## New channels
+
+Whoever is put in a team by someone else finds everything read, so nothing in the counts says that the team is there.
+`ChatConversation.isNew` does, until they open it: the apps show a dot, never a number. It is in no `unread`, no
+`unreadTotal`, no badge of an app icon, and sends no push.
+
+- **Who.** Whoever chat.createTeam or chat.updateTeam puts in, an [external person](#external-people) too, but for the
+  one who makes the change. So also an [organisation admin](#organisation-admins) who is in a new team made by someone else,
+  named in `memberIds` or not. Taken out and put back, it is new again.
+- **Who not.** Nobody put them there, the server did: someone who becomes an organisation admin (none of the teams they
+  enter is new), someone who joins the organisation or is in it when its bot channel is made. A direct message is never new
+  (it is listed to the other person with its first message, which is unread), and a voice room has no such mark.
+- **Muted or hidden** ([Mute and hide](#mute-and-hide)), by the member's default too: `isNew` is false. The mark is kept,
+  and is there again if they turn it back on without having opened it.
+- **Opening it** is reading it or writing in it: chat.markRead, chat.messages, chat.posts, chat.post or chat.send. An app
+  that knows nothing of the mark clears it too: it reads the messages when it shows the channel, and says chat.markRead only
+  when one is unread. An app that knows it calls chat.markRead when it opens a channel with `isNew`, as it may show
+  messages it kept without reading them again.
+- **Events.** Who is put in gets `conversations`, like every member. Once opened, the member's own sockets get
+  `conversations`, once: read the list again.
+
+Storage: `chat_conversation_members.unopened` (migration `0112_chat_unopened`), false by default. False is what the members
+of before have, and those an older server adds while it still runs beside this one: they get no mark. Opened through
+such a server, a channel stays new until it is opened again through this one. The mark is in the
+[backups](admin.md#backup-team-chat); an older backup, without it, brings back nothing as new. It goes with the membership.
 
 ## Mute and hide
 

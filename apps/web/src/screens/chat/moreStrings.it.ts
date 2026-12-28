@@ -82,6 +82,7 @@ export const tb: Shape<typeof fr> = {
     hidden: (n: number) => `Canali nascosti (${n})`,
     muted: 'Notifiche disattivate',
     news: 'Nuovi messaggi',
+    newChannel: 'Nuovo canale',
   },
   room: {
     status: (name: string) => `Cosa sta facendo ${name}`,

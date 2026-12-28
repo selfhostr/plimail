@@ -85,6 +85,7 @@ export const tb = defineStrings('screens.chat.moreStrings.tb', {
     hidden: (n: number) => `Salons masqués (${n})`,
     muted: 'Notifications coupées',
     news: 'Nouveaux messages',
+    newChannel: 'Nouveau salon',
   },
   // A bot in a voice room.
   room: {

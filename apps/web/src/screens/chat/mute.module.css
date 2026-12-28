@@ -39,6 +39,17 @@
   margin-inline: auto var(--space-4);
 }
 
+/* A new channel: not grey as a muted one, and its dot is the colour of the unread count. */
+.newName {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.dot.newDot {
+  background: var(--c-ink);
+}
+
 .hiddenRow {
   display: flex;
   align-items: center;

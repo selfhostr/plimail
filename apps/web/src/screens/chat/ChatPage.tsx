@@ -256,10 +256,20 @@ function Conversation({
   // The read mark follows the last message shown, once per message, while someone can be looking at the page. An open
   // post shows only its own replies: what else comes in the channel stays unread until the list is back.
   const lookedAt = useLookedAt();
-  const seen = openPost ? seenUpTo(messages, conversation.lastReadSeq, selfId, openPost) : last?.seq;
+  // A channel not opened yet is marked even with nothing unread. Remembered for the visit: the dot goes at the first try,
+  // and a mark that failed is still sent again. With no message at all, the mark is "0".
+  const [openedNew, setOpenedNew] = useState(false);
+  if (conversation.isNew && !openedNew) setOpenedNew(true);
+  const empty = openedNew && history.isSuccess && !history.isFetching && !last;
+  const seen = empty
+    ? '0'
+    : openPost
+      ? seenUpTo(messages, conversation.lastReadSeq, selfId, openPost)
+      : last?.seq;
   // Not on a view of older messages: the newest one shown is not the newest of the conversation.
   const canMark = lookedAt && !!seen && !history.hasPreviousPage;
-  const isNews = !!seen && (BigInt(seen) > BigInt(conversation.lastReadSeq) || conversation.unread > 0);
+  const isNews =
+    !!seen && (openedNew || BigInt(seen) > BigInt(conversation.lastReadSeq) || conversation.unread > 0);
   useReadMark(id, canMark && isNews ? seen : undefined);
 
   const keepAtEnd = view.watch;

@@ -31,7 +31,7 @@ import { IconHash, IconMessage, IconRoom } from './icons.tsx';
 import m from './Menus.module.css';
 import { tb } from './moreStrings.ts';
 import q from './mute.module.css';
-import { isMuted, MoreButton, MutedName } from './mute.tsx';
+import { isMuted, MoreButton, MutedName, NewChannelName } from './mute.tsx';
 import { usePersonMenu } from './PersonMenu.tsx';
 import { RoomDialog } from './RoomDialog.tsx';
 import { RoomsNav } from './RoomsNav.tsx';
@@ -131,6 +131,9 @@ export function ChatNav() {
   const menuTeam = menu && teams.find((c) => c.id === menu.id);
   const muted = (c: ChatConversation, name: ReactNode) =>
     isMuted(c) ? <MutedName hasNew={c.hasNew}>{name}</MutedName> : name;
+  // A channel not opened yet has a dot; once something is unread in it, the count says it.
+  const marked = (c: ChatConversation, name: ReactNode) =>
+    c.isNew && c.unread === 0 && !isMuted(c) ? <NewChannelName>{name}</NewChannelName> : muted(c, name);
 
   const open = (id: string) => void navigate({ to: '/chat', search: { c: id } });
   const startDirect = (userId: string) =>
@@ -204,7 +207,7 @@ export function ChatNav() {
                       countLabel={(x) => (c.mentioned ? `${tc.unread(x)}, ${tc.mentioned}` : tc.unread(x))}
                       className={cx(n.row, c.unread > 0 && n.unread, c.mentioned && n.mention)}
                     >
-                      {muted(c, c.name)}
+                      {marked(c, c.name)}
                     </NavItem>
                     <MoreButton name={c.name} open={(at) => setMenu({ id: c.id, at })} />
                   </div>
@@ -238,7 +241,7 @@ export function ChatNav() {
                   countLabel={(x) => `${tc.unread(x)}, ${tc.mentioned}`}
                   className={cx(n.row, b === botRows[0] && channel.unread > 0 && cx(n.unread, n.mention))}
                 >
-                  {muted(channel, <BotName name={b.name} />)}
+                  {(b === botRows[0] ? marked : muted)(channel, <BotName name={b.name} />)}
                 </NavItem>
               </li>
             ))}

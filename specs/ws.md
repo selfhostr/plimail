@@ -680,7 +680,7 @@ every member of the conversation (`message` is the `ChatMessage` as `chat.messag
 reader's own sockets (`seq` the new read mark), `reaction` to every member of the conversation when a reaction
 of `messageId` was put or taken off (`reactions` the message's `ChatReaction[]`, `me` that of the recipient),
 `conversations` to whoever's list of conversations or
-organisation changed (no payload: read `chat.me` and `chat.conversations` again; `reset: true` when they lost what they
+organisation changed, or who opened a [new channel](api/chat.md#new-channels) (no payload: read `chat.me` and `chat.conversations` again; `reset: true` when they lost what they
 saw of the organisation: empty everything kept of the chat first), `profile` to every member of
 the organisation when the name, chat photo, custom status or job title of member `userId` changes ([api/chat-profile.md](api/chat-profile.md#websocket)), `presence` to every member of
 the organisation when what a member shows changes ([api/chat-presence.md](api/chat-presence.md#websocket)), `edit` and

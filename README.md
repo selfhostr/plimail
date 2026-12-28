@@ -26,13 +26,21 @@ failing quietly.
 
 ## Features
 
-- One unified inbox for any IMAP and SMTP provider, with folders, flags, moves and search
+- One unified inbox for any IMAP and SMTP provider, with folders, flags, moves, labels and fast search
 - New mail shows up live (IMAP IDLE and WebSocket)
-- Undo send, scheduled send and signatures
-- CalDAV calendars with invitations, CardDAV contacts
-- Mail rules and Sieve filters, labels, PGP, contact groups and API tokens
-- Passwords, TOTP and passkeys, with an admin page for users
+- Undo send, scheduled send, signatures, and never the same mail twice after a lost answer
+- A Newsletters page to unsubscribe from every list in one place
+- An optional Promotions folder: advertising is filed apart, orders, invoices and codes stay in the inbox
+- CalDAV calendars with invitations (week, month and list), CardDAV contacts
+- Mail rules, Sieve filters, out-of-office replies, PGP, contact groups and API tokens
+- Team chat for an organisation: channels, direct messages, posts, webhooks and voice rooms
+- An optional AI assistant, with the provider and key you choose
+- Passwords, TOTP and passkeys, encrypted backups, and an admin page for users
 - HTML is sanitized and remote images go through a server-side proxy
+- Native iPhone and Android apps in this repository (`apps/ios`, `apps/android`), in testing, not in the stores yet
+- In English, French, German and Italian
+
+What changed in each version is in the [changelog](CHANGELOG.md).
 
 ## Quick Setup
 

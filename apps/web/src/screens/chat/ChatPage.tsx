@@ -6,7 +6,7 @@ import { ApiError } from '@plimail/client';
 import type { ChatConversation, ChatMessage } from '@plimail/contract';
 import { CHAT_TEXT_MAX } from '@plimail/contract';
 import { Button, cx, EmptyState, IconButton, IconChevronLeft, IconSettings } from '@plimail/ui';
-import { Navigate, useNavigate, useSearch } from '@tanstack/react-router';
+import { Navigate, useNavigate, useRouterState, useSearch } from '@tanstack/react-router';
 import {
   type KeyboardEvent,
   lazy,
@@ -22,6 +22,7 @@ import {
 import { Heading } from 'react-aria-components';
 import { setActiveConversation } from '../../app/activeConversation.ts';
 import { registerLongList } from '../../app/longLists.ts';
+import { useLookedAt } from '../../app/lookedAt.ts';
 import { BigEmoji, isFresh } from '../../emoji/BigEmoji.tsx';
 import { emojiOnly } from '../../emoji/emojiOnly.ts';
 import { formatDate } from '../../i18n/core.ts';
@@ -66,6 +67,7 @@ import {
   plainText,
   repliedTo,
   type ShownReply,
+  seenUpTo,
   shownAsOriginal,
   textParts,
 } from './model.ts';
@@ -197,6 +199,20 @@ function Conversation({
     setEditPost(null);
     setOpenPostState(postId);
   };
+  // Each time the conversation is entered, also from itself: its row in the column, a notification.
+  const [visit, setVisit] = useState(0);
+  const here = useRouterState({
+    select: ({ location: l }) =>
+      l.pathname === '/chat' && (l.search as { c?: string }).c === id ? l.state.__TSR_key : undefined,
+  });
+  const entered = useRef(here);
+  useEffect(() => {
+    if (!here || entered.current === here) return;
+    entered.current = here;
+    setVisit((n) => n + 1);
+    // Back to the list, on the newest post; not under someone who is editing.
+    if (!editPost) setOpenPostState(null);
+  }, [here, editPost]);
   const navigate = useNavigate();
   const inBotChannel = conversation.bots === true;
   const bots = useBots(true).data?.bots ?? NO_BOTS;
@@ -238,15 +254,18 @@ function Conversation({
   useEffect(() => registerLongList({ queryKey: messagesKey(id), pages: 1, atStart: () => atEnd() }), [id]);
   const last = messages.at(-1);
 
-  // The read mark follows the last message shown, once per message.
+  // The read mark follows the last message shown, once per message, while someone can be looking at the page. An open
+  // post shows only its own replies: what else comes in the channel stays unread until the list is back.
+  const lookedAt = useLookedAt();
+  const seen = openPost ? seenUpTo(messages, conversation.lastReadSeq, selfId, openPost) : last?.seq;
   const marked = useRef<string | null>(null);
   useEffect(() => {
     // Not on a view of older messages: the newest one shown is not the newest of the conversation.
-    if (!last || marked.current === last.seq || history.hasPreviousPage) return;
-    if (BigInt(last.seq) <= BigInt(conversation.lastReadSeq) && conversation.unread === 0) return;
-    marked.current = last.seq;
-    markRead.mutate({ id, seq: last.seq });
-  }, [last, id, conversation.lastReadSeq, conversation.unread, markRead, history.hasPreviousPage]);
+    if (!lookedAt || !seen || marked.current === seen || history.hasPreviousPage) return;
+    if (BigInt(seen) <= BigInt(conversation.lastReadSeq) && conversation.unread === 0) return;
+    marked.current = seen;
+    markRead.mutate({ id, seq: seen });
+  }, [lookedAt, seen, id, conversation.lastReadSeq, conversation.unread, markRead, history.hasPreviousPage]);
 
   const keepAtEnd = view.watch;
 
@@ -422,6 +441,7 @@ function Conversation({
             mineHooks={mineHooks}
             open={openPost}
             onOpen={setOpenPost}
+            visit={visit}
             editing={editPost}
             onEditing={setEditPost}
             onEditPost={(postId) => {

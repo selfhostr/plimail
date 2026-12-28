@@ -318,6 +318,15 @@ written before that is listed as a post but stays an ordinary message for the ri
 the managers only the organisation admins delete it. Switching a channel to posts gives nobody a right on what others
 had already written there.
 
+### Where the list opens
+
+The clients turn the server's order: the newest post is at the bottom, next to the field, like messages. Entering a posts
+channel (from the list, another conversation, a notification, its own row while it is open, a reload) shows its newest
+post, whole. The place the reader had in the list is found again only when a post opened from it closes; not when that
+post has just been published there, which is then the newest. On the web an ordinary conversation comes back
+where it was left, as before. A new post is followed when the reader is at the end of the list; higher up nothing moves
+and an arrow leads to it.
+
 ### The title of a post
 
 One rule for the list and the open post, computed on the server so that every client shows the same. A post is
@@ -427,6 +436,10 @@ key and foreign key to `chat_messages` ON DELETE CASCADE, the org and conversati
 `POST /api/chat/conversations/:id/read`. Body `{ "seq": string (digits) }`. Moves the caller's read mark
 forward to `seq` (never back, never past the last message). 200 `{ "ok": true }`; the caller's other tabs get a
 `chat` event `read`.
+
+A client marks read only what someone can have seen: not in a hidden browser tab or a window without the focus, not with
+the app in the background or on another of its tabs, and, while a post is open, not the other posts of its channel (they
+are read when the list is back). The marks follow as soon as the conversation is looked at again.
 
 ## Mute and hide
 

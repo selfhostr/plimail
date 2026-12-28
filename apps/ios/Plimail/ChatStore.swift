@@ -56,8 +56,8 @@ final class ChatStore {
     /// The posts of each posts channel, newest activity first, and whether older ones can be read.
     private(set) var postLists: [String: [ChatPostSummary]] = [:]
     private(set) var postsHasMore: [String: Bool] = [:]
-    /// Per posts channel, the post at the top of the screen when the user left it (none: they were at the newest).
-    var postsPosition: [String: String] = [:]
+    /// Goes up each time a tapped notification opens a conversation: a posts channel already open then shows its newest post.
+    var notified = 0
     private(set) var postsLoad: [String: PostsLoad] = [:]
     /// The posts opened on this phone, by post id: the post and its replies.
     private(set) var postDetails: [String: ChatPostDetail] = [:]
@@ -100,11 +100,26 @@ final class ChatStore {
     /// The conversation whose thread is on screen: its new messages are read at once. The server is told (it holds that
     /// conversation's push back while the app is in front) and so is the notification delegate (`OpenConversation`).
     var openId: String? {
+        didSet { if openId != oldValue { tellShown() } }
+    }
+
+    /// The Messagerie tab is the one on screen and the app is in front. The tabs stay alive behind one another: an open
+    /// conversation there is not one the user sees, and nothing of it is marked read.
+    var inFront = true {
         didSet {
-            guard openId != oldValue else { return }
-            OpenConversation.shared.id = openId
-            activity?.set(conversationId: .some(openId))
+            guard inFront != oldValue else { return }
+            tellShown()
+            if inFront, let openId { markRead(openId) }
         }
+    }
+
+    /// The post open over the list of its channel: the other posts are not in view.
+    @ObservationIgnored var openPost: String?
+
+    private func tellShown() {
+        let shown = inFront ? openId : nil
+        OpenConversation.shared.id = shown
+        activity?.set(conversationId: .some(shown))
     }
 
     /// What the user does with the app, for the server (set by `MailStore`, which owns the socket).
@@ -922,10 +937,13 @@ final class ChatStore {
     }
 
     /// Moves the read mark to the newest message of the conversation, here at once and then on the server.
-    /// Not while an old page is on the screen: the newest messages were not seen, and its last one is no read mark.
+    /// Not while an old page is on the screen: the newest messages were not seen, and its last one is no read mark. Nor
+    /// while the user sees something else: another tab, another app, another post of the channel.
     func markRead(_ id: String) {
-        guard !detached.contains(id), let index = conversations.firstIndex(where: { $0.id == id }),
-            let last = threads[id]?.last?.seq ?? conversations[index].lastMessage?.seq
+        guard inFront, !detached.contains(id), let index = conversations.firstIndex(where: { $0.id == id }),
+            let last = threads[id]?.last?.seq ?? conversations[index].lastMessage?.seq,
+            ChatPostList.mayMarkRead(
+                threads[id] ?? [], after: conversations[index].lastReadSeq, openPost: openPost, me: me?.userId)
         else { return }
         if !isSample { PushCenter.shared.clearChat(id) }
         let conversation = conversations[index]
@@ -1129,7 +1147,8 @@ final class ChatStore {
         if isNew { conversation.lastMessage = ChatLastMessage(message) }
         conversation.lastMessageAt = max(conversation.lastMessageAt ?? message.createdAt, message.createdAt)
         let mine = !message.webhook && message.authorId == me?.userId
-        if isNew && !mine && (openId != id || away) { conversation.countArrival() }
+        let covered = openPost.map { $0 != message.id && $0 != message.parentId } ?? false
+        if isNew && !mine && (openId != id || away || !inFront || covered) { conversation.countArrival() }
         conversations[index] = conversation
         conversations = Self.sorted(conversations)
         if openId == id { markRead(id) }

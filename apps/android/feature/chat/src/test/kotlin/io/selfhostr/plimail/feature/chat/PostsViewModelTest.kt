@@ -3,10 +3,17 @@ package io.selfhostr.plimail.feature.chat
 import androidx.lifecycle.SavedStateHandle
 import io.selfhostr.plimail.core.testing.MainDispatcherExtension
 import io.selfhostr.plimail.core.testing.MockServer
+import io.selfhostr.plimail.core.ui.ChatFocus
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -57,14 +64,52 @@ class PostsViewModelTest {
         common()
         routes.on("GET $base/posts", 200, postsPage(summary("p2", "2026-12-23T12:00:00Z"), summary("p1", "2026-12-23T10:00:00Z"), hasMore = true))
         val vm = vm()
-        vm.sync()
+        val front = backgroundScope.launch { vm.follow() }
         val s = vm.state.until { !it.loading }
         assertTrue(s.postsList)
         assertEquals(ThreadMode.PostList, s.mode)
         assertEquals(listOf("p2", "p1"), s.postList.map { it.id })
         assertTrue(s.postsHasMore)
         // No message list is read, the channel is marked read up to the newest message.
-        assertEquals("""{"seq":"9"}""", routes.awaitCalls("POST $base/read").single().body.readUtf8())
+        assertEquals("""{"seq":"9"}""", routes.awaitCalls("POST $base/read").first().body.readUtf8())
+        front.cancel()
+    }
+
+    @Test
+    fun `a list that is not on the front reads again but marks nothing read`() = runTest {
+        common()
+        routes.on("GET $base/posts", 200, postsPage(summary("p1", "2026-12-23T10:00:00Z")))
+        val vm = vm()
+        val front = backgroundScope.launch { vm.follow() }
+        vm.state.until { !it.loading }
+        routes.awaitCalls("POST $base/read")
+        // A post opens over the list, or the app leaves: the screen no longer follows. A push then has it read again.
+        front.cancelAndJoin()
+        val marked = routes.calls("POST $base/read").size
+        routes.reset("GET $base/posts")
+        routes.on("GET $base/posts", 200, postsPage(summary("p2", "2026-12-23T12:00:00Z"), summary("p1", "2026-12-23T10:00:00Z")))
+        vm.sync()
+        vm.state.until { it.postList.size == 2 }
+        // The mark would follow the page at once.
+        withContext(Dispatchers.Default) { delay(400) }
+        assertEquals(marked, routes.calls("POST $base/read").size)
+        // Back in front: read.
+        val again = backgroundScope.launch { vm.follow() }
+        assertEquals(marked + 1, routes.awaitCalls("POST $base/read", marked + 1).size)
+        again.cancel()
+    }
+
+    @Test
+    fun `each new entering of the channel is another visit, a second screen model too`() = runTest {
+        common()
+        routes.on("GET $base/posts", 200, postsPage(summary("p1", "2026-12-23T10:00:00Z")))
+        val vm = vm()
+        val first = vm.state.value.visit
+        assertNotEquals(first, vm().state.value.visit)
+        ChatFocus.enteredAgain("another")
+        assertEquals(first, vm.state.value.visit)
+        ChatFocus.enteredAgain(TEAM)
+        assertNotEquals(first, vm.state.until { it.visit != first }.visit)
     }
 
     @Test

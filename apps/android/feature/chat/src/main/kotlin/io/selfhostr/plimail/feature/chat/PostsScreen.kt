@@ -116,8 +116,8 @@ private val dayDate get() = dateFormat("d MMM")
 /**
  * The posts of a posts channel, like messages: the newest at the BOTTOM, next to the field, grouped by day of their last
  * activity with the day above its posts. The list is drawn bottom-up (index 0 is the newest), so a new page of older
- * posts, appended at the far end, shows at the top without moving what is in view. The position is saved with the
- * screen: coming back from a post lands where the reader was, and a round arrow goes to the newest.
+ * posts, appended at the far end, shows at the top without moving what is in view. The channel opens on its newest post
+ * ([ChatThreadUiState.visit]); coming back from a post lands where the reader was, and a round arrow goes to the newest.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -139,9 +139,19 @@ internal fun PostsList(state: ChatThreadUiState, actions: ChatThreadActions, onM
     // A new post at the bottom: followed when the reader was there; higher up nothing moves and the arrow says so.
     val newest = state.postList.firstOrNull()?.id
     var seenNewest by remember { androidx.compose.runtime.mutableStateOf(newest) }
+    // Read while the new rows are not laid out yet: after, the index has moved by their number (several come at once when
+    // the app is back in front) and says nothing of the reader.
+    val before = remember(newest) { androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { listState.firstVisibleItemIndex } }
     LaunchedEffect(newest) {
-        if (ChatScrollRules.followsNewest(seenNewest, newest, listState.firstVisibleItemIndex)) listState.scrollToItem(0)
+        if (ChatScrollRules.followsNewest(seenNewest, newest, before)) listState.scrollToItem(0)
         seenNewest = newest
+    }
+    // Saved with the position: a list brought back for another visit than the one it was left in shows its newest post.
+    var visit by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableLongStateOf(state.visit) }
+    LaunchedEffect(state.visit) {
+        if (visit == state.visit) return@LaunchedEffect
+        listState.scrollToItem(0)
+        visit = state.visit
     }
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize().testTag("chatPosts"), state = listState, reverseLayout = true, contentPadding = PaddingValues(vertical = 8.dp)) {

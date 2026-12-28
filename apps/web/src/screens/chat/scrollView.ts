@@ -43,6 +43,8 @@ export function useScrollView(opts: {
   startAtTop?: boolean;
   /** Something is asked to show: a link, a search result. Nothing is restored over it and the view is not kept at the end. */
   hold?: boolean;
+  /** The list is entered anew: it opens at its end, wherever it was left. */
+  fresh?: boolean;
 }) {
   const { key, scroller, attr, ids, hold } = opts;
   const stuck = useRef(!opts.startAtTop && !hold);
@@ -75,7 +77,7 @@ export function useScrollView(opts: {
 
   // What the view was on when the list came: read once, before anything is drawn.
   if (restore.current === undefined) {
-    restore.current = hold ? null : (memory.get(key) ?? null);
+    restore.current = hold || opts.fresh ? null : (memory.get(key) ?? null);
     if (restore.current) stuck.current = restore.current.id === null;
   }
 

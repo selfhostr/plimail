@@ -70,5 +70,7 @@
     <string name="contacts_error_read_only_book">Ce carnet d’adresses est en lecture seule.</string>
     <string name="contacts_error_writes_off">Les carnets d’adresses sont en lecture seule sur ce serveur.</string>
     <string name="contacts_error_save">Impossible d’enregistrer le contact.</string>
+    <string name="contacts_error_unchecked">Impossible de joindre le serveur pour vérifier si le contact a déjà été ajouté. Rien n’a été envoyé de nouveau et votre saisie est conservée. Réessayez une fois la connexion revenue.</string>
+    <string name="contacts_error_cannot_tell">Le premier envoi est resté sans réponse et Plimail ne peut pas vérifier si le contact existe déjà. Enregistrez de nouveau pour l’ajouter quand même.</string>
     <string name="contacts_error_delete">Impossible de supprimer le contact.</string>
 </resources>

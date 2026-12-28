@@ -5,6 +5,7 @@
 // while this page shows the notifications of the computer itself (specs/ws.md#push).
 import type { WsActivity } from '@plimail/contract';
 import { activeConversation, onActiveConversation } from './activeConversation.ts';
+import { isLookedAt } from './lookedAt.ts';
 
 /** The least time between two signals sent only because the user interacts. */
 export const ACTIVITY_INTERVAL_MS = 30_000;
@@ -34,8 +35,7 @@ export function createActivityReporter(options: {
   let lastConversation: string | null | undefined;
   let notify = false;
 
-  // A window that lost the focus is not being looked at, even when the browser still draws it.
-  const visible = () => doc.visibilityState === 'visible' && doc.hasFocus();
+  const visible = () => isLookedAt(doc);
 
   function emit() {
     const message: WsActivity = {

@@ -190,6 +190,12 @@ data class ChatThreadUiState(
     val postTitle: String = "",
     /** What « Publier » says is missing. */
     val postProblem: PublishProblem? = null,
+    /**
+     * Which entering of the channel this is: another value each time its newest post is to be shown, wherever the list was
+     * (a new screen, one brought back after the system ended the app, a notification, a post just published). The same one
+     * when an open post closes: the reader finds their place again.
+     */
+    val visit: Long = 0,
     /** The post that was just published: the screen opens it (once). */
     val publishedPostId: String? = null,
     /** The open post's name and where its text goes on, as `chat.post` gave them. */
@@ -319,7 +325,7 @@ internal class ChatThreadViewModel @Inject constructor(
     private val postsList: Boolean = postId == null && handle.get<Boolean>("posts") == true
     internal val conversationId: String get() = id
 
-    private val _state = MutableStateFlow(ChatThreadUiState(conversationId = id, draft = ChatCarriedDrafts.take(id).orEmpty(), title = handle["name"] ?: "", direct = kind == KIND_DIRECT, kindResolved = kind.isNotEmpty(), postsList = postsList, postId = postId))
+    private val _state = MutableStateFlow(ChatThreadUiState(conversationId = id, draft = ChatCarriedDrafts.take(id).orEmpty(), title = handle["name"] ?: "", direct = kind == KIND_DIRECT, kindResolved = kind.isNotEmpty(), postsList = postsList, postId = postId, visit = kotlin.random.Random.nextLong()))
     val state: StateFlow<ChatThreadUiState> = _state.asStateFlow()
     private var load: Job? = null
     private var older: Job? = null
@@ -366,6 +372,7 @@ internal class ChatThreadViewModel @Inject constructor(
         viewModelScope.launch { repository.usualNotifications()?.let { u -> _state.update { it.copy(usual = u) } } }
         viewModelScope.launch { recorder.state.collect { r -> _state.update { it.copy(recorder = r) } } }
         viewModelScope.launch { ChatFocus.refresh.collect { if (it == id) syncSoon() } }
+        if (postsList) viewModelScope.launch { ChatFocus.entered.collect { if (it == id) _state.update { s -> s.copy(visit = s.visit + 1) } } }
         // The socket is back: the line over the composer that said the connection was gone goes with it.
         // Lost: the cut begins here, not when the socket is back: the poll goes on meanwhile and often reads first.
         viewModelScope.launch {
@@ -535,8 +542,12 @@ internal class ChatThreadViewModel @Inject constructor(
 
     private var markedHead: String? = null
 
-    /** The posts list on screen is the channel being read: read up to its newest message, once per change of the list's head. */
+    /**
+     * The posts list on screen is the channel being read: read up to its newest message, once per change of the list's head.
+     * Not while it is not on the front: under an open post (a push reloads it there too) or with the app away.
+     */
     private suspend fun markListRead(head: ChatPostSummary?) {
+        if (!following) return
         val key = head?.let { "${it.id}/${it.lastActivityAt}/${it.replyCount}" }
         if (key == null || key == markedHead) return
         try {
@@ -936,7 +947,7 @@ internal class ChatThreadViewModel @Inject constructor(
                             draft = if (it.draft.trim() == text) "" else it.draft,
                             postTitle = if (it.postTitle.trim() == s.postTitle.trim()) "" else it.postTitle,
                             attachments = it.attachments.filterNot { a -> a.key in sentKeys },
-                            sending = false, loading = false, publishedPostId = message.id,
+                            sending = false, loading = false, publishedPostId = message.id, visit = it.visit + 1,
                         )
                     }
                     sync()

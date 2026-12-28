@@ -7,6 +7,7 @@ import androidx.navigation.toRoute
 import io.selfhostr.plimail.core.designsystem.MainTab
 import io.selfhostr.plimail.feature.agenda.AgendaDestination
 import io.selfhostr.plimail.feature.chat.ChatGraph
+import io.selfhostr.plimail.core.ui.ChatFocus
 import io.selfhostr.plimail.feature.chat.ChatThreadDestination
 import io.selfhostr.plimail.feature.chat.ShareDestination
 import io.selfhostr.plimail.feature.compose.ComposeDestination
@@ -93,10 +94,11 @@ internal fun NavController.shareSent(chat: ChatThreadDestination?, onUnfinished:
 /**
  * Opens a conversation from outside the Messagerie. Never `launchSingleTop`: with another conversation on top it reuses
  * that screen and its view model, which keep the first conversation, so a reply would go to the wrong people. The open
- * one stays below, with what was being typed; nothing moves when it is already the one asked for.
+ * one stays below, with what was being typed; when it is already the one asked for it stays, and is told (a posts channel
+ * then shows its newest post).
  */
 internal fun NavController.openThread(target: ChatThreadDestination) {
     val open = currentBackStackEntry?.takeIf { it.destination.hasRoute(ChatThreadDestination::class) }?.toRoute<ChatThreadDestination>()
-    if (open != null && open.id == target.id) return
+    if (open != null && open.id == target.id) return ChatFocus.enteredAgain(target.id)
     navigate(target)
 }

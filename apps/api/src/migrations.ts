@@ -1848,6 +1848,15 @@ const APP_MIGRATIONS: Migration[] = [
     ],
   },
   {
+    // specs/api/chat.md#new-channels: someone else put this person in the conversation and they have not opened it yet.
+    // False says nothing, and is what a row has that does not name the column: the members of before, and those an older
+    // image adds while it still runs. So there is no backfill, which would run at every start and wipe the marks.
+    name: '0112_chat_unopened',
+    statements: [
+      'ALTER TABLE chat_conversation_members ADD COLUMN IF NOT EXISTS unopened BOOLEAN NOT NULL DEFAULT false',
+    ],
+  },
+  {
     // specs/api/calendar.md#calendarreplyevent: which answer a note is about, as { occurrence ('' for the series): token },
     // so that the end of one answer does not strike off the note of another. An older image does not name the column: its
     // notes take the default, an answer to the series that only a later one strikes off.

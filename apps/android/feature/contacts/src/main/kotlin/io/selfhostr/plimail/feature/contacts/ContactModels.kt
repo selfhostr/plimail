@@ -152,6 +152,23 @@ internal fun ContactListItem.toSummary() = ContactSummary(
     collected = isAuto,
 )
 
+internal fun ContactListItem.toDraft() = ContactDraft(
+    firstName = firstName.orEmpty(),
+    lastName = lastName.orEmpty(),
+    organization = organization.orEmpty(),
+    emails = emails.map { it.value },
+    phones = phones.map { it.value },
+    note = notes.orEmpty(),
+)
+
+internal fun RemoteContact.toDraft() = ContactDraft(
+    firstName = name?.given.orEmpty(),
+    lastName = name?.family.orEmpty(),
+    organization = organization.orEmpty(),
+    emails = emails.map { it.value },
+    phones = phones.map { it.value },
+)
+
 internal fun ContactDetail.toCard() = ContactCard(
     id = id,
     source = ContactSource.Local,

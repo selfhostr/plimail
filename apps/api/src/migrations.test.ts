@@ -709,6 +709,8 @@ describe('MIGRATIONS', () => {
     // 0106 adds a nullable column to `scheduled_messages`, which it never names, and to send_idempotency (0062).
     // 0108 adds a nullable column to `messages`, which the old backend never names either.
     // 0109 adds two more, a table of this backend and an index of `messages`: none of them is named by an older image.
+    // 0112 adds a column with a constant default to chat_conversation_members, a table of this backend (0074): an older
+    // image never names it, and the rows it adds get the default.
     // 0113 adds a column with a default to calendar_untold_replies (0111): an older image names neither it nor all columns.
     // 0092: one statement points the foreign keys of the chat tables at chat_org_people instead of chat_org_members.
     // It drops and adds constraints of tables of this backend, no column and no row; the rest of 0092 is held to the
@@ -721,7 +723,7 @@ describe('MIGRATIONS', () => {
     // 0101 adds a column with a constant default to chat_conversation_settings, a table of this backend (0095); 0102 adds two nullable columns.
     for (const m of MIGRATIONS.filter(
       (x) =>
-        !/^(000[34]|0063|0064|0066|0085|0089|0098|0100|0101|0102|0103|0105|0106|0108|0109|0113)_/.test(
+        !/^(000[34]|0063|0064|0066|0085|0089|0098|0100|0101|0102|0103|0105|0106|0108|0109|0112|0113)_/.test(
           x.name,
         ),
     )) {
@@ -2303,6 +2305,52 @@ describe('0097_chat_admins_everywhere', () => {
         await q('SELECT last_read_seq::int AS n FROM chat_conversation_members WHERE user_id = $1', [ann])
       ).map((r) => r.n),
     ).toEqual([0, 0]);
+  });
+});
+
+describe('0112_chat_unopened', () => {
+  let t: TestDb;
+  afterEach(() => t?.close());
+
+  it('marks nobody who was a member before, nor whom an older image adds, and a restart keeps the marks', async () => {
+    t = await createTestDb();
+    const q = async (text: string, values: unknown[] = []) => (await t.pool.query(text, values)).rows;
+    const id = async (text: string, values: unknown[] = []) =>
+      (await q(`${text} RETURNING id`, values))[0]?.id as string;
+    const org = await id("INSERT INTO chat_orgs (name) VALUES ('A')");
+    const team = await id(
+      "INSERT INTO chat_conversations (org_id, kind, name) VALUES ($1, 'team', 'support')",
+      [org],
+    );
+    // As every image before 0112 writes a member.
+    const join = async (name: string) => {
+      const user = await id('INSERT INTO users (username) VALUES ($1)', [name]);
+      await q('INSERT INTO chat_org_members (org_id, user_id) VALUES ($1, $2)', [org, user]);
+      await q(
+        'INSERT INTO chat_conversation_members (org_id, conversation_id, user_id) VALUES ($1, $2, $3)',
+        [org, team, user],
+      );
+      return user;
+    };
+    const marks = async () =>
+      Object.fromEntries(
+        (
+          await q(
+            'SELECT u.username, m.unopened FROM chat_conversation_members m JOIN users u ON u.id = m.user_id',
+          )
+        ).map((r) => [r.username, r.unopened]),
+      );
+    // The database of the version before, with its members.
+    await q('ALTER TABLE chat_conversation_members DROP COLUMN unopened');
+    await join('ann');
+    const bob = await join('bob');
+    await applyMigrations(t.db);
+    expect(await marks()).toEqual({ ann: false, bob: false });
+    await join('cat');
+    expect(await marks()).toEqual({ ann: false, bob: false, cat: false });
+    await q('UPDATE chat_conversation_members SET unopened = true WHERE user_id = $1', [bob]);
+    await applyMigrations(t.db);
+    expect(await marks()).toEqual({ ann: false, bob: true, cat: false });
   });
 });
 

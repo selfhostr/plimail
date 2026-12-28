@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import io.selfhostr.plimail.core.network.SentWithoutAnswer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -42,6 +43,10 @@ class ContactEditViewModel @Inject constructor(
     // The fields of [ContactEditDestination], read by name (see ContactDetailViewModel).
     private val id: String? = handle["id"]
     private var original: ContactCard? = null
+
+    /** How long a contact sent without an answer may still appear; tests shorten it. */
+    internal var settleMs = SentWithoutAnswer.SETTLE_MS
+    private val creation by lazy { ContactCreation(repository, settleMs) }
 
     private val _state = MutableStateFlow(
         ContactEditUiState(isNew = id == null, target = ContactSource.of(handle.get<String>("source") ?: ContactSource.LOCAL_KEY)),
@@ -102,7 +107,7 @@ class ContactEditViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 val prior = original
-                val card = if (prior == null) repository.create(s.target, d) else repository.update(prior, d)
+                val card = if (prior == null) creation.save(s.target, d) else repository.update(prior, d)
                 _state.update { it.copy(saving = false, saved = card) }
             } catch (e: CancellationException) {
                 throw e
@@ -110,5 +115,10 @@ class ContactEditViewModel @Inject constructor(
                 _state.update { it.copy(saving = false, error = e.toContactError(ContactError.Save)) }
             }
         }
+    }
+
+    /** Left without an answer: a contact that may have arrived shows in the list, rather than being typed again. */
+    override fun onCleared() {
+        if (_state.value.saved == null && creation.mayBeThere) repository.changed()
     }
 }

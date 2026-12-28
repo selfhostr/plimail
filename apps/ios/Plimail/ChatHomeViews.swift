@@ -98,11 +98,14 @@ struct MutedMark: View {
     }
 }
 
-/// The dot of a muted or hidden conversation that holds something new.
+/// The dot of a muted or hidden conversation that holds something new, or of a channel not opened yet.
 struct NewDot: View {
+    /// What the screen reader says.
+    var label = String(localized: "Nouveaux messages")
+
     var body: some View {
         Circle().fill(Color.info).frame(width: 9, height: 9)
-            .accessibilityLabel(String(localized: "Nouveaux messages"))
+            .accessibilityLabel(label)
     }
 }
 

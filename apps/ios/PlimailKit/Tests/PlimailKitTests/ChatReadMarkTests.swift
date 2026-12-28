@@ -78,6 +78,36 @@ import Testing
         #expect(reply.readsAgain)
     }
 
+    @Test func aNewChannelIsMarkedWithNothingUnread() {
+        var empty = mark([], last: nil)
+        empty.isNew = true
+        #expect(empty.seq == "0")
+        // All read before the user was put in it.
+        var old = mark([message("7"), message("8")], last: "8")
+        #expect(old.seq == nil || old.seq == "8")
+        old.isNew = true
+        #expect(old.seq == "8")
+        // Nor before it is read, nor while nobody sees it, nor over an open post.
+        var unreadYet = mark(nil, last: nil, current: false)
+        unreadYet.isNew = true
+        #expect(unreadYet.seq == nil)
+        empty.inFront = false
+        #expect(empty.seq == nil)
+        var post = mark([message("7"), message("9")], last: "9")
+        post.isNew = true
+        post.openPost = "m7"
+        #expect(post.seq == nil)
+    }
+
+    @Test func theMarkOfANewChannelIsSaidOnce() {
+        var channel = ChatConversation(id: "c", kind: .team, name: "projet", isNew: true)
+        #expect(channel.showsNewChannelDot)
+        #expect(channel.needsReadMark(upTo: "0"))
+        channel.countRead()
+        #expect(!channel.showsNewChannelDot)
+        #expect(!channel.needsReadMark(upTo: "0"))
+    }
+
     /// The return to the app: the list still says what it said before, the messages of the absence are known to nobody here.
     @Test func afterAnAbsenceTheThreadIsReadAgainBeforeItIsMarked() {
         var freshness = ChatFreshness()

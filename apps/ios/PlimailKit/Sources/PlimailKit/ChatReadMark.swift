@@ -58,10 +58,12 @@ public struct ChatReadMark: Sendable {
     public var lastRead: String
     public var openPost: String?
     public var me: String?
+    /// `ChatConversation.isNew`: a channel not opened yet is marked even with nothing unread.
+    public var isNew: Bool
 
     public init(
         inFront: Bool, detached: Bool, current: Bool, loaded: [ChatMessage]?, lastMessage: String?, lastRead: String,
-        openPost: String?, me: String?
+        openPost: String?, me: String?, isNew: Bool = false
     ) {
         self.inFront = inFront
         self.detached = detached
@@ -71,6 +73,7 @@ public struct ChatReadMark: Sendable {
         self.lastRead = lastRead
         self.openPost = openPost
         self.me = me
+        self.isNew = isNew
     }
 
     /// The thread holds the conversation's newest message.
@@ -81,9 +84,12 @@ public struct ChatReadMark: Sendable {
         return !ChatThread.isAfter(lastMessage, newest)
     }
 
-    /// The message to move the read mark to. Nil: nothing is touched, neither the counter nor the notifications.
+    /// The message to move the read mark to, "0" for a new channel without any. Nil: nothing is touched, neither the
+    /// counter nor the notifications.
     public var seq: String? {
         guard inFront, !detached, isComplete, let loaded else { return nil }
+        // Under an open post the rule of the posts stays: the other ones were not seen.
+        if isNew, openPost == nil { return loaded.last?.seq ?? "0" }
         guard ChatPostList.mayMarkRead(loaded, after: lastRead, openPost: openPost, me: me) else { return nil }
         return loaded.last?.seq
     }

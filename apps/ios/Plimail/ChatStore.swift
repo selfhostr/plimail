@@ -954,9 +954,10 @@ final class ChatStore {
         else { return }
         if !isSample { PushCenter.shared.clearChat(id) }
         let conversation = conversations[index]
-        guard conversation.unread > 0 || ChatThread.isAfter(last, conversation.lastReadSeq) else { return }
+        guard conversation.needsReadMark(upTo: last) else { return }
+        // Clears the dot of a new channel too, so that the mark is said once.
         conversations[index].countRead()
-        conversations[index].lastReadSeq = last
+        if ChatThread.isAfter(last, conversation.lastReadSeq) { conversations[index].lastReadSeq = last }
         guard let client, !isSample else { return }
         Task { try? await client.chatMarkRead(conversationId: id, seq: last) }
     }
@@ -966,7 +967,7 @@ final class ChatStore {
         return ChatReadMark(
             inFront: inFront, detached: detached.contains(id), current: isCurrent(id), loaded: threads[id],
             lastMessage: conversation.lastMessage?.seq, lastRead: conversation.lastReadSeq, openPost: openPost,
-            me: me?.userId)
+            me: me?.userId, isNew: conversation.isNew == true)
     }
 
     /// The sample has no server to miss anything from.

@@ -249,4 +249,20 @@ import Testing
         let home = ChatHomeList(conversations: [], rooms: [], members: members, me: "me", order: ChatOrder())
         #expect(home.people.count == 2)
     }
+
+    @Test func aNewChannelHasADotAndNoCount() throws {
+        let json =
+            #"{"id":"c","kind":"team","name":"n","peer":null,"unread":0,"mentioned":false,"lastReadSeq":"0","isNew":true}"#
+        var new = try ChatCoding.decoder().decode(ChatConversation.self, from: Data(json.utf8))
+        #expect(new.showsNewChannelDot && new.badgeCount == 0)
+        // The count wins.
+        new.unread = 2
+        #expect(!new.showsNewChannelDot && new.badgeCount == 2)
+        // Absent from an older server.
+        #expect(!ChatConversation(id: "c", kind: .team, name: "n").showsNewChannelDot)
+        // Muted or hidden: no dot.
+        new.unread = 0
+        #expect(!new.applying(notifications: .off).showsNewChannelDot)
+        #expect(!new.applying(hidden: true).showsNewChannelDot)
+    }
 }

@@ -188,6 +188,9 @@ public struct ChatConversation: Codable, Equatable, Sendable, Identifiable {
     public var hidden: Bool?
     /// Something is unread while the conversation is muted or hidden (its `unread` is then 0).
     public var hasNew: Bool?
+    /// Someone else put the user in this channel and they have not opened it (specs/api/chat.md#new-channels): a dot,
+    /// never a count; absent on an older server.
+    public var isNew: Bool?
 
     public var isPostsChannel: Bool { posts == true }
 
@@ -199,11 +202,12 @@ public struct ChatConversation: Codable, Equatable, Sendable, Identifiable {
         id: String, kind: Kind, name: String, peer: ChatMember? = nil, unread: Int = 0, mentioned: Bool = false,
         lastMessageAt: Date? = nil, lastReadSeq: String = "0", lastMessage: ChatLastMessage? = nil,
         createdBy: String? = nil, bots: Bool? = nil, posts: Bool? = nil, notifications: ChatNotifications? = nil,
-        hidden: Bool? = nil, hasNew: Bool? = nil
+        hidden: Bool? = nil, hasNew: Bool? = nil, isNew: Bool? = nil
     ) {
         self.notifications = notifications
         self.hidden = hidden
         self.hasNew = hasNew
+        self.isNew = isNew
         self.posts = posts
         self.bots = bots
         self.lastMessage = lastMessage

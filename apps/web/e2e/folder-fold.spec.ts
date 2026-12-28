@@ -11,15 +11,20 @@ import { expect, type Locator, type Page, test } from '@playwright/test';
 const outDir = join(import.meta.dirname, '..', 'test-results', 'folder-fold');
 const NOW = new Date('2026-11-30T12:00:00+01:00');
 const ASSO = '00000000-0000-4000-8000-000000000105';
+const PERSO = '00000000-0000-4000-8000-000000000101';
 
 test.beforeAll(() => mkdirSync(outDir, { recursive: true }));
 
 const nav = (page: Page) => page.getByRole('navigation', { name: 'Boîtes aux lettres' });
 
+/** Each account's folders come on their own: those of the account above, once there, push this one down. */
+const settled = (page: Page) => expect(nav(page).locator(`a[href="/mail/${PERSO}/Trash"]`)).toBeVisible();
+
 async function open(page: Page) {
   await page.clock.setFixedTime(NOW);
   await page.goto(`/mail/${ASSO}/INBOX`);
   await expect(nav(page).getByRole('link', { name: '2025', exact: true })).toBeVisible();
+  await settled(page);
 }
 
 const box = async (l: Locator) =>
@@ -149,6 +154,7 @@ test('the arrow of a subfolder takes the click at every level, and its row takes
   await page.goto(`/mail/${ASSO}/${encodeURIComponent('Archive/2025')}`);
   const banque = nav(page).getByRole('link', { name: 'Banque', exact: true });
   await expect(banque).toBeVisible();
+  await settled(page);
   const fold = nav(page).getByRole('button', { name: 'Replier 2025' });
   const b = await box(fold);
   const hit = await page.evaluate(

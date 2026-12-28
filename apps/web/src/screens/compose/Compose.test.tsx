@@ -332,7 +332,7 @@ describe('compose', () => {
     expect(body.to).toEqual(['mathieu@selfhostr.test']);
     expect(body.clientKey).toMatch(/^[0-9a-f-]{36}$/);
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Nouveau message' })).toBeNull());
-    expect(screen.getByText(/^Envoi programmé/)).toBeTruthy();
+    expect(await screen.findByText(/^Envoi programmé/)).toBeTruthy();
   });
 
   it('opens with the c key, not while typing', async () => {

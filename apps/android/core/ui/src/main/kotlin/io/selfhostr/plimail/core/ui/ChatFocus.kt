@@ -20,6 +20,16 @@ object ChatFocus {
     /** The conversations that must reload now, by id. */
     val refresh: SharedFlow<String> = _refresh.asSharedFlow()
 
+    private val _entered = MutableSharedFlow<String>(extraBufferCapacity = 8)
+
+    /** The conversations asked for again while they were already open (a tapped notification), by id. */
+    val entered: SharedFlow<String> = _entered.asSharedFlow()
+
+    /** [conversationId] is asked for and its screen is already the one on top: nothing opens, the screen is told. */
+    fun enteredAgain(conversationId: String) {
+        _entered.tryEmit(conversationId)
+    }
+
     /** The thread of [conversationId] is in front. */
     fun opened(conversationId: String) {
         open = conversationId

@@ -2,6 +2,8 @@ import { z } from 'zod';
 import {
   BinaryBody,
   CaldavReadOnlyBody,
+  CreateHeaders,
+  CreateRefusedBody,
   conditionalHeaders,
   ErrorBody,
   etagHeader,
@@ -574,6 +576,7 @@ export const calendarRoutes = defineRoutes([
     method: 'POST',
     path: '/api/calendar/events',
     auth: 'session',
+    headers: CreateHeaders,
     body: CreateEventBody,
     responses: {
       200: z.object({ ok: z.literal(true), eventId: Uuid, ...MailResult }),
@@ -581,7 +584,7 @@ export const calendarRoutes = defineRoutes([
       401: ErrorBody,
       403: CodedError,
       404: NotFound,
-      409: CodedError,
+      409: CreateRefusedBody,
       502: ErrorBody,
       503: CaldavReadOnlyBody,
     },
@@ -740,7 +743,8 @@ export const calendarRoutes = defineRoutes([
     params: EventParams,
     body: z.object({ status: Partstat, ...MailOptions }),
     responses: {
-      200: z.object({ ok: z.literal(true), ...MailResult }),
+      /** `unchanged`: it was this answer already, and the organizer knows it. */
+      200: z.object({ ok: z.literal(true), unchanged: z.literal(true).optional(), ...MailResult }),
       400: CodedError,
       401: ErrorBody,
       403: CodedError,

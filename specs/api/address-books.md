@@ -250,14 +250,16 @@ The filter runs in SQL on a folded search text stored with the card, and the lis
 
 ## addressBooks.createContact
 
-`POST /api/address-books/:id/contacts`. Body `RemoteContactInput`.
+`POST /api/address-books/:id/contacts`. Body `RemoteContactInput`. Header `X-Idempotency-Key` (optional), one UUID per
+card, so that a retry does not make a second one: the same card again, as it is now (201), or a 409 `busy`,
+`create_changed` or `create_gone`; see [Create keys](calendar.md#create-keys).
 
 - Unknown or foreign book: 404. `CARDDAV_READ_ONLY`: 503. A book the server marks read-only:
   `400 { "error": "This address book is read-only", "code": "read_only_book" }`.
 - No name, organization, address or number: `400 { "error": "Give a name, an organization, an email address or a phone number" }`.
 - Invalid body: `400 { "error": "Invalid body: ..." }`.
 - A refused `photo`: 400 (see Conventions), nothing sent.
-- The card is a vCard 3.0 with a new UID, written as `<uid>.vcf` with `If-None-Match: *`. 201: the new
+- The card is a vCard 3.0 with a new UID (from the key when there is one), written as `<uid>.vcf` with `If-None-Match: *`. 201: the new
   `RemoteContactDetail`. `etag` is null when the server rewrote the card; the next sync fetches it.
 - A card already at that address: 409 `conflict`. Any other refusal or network failure: `502 { "error" }`.
 

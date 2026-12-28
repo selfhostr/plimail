@@ -2696,6 +2696,17 @@
               "type": "string"
             },
             "required": true
+          },
+          {
+            "in": "header",
+            "name": "X-Idempotency-Key",
+            "schema": {
+              "description": "One UUID per item to create, made by the app and reused on every retry, scoped to the user: the item is made once, and the retry gets it. 409 `busy` while another try runs, `create_changed` (with the `id`) when it was made with another content, `create_gone` when it was deleted since. Only a server whose `auth.me` says `createKeys` reads it.",
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "description": "One UUID per item to create, made by the app and reused on every retry, scoped to the user: the item is made once, and the retry gets it. 409 `busy` while another try runs, `create_changed` (with the `id`) when it was made with another content, `create_gone` when it was deleted since. Only a server whose `auth.me` says `createKeys` reads it."
           }
         ],
         "requestBody": {
@@ -2754,7 +2765,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AddressBookError"
+                  "$ref": "#/components/schemas/CreateRefusedBody"
                 }
               }
             }
@@ -22744,6 +22755,19 @@
             "bearer": []
           }
         ],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Idempotency-Key",
+            "schema": {
+              "description": "One UUID per item to create, made by the app and reused on every retry, scoped to the user: the item is made once, and the retry gets it. 409 `busy` while another try runs, `create_changed` (with the `id`) when it was made with another content, `create_gone` when it was deleted since. Only a server whose `auth.me` says `createKeys` reads it.",
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "description": "One UUID per item to create, made by the app and reused on every retry, scoped to the user: the item is made once, and the retry gets it. 409 `busy` while another try runs, `create_changed` (with the `id`) when it was made with another content, `create_gone` when it was deleted since. Only a server whose `auth.me` says `createKeys` reads it."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -22834,7 +22858,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CodedError"
+                  "$ref": "#/components/schemas/CreateRefusedBody"
                 }
               }
             }
@@ -24399,6 +24423,10 @@
                   "type": "object",
                   "properties": {
                     "ok": {
+                      "type": "boolean",
+                      "description": "Always `true`."
+                    },
+                    "unchanged": {
                       "type": "boolean",
                       "description": "Always `true`."
                     },
@@ -37049,6 +37077,19 @@
             "bearer": []
           }
         ],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Idempotency-Key",
+            "schema": {
+              "description": "One UUID per item to create, made by the app and reused on every retry, scoped to the user: the item is made once, and the retry gets it. 409 `busy` while another try runs, `create_changed` (with the `id`) when it was made with another content, `create_gone` when it was deleted since. Only a server whose `auth.me` says `createKeys` reads it.",
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "description": "One UUID per item to create, made by the app and reused on every retry, scoped to the user: the item is made once, and the retry gets it. 409 `busy` while another try runs, `create_changed` (with the `id`) when it was made with another content, `create_gone` when it was deleted since. Only a server whose `auth.me` says `createKeys` reads it."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -37095,7 +37136,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
+                  "$ref": "#/components/schemas/CreateRefusedBody"
                 }
               }
             }
@@ -64428,6 +64469,23 @@
           "calendarId"
         ]
       },
+      "CreateRefusedBody": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "error"
+        ]
+      },
       "CreateScheduledBody": {
         "type": "object",
         "properties": {
@@ -68148,6 +68206,9 @@
             ]
           },
           "locked": {
+            "type": "boolean"
+          },
+          "createKeys": {
             "type": "boolean"
           }
         },

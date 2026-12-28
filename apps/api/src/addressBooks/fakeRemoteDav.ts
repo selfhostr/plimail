@@ -52,6 +52,10 @@ export function fakeRemoteDav(origin = 'https://dav.example.org') {
     failWith: null as string | null,
     /** Thrown as a plain Error (not a client error): an unexpected failure. */
     failRaw: null as string | null,
+    /** The next card is stored, then the answer is lost. */
+    losePut: false,
+    /** Stores a new card under another name than the one asked (a server that names its files itself). */
+    renameCards: false,
     /** Book URLs whose sync fails. */
     failBooks: new Set<string>(),
     /** Runs once a sync has read the server, before it returns: what a route does meanwhile. */
@@ -112,8 +116,19 @@ export function fakeRemoteDav(origin = 'https://dav.example.org') {
       const url = `${bookUrl}${opts.uid ?? `card${version}`}.vcf`;
       if (book.cards.has(url)) throw new CarddavConflictError(url, null);
       const e = etag();
-      book.cards.set(url, { etag: e, vcard });
-      return { url, etag: e };
+      const stored = state.renameCards ? `${bookUrl}renamed-${version}.vcf` : url;
+      book.cards.set(stored, { etag: e, vcard });
+      if (state.losePut) {
+        state.losePut = false;
+        throw new CarddavError('CardDAV server did not respond (timed out)');
+      }
+      return { url: stored, etag: e };
+    },
+    async getCreated(bookUrl, uid, creds) {
+      record('GET', bookUrl, creds);
+      const url = `${bookUrl}${uid}.vcf`;
+      const card = books.get(bookUrl)?.cards.get(url);
+      return card ? { url, ...card } : null;
     },
     async updateCard(url, vcard, expected, creds) {
       record('PUT', url, creds);

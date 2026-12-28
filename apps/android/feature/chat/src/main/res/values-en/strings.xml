@@ -19,6 +19,7 @@
     <string name="chat_hidden_section">Hidden channels (%1$d)</string>
     <string name="chat_muted">Notifications off</string>
     <string name="chat_has_new">New messages</string>
+    <string name="chat_new_channel">New channel</string>
     <string name="chat_show_name">Show %1$s</string>
     <string name="chat_you">You</string>
     <string name="chat_no_message">No messages yet.</string>

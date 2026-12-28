@@ -19,6 +19,7 @@
     <string name="chat_hidden_section">Ausgeblendete Kanäle (%1$d)</string>
     <string name="chat_muted">Benachrichtigungen aus</string>
     <string name="chat_has_new">Neue Nachrichten</string>
+    <string name="chat_new_channel">Neuer Kanal</string>
     <string name="chat_show_name">%1$s anzeigen</string>
     <string name="chat_you">Sie</string>
     <string name="chat_no_message">Noch keine Nachrichten.</string>

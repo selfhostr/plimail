@@ -238,6 +238,11 @@ internal class ChatListViewModel @Inject constructor(
         }
     }
 
+    /** A row was tapped: the dot of a new channel goes at once; the thread tells the server, and the next read says what it holds. */
+    fun opening(conversationId: String) = _state.update { s ->
+        s.copy(rows = s.rows.map { if (it.conversation.id == conversationId && it.conversation.isNew) it.copy(conversation = it.conversation.copy(isNew = false)) else it })
+    }
+
     fun openedHandled() = _state.update { it.copy(opened = null) }
 
     fun noticeShown() = _state.update { it.copy(notice = null) }

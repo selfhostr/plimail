@@ -91,6 +91,8 @@ data class ChatConversation(
     val hidden: Boolean = false,
     /** Muted or hidden, `unread` is 0 and this says that something is unread in it. */
     val hasNew: Boolean = false,
+    /** Someone else put the caller in this channel and they have not opened it (specs/api/chat.md, New channels); absent from an older server. */
+    val isNew: Boolean = false,
 ) {
     val isTeam: Boolean get() = kind == KIND_TEAM
 

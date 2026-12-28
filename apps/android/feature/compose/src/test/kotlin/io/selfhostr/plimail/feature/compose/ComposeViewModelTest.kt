@@ -1747,7 +1747,12 @@ class ComposeViewModelTest {
     /** Its process is over: it neither saves nor writes any more. */
     private fun ComposeViewModel.end() = ViewModelStore().also { it.put("vm", this) }.clear()
 
-    private fun keptText() = phone().let { p -> p.waiting(emptySet()).firstOrNull()?.let(p::read)?.body }
+    /**
+     * Read only, unlike [LocalDraftStore.waiting]: that one deletes a copy it cannot read, and from a second store it
+     * would take away the file the app is in the middle of writing (the app has one store, whose lock prevents it).
+     */
+    private fun keptText() = keptDir.list().orEmpty().filter { it.endsWith(".json") }
+        .mapNotNull { phone().read(it.removeSuffix(".json")) }.maxByOrNull { it.at }?.body
 
     /** The next start of the app, with the message it finds. */
     private fun reopened(locals: LocalDraftStore = phone(), watcher: SendWatcher? = null) = composer(locals, watcher = watcher).also {

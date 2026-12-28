@@ -3,7 +3,7 @@ import Foundation
 import os
 
 /// What the Notification Service Extension shows for an APNs push from the relay: its `p` is the instance's
-/// `aes128gcm` ciphertext, base64url (`CIPHERTEXT_KEY` of apps/push-relay/src/providers/types.ts). Inside it, the
+/// `aes128gcm` ciphertext, base64url (`p` in apps/push-relay/src/fcm.rs). Inside it, the
 /// JSON or, for an install with an X-Wing key, that JSON sealed to it (PushFrame). Anything that goes wrong gives the
 /// generic notification, never an error, and is logged: a mail notification must still show.
 public enum PushReceiver {

@@ -49,7 +49,7 @@ class PlimailMessagingService : FirebaseMessagingService() {
     private companion object {
         const val TAG = "PlimailPush"
 
-        /** `CIPHERTEXT_KEY` of apps/push-relay/src/providers/types.ts. */
+        /** The key of the ciphertext in apps/push-relay/src/fcm.rs. */
         const val CIPHERTEXT_KEY = "p"
         const val TOKEN_TIMEOUT_MS = 20_000L
     }

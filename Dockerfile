@@ -39,27 +39,6 @@ COPY apps/web apps/web
 COPY packages packages
 RUN pnpm --filter @plimail/web build
 
-# Push relay (apps/push-relay): its own image, `docker build --target push-relay`. Not part of the main image.
-FROM deps AS relay-build
-COPY tsconfig.base.json ./
-COPY apps/push-relay apps/push-relay
-COPY scripts/licenses.mjs scripts/
-RUN pnpm --filter @plimail/push-relay build \
- && node scripts/licenses.mjs notices THIRD_PARTY_LICENSES @plimail/push-relay
-
-FROM ${NODE_IMAGE} AS push-relay
-ENV NODE_ENV=production PORT=3001 RELAY_DB=/data/relay.sqlite
-WORKDIR /app
-COPY --from=relay-build /repo/apps/push-relay/dist/relay.mjs ./relay.mjs
-COPY --from=relay-build /repo/THIRD_PARTY_LICENSES ./
-COPY LICENSE ./
-RUN mkdir /data && chown node:node /data
-USER node
-VOLUME /data
-EXPOSE 3001
-HEALTHCHECK --interval=30s --timeout=5s --start-period=5s CMD wget -qO- http://127.0.0.1:3001/health >/dev/null || exit 1
-CMD ["node", "--disable-warning=ExperimentalWarning", "relay.mjs"]
-
 # The model of the search by meaning (specs/search-semantic.md#model): multilingual-e5-small, int8 ONNX export
 # by Xenova of intfloat/multilingual-e5-small (MIT). Fetched here, at build time, from a pinned revision and
 # checked by sha256, so the running instance never downloads anything.

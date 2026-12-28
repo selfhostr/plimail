@@ -29,6 +29,30 @@ jobs:
       - run: pnpm --filter @plimail/contract openapi:check
       - run: pnpm turbo run typecheck typecheck:test test --cache-dir=.turbo
 
+  # The push relay is a Rust program of its own, outside the pnpm workspace.
+  push-relay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: apps/push-relay
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup toolchain install 1.100.1 --profile minimal --component clippy,rustfmt && rustup default 1.100.1
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            apps/push-relay/target
+          key: push-relay-${{ runner.os }}-${{ hashFiles('apps/push-relay/Cargo.lock') }}
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      # Licences, sources and advisories of the crates (deny.toml).
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          manifest-path: apps/push-relay/Cargo.toml
+
   web-e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 25

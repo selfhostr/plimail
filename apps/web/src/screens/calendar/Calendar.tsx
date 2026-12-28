@@ -1,8 +1,10 @@
 import { IconChevronDown, IconSearch } from '@plimail/ui';
+import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
 import { Button as AriaButton, Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
 import { type Occurrence, useCalendars } from '../../app/api.ts';
+import { NoAnswerError } from '../../app/createOnce.ts';
 import { useCommand } from '../../palette/bus.ts';
 import {
   lastCalendarId,
@@ -15,6 +17,7 @@ import { t } from '../../strings.ts';
 import p from '../mail/Popover.module.css';
 import { type Actions, ActionsContext, type Answer } from './actions.ts';
 import s from './Calendar.module.css';
+import { type EventCreation, newEventCreation } from './create.ts';
 import { DateJump } from './DateJump.tsx';
 import {
   calendarBody,
@@ -70,7 +73,27 @@ import {
   weekTitle,
 } from './zone.ts';
 
-type Form = { draft: Draft; initial: Draft | null };
+type Form = {
+  /** Which opening of the form this is: the end of a save touches no other. */
+  id: number;
+  draft: Draft;
+  initial: Draft | null;
+  /** What makes the event, once however many times it is sent; null for one that exists. */
+  creation: EventCreation | null;
+  busy: boolean;
+  /** What the server said about the last attempt to save. */
+  error: string | null;
+};
+let formsOpened = 0;
+const openForm = (draft: Draft, creation: EventCreation | null): Form => ({
+  id: ++formsOpened,
+  draft,
+  initial: creation ? null : draft,
+  creation,
+  busy: false,
+  error: null,
+});
+
 type Target = {
   eventId: string;
   recurrenceId: string | null;
@@ -80,7 +103,7 @@ type Target = {
   /** Some came with an imported file: they are not told. */
   imported?: boolean;
 };
-type Pending = { kind: 'save' } | { kind: 'delete'; target: Target; fromForm: boolean };
+type Pending = { kind: 'save' } | { kind: 'delete'; target: Target; fromForm: number | null };
 
 const VIEWS: { view: View; label: string }[] = [
   { view: 'week', label: t.agenda.week },
@@ -123,6 +146,7 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
   const calendarsQuery = useCalendars();
   const calendars = calendarsQuery.data ?? [];
 
+  const queryClient = useQueryClient();
   const create = useCreateEvent();
   const update = useUpdateEvent();
   const moveEvent = useMoveEvent();
@@ -135,7 +159,10 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
   const defaultsOf = (calendarId: string): Reminder[] => defaults?.get(calendarId) ?? [];
 
   const [form, setForm] = useState<Form | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
+  /** Changes the form of this number, if it is still the one open. */
+  const patchForm = (id: number, patch: Partial<Form>) =>
+    setForm((open) => (open?.id === id ? { ...open, ...patch } : open));
+  const closeForm = (id: number) => setForm((open) => (open?.id === id ? null : open));
   const [pending, setPending] = useState<Pending | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [replying, setReplying] = useState<string | null>(null);
@@ -184,14 +211,11 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
   const defaultCalendar = pickCalendar(writable, calendarPrefs.defaultCalendarId, lastCalendarId());
 
   const openNew = (slot: { day: Date; start: number; end: number }) => {
-    setFormError(null);
-    setForm({
-      draft: {
-        ...newDraft({ ...slot, calendarId: defaultCalendar }),
-        reminders: defaultsOf(defaultCalendar),
-      },
-      initial: null,
-    });
+    const draft = {
+      ...newDraft({ ...slot, calendarId: defaultCalendar }),
+      reminders: defaultsOf(defaultCalendar),
+    };
+    setForm(openForm(draft, newEventCreation(queryClient)));
   };
 
   // "Nouvel événement" of the left column asks through `?new=1`: the next full hour of today, else 9:00.
@@ -247,6 +271,7 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
     const list = extras.isSuccess ? extras.data.reminders : form.draft.reminders;
     const mark = (d: Draft): Draft => ({ ...d, reminders: list, remindersLoaded: true });
     setForm({
+      ...form,
       draft: sameReminders(form.draft.reminders, form.initial?.reminders ?? [])
         ? mark(form.draft)
         : { ...form.draft, remindersLoaded: true },
@@ -271,32 +296,37 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
       rule
         ? { ...d, recurrence: rule, recurrenceInitial: rule, recurrenceCustom: false, recurrenceLoaded: true }
         : { ...d, recurrenceLoaded: true };
-    setForm({ draft: mark(form.draft), initial: form.initial ? mark(form.initial) : null });
+    setForm({ ...form, draft: mark(form.draft), initial: form.initial ? mark(form.initial) : null });
   }, [fullRule.isSuccess, fullRule.isError, rulePending]);
 
-  const finishWrite = (result: { inviteError?: string | undefined }) => {
-    if (result.inviteError) setNotice(t.agenda.errors.inviteFailed(result.inviteError));
+  const finishWrite = (result: {
+    inviteError?: string | undefined;
+    inviteErrorCode?: string | undefined;
+  }) => {
+    if (result.inviteErrorCode === 'check_sent') setNotice(t.agenda.errors.inviteUnsure);
+    else if (result.inviteError) setNotice(t.agenda.errors.inviteFailed(result.inviteError));
   };
 
   async function save(scope: Scope) {
     if (!form) return;
-    const { draft, initial } = form;
-    setFormError(null);
+    const { id, draft, initial, creation } = form;
     let eventId: string | null = draft.eventId;
     // What the reminders and the rule are written for, after the event itself.
     let followUp: Scope = scope;
     try {
-      if (!initial) {
+      if (creation) {
         const body = createBody(draft, zone);
         if (!body) return;
-        const made = await create.mutateAsync(body);
+        patchForm(id, { busy: true, error: null });
+        const made = await create.mutateAsync({ creation, body });
         rememberCalendar(draft.calendarId);
         eventId = made.eventId;
         finishWrite(made);
       } else {
-        if (!draft.eventId) return;
+        if (!draft.eventId || !initial) return;
         const body = updateBody(draft, initial, zone, scope);
         if (!body) return;
+        patchForm(id, { busy: true, error: null });
         // A change of reminders alone has nothing for this route to write.
         const nothing = scope === 'all' && Object.keys(body).every((k) => k === 'lang' || k === 'scope');
         if (!nothing) {
@@ -310,7 +340,7 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
         }
       }
     } catch (err) {
-      setFormError(writeError(err));
+      patchForm(id, { busy: false, error: writeError(err) });
       return;
     }
     // The first relative reminder went with the event; anything more goes by its own route, and its failure is
@@ -345,7 +375,7 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
         setNotice(trc.extraFailed);
       }
     }
-    setForm(null);
+    closeForm(id);
   }
 
   const submit = () => {
@@ -376,14 +406,15 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
     }
   }
 
-  async function doDelete(target: Target, scope: Scope, fromForm: boolean) {
+  async function doDelete(target: Target, scope: Scope, fromForm: number | null) {
+    if (fromForm !== null) patchForm(fromForm, { busy: true, error: null });
     try {
       finishWrite(
         await remove.mutateAsync({ eventId: target.eventId, scope, recurrenceId: target.recurrenceId }),
       );
-      if (fromForm) setForm(null);
+      if (fromForm !== null) closeForm(fromForm);
     } catch (err) {
-      if (fromForm) setFormError(writeError(err));
+      if (fromForm !== null) patchForm(fromForm, { busy: false, error: writeError(err) });
       else setNotice(writeError(err));
     }
   }
@@ -402,6 +433,9 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
     return true;
   };
 
+  /** The copies whose answer was lost, by the occurrence copied. */
+  const copies = useRef(new Map<string, EventCreation>());
+
   const actions: Actions = {
     zone,
     calendarOf: (id) => calendarById.get(id),
@@ -410,20 +444,24 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
     claimOpen,
     create: openNew,
     edit: (o) => {
-      setFormError(null);
-      const draft = draftFromOccurrence(o, zone);
-      setForm({ draft, initial: draft });
+      setForm(openForm(draftFromOccurrence(o, zone), null));
     },
     duplicate: (o) => {
       setNotice(null);
       const body = duplicateBody(o, zone);
       if (!body) return;
-      create.mutateAsync(body).then(
+      // Asked again after a lost answer, it is the same copy: the first one may be there.
+      const creation = copies.current.get(o.id) ?? newEventCreation(queryClient);
+      copies.current.delete(o.id);
+      create.mutateAsync({ creation, body }).then(
         (made) => {
           rememberCalendar(body.calendarId);
           finishWrite(made);
         },
-        (err) => setNotice(writeError(err)),
+        (err) => {
+          if (err instanceof NoAnswerError) copies.current.set(o.id, creation);
+          setNotice(writeError(err));
+        },
       );
     },
     changeCalendar: (o, calendarId) => {
@@ -432,7 +470,7 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
         .mutateAsync({ eventId: o.eventId, body: calendarBody(calendarId) })
         .then(finishWrite, (err) => setNotice(writeError(err)));
     },
-    remove: (o) => setPending({ kind: 'delete', target: targetOf(o), fromForm: false }),
+    remove: (o) => setPending({ kind: 'delete', target: targetOf(o), fromForm: null }),
     move: (o, start, end) => {
       setNotice(null);
       void doMove(o, start, end);
@@ -675,16 +713,19 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
           }
           calendars={calendars}
           zone={zone}
-          error={formError}
-          busy={create.isPending || update.isPending || remove.isPending}
+          error={form.error}
+          busy={form.busy}
           onSubmit={submit}
-          onCancel={() => setForm(null)}
+          onCancel={() => {
+            form.creation?.stop();
+            closeForm(form.id);
+          }}
           onDelete={
             form.initial && form.draft.eventId
               ? () =>
                   setPending({
                     kind: 'delete',
-                    fromForm: true,
+                    fromForm: form.id,
                     target: {
                       eventId: form.draft.eventId ?? '',
                       recurrenceId: form.draft.recurrenceId,

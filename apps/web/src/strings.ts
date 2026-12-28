@@ -145,6 +145,11 @@ export const t = defineStrings('shell', {
       invalid: (why: string) => `Demande refusée : ${why}`,
       generic: "L'opération a échoué. Réessayez.",
       network: 'Le serveur est injoignable.',
+      noAnswer:
+        "Le serveur n'a pas confirmé l'enregistrement. Réessayez : l'événement ne sera pas créé deux fois.",
+      gone: 'Cet événement a été créé, puis supprimé. Réessayez pour le créer à nouveau.',
+      inviteUnsure:
+        "L'événement est enregistré, mais l'invitation n'est peut-être pas partie. Vérifiez le dossier Envoyés ou demandez aux participants.",
       inviteFailed: (why: string) =>
         `L'événement est enregistré, mais l'invitation n'est pas partie : ${why}`,
       dismiss: 'Fermer ce message',
@@ -288,6 +293,9 @@ export const t = defineStrings('shell', {
     error: 'Impossible de charger les contacts.',
     truncated: 'La liste est tronquée : affine la recherche pour voir le reste.',
     saveConflict: 'La fiche a changé ailleurs. Elle est rechargée, réessayez.',
+    saveNoAnswer:
+      "Le serveur n'a pas confirmé l'enregistrement. Réessayez : le contact ne sera pas créé deux fois.",
+    saveGone: 'Ce contact a été créé, puis supprimé. Réessayez pour le créer à nouveau.',
     saveReadOnly: 'Ce carnet est en lecture seule.',
     saveFailed: "L'enregistrement a échoué.",
     unnamed: 'Sans nom',

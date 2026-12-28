@@ -1,6 +1,7 @@
 import { ApiError, isSwitchedOff } from '@plimail/client';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../app/api.ts';
+import { CreateOnce, keyHeaders } from '../../app/createOnce.ts';
 import {
   cardOf,
   groupRoutes,
@@ -12,7 +13,7 @@ import {
   localRoutes,
   rawId,
 } from './local.ts';
-import { bookRoutes, type Contact, type ContactWriteT } from './routes.ts';
+import { bookRoutes, type Contact, type ContactDetail, type ContactWriteT } from './routes.ts';
 
 const GROUPS = ['contactGroups.list'] as const;
 
@@ -213,14 +214,48 @@ const refreshLists = (qc: ReturnType<typeof useQueryClient>) => {
   void qc.invalidateQueries({ queryKey: ['addressBooks.list'] });
 };
 
+type NewContact = { bookId: string; write: ContactWriteT };
+export type ContactCreation = CreateOnce<NewContact, Contact>;
+
+/** The creation of one contact: made once however many times it is sent (app/createOnce.ts). */
+export function newContactCreation(): ContactCreation {
+  return new CreateOnce<NewContact, Contact>({
+    create: async ({ bookId, write }, key) =>
+      isLocalBook(bookId)
+        ? cardOf(await api.call(localRoutes.create, { body: inputOf(write) }, keyHeaders(key)))
+        : api.call(bookRoutes.createContact, { params: { id: bookId }, body: write }, keyHeaders(key)),
+    idOf: (made) => rawId(made.id),
+    update: async ({ id, like }, { bookId, write }) => {
+      if (isLocalBook(like.bookId)) {
+        if (!isLocalBook(bookId)) return 'elsewhere';
+        // A name taken out of the form is left out of the write of a new contact.
+        const body = { firstName: null, lastName: null, ...inputOf(write) };
+        return cardOf(await api.call(localRoutes.update, { params: { id }, body }));
+      }
+      const card = await cardAt(id);
+      if (card.bookId !== bookId) return 'elsewhere';
+      return api.call(bookRoutes.updateContact, { params: { id }, body: { ...write, etag: card.etag } });
+    },
+    remove: async ({ id, like }) =>
+      isLocalBook(like.bookId)
+        ? api.call(localRoutes.remove, { params: { id } })
+        : api.call(bookRoutes.deleteContact, {
+            params: { id },
+            query: { etag: (await cardAt(id)).etag ?? '' },
+          }),
+  });
+}
+
+/** Read again each time: an address book only takes a change of the version it has. */
+const cardAt = (id: string): Promise<ContactDetail> => api.call(bookRoutes.getContact, { params: { id } });
+
 export function useCreateContact() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ bookId, write }: { bookId: string; write: ContactWriteT }) =>
-      isLocalBook(bookId)
-        ? cardOf(await api.call(localRoutes.create, { body: inputOf(write) }))
-        : api.call(bookRoutes.createContact, { params: { id: bookId }, body: write }),
-    onSuccess: () => refreshLists(qc),
+    mutationFn: ({ creation, ...contact }: NewContact & { creation: ContactCreation }) =>
+      creation.save(contact),
+    // After a failure too: it may be there.
+    onSettled: () => refreshLists(qc),
   });
 }
 

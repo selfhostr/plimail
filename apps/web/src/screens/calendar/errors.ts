@@ -1,4 +1,5 @@
 import { ApiError } from '@plimail/client';
+import { CreateGoneError, NoAnswerError } from '../../app/createOnce.ts';
 import { plainMessage } from '../../app/plain/plain.ts';
 import { t } from '../../strings.ts';
 
@@ -9,6 +10,14 @@ export function isConflict(err: unknown): boolean {
 
 /** What to tell the user about a failed write, in words: a conflict is never shown as a generic failure. */
 export function writeError(err: unknown): string {
+  if (err instanceof NoAnswerError) {
+    // What the calendar server said, when it did say something: the reason serves more than the doubt.
+    const { cause } = err;
+    return cause instanceof ApiError && cause.status === 502 && plainMessage(cause.message)
+      ? writeError(cause)
+      : t.agenda.errors.noAnswer;
+  }
+  if (err instanceof CreateGoneError) return t.agenda.errors.gone;
   if (!(err instanceof ApiError)) return t.agenda.errors.network;
   if (isConflict(err)) return t.agenda.errors.conflict;
   switch (err.code) {

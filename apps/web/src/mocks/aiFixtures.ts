@@ -13,6 +13,7 @@ import {
 } from '@plimail/contract';
 import { HttpResponse, http } from 'msw';
 import { uuid } from '../app/uuid.ts';
+import { createOnceFor } from './createKeys.ts';
 
 const providers: AiSettingsData['providers'] = [
   { id: 'ollama', label: 'Ollama', local: true, needsKey: false, needsBaseUrl: true, defaultModel: null },
@@ -308,8 +309,12 @@ export const aiHandlers = [
     savedConversations.delete(String(params.id)) ? HttpResponse.json({ ok: true }) : notFound(),
   ),
   http.post(`*${route('calendar.createEvent').path}`, async ({ request }) => {
-    createdEvents.push(await request.json());
-    return HttpResponse.json({ ok: true, eventId: uuid() });
+    const body = (await request.json()) as object;
+    return createOnceFor(request, 'event', body, () => {
+      createdEvents.push(body);
+      const id = uuid();
+      return { id, answer: { ok: true, eventId: id } };
+    });
   }),
   http.get(`*${ai.getSettings.path}`, () => HttpResponse.json(settings)),
   http.get(`*${ai.getInstance.path}`, () => HttpResponse.json(instance)),

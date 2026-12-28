@@ -1,5 +1,8 @@
 import Foundation
+// Apple only: under Linux (the package's tests there) no type is known by its name or MIME type.
+#if canImport(UniformTypeIdentifiers)
 import UniformTypeIdentifiers
+#endif
 
 /// Where a downloaded attachment lands so QuickLook and the share sheet can open it: a file whose name carries the
 /// right extension. QuickLook picks its viewer from the extension, so a name without one ("Facture", or a part
@@ -16,7 +19,7 @@ public enum AttachmentFile {
         while name.hasPrefix(".") { name.removeFirst() }
         if name.isEmpty { name = "piece-jointe" }
         let ext = (name as NSString).pathExtension
-        if !ext.isEmpty, UTType(filenameExtension: ext) != nil { return name }
+        if !ext.isEmpty, isKnown(ext) { return name }
         guard let found = extensionFor(type: attachment.type, data: data) else { return name }
         return name + "." + found
     }
@@ -75,12 +78,26 @@ public enum AttachmentFile {
 
     private static func extensionFor(type: String, data: Data) -> String? {
         let mime = type.split(separator: ";").first.map { $0.trimmingCharacters(in: .whitespaces).lowercased() } ?? ""
-        if !mime.isEmpty, mime != "application/octet-stream",
-            let ext = UTType(mimeType: mime)?.preferredFilenameExtension
-        {
+        if !mime.isEmpty, mime != "application/octet-stream", let ext = preferredExtension(mime) {
             return ext
         }
         return sniff(data)
+    }
+
+    private static func isKnown(_ ext: String) -> Bool {
+        #if canImport(UniformTypeIdentifiers)
+        UTType(filenameExtension: ext) != nil
+        #else
+        false
+        #endif
+    }
+
+    private static func preferredExtension(_ mime: String) -> String? {
+        #if canImport(UniformTypeIdentifiers)
+        UTType(mimeType: mime)?.preferredFilenameExtension
+        #else
+        nil
+        #endif
     }
 
     private static func sniff(_ data: Data) -> String? {

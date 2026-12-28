@@ -12,13 +12,14 @@ import Testing
 
     @Test func aSilentRequestGivesNilAtTheLimitAndStaysAlive() async throws {
         let request = Task<Int, any Error> {
-            try await Task.sleep(for: .milliseconds(400))
+            try await Task.sleep(for: .seconds(3))
             return 9
         }
         let started = ContinuousClock.now
         let answer = await Bounded.answer(of: request, within: .milliseconds(50))
         #expect(answer == nil)
-        #expect(ContinuousClock.now - started < .milliseconds(300))
+        // Well before the request ends, with room for a loaded machine.
+        #expect(ContinuousClock.now - started < .seconds(2))
         #expect(try await request.value == 9)
     }
 

@@ -19,6 +19,8 @@ import Testing
         #expect(AttachmentFile.name(for: attachment("", ""), data: pdf) == "piece-jointe.pdf")
     }
 
+    // These need the system to know the extension: Apple only.
+    #if canImport(UniformTypeIdentifiers)
     @Test func aKnownExtensionIsKept() {
         #expect(AttachmentFile.name(for: attachment("Devis 2026.pdf", "application/pdf"), data: pdf) == "Devis 2026.pdf")
     }
@@ -26,6 +28,7 @@ import Testing
     @Test func pathSeparatorsAreRemoved() {
         #expect(AttachmentFile.name(for: attachment("../a/b.pdf", "application/pdf"), data: pdf) == "_a_b.pdf")
     }
+    #endif
 
     @Test func twoPartsOfOneNameDoNotOverwriteEachOther() throws {
         let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)

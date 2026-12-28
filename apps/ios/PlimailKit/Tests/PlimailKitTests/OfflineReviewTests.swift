@@ -12,6 +12,8 @@ private func appSource(_ name: String) throws -> String {
     return try String(contentsOf: dir.appendingPathComponent(name), encoding: .utf8)
 }
 
+// The key is derived with CommonCrypto: under Linux there is none, what derives one runs on the Apple simulator.
+#if canImport(CommonCrypto)
 /// Blocks inside the derivation until released, so that a sign-out can happen in the middle of it.
 private final class Gate: @unchecked Sendable {
     private let entered = DispatchSemaphore(value: 0)
@@ -26,8 +28,10 @@ private final class Gate: @unchecked Sendable {
     func waitUntilInside() { entered.wait() }
     func release() { released.signal() }
 }
+#endif
 
 @Suite struct PinChangedOnThePhone {
+#if canImport(CommonCrypto)
     @Test func theNewPinReplacesTheOldOneOffline() {
         let pins = PinVerifier(store: MemorySecretStore(), rounds: 1_000)
         pins.enroll(pin: "1234")
@@ -42,6 +46,7 @@ private final class Gate: @unchecked Sendable {
         pins.forget()
         #expect(pins.check(pin: "1234") == .unavailable)
     }
+#endif
 
     @Test func theSettingsTellTheVerifierRightAfterTheServerTookTheChange() throws {
         let text = try appSource("SettingsPages.swift")
@@ -57,6 +62,7 @@ private final class Gate: @unchecked Sendable {
     }
 }
 
+#if canImport(CommonCrypto)
 @Suite struct PinRaces {
     @Test func aSignOutDuringTheHashLeavesNoVerifier() async {
         let store = MemorySecretStore()
@@ -94,6 +100,7 @@ private final class Gate: @unchecked Sendable {
         #expect(!pins.isEnrolled, "the right PIN's reset of the count does not bring the verifier back")
     }
 }
+#endif
 
 @Suite struct KeychainAbsence {
     private final class Slot: KeychainSlot, @unchecked Sendable {

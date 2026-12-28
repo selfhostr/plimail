@@ -16,7 +16,10 @@ final class RelayStub: URLProtocol, @unchecked Sendable {
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     nonisolated(unsafe) static var lastBody: [String: Any] = [:]
     override func startLoading() {
-        if let stream = request.httpBodyStream {
+        // Under Linux the protocol is handed the body itself, on Apple a stream of it.
+        if let body = request.httpBody {
+            Self.lastBody = (try? JSONSerialization.jsonObject(with: body) as? [String: Any]) ?? [:]
+        } else if let stream = request.httpBodyStream {
             stream.open()
             var data = Data()
             var buffer = [UInt8](repeating: 0, count: 4096)

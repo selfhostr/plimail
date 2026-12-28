@@ -3,6 +3,9 @@ import Testing
 
 @testable import PlimailKit
 
+// The key is derived with CommonCrypto: under Linux there is none, these run on the Apple simulator.
+#if canImport(CommonCrypto)
+
 /// Few rounds: the tests check the logic; the real count is checked to be what the spec asks.
 private func verifier(_ store: MemorySecretStore = MemorySecretStore()) -> PinVerifier {
     PinVerifier(store: store, rounds: 1_000)
@@ -214,3 +217,4 @@ private final class FlakyStore: SecretStore, @unchecked Sendable {
         #expect(String(text[biometrics.upperBound...].prefix(400)).contains("clearCount()"))
     }
 }
+#endif

@@ -94,7 +94,9 @@ import Testing
         #expect(try JSONEncoder().encode(draft).count < 5_000)
     }
 
-    @Test func aWriteThatFailsLeavesTheCopyOfBefore() async throws {
+    // Root (the Linux job's container) writes through permissions.
+    @Test(.disabled(if: getuid() == 0, "root writes through permissions"))
+    func aWriteThatFailsLeavesTheCopyOfBefore() async throws {
         let store = store()
         var draft = new("avant")
         _ = await put(store, draft)
@@ -169,7 +171,9 @@ import Testing
     }
 
     /// A file that cannot be written is said to be missing: the message does not go without it in silence.
-    @Test func aFileThatIsNotWrittenIsSaid() async throws {
+    // Root (the Linux job's container) writes through permissions.
+    @Test(.disabled(if: getuid() == 0, "root writes through permissions"))
+    func aFileThatIsNotWrittenIsSaid() async throws {
         let store = store()
         let draft = new("a")
         let files = [file("petit.txt", 100), file("gros.bin", 200)]

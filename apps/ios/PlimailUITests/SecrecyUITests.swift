@@ -117,13 +117,13 @@ final class SecrecyUITests: XCTestCase {
         sleep(2)
     }
 
-    /// The share of the middle of the screen that has its most common colour: 1 for an empty picture, less with text on it.
+    /// The share of the inside of the switcher's card that has its most common colour: 1 for an empty picture, less with text on it.
     @MainActor
     private func emptiness() throws -> Double {
         let picture = try XCTUnwrap(XCUIScreen.main.screenshot().image.cgImage)
-        let side = CGFloat(picture.width) * 0.4
+        let (width, height) = (CGFloat(picture.width) * 0.55, CGFloat(picture.height) * 0.58)
         let middle = CGRect(
-            x: (CGFloat(picture.width) - side) / 2, y: (CGFloat(picture.height) - side) / 2, width: side, height: side)
+            x: (CGFloat(picture.width) - width) / 2, y: CGFloat(picture.height) * 0.19, width: width, height: height)
         let crop = try XCTUnwrap(picture.cropping(to: middle))
         let count = crop.width * crop.height
         var pixels = [UInt32](repeating: 0, count: count)
@@ -168,11 +168,12 @@ final class SecrecyUITests: XCTestCase {
         press(app.buttons["settingsButton"])
         press(app.buttons["addAccountRow"])
         sleep(2)
-        openSwitcher(from: app)
-        XCTAssertFalse(any(app, "secrecyCover").exists, "inactive only")
         XCTAssertGreaterThan(try pictureOnceAway(app, "selecteur-secret"), 0.995, "nothing on the picture")
         app.activate()
         XCTAssertTrue(any(app, "secrecyCover").waitForNonExistence(timeout: 5))
+        sleep(1)
+        openSwitcher(from: app)
+        XCTAssertFalse(any(app, "secrecyCover").exists, "inactive only")
     }
 
     /// With a PIN: nothing changes while the app is merely inactive; once left, its picture shows nothing, not even a draft in

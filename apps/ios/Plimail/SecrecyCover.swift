@@ -26,8 +26,9 @@ final class SecrecyCover {
     private var hides: () -> Bool = { false }
     /// Asked at the return: whether the app locks.
     private var locks: () -> Bool = { false }
-    /// The screens that show a secret now, PIN or not (`hiddenInAppSwitcher`).
-    var secrets: Set<UUID> = []
+    /// How many screens show a secret now, PIN or not (`hiddenInAppSwitcher`). Counted: when one step of a screen takes the place
+    /// of another, the new one appears before the old one has gone.
+    var secrets = 0
 
     func start(hides: @escaping () -> Bool, locks: @escaping () -> Bool) {
         self.hides = hides
@@ -58,7 +59,7 @@ final class SecrecyCover {
     }
 
     private func cover(_ scene: UIWindowScene?) {
-        guard window == nil, let scene, hides() || !secrets.isEmpty else { return }
+        guard window == nil, let scene, hides() || secrets > 0 else { return }
         let cover = UIWindow(windowScene: scene)
         cover.windowLevel = .secrecyCover
         cover.overrideUserInterfaceStyle = scene.windows.first { $0.isKeyWindow }?.traitCollection.userInterfaceStyle ?? .unspecified
@@ -80,12 +81,10 @@ final class SecrecyCover {
 
 /// A screen with a code, a key or a password: the picture iOS takes for the app switcher does not show it, PIN or not.
 private struct HiddenInAppSwitcher: ViewModifier {
-    @State private var id = UUID()
-
     func body(content: Content) -> some View {
         content
-            .onAppear { SecrecyCover.shared.secrets.insert(id) }
-            .onDisappear { SecrecyCover.shared.secrets.remove(id) }
+            .onAppear { SecrecyCover.shared.secrets += 1 }
+            .onDisappear { SecrecyCover.shared.secrets -= 1 }
     }
 }
 

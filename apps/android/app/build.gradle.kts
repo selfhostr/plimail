@@ -11,6 +11,9 @@ android {
         applicationId = "io.selfhostr.plimail"
         versionCode = 37
         versionName = "0.1.37"
+        // The type of the phone's account that carries the contacts (feature/contacts, PhoneContacts): the app's own id, so that
+        // two builds never take each other's.
+        resValue("string", "phone_contacts_account_type", applicationId!!)
     }
     // The release key stays off the repository: a build that has to sign reads it from the environment
     // (PLIMAIL_KEYSTORE, PLIMAIL_KEYSTORE_PASSWORD, PLIMAIL_KEY_ALIAS, PLIMAIL_KEY_PASSWORD). Without it the

@@ -74,6 +74,7 @@ class ContactsListViewModel @Inject constructor(
     /** The pull on the list. */
     fun refresh() {
         _state.update { it.copy(refreshing = true) }
+        repository.pulled()
         reload(debounce = false)
     }
 

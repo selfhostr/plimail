@@ -70,6 +70,7 @@ import io.selfhostr.plimail.feature.agenda.AgendaNotice
 import io.selfhostr.plimail.feature.agenda.AgendaNotices
 import io.selfhostr.plimail.feature.contacts.ContactNotice
 import io.selfhostr.plimail.feature.contacts.ContactNotices
+import io.selfhostr.plimail.feature.contacts.phone.PhoneContacts
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -123,6 +124,7 @@ class ForgetPersonTest {
     private val moves = UnfinishedMoves(CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined + movesJob))
     private val agendaNotices = AgendaNotices()
     private val contactNotices = ContactNotices()
+    private val phoneContacts = PhoneContacts(context, sessions, mock.api(), mock.api())
     private val forget = ForgetPerson(
         context,
         AppLock(InMemoryLockPrefs(), sessions, mock.api<AuthApi>(), Clock.systemUTC()),
@@ -131,7 +133,7 @@ class ForgetPersonTest {
         reminders, agenda, requests, recipients, searches, RecentChats(), decorations, FaviconCache(mock.api()), undo, SecretClipboard(context),
         sends,
         ScheduledSends(ScheduledRepository(mock.api(), mock.api(), OkHttpClient()), { _, _ -> error("nothing is uploaded") }, TestNetwork(), undo, sends, DraftFinder(mock.api(), mock.api()), takeBacks, context),
-        moves, agendaNotices, contactNotices,
+        moves, agendaNotices, contactNotices, phoneContacts,
     )
     private val notifications = context.getSystemService(NotificationManager::class.java)
 
@@ -245,6 +247,23 @@ class ForgetPersonTest {
         mock.current.onInvalidToken?.invoke("t4")
         gone()
         assertFalse(sessions.session != null)
+    }
+
+    @Test
+    fun `the contacts shown in the phone go with the person`() = runBlocking {
+        shadowOf(context).grantPermissions(android.Manifest.permission.WRITE_CONTACTS)
+        val accounts = android.accounts.AccountManager.get(context)
+        // The type the manifest declares, else Android would refuse the account.
+        val type = context.getString(R.string.phone_contacts_account_type)
+        assertEquals(context.packageName, type)
+        sessions.signedIn(StoredSession(mock.server.url("/").toString(), "t1", "d", MARK))
+        assertTrue(phoneContacts.turnOn())
+        assertEquals(listOf(MARK), accounts.getAccountsByType(type).map { it.name })
+        assertTrue(traces().isNotEmpty())
+        forget.forget()
+        assertEquals(0, accounts.getAccountsByType(type).size)
+        assertEquals(emptyList<String>(), traces())
+        assertFalse(phoneContacts.choice.value.on)
     }
 
     @Test

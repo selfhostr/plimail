@@ -216,7 +216,7 @@ struct AgendaView: View {
     private var titleRow: some View {
         HStack(spacing: 4) {
             ProfileAvatarButton().padding(.leading, -6)
-            TabHeaderTitle(text: title, identifier: "agendaTitle").padding(.leading, 2)
+            TabHeaderTitle(text: title, identifier: "agendaTitle").padding(.leading, 8)
             Spacer(minLength: 8)
             if !todayInView {
                 todayButton.transition(.scale(scale: 0.5).combined(with: .opacity))

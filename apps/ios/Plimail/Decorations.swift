@@ -70,10 +70,11 @@ final class DecorationStore {
     func markMissing(_ path: String) { missing.insert(path) }
 }
 
-/// The decoration around a photo: the photo shrinks to three quarters of its box and the image is drawn centred on it,
-/// overflowing the box. It takes no room and no touch, is hidden from VoiceOver, and appears (with the shrunk photo) only
-/// once its image is loaded: until then, and for a 404 or an unknown id, the photo is as it was. The images come from the
-/// instance through the chat's own loader and cache. An animated image plays only without Reduce Motion.
+/// The decoration around a photo, centred on it and overflowing its box: the photo keeps its size and its place, so that a
+/// row with a decoration is laid out like the others. It takes no room and no touch, and is hidden from VoiceOver. Until
+/// its image is loaded, and for a 404 or an unknown id, the photo is as it was. The images come from the instance through
+/// the chat's own loader and stay in memory (`ChatMedia.kept`): back from another app, the ring is there with the photo.
+/// An animated image plays only without Reduce Motion.
 private struct DecorationModifier: ViewModifier {
     let userId: String?
     /// A decoration to draw whoever wears it (the picker); nil: the one the member wears.
@@ -81,9 +82,7 @@ private struct DecorationModifier: ViewModifier {
     /// Worn by somebody else (the picker): the image is grey and pale, the photo inside stays readable.
     var dimmed = false
     let size: CGFloat
-    @Binding var active: Bool
-    /// The image read last and its path: an avatar that changes person (a mail opened in place of another) never wears the
-    /// ring of the one before, not even while its own is read.
+    /// The image read last and its path: an avatar that changes person never wears the ring of the one before.
     @State private var loaded: Loaded?
 
     private struct Loaded {
@@ -101,16 +100,20 @@ private struct DecorationModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         let found = self.found
-        let shown = loaded.flatMap { $0.path == found?.path ? $0.image : nil }
+        // What memory holds first: a row drawn anew has its ring at once.
+        let held: UIImage? = found.flatMap { ChatMedia.shared.kept($0.path) }
+        let mine: UIImage? = loaded?.path == found?.path ? loaded?.image : nil
+        let shown: UIImage? = held ?? mine
         content
-            .scaleEffect(shown != nil ? CGFloat(ChatDecorations.photoShare) : CGFloat(1))
+            .mask {
+                Circle().scale(shown == nil ? 1.5 : CGFloat(ChatDecorations.coveredShare))
+            }
             .overlay {
                 if let found, let shown {
                     ring(shown, side: CGFloat(ChatDecorations.side(avatarSize: Double(size), id: found.id)))
                 }
             }
             .task(id: found?.path) { await load(found?.path) }
-            .onChange(of: shown != nil) { _, now in active = now }
     }
 
     @ViewBuilder
@@ -134,12 +137,7 @@ private struct DecorationModifier: ViewModifier {
             loaded = nil
             return
         }
-        if let hit = ChatMedia.shared.cached(path) {
-            loaded = Loaded(path: path, image: hit)
-            return
-        }
-        loaded = nil
-        if let image = await ChatMedia.shared.image(path) {
+        if let image = await ChatMedia.shared.keep(path) {
             // Asked for a path that is not shown any more: the read of the new one is already under way.
             if !Task.isCancelled { loaded = Loaded(path: path, image: image) }
         } else if !Task.isCancelled {
@@ -149,16 +147,13 @@ private struct DecorationModifier: ViewModifier {
 }
 
 extension View {
-    /// Draws the decoration of a member (`userId`) around this avatar of `size`
-    /// points. `active` tells whether one is drawn, so that a status dot can move onto the photo's corner.
-    func decorated(userId: String?, size: CGFloat, active: Binding<Bool> = .constant(false))
-        -> some View
-    {
-        modifier(DecorationModifier(userId: userId, size: size, active: active))
+    /// Draws the decoration of a member (`userId`) around this avatar of `size` points.
+    func decorated(userId: String?, size: CGFloat) -> some View {
+        modifier(DecorationModifier(userId: userId, size: size))
     }
 
     /// Draws the decoration `id` around this avatar of `size` points, whoever wears it (the choice of the picker).
     func decorated(id: String, size: CGFloat, dimmed: Bool = false) -> some View {
-        modifier(DecorationModifier(userId: nil, forced: id, dimmed: dimmed, size: size, active: .constant(false)))
+        modifier(DecorationModifier(userId: nil, forced: id, dimmed: dimmed, size: size))
     }
 }

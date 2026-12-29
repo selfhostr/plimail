@@ -15,8 +15,11 @@ public enum ChatDecorations {
     public static let minimumSize: Double = 24
     /// The 480 px image is used when it is drawn at more than this size (points); the small one is 128 px.
     public static let bigFrom: Double = 64
-    /// The share of the avatar's box the photo keeps when a decoration is drawn (the web's `--p`).
+    /// The share of the avatar that shows in the hole of the ring (the web's `--p`): the photo keeps its size and its
+    /// place, the ring lies on its edge.
     public static let photoShare: Double = 0.75
+    /// The share of the avatar kept under the ring: its very edge would show outside the thinnest ones.
+    public static let coveredShare: Double = 0.86
     /// The hole of a ring as a share of the image's width, measured on the real images (the web's `RING_HOLE`).
     public static let holes: [String: Double] = [
         "amethyste": 0.35, "cuivre": 0.43, "cyber": 0.34, "emeraude": 0.43, "faucheuse": 0.38, "inferno": 0.38,
@@ -31,7 +34,7 @@ public enum ChatDecorations {
     /// Whether an avatar of this diameter gets a decoration at all.
     public static func shows(avatarSize: Double) -> Bool { avatarSize >= minimumSize }
 
-    /// The side of the image: it is centred on the avatar, and the hole of its ring is as big as the shrunk photo.
+    /// The side of the image: it is centred on the avatar, and the hole of its ring shows `photoShare` of it.
     public static func side(avatarSize: Double, id: String) -> Double { avatarSize * photoShare / hole(of: id) }
 
     /// The avatar whose decoration is drawn with this side (the picker, where every image has the same one).
@@ -39,11 +42,6 @@ public enum ChatDecorations {
 
     /// The big image for a photo that large, else the small one.
     public static func usesBigImage(avatarSize: Double) -> Bool { avatarSize * photoShare / defaultHole >= bigFrom }
-
-    /// How far the status dot moves in from the box's corner to sit on the photo's corner (the web's rule).
-    public static func dotInset(avatarSize: Double) -> Double {
-        max(0, avatarSize * (1 - photoShare) / 2 - 2)
-    }
 
     /// The server path of an image (`?v=` is the directory's version, so that a changed file is fetched again); nil for
     /// an id outside the fifteen.

@@ -181,7 +181,7 @@ struct ChatView: View {
     private var header: some View {
         HStack(spacing: 4) {
             ProfileAvatarButton(showsPhoto: true).padding(.leading, -6)
-            TabHeaderTitle(text: String(localized: "Messagerie"), identifier: "chatTitle").padding(.leading, 2)
+            TabHeaderTitle(text: String(localized: "Messagerie"), identifier: "chatTitle").padding(.leading, 8)
             Spacer(minLength: 8)
         }
         .frame(height: 44)

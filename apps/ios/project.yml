@@ -41,12 +41,15 @@ targets:
         product: PlimailPush
       - package: PlimailKit
         product: PlimailWidgetData
+      - package: PlimailKit
+        product: PlimailPhoneContacts
       - package: LiveKit
         product: LiveKit
       - target: NotificationService
       - target: PlimailWidgets
       - target: PlimailBroadcast
       - target: ShareExtension
+      - target: PlimailContacts
       # OpenPGP (PGPCore/ on GopenPGP), built by scripts/build-pgpcore.sh: a static framework, linked, not embedded.
       - framework: Vendor/Pgpcore.xcframework
         embed: false
@@ -128,6 +131,24 @@ targets:
     settings:
       base:
         INFOPLIST_FILE: ShareExtension/Info.plist
+        TARGETED_DEVICE_FAMILY: "1,2"
+  # « Afficher mes contacts dans le téléphone » (specs/mobile-phone-contacts.md): iOS starts this extension to read the contacts
+  # the app copied into the App Group's container. Never the network. iOS 18 and later; an older iOS leaves it alone. Bundle
+  # `<PLIMAIL_BUNDLE_ID>.contacts`.
+  PlimailContacts:
+    type: extensionkit-extension
+    platform: iOS
+    deploymentTarget: "18.0"
+    sources: [ContactProvider]
+    dependencies:
+      - package: PlimailKit
+        product: PlimailPhoneContacts
+    configFiles:
+      Debug: ContactProvider.xcconfig
+      Release: ContactProvider.xcconfig
+    settings:
+      base:
+        INFOPLIST_FILE: ContactProvider/Info.plist
         TARGETED_DEVICE_FAMILY: "1,2"
   PlimailUITests:
     type: bundle.ui-testing

@@ -91,6 +91,9 @@ struct SettingsView: View {
                     }
                     .accessibilityIdentifier("defaultReminderRow")
                 }
+                if PhoneContacts.keeper.isOffered {
+                    group(String(localized: "Contacts")) { PhoneContactsRows() }
+                }
                 group(String(localized: "Appareil")) {
                     NavigationLink { NotificationsView() } label: {
                         SettingsRow(symbol: "bell", title: String(localized: "Notifications"), value: nil)
@@ -260,6 +263,8 @@ struct SettingsView: View {
         guard store.sample == nil else { return }
         try? await store.loadAccounts()
         if let loaded = try? await store.client.accountDetails() { details = loaded }
+        // The address books of an account come and go with it.
+        model.refreshPhoneContacts(force: true)
     }
 
     /// Not `try?`: it would take a server without the route for one that did not answer.

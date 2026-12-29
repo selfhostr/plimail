@@ -89,6 +89,7 @@ final class AppModel {
             store.save(nil)
             Self.forgetLocalMail()
             WidgetFeed.shared.clear()
+            PhoneContacts.forget()
             ShareInbox.shared.signedOut(forget: true)
         }
         OfflineKeep.refused = { [weak self] in self?.sessionEnded() }
@@ -131,6 +132,7 @@ final class AppModel {
         let shares = ShareInbox.shared
         guard let saved = defaults.url(forKey: Self.serverKey) else {
             Self.forgetLocalMail()
+            PhoneContacts.keeper.settle(owner: nil)
             return shares.signedOut(forget: false)
         }
         let client = PlimailClient(serverURL: saved, store: store)
@@ -142,6 +144,7 @@ final class AppModel {
                 // Also what a session refused in the background, without a screen, left.
                 Self.forgetLocalMail()
                 AccountTraces.forget(in: defaults)
+                PhoneContacts.keeper.settle(owner: nil)
                 PushCenter.shared.disable(client: nil)
             }
             return shares.signedOut(forget: false)
@@ -241,6 +244,7 @@ final class AppModel {
             rememberSession()
             await refreshIfDue()
             refreshWidgets()
+            refreshPhoneContacts()
             Task { await PushCenter.shared.enable(client: client) }
         case .failure(PlimailError.unauthorized)?:
             sessionEnded()
@@ -286,6 +290,7 @@ final class AppModel {
             }
             await refreshIfDue()
             refreshWidgets()
+            refreshPhoneContacts()
             Task { await PushCenter.shared.enable(client: client) }
         case .failure(PlimailError.unauthorized):
             sessionEnded()
@@ -305,6 +310,7 @@ final class AppModel {
             await loadLock()
             await refreshIfDue()
             refreshWidgets()
+            refreshPhoneContacts()
             Task { await PushCenter.shared.enable(client: client) }
         } catch PlimailError.unauthorized {
             sessionEnded()
@@ -547,6 +553,7 @@ final class AppModel {
         screen = .mail(user)
         await loadLock()
         refreshWidgets(force: true)
+        refreshPhoneContacts()
         // In the background: the APNs answer must not hold up the mail.
         if let client { Task { await PushCenter.shared.signedIn(client: client) } }
     }
@@ -621,6 +628,7 @@ final class AppModel {
         if departure() == left { defaults.removeObject(forKey: Self.leftKey) }
         await refreshIfDue()
         refreshWidgets()
+        refreshPhoneContacts()
         if case .mail = screen, !unconfirmed, let client { Task { await PushCenter.shared.renewIfDue(client: client) } }
     }
 
@@ -640,6 +648,20 @@ final class AppModel {
     func refreshWidgets(force: Bool = false) {
         guard case .mail = screen, !unconfirmed, let client else { return }
         WidgetFeed.shared.refresh(client: client, hidesContent: widgetsHideContent, force: force)
+    }
+
+    // MARK: Contacts in the phone
+
+    /// Who the contacts shown in the phone belong to.
+    var phoneContactsOwner: String? {
+        guard case .mail(let user) = screen, let client else { return nil }
+        return PhoneContacts.owner(server: client.serverURL, userId: user.id)
+    }
+
+    /// Réglages › Contacts › Afficher mes contacts dans le téléphone: brings the phone up to date when it is on.
+    func refreshPhoneContacts(force: Bool = false) {
+        guard case .mail(let user) = screen, !unconfirmed, let client else { return }
+        PhoneContacts.refresh(client: client, user: user, force: force)
     }
 
     /// The departure kept on this device, or nil when the app has not left the screen since it was last back.
@@ -834,6 +856,7 @@ final class AppModel {
         MailtoRoute.forgetWaiting()
         MenuPresenter.shared.dismiss()
         WidgetFeed.shared.clear()
+        PhoneContacts.forget()
         ShareInbox.shared.signedOut(forget: forgetShares)
         lockSettings = nil
         unconfirmed = false

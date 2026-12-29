@@ -292,6 +292,7 @@ final class MailStore {
     /// (`OfflineKeeper`), at most every few minutes, once at a time.
     func keepAhead() {
         guard sample == nil, let cache, !isOffline else { return }
+        PhoneContacts.refresh(client: client, user: user)
         Task { await OfflineKeep.run(client: client, cache: cache, background: false, store: self) }
     }
 

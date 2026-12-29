@@ -45,7 +45,9 @@ enum OfflineKeep {
         let report = await keeper.run(conditions: conditions(background: background))
         if report.stopped == .refused {
             // The kept mail is already erased by the keeper. A launch without the app's model has none to sign out.
-            if let refused { refused() } else { AppModel.forgetLocalMail() }
+            if let refused { return refused() }
+            AppModel.forgetLocalMail()
+            PhoneContacts.forget()
         }
     }
 
@@ -85,5 +87,7 @@ enum OfflineKeep {
         // Without waiting for the app to be opened: a dead registration is what keeps the user from opening it.
         guard !Task.isCancelled else { return }
         await PushCenter.shared.renewIfDue(client: client)
+        guard !Task.isCancelled, client.hasCredential else { return }
+        await PhoneContacts.refreshInBackground(client: client, user: session.user)
     }
 }

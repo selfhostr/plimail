@@ -68,6 +68,7 @@ struct ContactsView: View {
                 done: { contact in
                     contacts.append(contact)
                     total = total.map { $0 + 1 }
+                    model.refreshPhoneContacts(force: true)
                 })
         }
     }
@@ -75,6 +76,7 @@ struct ContactsView: View {
     private func replace(_ contact: Contact) {
         guard let index = contacts.firstIndex(where: { $0.id == contact.id }) else { return }
         contacts[index] = contact
+        model.refreshPhoneContacts(force: true)
     }
 
     /// The contact leaves the list now; the server hears of it once the toast has gone, so "Annuler" has nothing
@@ -103,6 +105,7 @@ struct ContactsView: View {
                 guard store.sample == nil else { return }
                 do {
                     try await store.client.deleteContact(id: contact.id)
+                    model.refreshPhoneContacts(force: true)
                 } catch {
                     putBack()
                     // It also ends a session the server no longer knows.

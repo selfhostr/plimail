@@ -4,6 +4,7 @@
 
 - Team chat: each channel's mark has its own colour; a message that is just a link is one block with its preview.
 - Emoji are no longer animated.
+- The decorations around the chat photos are removed (their images could not be licensed).
 - The push relay can change its name without losing a phone (`PUSH_RELAY_PREVIOUS_URLS`).
 
 ## 0.2.0 (2026-12-28)

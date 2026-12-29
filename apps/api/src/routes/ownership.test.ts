@@ -1569,8 +1569,6 @@ const EXEMPT: Record<string, string> = {
   'chat.messages': 'not a member of the conversation: 404 (chat.test.ts, chat: security)',
   'chat.send': 'not a member of the conversation: 404, nothing stored (chat.test.ts, chat: security)',
   'chat.markRead': 'not a member of the conversation: 404 (chat.test.ts, chat: security)',
-  'chat.decorationImage':
-    'a picture of the server by a name of a fixed list, the same for everyone: no resource of a user (chatDecorations.test.ts, "takes only a name of the fixed list, and needs a session and an organisation")',
   'chat.setConversationSettings':
     'not a member of the conversation: 404, nothing stored; a member writes their own row only (chatMute.test.ts)',
   'chat.setRoomSettings':

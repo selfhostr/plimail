@@ -229,7 +229,6 @@ const PersonTile = memo(function PersonTile({ tile, room, compact = false, onZoo
         tile.speaking && s.tileSpeaking,
       )}
       data-speaking={tile.speaking ? '' : undefined}
-      data-decoration-zone=""
     >
       <span className={s.tileAvatar}>
         {tile.camera ? (
@@ -242,7 +241,7 @@ const PersonTile = memo(function PersonTile({ tile, room, compact = false, onZoo
         ) : tile.bot ? (
           <BotAvatar fill />
         ) : (
-          <Avatar name={tile.name} userId={tile.userId ?? undefined} plain bigDecoration />
+          <Avatar name={tile.name} userId={tile.userId ?? undefined} plain />
         )}
       </span>
       <span className={s.tileName}>

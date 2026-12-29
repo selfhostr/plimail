@@ -29240,133 +29240,6 @@
         }
       }
     },
-    "/api/chat/decorations/images/{file}": {
-      "get": {
-        "operationId": "chat_decorationImage",
-        "tags": [
-          "chat"
-        ],
-        "description": "specs/api/chat-decorations.md#chatdecorationimage",
-        "security": [
-          {
-            "session": []
-          },
-          {
-            "bearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "in": "path",
-            "name": "file",
-            "schema": {
-              "$ref": "#/components/schemas/ChatDecorationFile"
-            },
-            "required": true
-          },
-          {
-            "in": "query",
-            "name": "v",
-            "schema": {
-              "type": "string",
-              "maxLength": 64
-            }
-          },
-          {
-            "in": "header",
-            "name": "If-None-Match",
-            "schema": {
-              "description": "An `ETag` received before: 304 when unchanged.",
-              "type": "string"
-            },
-            "description": "An `ETag` received before: 304 when unchanged."
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "headers": {
-              "ETag": {
-                "schema": {
-                  "type": "string",
-                  "description": "Opaque validator of the bytes, to send back in `If-None-Match`."
-                }
-              }
-            },
-            "content": {
-              "application/octet-stream": {
-                "schema": {
-                  "type": "string",
-                  "format": "binary"
-                }
-              }
-            }
-          },
-          "304": {
-            "description": "Not Modified",
-            "headers": {
-              "ETag": {
-                "schema": {
-                  "type": "string",
-                  "description": "Opaque validator of the bytes, to send back in `If-None-Match`."
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CodedErrorBody"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Service Unavailable",
-            "headers": {
-              "Retry-After": {
-                "description": "Seconds to wait before trying again, when the server knows it.",
-                "schema": {
-                  "description": "Seconds to wait before trying again, when the server knows it.",
-                  "type": "integer",
-                  "minimum": 0,
-                  "maximum": 9007199254740991
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ServerBusyBody"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/chat/decorations/directory": {
       "get": {
         "operationId": "chat_decorationDirectory",
@@ -29396,19 +29269,39 @@
                     "entries": {
                       "type": "array",
                       "items": {
-                        "$ref": "#/components/schemas/ChatDecorationEntry"
+                        "type": "object",
+                        "properties": {
+                          "userId": {
+                            "type": "string"
+                          },
+                          "address": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "decoration": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "userId",
+                          "address",
+                          "decoration"
+                        ]
                       }
                     },
                     "taken": {
                       "type": "array",
                       "items": {
-                        "$ref": "#/components/schemas/ChatDecorationId"
+                        "type": "string"
                       }
                     }
                   },
                   "required": [
                     "version",
-                    "entries"
+                    "entries",
+                    "taken"
                   ]
                 }
               }
@@ -29485,24 +29378,7 @@
                       "string",
                       "null"
                     ],
-                    "enum": [
-                      "cuivre",
-                      "argent",
-                      "or",
-                      "emeraude",
-                      "amethyste",
-                      "diamant",
-                      "ocean",
-                      "foudre",
-                      "inferno",
-                      "phenix",
-                      "cyber",
-                      "samourai",
-                      "faucheuse",
-                      "cosmos",
-                      "mythique",
-                      null
-                    ]
+                    "maxLength": 32
                   }
                 },
                 "required": [
@@ -29513,45 +29389,6 @@
           }
         },
         "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "decoration": {
-                      "type": [
-                        "string",
-                        "null"
-                      ],
-                      "enum": [
-                        "cuivre",
-                        "argent",
-                        "or",
-                        "emeraude",
-                        "amethyste",
-                        "diamant",
-                        "ocean",
-                        "foudre",
-                        "inferno",
-                        "phenix",
-                        "cyber",
-                        "samourai",
-                        "faucheuse",
-                        "cosmos",
-                        "mythique",
-                        null
-                      ]
-                    }
-                  },
-                  "required": [
-                    "decoration"
-                  ]
-                }
-              }
-            }
-          },
           "401": {
             "description": "Unauthorized",
             "content": {
@@ -29568,16 +29405,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CodedErrorBody"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflict",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ChatDecorationTakenBody"
                 }
               }
             }
@@ -61861,30 +61688,6 @@
                   "null"
                 ]
               },
-              "decoration": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "enum": [
-                  "cuivre",
-                  "argent",
-                  "or",
-                  "emeraude",
-                  "amethyste",
-                  "diamant",
-                  "ocean",
-                  "foudre",
-                  "inferno",
-                  "phenix",
-                  "cyber",
-                  "samourai",
-                  "faucheuse",
-                  "cosmos",
-                  "mythique",
-                  null
-                ]
-              },
               "external": {
                 "type": "boolean"
               }
@@ -62002,83 +61805,6 @@
           "hidden"
         ]
       },
-      "ChatDecorationEntry": {
-        "type": "object",
-        "properties": {
-          "userId": {
-            "type": "string"
-          },
-          "address": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "decoration": {
-            "$ref": "#/components/schemas/ChatDecorationId"
-          }
-        },
-        "required": [
-          "userId",
-          "address",
-          "decoration"
-        ]
-      },
-      "ChatDecorationFile": {
-        "type": "string",
-        "pattern": "^(?:cuivre|argent|or|emeraude|amethyste|diamant|ocean|foudre|inferno|phenix|cyber|samourai|faucheuse|cosmos|mythique)(?:-anim)?(?:-small)?\\.webp$"
-      },
-      "ChatDecorationId": {
-        "type": "string",
-        "enum": [
-          "cuivre",
-          "argent",
-          "or",
-          "emeraude",
-          "amethyste",
-          "diamant",
-          "ocean",
-          "foudre",
-          "inferno",
-          "phenix",
-          "cyber",
-          "samourai",
-          "faucheuse",
-          "cosmos",
-          "mythique"
-        ]
-      },
-      "ChatDecorationTakenBody": {
-        "type": "object",
-        "properties": {
-          "error": {
-            "type": "string"
-          },
-          "code": {
-            "type": "string",
-            "const": "decoration_taken"
-          },
-          "takenBy": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "properties": {
-              "userId": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "userId"
-            ]
-          }
-        },
-        "required": [
-          "error",
-          "code",
-          "takenBy"
-        ]
-      },
       "ChatEditBody": {
         "type": "object",
         "properties": {
@@ -62125,33 +61851,6 @@
           },
           "createChannels": {
             "type": "boolean"
-          },
-          "decorations": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "properties": {
-              "version": {
-                "type": "string"
-              },
-              "available": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/ChatDecorationId"
-                }
-              },
-              "animated": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/ChatDecorationId"
-                }
-              }
-            },
-            "required": [
-              "version",
-              "available"
-            ]
           }
         },
         "required": [
@@ -62390,30 +62089,6 @@
             "type": [
               "string",
               "null"
-            ]
-          },
-          "decoration": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "enum": [
-              "cuivre",
-              "argent",
-              "or",
-              "emeraude",
-              "amethyste",
-              "diamant",
-              "ocean",
-              "foudre",
-              "inferno",
-              "phenix",
-              "cyber",
-              "samourai",
-              "faucheuse",
-              "cosmos",
-              "mythique",
-              null
             ]
           },
           "external": {
@@ -62870,30 +62545,6 @@
             "type": [
               "string",
               "null"
-            ]
-          },
-          "decoration": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "enum": [
-              "cuivre",
-              "argent",
-              "or",
-              "emeraude",
-              "amethyste",
-              "diamant",
-              "ocean",
-              "foudre",
-              "inferno",
-              "phenix",
-              "cyber",
-              "samourai",
-              "faucheuse",
-              "cosmos",
-              "mythique",
-              null
             ]
           }
         },

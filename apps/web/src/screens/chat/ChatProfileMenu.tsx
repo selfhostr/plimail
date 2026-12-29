@@ -1,6 +1,5 @@
 // The profile menu of the rail (pages/ProfileMenu.tsx) on the Messagerie, for a user in an organisation: laid out
-// as every other menu, with on top the chat photo beside the name and « Edit my profile » (photo and decoration,
-// ProfileDialog.tsx), then the status in one line that unfolds (automatic, online, away, do not disturb, offline, and
+// as every other menu, with on top the chat photo beside the name and « Edit my profile » (ProfileDialog.tsx), then the status in one line that unfolds (automatic, online, away, do not disturb, offline, and
 // « do not disturb during my events »), the notifications of this browser, Réglages, Se déconnecter and the theme
 // switch. The one place the user sets their chat presence: elsewhere the plain menu shows. Loaded apart from the
 // shell (lazy in shell/Rail.tsx) so the main bundle does not carry the chat's queries.
@@ -23,7 +22,6 @@ import {
   useUpdatePresenceSettings,
 } from './api.ts';
 import s from './Chat.module.css';
-import { Frame } from './decorations/Decoration.tsx';
 import { IconBell } from './icons.tsx';
 import { ProfileDialog } from './ProfileDialog.tsx';
 import m from './ProfileMenuPanel.module.css';
@@ -98,11 +96,9 @@ function Panel({
     // biome-ignore lint/a11y/noStaticElementInteractions: arrow keys of the entries inside, which are the buttons
     <div ref={root} className={m.panel} onKeyDown={moveFocus}>
       <div className={m.head}>
-        <Frame userId={userId} size={44}>
-          <span className={m.photo} aria-hidden="true">
-            <Avatar name={name} userId={userId} fill plain noDecoration />
-          </span>
-        </Frame>
+        <span className={m.photo} aria-hidden="true">
+          <Avatar name={name} userId={userId} fill plain />
+        </span>
         <span className={cx(m.grow, m.name)}>{name}</span>
       </div>
       <div role="menu" aria-label={ps.menu.label} className={m.menu}>
@@ -258,7 +254,7 @@ export default function ChatProfileMenu(props: {
     <>
       <ProfileMenu
         {...props}
-        avatar={<Avatar name={props.name} userId={me.userId} online fill noDecoration />}
+        avatar={<Avatar name={props.name} userId={me.userId} online fill />}
         panelClass={m.popover}
         panel={(close) => (
           <Panel

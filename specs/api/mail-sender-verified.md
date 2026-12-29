@@ -1,7 +1,7 @@
 # Who sent a mail: `sender_verified`
 
-The From of a mail is typed by its sender. A person's decoration (specs/api/chat-decorations.md) around the avatar of
-a mail's sender is a way to say "this is them": it may only be drawn when something other than the sender vouches for
+The From of a mail is typed by its sender. Anything that says "this is them" about a mail's sender (such as the former
+[decorations](chat-decorations.md), removed) may only be drawn when something other than the sender vouches for
 it. This page says what the server records, from what, and what it does not claim.
 
 ## The field

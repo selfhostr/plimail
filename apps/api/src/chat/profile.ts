@@ -21,7 +21,6 @@ export async function listProfiles(db: Database, viewer: Viewer): Promise<ChatPr
     SELECT m.user_id, p.etag, ${detailsColumns}
     FROM chat_org_people m LEFT JOIN chat_profile_photos p ON p.user_id = m.user_id
     LEFT JOIN chat_profile_details d ON d.user_id = m.user_id
-    LEFT JOIN chat_decorations dc ON dc.user_id = m.user_id
     WHERE m.org_id = ${viewer.orgId}::uuid AND ${knownTo(viewer, 'm.user_id')}
     ORDER BY m.user_id`.execute(db);
   return rows.map(profileOf);
@@ -41,7 +40,6 @@ export async function ownProfile(db: Database, userId: string): Promise<ChatProf
     SELECT m.user_id, p.etag, ${detailsColumns}
     FROM chat_org_people m LEFT JOIN chat_profile_photos p ON p.user_id = m.user_id
     LEFT JOIN chat_profile_details d ON d.user_id = m.user_id
-    LEFT JOIN chat_decorations dc ON dc.user_id = m.user_id
     WHERE m.user_id = ${userId}::uuid`.execute(db);
   return rows[0] ? profileOf(rows[0]) : null;
 }

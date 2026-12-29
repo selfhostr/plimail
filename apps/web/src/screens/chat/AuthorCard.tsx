@@ -1,23 +1,19 @@
-// The card that opens from an author's name or photo: the photo large with its decoration, the name and what they
+// The card that opens from an author's name or photo: the photo large, the name and what they
 // show. A click on the photo of the card opens it very large.
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { Button, Dialog, DialogTrigger, Popover } from 'react-aria-components';
 import { Avatar } from './Avatar.tsx';
 import { type ChatMember, statusOfMember, useMember } from './api.ts';
 import s from './Chat.module.css';
-import { playOnce } from './decorations/animate.ts';
-import { tdc } from './decorations/moreStrings.ts';
-import { PhotoLightbox } from './decorations/PhotoLightbox.tsx';
 import { MarkedName } from './ExternalTag.tsx';
+import { PhotoLightbox } from './PhotoLightbox.tsx';
 import { tc } from './strings.ts';
 
 function Card({ name, member, onPhoto }: { name: string; member: ChatMember; onPhoto: () => void }) {
-  const photo = useRef<HTMLButtonElement>(null);
-  useEffect(() => playOnce(photo.current), []);
   return (
     <Dialog aria-label={name} className={s.authorCard}>
-      <Button ref={photo} className={s.authorPhoto} aria-label={tdc.photoOf(name)} onPress={onPhoto}>
-        <Avatar name={name} userId={member.id} bigDecoration />
+      <Button className={s.authorPhoto} aria-label={tc.profile.photoOf(name)} onPress={onPhoto}>
+        <Avatar name={name} userId={member.id} />
       </Button>
       <span className={s.profileText}>
         <span className={s.authorCardName}>
@@ -75,13 +71,13 @@ export function AuthorName({ name, userId }: { name: string; userId: string | un
   );
 }
 
-/** The photo of an author, with its decoration: a click opens the same card. Plain avatar for a non-member. */
+/** The photo of an author: a click opens the same card. Plain avatar for a non-member. */
 export function AuthorAvatar({ name, userId }: { name: string; userId: string | undefined }) {
   const member = useMember(userId);
   if (!member) return <Avatar name={name} userId={userId} />;
   return (
     <CardTrigger name={name} member={member}>
-      <Button className={s.avatarButton} aria-label={tdc.openCard(name)}>
+      <Button className={s.avatarButton} aria-label={tc.profile.openCard(name)}>
         <Avatar name={name} userId={member.id} />
       </Button>
     </CardTrigger>

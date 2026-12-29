@@ -40,7 +40,7 @@ export function ReplyLine({ to, onOpen }: { to: ShownReply; onOpen: (seq: string
       {to.botId ? (
         <BotAvatar small />
       ) : (
-        <Avatar name={to.authorName} userId={to.authorId ?? undefined} small plain noDecoration />
+        <Avatar name={to.authorName} userId={to.authorId ?? undefined} small plain />
       )}
       <span className={s.name}>{to.authorName}</span>
       <span className={cx(s.start, !to.excerpt && s.said)}>{start}</span>

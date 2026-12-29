@@ -1,6 +1,5 @@
-// The mail address an organisation admin gives a member (specs/api/chat-decorations.md): it only tells the other
-// members who an address is, to draw that person's decoration beside a mail. It opens no access. One address belongs to
-// one member per organisation, compared in the one normalized form of accounts/addressVerification.ts.
+// The mail address an organisation admin gives a member (specs/api/chat.md): it opens no access, and no client shows
+// anything from it since the decorations were removed. One address belongs to one member per organisation, compared in the one normalized form of accounts/addressVerification.ts.
 import type { Database } from '@plimail/core';
 import { sql } from 'kysely';
 import { normalizeAddress } from '../accounts/addressVerification.ts';

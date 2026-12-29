@@ -32,19 +32,10 @@
   gap: var(--space-12);
 }
 
-/* Room for the decoration, which is drawn well beyond the photo. */
-.preview {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 140px;
-  height: 128px;
-}
-
 .photo {
   position: relative;
   display: flex;
+  flex: none;
   width: 96px;
   height: 96px;
   font-size: 40px;
@@ -67,16 +58,4 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-4);
-}
-
-.decorations {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-6);
-}
-
-.subtitle {
-  margin: 0;
-  font-size: var(--fs-lg);
-  font-weight: var(--fw-semibold);
 }

@@ -97,7 +97,6 @@ describe('chat: visibility', () => {
         rooms: false,
         createChannels: false,
         maxAttachmentBytes: 26_214_400,
-        decorations: null,
       },
       unreadTotal: 0,
       calendarDnd: true,

@@ -1,6 +1,52 @@
 {
   "sourceLanguage" : "fr",
   "strings" : {
+    "Hors ligne : l'agenda peut dater." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Offline: the calendar may be old."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Offline: Der Kalender ist vielleicht veraltet."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Offline: il calendario potrebbe non essere aggiornato."
+          }
+        }
+      }
+    },
+    "Agenda non mis à jour : le serveur n'a pas pu le donner." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Calendar not updated: the server couldn’t provide it."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kalender nicht aktualisiert: Der Server konnte ihn nicht liefern."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Calendario non aggiornato: il server non ha potuto fornirlo."
+          }
+        }
+      }
+    },
     "Mail prêt : envoyez-le pour terminer." : {
       "extractionState" : "manual",
       "localizations" : {

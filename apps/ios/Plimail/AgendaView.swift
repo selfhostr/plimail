@@ -16,8 +16,6 @@ struct AgendaView: View {
     @State private var visibleMonth = MonthLayout.start(of: .now)
     /// Bumped by "Aujourd'hui", for the views that scroll back to today.
     @State private var scrollRequest = 0
-    /// The events of every month read so far.
-    @State private var feed = AgendaFeed()
     @State private var calendars: [CalendarInfo] = []
     @State private var loaded = false
     @State private var failed = false
@@ -76,6 +74,9 @@ struct AgendaView: View {
         }
     }
 
+    /// The events of every month read so far.
+    private var feed: AgendaFeed { store.agenda }
+
     /// What the reading ahead goes around: the day, the month or the year on screen.
     private var focus: Date {
         if showsYear {
@@ -104,7 +105,8 @@ struct AgendaView: View {
         screenWithSheets
             .task(id: LoadKey(start: range.start, end: range.end)) { await load(afterScroll: true) }
             .onChange(of: visibleYear) { if showsYear { readAhead() } }
-            .modifier(AgendaReturn(active: tabActive && scenePhase == .active, revision: store.agendaRevision) { changed in
+            .onChange(of: scenePhase) { if scenePhase != .active { store.keepAgendaNow() } }
+            .modifier(AgendaReturn(active: tabActive && scenePhase == .active && !store.isOffline, revision: store.agendaRevision) { changed in
                 await load(remindersChanged: changed, afterScroll: !changed)
             })
     }
@@ -123,7 +125,7 @@ struct AgendaView: View {
         .background(Color.canvas.ignoresSafeArea())
         .overlay { if !loaded { ProgressView().tint(Color.ink2) } }
         .overlay(alignment: .top) {
-            if loaded, failed, mode != .list {
+            if loaded, failed, !isKept, mode != .list {
                 Text("Impossible de charger l'agenda.")
                     .plimailFont(13, weight: .medium)
                     .foregroundStyle(Color.ink)
@@ -228,6 +230,7 @@ struct AgendaView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 8) {
             titleRow
+            staleLine
             if !showsYear {
                 switch mode {
                 case .month: weekdayLetters
@@ -240,6 +243,22 @@ struct AgendaView: View {
         .padding(.horizontal, 16)
         .padding(.top, 4)
         .padding(.bottom, mode == .month && !showsYear ? 4 : 8)
+    }
+
+    /// The days on screen are known, from this launch or an earlier one.
+    private var isKept: Bool { loaded && feed.covers(range.start, range.end) }
+
+    /// As over the mail list: what is on screen may be old.
+    @ViewBuilder private var staleLine: some View {
+        if isKept, store.sample == nil {
+            if store.isOffline {
+                OfflineBanner(text: "Hors ligne : l'agenda peut dater.", identifier: "agendaOffline")
+            } else if failed {
+                OfflineBanner(
+                    text: "Agenda non mis à jour : le serveur n'a pas pu le donner.", symbol: "exclamationmark.triangle",
+                    identifier: "agendaStale")
+            }
+        }
     }
 
     private var titleRow: some View {
@@ -680,6 +699,11 @@ struct AgendaView: View {
         feed.follow(.current)
         if !afterScroll { await feed.expire() }
         let (start, end) = range
+        // The phone's copy first: the server's answers replace it.
+        if !loaded, let kept = await store.restoreAgenda(), !loaded {
+            calendars = kept
+            loaded = true
+        }
         if feed.isFresh(start, end), loaded {
             failed = false
             readAhead()
@@ -697,6 +721,7 @@ struct AgendaView: View {
             let loadedCalendars = try await list
             if loadedCalendars != calendars { calendars = loadedCalendars }
             await feed.setCalendars(Set(loadedCalendars.map(\.id)))
+            store.agendaCalendars = loadedCalendars
             failed = false
             loaded = true
             readAhead()

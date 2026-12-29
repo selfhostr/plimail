@@ -3,7 +3,7 @@ public import PlimailWidgetData
 
 // The agenda, the contacts and the settings screens.
 
-public struct CalendarInfo: Sendable, Hashable, Identifiable {
+public struct CalendarInfo: Sendable, Hashable, Identifiable, Codable {
     public var id: String
     public var accountId: String
     public var name: String
@@ -27,7 +27,7 @@ public struct CalendarInfo: Sendable, Hashable, Identifiable {
 }
 
 /// One occurrence of an event (`Occurrence`): a recurring event has one per day it happens.
-public struct CalendarEvent: Sendable, Hashable, Identifiable {
+public struct CalendarEvent: Sendable, Hashable, Identifiable, Codable {
     public enum Answer: String, Sendable, Hashable {
         case accepted = "ACCEPTED"
         case tentative = "TENTATIVE"

@@ -15,6 +15,10 @@ shown at the airport with no network, or on a Wi-Fi that is connected and answer
 - No remote image, ever: fetching them would tell the sender the mail was read.
 - An encrypted (OpenPGP) message is kept as received; the phone never stores its plaintext.
 
+- **The agenda**: the months read from 3 before the current one to 12 after it, with the names and colours of the calendars.
+  Written a moment after a change, shown at the next start until the server answers, with the same line as the mail list
+  when it could not be read again. Changes still ask for a connection.
+
 No setting. Values are constants in one place.
 
 ## When it is downloaded

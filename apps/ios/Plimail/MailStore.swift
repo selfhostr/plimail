@@ -104,6 +104,58 @@ final class MailStore {
             accounts = sample.accounts
             preferencesLoaded = true
         }
+        agenda.changed = { [weak self] in self?.keepAgenda() }
+    }
+
+    // MARK: Agenda
+
+    /// The events of the agenda, for as long as the user is signed in.
+    let agenda = AgendaFeed()
+    /// The calendars as the server gave them last; nil until it did.
+    @ObservationIgnored var agendaCalendars: [CalendarInfo]? { didSet { keepAgenda() } }
+    @ObservationIgnored private var restoringAgenda: Task<[CalendarInfo]?, Never>?
+    @ObservationIgnored private var keepingAgenda: Task<Void, Never>?
+
+    /// Puts the phone's copy in `agenda`, once, and returns its calendars. A copy that could not be read (the phone was
+    /// locked) is tried again at the next call.
+    func restoreAgenda() async -> [CalendarInfo]? {
+        guard let cache else { return nil }
+        let agenda = self.agenda
+        let restoring = restoringAgenda ?? Task {
+            guard let kept = await Task.detached(operation: { cache.agenda() }).value else { return nil }
+            await agenda.restore(kept)
+            return kept.calendars
+        }
+        restoringAgenda = restoring
+        let calendars = await restoring.value
+        if calendars == nil { restoringAgenda = nil }
+        return calendars
+    }
+
+    /// Writes the copy a moment after the last change, so that a year read in several requests is written once.
+    private func keepAgenda() {
+        guard cache != nil, agendaCalendars != nil else { return }
+        keepingAgenda?.cancel()
+        keepingAgenda = Task { [weak self] in
+            guard (try? await Task.sleep(for: .seconds(3))) != nil else { return }
+            self?.writeAgenda()
+        }
+    }
+
+    /// What waits is written at once: the app leaves the screen.
+    func keepAgendaNow() {
+        guard keepingAgenda != nil else { return }
+        writeAgenda()
+    }
+
+    private func writeAgenda() {
+        keepingAgenda?.cancel()
+        keepingAgenda = nil
+        guard let cache, let calendars = agendaCalendars else { return }
+        let agenda = self.agenda
+        Task(priority: .utility) {
+            if let kept = await agenda.kept(calendars: calendars) { await cache.save(agenda: kept) }
+        }
     }
 
     /// What the user does with the app (in front or not, which conversation is open), told to the server over the live

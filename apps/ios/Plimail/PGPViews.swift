@@ -236,7 +236,8 @@ struct PGPPlainView: View {
                 .accessibilityIdentifier("pgpAttachments")
             }
         }
-        .sheet(item: $preview) { file in FilePreview(url: file.url) }
+        // A shared one stays until the next launch: another app may still be reading it.
+        .sheet(item: $preview) { file in FilePreview(url: file.url, onShare: { files.removeAll { file.url.path().hasPrefix($0.path()) } }) }
         // A decrypted file is written only to be shown, protected, and removed when the message is left.
         .onDisappear {
             for url in files { try? FileManager.default.removeItem(at: url) }

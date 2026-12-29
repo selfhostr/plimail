@@ -306,9 +306,15 @@ final class BodyCoordinator: NSObject, WKNavigationDelegate, WKURLSchemeHandler 
         onHeight(ceil(height))
     }
 
+    private var endings: [ContinuousClock.Instant] = []
+
     /// iOS ended the web view's own process (memory, a long time in the background): the page is blank until it is loaded again.
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         guard let loadedHTML else { return }
+        // A page that needs more memory than the phone gives is ended each time: tried twice in a minute, not for ever.
+        let now = ContinuousClock.now
+        endings = endings.filter { now - $0 < .seconds(60) } + [now]
+        guard endings.count <= 2 else { return }
         fitted = false
         webView.loadHTMLString(loadedHTML, baseURL: BodyDocument.baseURL)
     }

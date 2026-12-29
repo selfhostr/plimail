@@ -991,6 +991,7 @@ final class AppModel {
         ShareInbox.shared.signedOut(forget: forgetShares)
         lockSettings = nil
         unconfirmed = false
+        Self.serverUnanswered = false
         opening = nil
         unopened = false
         locked = false

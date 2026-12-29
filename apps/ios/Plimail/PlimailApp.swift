@@ -74,6 +74,9 @@ struct RootView: View {
                     return !model.locked && model.lockSettings?.hasPin == true
                 },
                 locks: { [model] in model.willReturn() })
+            // Started in the background by a push, then opened much later: iOS may have said that the app returns before anything
+            // listened. The lock is decided again before the first frame.
+            _ = model.willReturn()
         }
         .onChange(of: lockedUser(), initial: true) { _, user in
             LockWindow.shared.show(user, model: model, scheme: appearance.colorScheme)

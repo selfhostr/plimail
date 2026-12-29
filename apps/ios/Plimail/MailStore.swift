@@ -241,6 +241,8 @@ final class MailStore {
 
     /// The folders of each account as last read, to tell the mail that sits in Junk.
     private(set) var folders: [String: [Mailbox]] = [:]
+    /// What is open in the folder menu, for as long as the app runs.
+    var folderExpansion = FolderExpansion()
 
     /// Reads the folders of the accounts of `ids` that are not known yet.
     func learnFolders(of ids: some Sequence<String>) async {

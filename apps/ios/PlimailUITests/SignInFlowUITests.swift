@@ -86,12 +86,14 @@ final class SignInFlowUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Dîner samedi ?"].waitForDisappearance())
         XCTAssertTrue(app.staticTexts["Ordre du jour de jeudi"].exists)
 
-        // The mailboxes, then one of them.
-        let inbox = app.buttons["mailbox-Personnel-INBOX"]
-        XCTAssertTrue(tap(app.buttons["mailboxesButton"], in: app, until: inbox))
-        XCTAssertTrue(app.buttons["mailbox-Travail-INBOX"].waitForExistence(timeout: 15))
+        // The mailboxes, the one of the list open, then another and one of its folders.
+        let workInbox = app.buttons["mailbox-Travail-INBOX"]
+        XCTAssertTrue(tap(app.buttons["mailboxesButton"], in: app, until: workInbox))
         XCTAssertTrue(app.descendants(matching: .any)["accountError-CO"].exists, "the account whose sync failed")
         screenshot("5-boites")
+        let inbox = app.buttons["mailbox-Personnel-INBOX"]
+        XCTAssertFalse(inbox.exists, "one mailbox open at a time")
+        XCTAssertTrue(tap(app.buttons["account-Personnel"], in: app, until: inbox))
         tap(inbox, in: app)
         XCTAssertTrue(app.staticTexts["listTitle"].waitForLabel("Boîte de réception"))
         XCTAssertTrue(app.staticTexts["Ordre du jour de jeudi"].waitForDisappearance())

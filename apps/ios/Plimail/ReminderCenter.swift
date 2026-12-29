@@ -80,6 +80,7 @@ final class ReminderCenter {
             .filter { $0.hasPrefix(ReminderNotification.prefix) && !wanted.contains($0) }
         center.removePendingNotificationRequests(withIdentifiers: stale)
         for reminder in planned {
+            guard !Task.isCancelled else { return }
             let content = UNMutableNotificationContent()
             content.title = reminder.title
             content.body = reminder.body
@@ -99,8 +100,9 @@ final class ReminderCenter {
         }
     }
 
-    /// On sign-out: no reminder of the account stays scheduled.
-    func clear() async {
+    /// On sign-out: no reminder of the account stays scheduled. Those of whoever signed in meanwhile stay: their first pass
+    /// takes off the ones it does not know.
+    func clear(isStillOut: @MainActor () -> Bool) async {
         running?.cancel()
         lastRun = nil
         last = nil
@@ -108,7 +110,7 @@ final class ReminderCenter {
         let center = UNUserNotificationCenter.current()
         let ids = await center.pendingNotificationRequests().map(\.identifier)
             .filter { $0.hasPrefix(ReminderNotification.prefix) }
-        center.removePendingNotificationRequests(withIdentifiers: ids)
+        if isStillOut() { center.removePendingNotificationRequests(withIdentifiers: ids) }
     }
 
     func open(eventId: String, start: Date) {

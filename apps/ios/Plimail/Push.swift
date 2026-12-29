@@ -109,8 +109,8 @@ final class PushCenter {
     private(set) var problem: PushMemory.Problem? = PushCenter.loadMemory().problem
     /// One look, or one registration, at a time.
     @ObservationIgnored private var keeping = false
-    /// Moves at each sign-out: a registration under way then keeps nothing.
-    @ObservationIgnored private var signOuts = 0
+    /// The order of a sign-out, and what a registration under way looks at before it keeps anything.
+    @ObservationIgnored private let signOut = PushSignOut()
 
     /// What the earlier versions kept to unregister from the relay later.
     private struct Saved: Codable {
@@ -171,8 +171,12 @@ final class PushCenter {
     /// A new sign-in: the server drops a registration with the sign-in it belonged to, and one kept from before (a session that ended
     /// while the app was closed) would pass for standing, then for one the user took off from another device.
     func signedIn(client: PlimailClient) async {
-        signOuts += 1
+        signOut.signedIn()
         forgetRegistration()
+        let session = signOut.session
+        // A registration of the session before ends first: it may still have one to give back to the relay.
+        while keeping, session == signOut.session { try? await Task.sleep(for: .milliseconds(200)) }
+        guard session == signOut.session else { return }
         await enable(client: client)
     }
 
@@ -184,6 +188,7 @@ final class PushCenter {
     /// At each launch, once signed in: registers this phone, or looks whether its registration still stands.
     func enable(client: PlimailClient) async {
         self.client = client
+        guard await signOut.settled() else { return }
         guard !keeping, PushKeeper.mayLook(Self.loadMemory()) else { return }
         let center = UNUserNotificationCenter.current()
         switch await center.notificationSettings().authorizationStatus {
@@ -209,6 +214,7 @@ final class PushCenter {
         case .authorized, .provisional, .ephemeral: break
         default: return false
         }
+        guard await signOut.settled() else { return false }
         while keeping, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(200)) }
         guard !Task.isCancelled else { return false }
         keeping = true
@@ -222,7 +228,7 @@ final class PushCenter {
     }
 
     private func keeper(_ client: PlimailClient) -> PushKeeper {
-        let signOut = signOuts
+        let session = signOut.session
         #if DEBUG
         let sandbox = true
         #else
@@ -257,7 +263,7 @@ final class PushCenter {
                 },
                 unregister: { id in try? await client.unregisterPushDevice(id: id) },
                 save: { memory in
-                    guard self.signOuts == signOut else { return }
+                    guard self.signOut.session == session else { return }
                     self.save(memory)
                 }))
     }
@@ -294,26 +300,34 @@ final class PushCenter {
         _ = await register(client: client)
     }
 
-    /// On sign-out: the instance stops pushing to this install, the relay forgets the APNs token, the keys go (a
-    /// push still on its way no longer decrypts) and so do the account's notifications.
-    func disable(client: PlimailClient?) async {
-        signOuts += 1
-        if let install = Self.loadMemory().install {
-            try? await client?.unregisterPushDevice(id: install.id)
-            try? await PushRelay(origin: install.relay).unregister(install.registration, apnsToken: install.apnsToken)
-        }
-        forgetRegistration()
-        PushKeyStore.main.delete()
-        self.client = nil
-        opening = nil
-        lastMail = nil
-        lastChat = nil
-        chatUnread = { nil }
-        await ReminderCenter.shared.clear()
-        let center = UNUserNotificationCenter.current()
-        center.removeAllDeliveredNotifications()
-        BadgeMemory(Self.previewDefaults).write(0)
-        try? await center.setBadgeCount(0)
+    /// On sign-out: the keys go (a push still on its way no longer decrypts) and so do the account's notifications, the instance
+    /// stops pushing to this install, and the relay forgets the APNs token (PushSignOut). The task ends once the instance was told.
+    @discardableResult
+    func disable(client: PlimailClient?) -> Task<Void, Never> {
+        signOut.leave(
+            Self.loadMemory().install,
+            forget: {
+                forgetRegistration()
+                PushKeyStore.main.delete()
+                self.client = nil
+                opening = nil
+                lastMail = nil
+                lastChat = nil
+                chatUnread = { nil }
+                UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+                BadgeMemory(Self.previewDefaults).write(0)
+            },
+            clear: { isStillOut in
+                try? await UNUserNotificationCenter.current().setBadgeCount(0)
+                await ReminderCenter.shared.clear(isStillOut: isStillOut)
+            },
+            instance: { id in try? await client?.unregisterPushDevice(id: id) },
+            relay: { install in
+                // Leaving the app right after must not keep it from the relay.
+                let background = BackgroundTime("Plimail relay")
+                try? await PushRelay(origin: install.relay).unregister(install.registration, apnsToken: install.apnsToken)
+                background.end()
+            })
     }
 
     /// A tap opens the message; "Marquer comme lu" marks it without opening the app.
@@ -416,13 +430,14 @@ final class PushCenter {
     /// be read keeps its last value; with nothing known and nothing read, the icon stays as it is.
     func refreshBadge(client: PlimailClient? = nil, markedRead: Int = 0) async {
         guard let client = client ?? self.client ?? AppModel.savedClient(), client.hasCredential else { return }
+        let session = signOut.session
         let mail = await client.unreadInboxTotal()
         // The chat tab follows the server only while the app is on screen. For "Marquer comme lu" on a notification its
         // number is old (or there is none), and would undo what the pushes put on the icon: the server is asked.
         var chat = chatUnread()
         if UIApplication.shared.applicationState == .background, let me = try? await client.chatMe() { chat = me.unreadTotal }
         // After the awaits: signed out meanwhile, the icon was cleared and stays so.
-        guard self.client != nil || AppModel.savedClient() != nil else { return }
+        guard session == signOut.session else { return }
         guard
             let value = AppBadge.value(
                 mail: mail, chat: chat, lastMail: lastMail, lastChat: lastChat,

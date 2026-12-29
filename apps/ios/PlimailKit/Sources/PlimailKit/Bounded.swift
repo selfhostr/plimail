@@ -18,6 +18,11 @@ public enum Bounded {
         }
     }
 
+    /// Lets `work` finish, `limit` at most. It goes on after that.
+    public static func finish(within limit: Duration, _ work: @escaping @MainActor () async -> Void) async {
+        _ = await answer(of: Task { await work() }, within: limit)
+    }
+
     private final class Once<T: Sendable>: @unchecked Sendable {
         private let lock = NSLock()
         private var continuation: CheckedContinuation<Result<T, any Error>?, Never>?

@@ -85,7 +85,7 @@ final class AppModel {
             // The tab and the mail view of the last run too: a test that ended on the Agenda, or on another account or
             // folder, must not start the next one there.
             for key in [Self.serverKey, Self.refreshedKey, Self.leftKey, Self.lockedKey, "startTab"] { defaults.removeObject(forKey: key) }
-            SavedMailView.forget(in: defaults)
+            AccountTraces.forget(in: defaults)
             store.save(nil)
             Self.forgetLocalMail()
             WidgetFeed.shared.clear()
@@ -138,7 +138,12 @@ final class AppModel {
         guard client.hasCredential else {
             // Only when the token is truly gone: a Keychain that cannot be read now (not unlocked yet, a failed read) is not
             // a sign-out, and nothing kept on the phone goes for it.
-            if (store as? KeychainCredentialStore)?.isAbsent ?? true { Self.forgetLocalMail() }
+            if (store as? KeychainCredentialStore)?.isAbsent ?? true {
+                // Also what a session refused in the background, without a screen, left.
+                Self.forgetLocalMail()
+                AccountTraces.forget(in: defaults)
+                PushCenter.shared.disable(client: nil)
+            }
             return shares.signedOut(forget: false)
         }
         // The copies of the last run: a decrypted file, an attachment, a voice note. None is open at a launch.
@@ -238,11 +243,7 @@ final class AppModel {
             refreshWidgets()
             Task { await PushCenter.shared.enable(client: client) }
         case .failure(PlimailError.unauthorized)?:
-            Self.forgetLocalMail()
-            WidgetFeed.shared.clear()
-            ShareInbox.shared.signedOut(forget: false)
-            lockSettings = nil
-            screen = .server
+            sessionEnded()
         case .failure?, nil:
             // No network, or no answer: the mail this phone kept, behind the lock the account had last.
             guard let kept else {
@@ -530,7 +531,9 @@ final class AppModel {
         Self.pinVerifier.forget()
         Self.biometryGuard.forget()
         // Someone else's kept mail, or another server's, goes before this user's is kept.
-        if let kept = MailCache.session(root: MailCache.root), kept.user.id != user.id || kept.serverURL != client?.serverURL {
+        let kept = MailCache.session(root: MailCache.root)
+        AccountTraces.signedIn(user, server: client?.serverURL, after: kept, in: defaults)
+        if let kept, kept.user.id != user.id || kept.serverURL != client?.serverURL {
             MailCache.purge(root: MailCache.root)
             LocalDraftStore.purge(root: LocalDraftStore.root)
         }
@@ -790,30 +793,48 @@ final class AppModel {
         Task.detached(priority: .utility) { verifier.clearCount() }
     }
 
+    /// What the mail's screen still has to send before a sign-out (MainView sets it).
+    @ObservationIgnored var finishPending: (@MainActor () async -> Void)?
+
     func signOut() async {
+        let client = self.client
+        MenuPresenter.shared.dismiss()
+        await finishPending?()
         CallCenter.shared.endForSignOut()
         PGPSession.shared.forgetAll()
-        await PushCenter.shared.disable(client: client)
+        await PushCenter.shared.disable(client: client).value
         await client?.logout()
-        Self.forgetLocalMail()
-        WidgetFeed.shared.clear()
-        ShareInbox.shared.signedOut(forget: true)
-        lockSettings = nil
-        unconfirmed = false
-        locked = false
-        screen = .server
+        // The server can be slow, and refuse the session meanwhile: whoever signed in since is not the one who leaves.
+        guard client === self.client else { return }
+        leave(forgetShares: true)
     }
 
     /// A refused session sends the user back to sign in. The instance drops the push install with the sign-in;
     /// the relay and the keys are this phone's to forget.
     func sessionEnded() {
+        // Said again by a request that ended late: nobody is signed in, and a link may already wait for the next sign-in.
+        switch screen {
+        case .launching, .mail: break
+        default: return
+        }
         CallCenter.shared.endForSignOut()
         PGPSession.shared.forgetAll()
-        Task { await PushCenter.shared.disable(client: nil) }
-        store.save(nil)
+        PushCenter.shared.disable(client: nil)
+        store.endSession()
+        leave(forgetShares: false)
+    }
+
+    /// The end of every session: nothing of its person stays on the phone, on the screen or waiting to open.
+    private func leave(forgetShares: Bool) {
+        finishPending = nil
         Self.forgetLocalMail()
+        AccountTraces.forget(in: defaults)
+        VoicePlayback.shared.forgetAll()
+        AIAvailability.shared.reset()
+        MailtoRoute.forgetWaiting()
+        MenuPresenter.shared.dismiss()
         WidgetFeed.shared.clear()
-        ShareInbox.shared.signedOut(forget: false)
+        ShareInbox.shared.signedOut(forget: forgetShares)
         lockSettings = nil
         unconfirmed = false
         locked = false

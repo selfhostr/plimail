@@ -111,7 +111,7 @@ struct InboxView: View {
     @State private var searchFilter = SearchFilter.all
     /// Where the search looks; nil for the default of the list on screen (every folder of its account).
     @State private var searchPlace: SearchPlace?
-    @State private var recents = UserDefaults.standard.stringArray(forKey: "recentSearches") ?? []
+    @State private var recents = UserDefaults.standard.stringArray(forKey: AccountTraces.recentSearches) ?? []
     @FocusState private var searchFocused: Bool
     @State private var assistant = AIAvailability.shared
     @Environment(ShellPage.self) private var page: ShellPage?
@@ -562,7 +562,7 @@ struct InboxView: View {
         let text = query.trimmingCharacters(in: .whitespaces)
         guard text.count >= 2 else { return }
         recents = Array(([text] + recents.filter { $0.caseInsensitiveCompare(text) != .orderedSame }).prefix(8))
-        UserDefaults.standard.set(recents, forKey: "recentSearches")
+        UserDefaults.standard.set(recents, forKey: AccountTraces.recentSearches)
     }
 
     private func matchesFilter(_ message: MessageSummary) -> Bool {

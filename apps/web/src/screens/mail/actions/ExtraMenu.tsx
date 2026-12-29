@@ -149,7 +149,9 @@ export function ContextMenu({
   const isJunk = useIsJunk(target.entry.accountId, target.entry.folder);
   const labels = useLabels();
   const promotions = usePromotions().data;
-  const filed = inPromotions(promotions, target.entry.accountId, target.entry.folder);
+  // Where nothing can be moved (read-only), there is no way back to offer.
+  const movable = promotions?.accounts.some((a) => a.accountId === target.entry.accountId && a.available);
+  const filed = !!movable && inPromotions(promotions, target.entry.accountId, target.entry.folder);
   const [ready, setReady] = useState(false);
   useEffect(() => setReady(true), []);
   const act = (key: ExtraKey) => {

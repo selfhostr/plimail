@@ -32,6 +32,16 @@ describe('Promotions in the column', () => {
     const { router } = await renderApp('/mail/promotions');
     await waitFor(() => expect(router.state.location.pathname).toBe('/mail'));
   });
+
+  it('knows who sorts before any mail is opened, so that a mail dragged there says its sender is kept', async () => {
+    filePromotions([0]);
+    let asked = false;
+    server.events.on('request:start', ({ request }) => {
+      if (request.url.endsWith(route('promotions.state').path)) asked = true;
+    });
+    await renderApp(`/mail/${account(0)}/INBOX`);
+    await waitFor(() => expect(asked).toBe(true));
+  });
 });
 
 describe('a folder the mail provider sorts into', () => {

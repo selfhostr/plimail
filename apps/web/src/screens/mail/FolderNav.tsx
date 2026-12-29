@@ -10,9 +10,11 @@ import { type KeyboardEvent, type ReactNode, type RefObject, useRef, useState } 
 import { Menu, MenuItem, Popover } from 'react-aria-components';
 import { AccountDot } from '../../accounts/AccountDot.tsx';
 import { api, type Folder, useAccounts, useFolders, useUnreadCounts } from '../../app/api.ts';
+import { useFirstScreenDrawn } from '../../app/firstScreen.ts';
 import { ot } from '../../offline/strings.ts';
 import { folderLabel, folderRole } from '../../shell/folders.ts';
 import { t } from '../../strings.ts';
+import { usePromotions } from '../promotions/state.ts';
 import { keys } from './cache.ts';
 import { useFolderDrop } from './dnd.ts';
 import f from './FolderNav.module.css';
@@ -585,6 +587,8 @@ export function MailViewsNav() {
   const snoozed = counts.data?.snoozed ?? 0;
   const scheduled = counts.data?.scheduled.pending ?? 0;
   const attention = counts.data?.scheduled.attention ?? 0;
+  // Kept ready for a mail moved into Promotions: what is said of its sender depends on it (queries.ts, teaches).
+  usePromotions(useFirstScreenDrawn());
   return (
     <>
       <NavItem href={NEWSLETTERS_PATH} icon={<IconNewsletters />} isActive={pathname === NEWSLETTERS_PATH}>

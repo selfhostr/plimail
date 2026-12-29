@@ -30,6 +30,21 @@ data class ChatBot(
 @Serializable
 internal data class ChatBotList(val bots: List<ChatBot> = emptyList(), val channelId: String? = null)
 
+/**
+ * The bots as the list shows them, each a person by its own name. They share one conversation, the bot channel, which each
+ * opens; what waits in it is said once, on the first. The channel itself when its bots are not known.
+ */
+internal fun botRows(channels: List<ConversationRow>, bots: List<ChatBot>): List<ConversationRow> {
+    val enabled = bots.filter { it.enabled }
+    val channel = channels.firstOrNull() ?: return emptyList()
+    if (enabled.isEmpty()) return channels
+    return enabled.mapIndexed { i, bot ->
+        val named = channel.conversation.copy(name = bot.name)
+        if (i == 0) ConversationRow(named, channel.preview, bot)
+        else ConversationRow(named.read().copy(lastMessage = null, lastMessageAt = null), "", bot)
+    }
+}
+
 /** A command of a bot found in a text. */
 data class ChatBotMatch(val bot: ChatBot, val command: ChatBotCommand)
 

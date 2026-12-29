@@ -280,6 +280,17 @@ internal class ChatRepository @Inject constructor(private val api: ChatApi, priv
         api.markRead(conversationId, ReadBody(seq)).bodyOrThrow()
     }
 
+    /** Read up to its last message; counted in [settingsPending], so that a list read before does not bring the count back. */
+    suspend fun markReadFromList(conversation: ChatConversation) {
+        settingsPending.incrementAndGet()
+        try {
+            // A new channel without a message is opened with "0" (specs/api/chat.md#chatmarkread).
+            markRead(conversation.id, conversation.lastMessage?.seq ?: "0")
+        } finally {
+            settingsPending.decrementAndGet()
+        }
+    }
+
     companion object {
         const val PAGE = 50
         const val POSTS_PAGE = 30

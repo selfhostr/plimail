@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.selfhostr.plimail.core.designsystem.AvatarRow
 import io.selfhostr.plimail.core.designsystem.HeaderButton
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.designsystem.Size
@@ -255,11 +256,11 @@ private fun MemberRow(
 ) {
     val colors = PlimailTheme.colors
     Row(
-        Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp).testTag(tag),
-        horizontalArrangement = Arrangement.spacedBy(Space.s6),
+        Modifier.fillMaxWidth().padding(start = AvatarRow.start, end = 8.dp).testTag(tag),
+        horizontalArrangement = Arrangement.spacedBy(AvatarRow.gap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ChatAvatar(initialOf(member.label), size = 40, photoPath = member.photoUrl, status = member.presence, userId = member.id)
+        ChatAvatar(initialOf(member.label), size = AvatarRow.avatar.value.toInt(), photoPath = member.photoUrl, status = member.presence, userId = member.id)
         Column(Modifier.weight(1f).heightIn(min = 60.dp).padding(vertical = Space.s2), verticalArrangement = Arrangement.Center) {
             Text(member.label, style = TextStyle(fontSize = 15.sp), color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             member.username.takeIf { it != member.label }?.let {

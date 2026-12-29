@@ -20,6 +20,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.selfhostr.plimail.core.designsystem.AvatarRow
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.designsystem.Space
 
@@ -28,12 +29,12 @@ import io.selfhostr.plimail.core.designsystem.Space
 internal fun MemberRow(member: ChatMember, opening: Boolean, last: Boolean, photo: String?, status: ChatStatus?, onClick: () -> Unit) {
     val colors = PlimailTheme.colors
     Row(
-        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(start = 16.dp, end = 20.dp).testTag("person-${member.id}"),
-        horizontalArrangement = Arrangement.spacedBy(Space.s6),
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(start = AvatarRow.start, end = 20.dp).testTag("person-${member.id}"),
+        horizontalArrangement = Arrangement.spacedBy(AvatarRow.gap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ChatAvatar(initialOf(member.label), size = 44, background = colors.selected, photoPath = photo, status = status, userId = member.id)
-        Box(Modifier.weight(1f).heightIn(min = 68.dp), contentAlignment = Alignment.CenterStart) {
+        ChatAvatar(initialOf(member.label), size = AvatarRow.avatar.value.toInt(), photoPath = photo, status = status, userId = member.id)
+        Box(Modifier.weight(1f).heightIn(min = AvatarRow.minHeight), contentAlignment = Alignment.CenterStart) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
                 Column(Modifier.weight(1f)) {
                     Text(member.label, style = TextStyle(fontSize = 16.sp), color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)

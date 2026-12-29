@@ -12,6 +12,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import io.selfhostr.plimail.core.designsystem.LocalShellChrome
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
@@ -108,6 +110,7 @@ class ChatFloatingButtonTest {
     fun theLastRowRestsAboveTheButton() {
         show()
         compose.onNode(hasScrollAction()).performScrollToNode(hasTestTag("conversation-t30"))
+        compose.onNode(hasScrollAction()).performTouchInput { swipeUp() }
         compose.mainClock.advanceTimeBy(500)
         val row = compose.onNodeWithTag("conversation-t30").getBoundsInRoot()
         val button = compose.onNodeWithTag("newChatButton").getBoundsInRoot()

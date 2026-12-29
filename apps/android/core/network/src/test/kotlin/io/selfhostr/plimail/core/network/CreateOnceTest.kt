@@ -154,7 +154,7 @@ class CreateOnceTest {
         val form = form()
         repeat(3) { after += lost }
         form.fails("a:1")
-        assertEquals(Created.Before("id1", "a:1", exact = true, tried = listOf("a:1")), form.create("b:1"))
+        assertEquals(Created.Before("id1", "a:1", exact = false, tried = listOf("a:1")), form.create("b:1"))
         assertEquals(listOf("a:1"), made.values.toList())
     }
 
@@ -242,5 +242,58 @@ class CreateOnceTest {
         assertEquals(1, sent.size)
         asking = {}
         assertEquals(Created.Now("id1"), form.create("a:1"))
+    }
+
+    private fun notFound() = ApiException(404, ErrorPayload("Not found"))
+
+    /** Acts on what is there; a 404 when nothing has this [id]. */
+    private suspend fun CreateOnce<String, String>.touch(id: String, moved: (String) -> Unit = {}): String? =
+        onMade(id, moved) { if (it in made && it !in gone) it else throw notFound() }
+
+    @Test
+    fun `an id that changed is asked of the key, and used once`() = runTest {
+        val form = form()
+        form.create("a:1")
+        made["new"] = made.remove("id1")!!
+        byKey.replaceAll { _, _ -> "new" }
+        val told = mutableListOf<String>()
+        assertEquals("new", form.touch("id1", told::add))
+        assertEquals(listOf("new"), told)
+        // Changed since: the server says it with a refusal.
+        made["new"] = "a:2"
+        assertEquals("new", form.touch("id1"))
+        assertEquals(1, sent.map { it.second }.toSet().size)
+        assertEquals(1, made.size)
+        // Not found there either: no third time.
+        var acts = 0
+        val refused = runCatching { form.onMade<String>("id1", {}) { acts++; throw notFound() } }.exceptionOrNull()
+        assertEquals(404 to 2, (refused as ApiException).status to acts)
+    }
+
+    @Test
+    fun `gone is told apart from a server that cannot say, and any other refusal asks nothing`() = runTest {
+        val form = form()
+        form.create("a:1")
+        val refused = runCatching { form.onMade<String>("id1", {}) { throw ApiException(403, ErrorPayload("x")) } }.exceptionOrNull()
+        assertEquals(403, (refused as ApiException).status)
+        assertEquals(1, sent.size)
+        gone += "id1"
+        assertNull(form.touch("id1"))
+        assertEquals(2, sent.size)
+        takesKeys = false
+        assertTrue(runCatching { form.touch("id1") }.exceptionOrNull() is CannotTellException)
+        assertEquals(2, sent.size)
+        assertTrue(form.mayBeThere)
+    }
+
+    @Test
+    fun `the question goes again a few times, then stays open`() = runTest {
+        val form = form()
+        form.create("a:1")
+        repeat(3) { after += lost }
+        assertTrue(runCatching { form.touch("old") }.exceptionOrNull() is StillNoAnswerException)
+        assertEquals("id1", form.touch("old"))
+        assertEquals(1, sent.map { it.second }.toSet().size)
+        assertEquals(1, made.size)
     }
 }

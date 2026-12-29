@@ -1,10 +1,12 @@
 package io.selfhostr.plimail.feature.contacts
 
 import io.selfhostr.plimail.core.network.ApiException
+import io.selfhostr.plimail.core.network.CannotTellException
 import io.selfhostr.plimail.core.network.CreateKeys
 import io.selfhostr.plimail.core.network.CreateOnce
 import io.selfhostr.plimail.core.network.CreateTimes
 import io.selfhostr.plimail.core.network.Created
+import io.selfhostr.plimail.core.network.CreatedThenDeletedException
 import io.selfhostr.plimail.core.network.LookFailedException
 import io.selfhostr.plimail.core.network.SentWithoutAnswer
 import io.selfhostr.plimail.core.network.meansNoServer
@@ -24,7 +26,7 @@ internal class ContactCreation(
     times: CreateTimes,
 ) {
     /** On the server. [has]: what it is there, null when that is not known. [source]: where, or another address book. */
-    private class Made(val id: String, val source: ContactSource, var has: ContactDraft?)
+    private class Made(var id: String, val source: ContactSource, var has: ContactDraft?)
 
     private var made: Made? = null
     private val tries: CreateOnce<WantedContact, ContactCard> =
@@ -33,7 +35,7 @@ internal class ContactCreation(
         }
 
     /** The server has the contact, or may have it. */
-    val mayBeThere: Boolean get() = made != null || tries.inDoubt
+    val mayBeThere: Boolean get() = made != null || tries.mayBeThere
 
     suspend fun prepare() = tries.prepare()
 
@@ -49,22 +51,39 @@ internal class ContactCreation(
         }
     }
 
-    /** The contact as the form says; null when it is not there any more and is to be created. */
+    /** The contact as the form says; null when it was taken away from where it is not wanted and is to be created. */
     private suspend fun finish(there: Made, target: ContactSource, draft: ContactDraft): ContactCard? {
-        // Read again each time: an address book only takes a change of the version it has.
-        val card = try {
-            repository.get(there.source, there.id)
-        } catch (e: CancellationException) {
+        var elsewhere = there.source != target
+        val moved = { id: String ->
+            there.id = id
+            there.has = null
+        }
+        val done = try {
+            tries.onMade(there.id, moved) {
+                val card = read(there)
+                elsewhere = card.source != target
+                // No route moves a contact.
+                if (elsewhere) card.also { repository.delete(it) } else bring(there, card, draft)
+            }
+        } catch (e: CannotTellException) {
+            made = null
             throw e
-        } catch (e: Exception) {
-            if (e is ApiException && e.status == 404) return null
-            throw if (e.meansNoServer()) LookFailedException(e) else e
         }
-        if (card.source != target) {
-            // No route moves a contact.
-            repository.delete(card)
-            return null
-        }
+        if (elsewhere) return null
+        if (done == null) made = null
+        return done ?: throw CreatedThenDeletedException()
+    }
+
+    /** Read again each time: an address book only takes a change of the version it has. */
+    private suspend fun read(there: Made): ContactCard = try {
+        repository.get(there.source, there.id)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        throw if (e.meansNoServer() && (e as? ApiException)?.status != 404) LookFailedException(e) else e
+    }
+
+    private suspend fun bring(there: Made, card: ContactCard, draft: ContactDraft): ContactCard {
         if (there.has == draft || ContactDraft.from(card).trimmed() == draft.trimmed()) {
             repository.changed()
             return card

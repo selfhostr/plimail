@@ -61,6 +61,10 @@ class LostAnswerTest {
     @Volatile
     private var takesKeys = false
 
+    /** What happens on the server just before the next request of this kind. */
+    @Volatile
+    private var meanwhile: Pair<(String) -> Boolean, () -> Unit>? = null
+
     /** So many creations have no answer, whatever the [way]. */
     private val silent = AtomicInteger()
     private val keys = CopyOnWriteArrayList<String?>()
@@ -75,6 +79,10 @@ class LostAnswerTest {
                 val method = request.method!!
                 calls += "$method $path"
                 val id = path.substringAfterLast('/')
+                meanwhile?.takeIf { it.first("$method $path") }?.let {
+                    meanwhile = null
+                    it.second()
+                }
                 if (method == "GET") {
                     if (!reads) return silence()
                     val q = request.requestUrl!!.queryParameter("q").orEmpty()
@@ -96,6 +104,7 @@ class LostAnswerTest {
                 if (creates) keys += key
                 val answer = when {
                     creates && takesKeys && key != null && byKey.containsKey(key) -> again(byKey.getValue(key), path, body!!)
+                    !creates && local[id] == null && book[id] == null -> json(404, """{"error":"Not found"}""")
                     method == "DELETE" -> json(200, """{"ok":true}""").also { local.remove(id); book.remove(id) }
                     path == "/api/contacts" -> "l${local.size}".let { new -> json(201, stored(new, body!!).also { local[new] = it }.toString()) }
                     path == "/api/address-books/b1/contacts" -> "r${book.size}".let { new -> json(201, card(new, body!!, 1).also { book[new] = it }.toString()) }
@@ -342,5 +351,95 @@ class LostAnswerTest {
     fun `an older server gets no key`() {
         assertNotNull(form().save(Way.Answers).saved)
         assertNull(keys.single())
+    }
+
+    // ---- A contact that is no longer under the id it was made with -----------------------------------------
+
+    /** A sync gives the only contact of [all] another id. */
+    private fun renamed(all: ConcurrentHashMap<String, JsonObject>) {
+        val old = all.keys.single()
+        all["moved"] = JsonObject(all.remove(old)!! + ("id" to JsonPrimitive("moved")))
+        byKey.replaceAll { _, made -> if (made.second == old) made.copy(second = "moved") else made }
+    }
+
+    private val reading = { call: String -> call.startsWith("GET ") && (call.endsWith("/l0") || call.endsWith("/r0")) }
+    private val changing = { call: String -> call.startsWith("PATCH ") || call.startsWith("PUT ") }
+    private val deleting = { call: String -> call.startsWith("DELETE ") }
+
+    /** On the server for its first form, without the phone knowing; the form says something else now. */
+    private fun arrivedThenChanged(source: String): ContactEditViewModel {
+        takesKeys = true
+        val vm = form(source)
+        assertEquals(ContactError.NoAnswer, vm.save(Way.ActsInSilence).error, source)
+        vm.edit { it.copy(lastName = "Morel-Roy") }
+        keys.clear()
+        return vm
+    }
+
+    @Test
+    fun `a contact a sync gave another id is changed there, and not made twice`() {
+        for ((source, all) in listOf("local" to local, "b1" to book)) {
+            for (at in listOf(reading, changing)) {
+                local.clear()
+                book.clear()
+                val vm = arrivedThenChanged(source)
+                meanwhile = at to { renamed(all) }
+                assertEquals("Lina Morel-Roy", vm.save(Way.Answers).saved?.name, source)
+                assertNull(meanwhile)
+                assertEquals(setOf("moved"), all.keys.toSet(), source)
+                assertTrue("Morel-Roy" in all.getValue("moved").toString(), source)
+                assertEquals(1, keys.toSet().size, source)
+            }
+        }
+    }
+
+    @Test
+    fun `a contact deleted before its change is said, and only the next save makes another`() {
+        val vm = arrivedThenChanged("local")
+        meanwhile = reading to local::clear
+        assertEquals(ContactError.Deleted, vm.save(Way.Answers).error)
+        assertTrue(local.isEmpty())
+        assertNotNull(vm.save(Way.Answers).saved)
+        assertEquals(1, local.size)
+        assertNotEquals(keys.first(), keys.last())
+    }
+
+    @Test
+    fun `a server that takes no key any more is not sent the contact again by itself`() {
+        val vm = arrivedThenChanged("local")
+        meanwhile = reading to {
+            renamed(local)
+            takesKeys = false
+        }
+        assertEquals(ContactError.CannotTell, vm.save(Way.Answers).error)
+        assertEquals(1, keys.size)
+        assertEquals(1, local.size)
+    }
+
+    @Test
+    fun `where the contact is now, left without an answer, stays a doubt`() {
+        val vm = arrivedThenChanged("local")
+        meanwhile = reading to {
+            renamed(local)
+            silent.set(3)
+        }
+        assertEquals(ContactError.NoAnswer, vm.save(Way.Answers).error)
+        assertNotNull(vm.save(Way.Answers).saved)
+        assertEquals(1, keys.toSet().size)
+        assertEquals(1, local.size)
+    }
+
+    @Test
+    fun `a contact with another id is not left behind where it is not wanted`() {
+        for (at in listOf(reading, deleting)) {
+            local.clear()
+            book.clear()
+            val vm = arrivedThenChanged("local")
+            vm.onTarget(ContactSource.Book("b1"))
+            meanwhile = at to { renamed(local) }
+            assertNotNull(vm.save(Way.Answers).saved)
+            assertNull(meanwhile)
+            assertEquals(0 to 1, local.size to book.size)
+        }
     }
 }

@@ -123,6 +123,18 @@ describe('webPushSender', () => {
     expect(received.at(-1)?.headers['x-relay-token']).toBeUndefined();
   });
 
+  it('asks for a clear icon of its relay only, and only when told to', async () => {
+    status = 201;
+    const relay = { origin: new URL(endpoint).origin, token: 'r'.repeat(43) };
+    const clear = { topic: 'sync', clearBadge: true };
+    await webPushSender(vapid, relay, local)({ ...target, endpoint }, '{}', clear);
+    expect(received.at(-1)?.headers).toMatchObject({ 'x-app-badge': '0', topic: 'sync' });
+    await webPushSender(vapid, relay, local)({ ...target, endpoint }, '{}', { topic: 'sync' });
+    expect(received.at(-1)?.headers['x-app-badge']).toBeUndefined();
+    await webPushSender(vapid, null, local)({ ...target, endpoint }, '{}', clear);
+    expect(received.at(-1)?.headers['x-app-badge']).toBeUndefined();
+  });
+
   it('rejects with the statusCode of the push service, which tells notify.ts to drop the subscription', async () => {
     status = 410;
     await expect(webPushSender(vapid, null, local)({ ...target, endpoint }, '{}')).rejects.toMatchObject({

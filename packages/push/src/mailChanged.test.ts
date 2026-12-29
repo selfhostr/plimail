@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { PushDeviceTarget } from './devices.ts';
-import { changesMailState, createMailChangedPusher, MAIL_CHANGED_BODY } from './mailChanged.ts';
+import { changesMailState, createMailChangedPusher, MAIL_CHANGED_BODY, readsChat } from './mailChanged.ts';
 
 const target = (id: string, platform: 'ios' | 'android'): PushDeviceTarget => ({
   id,
@@ -11,18 +11,19 @@ const target = (id: string, platform: 'ios' | 'android'): PushDeviceTarget => ({
   previews: false,
 });
 
-function setup(targets: PushDeviceTarget[]) {
+function setup(targets: PushDeviceTarget[], badge?: () => Promise<number>) {
   let t = 1_000_000;
   const timers: Array<{ fn: () => void; ms: number; live: boolean }> = [];
   const send = vi.fn(async () => {});
   const pusher = createMailChangedPusher({
     devices: {
-      any: async () => true,
+      any: async () => targets.length > 0,
       targets: async () => targets,
       removeIds: async () => {},
       touch: async () => {},
     },
     send,
+    ...(badge ? { badge } : {}),
     log: { warn: () => {}, error: () => {} },
     now: () => t,
     schedule: (fn, ms) => {
@@ -75,7 +76,11 @@ describe('createMailChangedPusher', () => {
     await run();
     advance(10_000);
     pusher.changed('u');
-    expect(timers[1]?.ms).toBe(80_000); // 90 s since the last push
+    expect(timers[1]?.ms).toBe(4_000);
+    await run();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(timers[2]?.ms).toBe(80_000); // 90 s since the last push
+    advance(80_000);
     await run();
     expect(send).toHaveBeenCalledTimes(2);
   });
@@ -85,5 +90,103 @@ describe('createMailChangedPusher', () => {
     pusher.changed('u');
     await run();
     expect(send).not.toHaveBeenCalled();
+  });
+});
+
+const SILENT = { ttl: 3600, urgency: 'low', topic: 'sync' };
+const CLEAR = { ttl: 86_400, urgency: 'normal', topic: 'sync', clearBadge: true };
+
+describe('the icon, once nothing is unread', () => {
+  it('is cleared by the push itself, without waiting for the interval of the silent ones', async () => {
+    let unread = 1;
+    const { pusher, send, run, advance } = setup([target('a', 'ios')], async () => unread);
+    pusher.changed('u');
+    await run();
+    expect(send).toHaveBeenLastCalledWith(expect.anything(), MAIL_CHANGED_BODY, SILENT);
+    unread = 0;
+    advance(10_000);
+    pusher.changed('u');
+    await run();
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send).toHaveBeenLastCalledWith(expect.anything(), MAIL_CHANGED_BODY, CLEAR);
+  });
+
+  it('goes out at once again only when something unread came in between', async () => {
+    const { pusher, send, timers, run, advance } = setup([target('a', 'ios')], async () => 0);
+    pusher.changed('u');
+    await run();
+    expect(send).toHaveBeenCalledTimes(1);
+    advance(10_000);
+    pusher.changed('u');
+    await run();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(timers.at(-1)?.ms).toBe(80_000);
+    pusher.arrived('u');
+    pusher.changed('u');
+    await run();
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send).toHaveBeenLastCalledWith(expect.anything(), MAIL_CHANGED_BODY, CLEAR);
+  });
+
+  it('keeps the zero on the later pushes: Apple holds only the last one for a phone that is off', async () => {
+    const { pusher, send, run, advance } = setup([target('a', 'ios')], async () => 0);
+    pusher.changed('u');
+    await run();
+    advance(100_000);
+    pusher.changed('u');
+    await run();
+    expect(send).toHaveBeenLastCalledWith(expect.anything(), MAIL_CHANGED_BODY, { ...CLEAR, urgency: 'low' });
+  });
+
+  it('follows a chat read too, which sends nothing while something is unread or when it is clear already', async () => {
+    let unread = 1;
+    const { pusher, send, run, advance } = setup([target('a', 'ios')], async () => unread);
+    pusher.chatRead('u');
+    await run();
+    expect(send).not.toHaveBeenCalled();
+    unread = 0;
+    pusher.chatRead('u');
+    await run();
+    expect(send).toHaveBeenCalledTimes(1);
+    advance(100_000);
+    pusher.chatRead('u');
+    await run();
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays as it is when the count cannot be read, and is tried again when no phone was reached', async () => {
+    let fail = true;
+    const { pusher, send, run, advance } = setup([target('a', 'ios')], async () => {
+      if (fail) throw new Error('database away');
+      return 0;
+    });
+    pusher.changed('u');
+    await run();
+    expect(send).toHaveBeenLastCalledWith(expect.anything(), MAIL_CHANGED_BODY, SILENT);
+    fail = false;
+    send.mockRejectedValueOnce(new Error('refused'));
+    pusher.chatRead('u');
+    await run();
+    expect(send).toHaveBeenCalledTimes(2);
+    advance(10_000);
+    pusher.chatRead('u');
+    await run();
+    expect(send).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not count for a user without a phone', async () => {
+    const badge = vi.fn(async () => 0);
+    const { pusher, run } = setup([], badge);
+    pusher.changed('u');
+    await run();
+    expect(badge).not.toHaveBeenCalled();
+  });
+});
+
+describe('the events that move the icon', () => {
+  it('tells a chat read from the other chat events', () => {
+    expect(readsChat({ type: 'chat', kind: 'read' })).toBe(true);
+    expect(readsChat({ type: 'chat', kind: 'message' })).toBe(false);
+    expect(readsChat({ type: 'sync_complete' })).toBe(false);
   });
 });

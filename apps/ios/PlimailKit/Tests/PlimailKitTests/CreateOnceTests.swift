@@ -260,6 +260,142 @@ private func event(_ summary: String, in calendar: String = "work", color: NewEv
         #expect(Array(older.items.keys) == ["item-1"])
     }
 
+    /// How the creations sent after a delete end, the last one from then on; nil: as the server says.
+    private func elsewhere(
+        _ ends: [(any Error)?], removals: [(any Error)?] = [nil], takesKeys: @escaping @MainActor () -> Bool = { true }
+    ) async throws -> (creation: CreateOnce<NewEvent, MadeEvent>, server: CreatingServer, keys: @MainActor () -> [String?]) {
+        let server = CreatingServer(lose: 3)
+        let real = client(server).eventSteps()
+        var steps = real
+        var isDeleted = false
+        var keys: [String?] = []
+        var asked = 0
+        steps.takesKeys = { takesKeys() }
+        steps.create = { event, key in
+            if isDeleted, key != server.keys.first {
+                keys.append(key)
+                let end = ends[min(keys.count, ends.count) - 1]
+                if let end { throw end }
+            }
+            return try await real.create(event, key)
+        }
+        steps.remove = { id in
+            asked += 1
+            let end = removals[min(asked, removals.count) - 1]
+            // A delete whose answer is lost did arrive.
+            try await real.remove(id)
+            isDeleted = true
+            if let end { throw end }
+        }
+        let creation = CreateOnce(steps: steps, pauses: short)
+        await #expect(throws: CreateProblem.noAnswer) { try await creation.save(event("Café")) }
+        return (creation, server, { keys })
+    }
+    private let offline = URLError(.notConnectedToInternet)
+    private let cut = URLError(.networkConnectionLost)
+
+    @Test func whatWasDeletedIsCreatedAgainByItselfWithOneKey() async throws {
+        let (creation, server, keys) = try await elsewhere([offline, offline, nil])
+        #expect(try await creation.save(event("Café", in: "other")).id == "item-2")
+        #expect(Array(server.items.keys) == ["item-2"])
+        #expect(keys().count == 3 && Set(keys()).count == 1)
+    }
+
+    @Test func whatWasDeletedAndNotCreatedAgainIsSaidAndCreatedByTheNextSave() async throws {
+        let (creation, server, keys) = try await elsewhere([offline, offline, offline, nil])
+        let error = await #expect(throws: CreateRemoved.self) { try await creation.save(event("Café", in: "other")) }
+        #expect(error?.unsure == false && error?.isRefused == false)
+        #expect(server.items.isEmpty)
+        // Back where it was first: created too, not said to be deleted.
+        #expect(try await creation.save(event("Café")).id == "item-2")
+        #expect(server.items["item-2"]?["calendarId"] as? String == "work")
+        #expect(Set(keys()).count == 1)
+        #expect(server.asked.filter { $0 == "calendar_deleteEvent" }.count == 1)
+    }
+
+    @Test func aRefusalAfterTheDeleteIsSaidWithIt() async throws {
+        let refused = PlimailError.rejected(PlimailError.colorUnavailable, message: nil)
+        let (creation, _, keys) = try await elsewhere([refused, nil])
+        let error = await #expect(throws: CreateRemoved.self) { try await creation.save(event("Café", in: "other")) }
+        #expect(error?.unsure == false && error?.isRefused == true)
+        #expect(keys().count == 1)
+        #expect(try await creation.save(event("Café", in: "other")).id == "item-2")
+    }
+
+    @Test func aCreationWithoutAnAnswerAfterTheDeleteMayBeThere() async throws {
+        let (creation, _, _) = try await elsewhere([cut])
+        let error = await #expect(throws: CreateRemoved.self) { try await creation.save(event("Café", in: "other")) }
+        #expect(error?.unsure == true && creation.mayBeThere)
+    }
+
+    @Test func aDeleteWithoutAnAnswerIsNotSaidToBeDone() async throws {
+        let (creation, server, _) = try await elsewhere([nil], removals: [cut])
+        // The delete arrived: the next try finds nothing, and creates.
+        #expect(try await creation.save(event("Café", in: "other")).id == "item-2")
+        #expect(server.items.count == 1)
+
+        let real = client(CreatingServer(lose: 3)).eventSteps()
+        var steps = real
+        steps.remove = { _ in throw URLError(.networkConnectionLost) }
+        let never = CreateOnce(steps: steps, pauses: short)
+        await #expect(throws: CreateProblem.noAnswer) { try await never.save(event("Café")) }
+        await #expect(throws: CreateProblem.noAnswer) { try await never.save(event("Café", in: "other")) }
+        #expect(never.mayBeThere)
+        #expect(try await never.save(event("Café")).id == "item-1")
+    }
+
+    @Test func aDeleteThatWasRefusedIsNotOursWhenSomebodyElseDeletesIt() async throws {
+        let server = CreatingServer(lose: 3)
+        var steps = client(server).eventSteps()
+        steps.remove = { _ in throw PlimailError.rejected("forbidden", message: nil) }
+        let creation = CreateOnce(steps: steps, pauses: short)
+        await #expect(throws: CreateProblem.noAnswer) { try await creation.save(event("Café")) }
+        await #expect(throws: PlimailError.rejected("forbidden", message: nil)) { try await creation.save(event("Café", in: "other")) }
+        server.deleteAll()
+        await #expect(throws: CreateProblem.gone) { try await creation.save(event("Café")) }
+    }
+
+    @Test func aServerThatTakesNoKeyAnyMoreCannotTell() async throws {
+        var takes = true
+        let server = CreatingServer(lose: 3)
+        var steps = client(server).eventSteps()
+        steps.takesKeys = { takes }
+        let creation = CreateOnce(steps: steps, pauses: short)
+        await #expect(throws: CreateProblem.noAnswer) { try await creation.save(event("Café")) }
+        takes = false
+        await #expect(throws: CreateProblem.cannotTell) { try await creation.save(event("Café")) }
+        #expect(server.items.count == 1 && creation.mayBeThere)
+        // Asked again, the person has decided.
+        #expect(try await creation.save(event("Café")).id == "item-2")
+    }
+
+    @Test func anUpdateThatFindsNothingOnSuchAServerCannotTell() async throws {
+        var takes = true
+        let server = CreatingServer(lose: 3, loseUpdates: 3)
+        var steps = client(server).eventSteps()
+        steps.takesKeys = { takes }
+        let creation = CreateOnce(steps: steps, pauses: short)
+        await #expect(throws: CreateProblem.noAnswer) { try await creation.save(event("Café")) }
+        await #expect(throws: CreateProblem.noAnswer) { try await creation.save(event("Thé")) }
+        takes = false
+        server.renumber()
+        await #expect(throws: CreateProblem.cannotTell) { try await creation.save(event("Thé")) }
+        #expect(server.items.count == 1 && creation.mayBeThere)
+    }
+
+    @Test func aContactOnSuchAServerCannotTellEither() async throws {
+        var takes = true
+        let server = CreatingServer(lose: 3)
+        var steps = client(server).contactSteps()
+        steps.takesKeys = { takes }
+        let creation = CreateOnce(steps: steps, pauses: short)
+        let lea = NewContact(name: "Léa", email: "lea@example.org")
+        await #expect(throws: CreateProblem.noAnswer) { try await creation.save(lea) }
+        takes = false
+        await #expect(throws: CreateProblem.cannotTell) { try await creation.save(lea) }
+        #expect(server.items.count == 1)
+    }
+
     @Test func anEventDeletedMeanwhileIsSaidThenMadeAnew() async throws {
         let server = CreatingServer(lose: 3)
         let creation = events(server)

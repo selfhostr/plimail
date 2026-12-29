@@ -6,6 +6,10 @@ public enum LateFailure: Sendable, Equatable {
     case failed
     /// It may have been done, in whole or in part.
     case unsure
+    /// It was deleted from where it was, and is not where it is wanted.
+    case removed
+    /// It was deleted from where it was, and may not be where it is wanted.
+    case removedUnsure
 
     public enum Place: Sendable { case agenda, contacts }
 
@@ -24,7 +28,7 @@ public enum LateFailure: Sendable, Equatable {
     public func deleteText(_ name: String, in place: Place) -> String { deleteWords(name, in: place).text }
 
     func saveWords(_ name: String, in place: Place) -> Translated {
-        let end = ending(in: place)
+        let end = ending(name, in: place)
         switch self {
         case .failed:
             return Translated(
@@ -38,11 +42,13 @@ public enum LateFailure: Sendable, Equatable {
                 en: "Saving “\(name)” did not complete after the form was closed. It may have been done, fully or in part: \(end.en)",
                 de: "Das Speichern von „\(name)“ wurde nach dem Schließen des Formulars nicht abgeschlossen. Möglicherweise ist es ganz oder teilweise erfolgt: \(end.de)",
                 it: "Il salvataggio di «\(name)» non è stato completato dopo la chiusura del modulo. Potrebbe essere stato fatto, in tutto o in parte: \(end.it)")
+        case .removed, .removedUnsure:
+            return end
         }
     }
 
     func deleteWords(_ name: String, in place: Place) -> Translated {
-        let end = ending(in: place)
+        let end = ending(name, in: place)
         switch self {
         case .failed:
             return Translated(
@@ -56,10 +62,13 @@ public enum LateFailure: Sendable, Equatable {
                 en: "Deleting “\(name)” did not complete. It may have been done, fully or in part: \(end.en)",
                 de: "Das Löschen von „\(name)“ wurde nicht abgeschlossen. Möglicherweise ist es ganz oder teilweise erfolgt: \(end.de)",
                 it: "L'eliminazione di «\(name)» non è stata completata. Potrebbe essere stata fatta, in tutto o in parte: \(end.it)")
+        case .removed, .removedUnsure:
+            return end
         }
     }
 
-    private func ending(in place: Place) -> Translated {
+    /// The end of the sentence; the whole of it for what was deleted and not made anew.
+    private func ending(_ name: String, in place: Place) -> Translated {
         switch (self, place) {
         case (.failed, .agenda):
             return Translated(
@@ -77,6 +86,30 @@ public enum LateFailure: Sendable, Equatable {
             return Translated(
                 fr: "vérifiez dans vos contacts avant de recommencer.", en: "check your contacts before trying again.",
                 de: "Prüfen Sie Ihre Kontakte, bevor Sie es erneut versuchen.", it: "controlla i contatti prima di riprovare.")
+        case (.removed, .agenda):
+            return Translated(
+                fr: "L'événement « \(name) » a été retiré de son premier agenda et n'est pas encore dans l'agenda choisi. Créez-le de nouveau.",
+                en: "The event “\(name)” was removed from its first calendar and is not in the chosen calendar yet. Create it again.",
+                de: "Der Termin „\(name)“ wurde aus seinem ersten Kalender entfernt und steht noch nicht im gewählten Kalender. Erstellen Sie ihn erneut.",
+                it: "L'evento «\(name)» è stato rimosso dal suo primo calendario e non è ancora in quello scelto. Crealo di nuovo.")
+        case (.removed, .contacts):
+            return Translated(
+                fr: "Le contact « \(name) » a été retiré de son premier carnet et n'est pas encore dans le carnet choisi. Créez-le de nouveau.",
+                en: "The contact “\(name)” was removed from its first address book and is not in the chosen address book yet. Create it again.",
+                de: "Der Kontakt „\(name)“ wurde aus seinem ersten Adressbuch entfernt und steht noch nicht im gewählten Adressbuch. Erstellen Sie ihn erneut.",
+                it: "Il contatto «\(name)» è stato rimosso dalla sua prima rubrica e non è ancora in quella scelta. Crealo di nuovo.")
+        case (.removedUnsure, .agenda):
+            return Translated(
+                fr: "L'événement « \(name) » a été retiré de son premier agenda, et le serveur n'a pas confirmé son ajout à l'agenda choisi. Vérifiez cet agenda avant de le créer de nouveau.",
+                en: "The event “\(name)” was removed from its first calendar, and the server did not confirm that it was added to the chosen one. Check that calendar before creating it again.",
+                de: "Der Termin „\(name)“ wurde aus seinem ersten Kalender entfernt, und der Server hat das Hinzufügen zum gewählten Kalender nicht bestätigt. Prüfen Sie diesen Kalender, bevor Sie ihn erneut erstellen.",
+                it: "L'evento «\(name)» è stato rimosso dal suo primo calendario e il server non ha confermato l'aggiunta a quello scelto. Controlla quel calendario prima di crearlo di nuovo.")
+        case (.removedUnsure, .contacts):
+            return Translated(
+                fr: "Le contact « \(name) » a été retiré de son premier carnet, et le serveur n'a pas confirmé son ajout au carnet choisi. Vérifiez ce carnet avant de le créer de nouveau.",
+                en: "The contact “\(name)” was removed from its first address book, and the server did not confirm that it was added to the chosen one. Check that address book before creating it again.",
+                de: "Der Kontakt „\(name)“ wurde aus seinem ersten Adressbuch entfernt, und der Server hat das Hinzufügen zum gewählten Adressbuch nicht bestätigt. Prüfen Sie dieses Adressbuch, bevor Sie ihn erneut erstellen.",
+                it: "Il contatto «\(name)» è stato rimosso dalla sua prima rubrica e il server non ha confermato l'aggiunta a quella scelta. Controlla quella rubrica prima di crearlo di nuovo.")
         }
     }
 }

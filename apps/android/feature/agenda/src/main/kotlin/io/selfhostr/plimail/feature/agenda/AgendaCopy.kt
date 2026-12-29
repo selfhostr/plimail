@@ -53,10 +53,9 @@ class AgendaCopy internal constructor(private val cache: MailCache, private val 
         val me = owner() ?: return@withContext null
         try {
             val head = head()?.takeIf { it.format == FORMAT && it.owner == me } ?: return@withContext null
-            val text = (0 until head.pieces).joinToString("") { n ->
-                cache.value(piece(n))?.takeIf { it.startsWith(head.id) }?.removePrefix(head.id) ?: return@withContext null
-            }
-            PlimailHttp.json.decodeFromString(KeptAgenda.serializer(), text)
+            val pieces = (0 until head.pieces).mapNotNull { cache.value(piece(it)) }.filter { it.startsWith(head.id) }
+            if (pieces.size < head.pieces) return@withContext null
+            PlimailHttp.json.decodeFromString(KeptAgenda.serializer(), pieces.joinToString("") { it.removePrefix(head.id) })
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

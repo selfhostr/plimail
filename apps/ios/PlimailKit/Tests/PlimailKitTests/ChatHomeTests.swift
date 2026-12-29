@@ -186,6 +186,18 @@ import Testing
         #expect(without.hiddenConversations.map(\.id) == ["bots"])
     }
 
+    @Test func onlyAConversationWithSomethingNewIsMarkedRead() {
+        #expect(!team("a").holdsUnread)
+        #expect(team("a", unread: 1).holdsUnread)
+        var quiet = team("a", unread: 1).applying(notifications: .off)
+        #expect(quiet.unread == 0 && quiet.holdsUnread)
+        quiet.countRead()
+        #expect(!quiet.holdsUnread)
+        var new = team("a")
+        new.isNew = true
+        #expect(new.holdsUnread)
+    }
+
     // MARK: Search
 
     @Test func theSearchFindsPeopleGroupsAndRoomsHiddenOnesIncluded() {

@@ -961,6 +961,24 @@ final class ChatStore {
         Task { try? await client.chatMarkRead(conversationId: id, seq: last) }
     }
 
+    /// « Marquer comme lu » of the list: up to the last message the list knows, whether its thread was read or not. False when
+    /// the server refused it: the list is then read again.
+    func markAllRead(_ id: String) async -> Bool {
+        guard let index = conversations.firstIndex(where: { $0.id == id }) else { return false }
+        let last = conversations[index].lastMessage?.seq ?? "0"
+        if !isSample { PushCenter.shared.clearChat(id) }
+        conversations[index].countRead()
+        if ChatThread.isAfter(last, conversations[index].lastReadSeq) { conversations[index].lastReadSeq = last }
+        guard let client, !isSample else { return true }
+        do {
+            try await client.chatMarkRead(conversationId: id, seq: last)
+            return true
+        } catch {
+            await refresh()
+            return false
+        }
+    }
+
     private func readMark(_ conversation: ChatConversation) -> ChatReadMark {
         let id: String = conversation.id
         return ChatReadMark(

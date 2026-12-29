@@ -203,6 +203,39 @@ struct IconButton: View {
     }
 }
 
+/// The way back at the left of the top line of a pushed screen: an open mail, an open conversation.
+struct BackButton: View {
+    var identifier = "backButton"
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "chevron.left")
+                .font(.system(size: 19, weight: .semibold))
+                .foregroundStyle(Color.ink)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Retour")
+        .accessibilityIdentifier(identifier)
+    }
+}
+
+/// Keeps the swipe back from the left edge on a screen that hides the navigation bar.
+struct PopGestureEnabler: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> UIViewController { Probe() }
+    func updateUIViewController(_ controller: UIViewController, context: Context) {}
+
+    private final class Probe: UIViewController {
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            navigationController?.interactivePopGestureRecognizer?.delegate = nil
+            navigationController?.interactivePopGestureRecognizer?.isEnabled = true
+        }
+    }
+}
+
 /// The new-thing button at the bottom right (a message, an event, a contact): a round « + » above the bar. It keeps its
 /// place and its size while the list scrolls.
 struct FloatingButton: View {

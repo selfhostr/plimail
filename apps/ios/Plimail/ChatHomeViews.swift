@@ -4,7 +4,7 @@ import SwiftUI
 // The Messagerie home list under the user's own choices (specs/api/chat.md#mute-and-hide): what is muted, what is hidden,
 // the people of the organisation. The logic is in PlimailKit (ChatHome.swift).
 
-/// What the menus of a conversation, a room and the conversation's own screen offer.
+/// What the long press on a row of the list offers, and the words of where a conversation notifies.
 @MainActor
 enum ChatHomeMenu {
     /// « Ordinateur et téléphone », « Ordinateur seulement », « Téléphone seulement », « Aucune », as the web words them.
@@ -17,36 +17,44 @@ enum ChatHomeMenu {
         }
     }
 
-    /// Where it notifies, then « Masquer » (the bot channel is only muted, as on the web).
-    static func sections(_ conversation: ChatConversation, store: MailStore, onHidden: @escaping () -> Void = {}) -> [MenuSection] {
-        let id = conversation.id
-        let usual = store.chat.knowsUsual == true ? store.chat.usualNotifications : nil
-        var result = [
-            MenuSection(
-                String(localized: "Notifications"),
-                ChatNotifications.allCases.map { choice in
-                    MenuAction(
-                        title: title(choice),
-                        // The choice the whole Messagerie has (Réglages › Notifications › Par défaut) says so.
-                        subtitle: choice == usual ? String(localized: "Par défaut") : nil,
-                        checked: conversation.notificationChoice == choice,
-                        identifier: "chatNotify-\(choice.rawValue)"
-                    ) {
-                        Task { await apply(store) { await store.chat.setSettings(id, notifications: choice) } }
-                    }
-                })
-        ]
-        if !conversation.isBotChannel {
-            result.append(
-                MenuSection([
-                    MenuAction(title: String(localized: "Masquer"), symbol: "eye.slash", identifier: "chatHide") {
-                        Task {
-                            if await apply(store, { await store.chat.setSettings(id, hidden: true) }) { onHidden() }
-                        }
-                    }
-                ]))
+    static func symbol(_ choice: ChatNotifications) -> String {
+        switch choice {
+        case .all: "bell"
+        case .computer: "desktopcomputer"
+        case .phone: "iphone"
+        case .off: "bell.slash"
         }
-        return result
+    }
+
+    /// « Marquer comme lu » when something is unread (the server has no way back to unread), where it notifies, « Gérer » for
+    /// who may, and « Masquer » (the bot channel is only muted, as on the web).
+    static func sections(
+        _ conversation: ChatConversation, store: MailStore, notifications: @escaping () -> Void, manage: @escaping () -> Void
+    ) -> [MenuSection] {
+        let id = conversation.id
+        var actions: [MenuAction] = []
+        if conversation.holdsUnread {
+            actions.append(
+                MenuAction(title: String(localized: "Marquer comme lu"), symbol: "envelope.open", identifier: "chatMarkRead") {
+                    Task { await apply(store) { await store.chat.markAllRead(id) } }
+                })
+        }
+        actions.append(
+            MenuAction(
+                title: String(localized: "Notifications"), symbol: symbol(conversation.notificationChoice),
+                identifier: "chatNotifications", action: notifications))
+        if store.chat.canManage(conversation) {
+            actions.append(
+                MenuAction(
+                    title: String(localized: "Gérer"), symbol: "person.2", identifier: "chatManage", action: manage))
+        }
+        if !conversation.isBotChannel {
+            actions.append(
+                MenuAction(title: String(localized: "Masquer"), symbol: "eye.slash", identifier: "chatHide") {
+                    Task { await apply(store) { await store.chat.setSettings(id, hidden: true) } }
+                })
+        }
+        return [MenuSection(actions)]
     }
 
     /// A voice room only hides (it notifies nobody).
@@ -70,20 +78,88 @@ enum ChatHomeMenu {
     }
 }
 
-/// The bell of the open conversation: where it notifies, and « Masquer ».
-struct ChatSettingsMenu: View {
-    let conversation: ChatConversation
-    let hidden: () -> Void
+/// Where a conversation notifies: four choices, the one in force ticked, then « Masquer ». From the bell of the open
+/// conversation and from the long press of the list.
+struct ChatNotificationsSheet: View {
+    let conversationId: String
+    var onHidden: () -> Void = {}
     @Environment(MailStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    /// The height of what is inside, which the sheet takes: it grows with the text size.
+    @State private var height: CGFloat = 380
 
     var body: some View {
-        ThemedMenu(sections: { ChatHomeMenu.sections(conversation, store: store, onHidden: hidden) }) {
-            Image(systemName: conversation.isMuted ? "bell.slash" : "bell")
-                .plimailFont(18).foregroundStyle(Color.ink)
-                .frame(width: 44, height: 44).contentShape(Rectangle())
+        let chat = store.chat
+        let conversation = chat.conversation(conversationId)
+        let choice = conversation?.notificationChoice
+        let usual = chat.knowsUsual == true ? chat.usualNotifications : nil
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Notifications").plimailFont(18, weight: .semibold).foregroundStyle(Color.ink)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(conversation?.name ?? "").plimailFont(14).foregroundStyle(Color.ink2).lineLimit(1)
+                }
+                .padding(.horizontal, 4)
+                Card {
+                    ForEach(ChatNotifications.allCases, id: \.self) { item in
+                        if item != ChatNotifications.allCases.first { RowDivider().padding(.leading, 52) }
+                        line(
+                            ChatHomeMenu.title(item), symbol: ChatHomeMenu.symbol(item), usual: item == usual,
+                            checked: item == choice, identifier: "chatNotify-\(item.rawValue)"
+                        ) {
+                            Task {
+                                await ChatHomeMenu.apply(store) { await chat.setSettings(conversationId, notifications: item) }
+                            }
+                            dismiss()
+                        }
+                    }
+                }
+                if conversation?.isBotChannel == false {
+                    Card {
+                        line(String(localized: "Masquer"), symbol: "eye.slash", identifier: "chatHide") {
+                            Task {
+                                let done = await ChatHomeMenu.apply(store) { await chat.setSettings(conversationId, hidden: true) }
+                                if done { onHidden() }
+                            }
+                            dismiss()
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 24)
+            .padding(.bottom, 16)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         }
-        .accessibilityLabel(String(localized: "Notifications"))
-        .accessibilityIdentifier("chatSettings")
+        .scrollBounceBehavior(.basedOnSize)
+        .background(Color.canvas.ignoresSafeArea())
+        .presentationBackground(Color.canvas)
+        .presentationDetents([.height(height)])
+        .presentationDragIndicator(.visible)
+    }
+
+    private func line(
+        _ title: String, symbol: String, usual: Bool = false, checked: Bool = false, identifier: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: symbol).plimailFont(18).foregroundStyle(Color.ink).frame(width: 26)
+                Text(title).plimailFont(16, weight: checked ? .semibold : .regular).foregroundStyle(Color.ink)
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 8)
+                if usual { Text("Par défaut").plimailFont(13).foregroundStyle(Color.ink2) }
+                if checked { Image(systemName: "checkmark").plimailFont(15, weight: .semibold).foregroundStyle(Color.ink) }
+            }
+            .padding(.horizontal, 14)
+            .frame(minHeight: 52)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(checked ? [.isButton, .isSelected] : .isButton)
+        .accessibilityIdentifier(identifier)
     }
 }
 
@@ -151,6 +227,54 @@ struct ChatPersonRow: View {
         .buttonStyle(.plain)
         // Not `person-…`: « Nouveau message » shows the same people over this list.
         .accessibilityIdentifier("chatPerson-\(member.username)")
+    }
+}
+
+/// The profile of somebody else, from the photo at the top of the conversation: who they are and what they show.
+struct ChatPersonSheet: View {
+    let person: ChatMember
+    @Environment(MailStore.self) private var store
+    @State private var height: CGFloat = 300
+
+    var body: some View {
+        let status = store.chat.status(of: person.id, fallbackOnline: person.online)
+        ScrollView {
+            VStack(spacing: 6) {
+                ChatPerson(initial: person.initial, userId: person.id, size: 96, showsStatus: false)
+                    .padding(.vertical, 40)
+                HStack(spacing: 8) {
+                    Text(person.name).plimailFont(22, weight: .semibold).foregroundStyle(Color.ink)
+                        .multilineTextAlignment(.center)
+                        .accessibilityAddTraits(.isHeader)
+                        .accessibilityIdentifier("personSheetName")
+                    if person.isExternal { ExternalTag() }
+                }
+                HStack(spacing: 6) {
+                    if status == .offline {
+                        Circle().stroke(Color.ink3, lineWidth: 1.5).frame(width: 10, height: 10)
+                    } else {
+                        PresenceDot(status: status, size: 10)
+                    }
+                    Text(PresenceDot.title(status)).plimailFont(15).foregroundStyle(Color.ink2)
+                }
+                .accessibilityElement(children: .combine)
+                if let job = person.jobTitle, !job.isEmpty {
+                    Text(job).plimailFont(15).foregroundStyle(Color.inkBody).multilineTextAlignment(.center)
+                }
+                if person.name != person.username {
+                    Text(person.username).plimailFont(14).foregroundStyle(Color.ink2)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 24)
+            .padding(.bottom, 24)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .background(Color.canvas.ignoresSafeArea())
+        .presentationBackground(Color.canvas)
+        .presentationDetents([.height(height)])
+        .presentationDragIndicator(.visible)
     }
 }
 

@@ -35,6 +35,10 @@ extension ChatConversation {
         return !isMuted && !isHidden
     }
 
+    /// Whether « Marquer comme lu » has something to do: messages to read, a quiet conversation with news, a channel never
+    /// opened.
+    public var holdsUnread: Bool { unread > 0 || mentioned || hasNew == true || isNew == true }
+
     /// Whether a read mark up to `seq` says something: something is unread, the message is newer than the mark, or the
     /// channel was never opened.
     public func needsReadMark(upTo seq: String) -> Bool {

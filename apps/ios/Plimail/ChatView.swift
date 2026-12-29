@@ -43,6 +43,9 @@ struct ChatView: View {
     @State private var choosingNew = false
     @State private var roomSheet: RoomSheet?
     @State private var deletingRoom: ChatRoom?
+    /// The conversation whose notifications, or whose name and people, are open over the list.
+    @State private var settling: ConversationTarget?
+    @State private var managing: ConversationTarget?
     @State private var searching = false
     @State private var query = ""
     @FocusState private var searchFocused: Bool
@@ -63,6 +66,8 @@ struct ChatView: View {
         case direct, group
         var id: String { rawValue }
     }
+
+    private struct ConversationTarget: Identifiable { let id: String }
 
     private var chat: ChatStore { store.chat }
 
@@ -147,6 +152,14 @@ struct ChatView: View {
                 }
             }
             .environment(store)
+        }
+        .sheet(item: $settling) { target in
+            ChatNotificationsSheet(conversationId: target.id).environment(store)
+        }
+        .sheet(item: $managing) { target in
+            if let conversation = chat.conversation(target.id) {
+                ChatGroupSheet(conversation: conversation) {}.environment(store)
+            }
         }
         .sheet(item: $roomSheet) { target in
             RoomEditorSheet(room: target.room).environment(store)
@@ -385,7 +398,12 @@ struct ChatView: View {
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isButton)
             .accessibilityIdentifier("chat-\(conversation.name)")
-            .themedContextMenu { ChatHomeMenu.sections(conversation, store: store) }
+            .themedContextMenu {
+                ChatHomeMenu.sections(
+                    conversation, store: store,
+                    notifications: { settling = ConversationTarget(id: conversation.id) },
+                    manage: { managing = ConversationTarget(id: conversation.id) })
+            }
             .chatRowStyle()
     }
 }
@@ -587,6 +605,8 @@ struct ChatThreadView: View {
     @State private var actions: ChatMessage?
     @State private var editing: ChatMessage?
     @State private var managing = false
+    @State private var settling = false
+    @State private var showingPerson = false
     @State private var misplaced: ChatBotMatch?
     @State private var misplacedText = ""
     @State private var reactionNames: ChatReaction?
@@ -993,85 +1013,107 @@ struct ChatThreadView: View {
         }
     }
 
+    /// The top line, as the one of an open mail: the way back, who or what the conversation is, and its buttons.
+    private var header: some View {
+        HStack(spacing: 0) {
+            BackButton(identifier: "chatBackButton") { leave() }
+                .padding(.leading, 4)
+            if let conversation {
+                avatar(conversation).padding(.leading, 6).padding(.trailing, 14)
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                Text(threadTitle)
+                    .plimailFont(16, weight: .semibold).foregroundStyle(Color.ink).lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("chatThreadTitle")
+                if let line = headerLine {
+                    Text(line).plimailFont(13).foregroundStyle(Color.ink2).lineLimit(1)
+                        .accessibilityIdentifier("chatThreadSubtitle")
+                }
+            }
+            .contentShape(Rectangle())
+            .onTapGesture { if conversation?.peer != nil { showingPerson = true } }
+            Spacer(minLength: 8)
+            headerButtons.padding(.trailing, 4)
+        }
+        .frame(minHeight: 52)
+    }
+
+    /// The person's photo opens their profile; a channel has its disc.
+    @ViewBuilder private func avatar(_ conversation: ChatConversation) -> some View {
+        if let peer = conversation.peer {
+            Button { showingPerson = true } label: { ChatAvatar(conversation: conversation, size: 36) }
+                .buttonStyle(.plain)
+                .accessibilityLabel(String(localized: "Profil de \(peer.name)"))
+                .accessibilityIdentifier("chatThreadAvatar")
+        } else {
+            ChatAvatar(conversation: conversation, size: 36)
+        }
+    }
+
+    @ViewBuilder private var headerButtons: some View {
+        if mode == .post, let post = detail?.post {
+            let editable = mayEdit(post)
+            if editable {
+                IconButton(symbol: "pencil", label: ChatPostEdit.title) { editingOpenPost = true }
+                    .accessibilityIdentifier("postEdit")
+            }
+            let deletable = deletePrompt(post) != nil
+            if editable || deletable {
+                ThemedMenu(actions: {
+                    var list: [MenuAction] = []
+                    if editable {
+                        list.append(
+                            MenuAction(title: ChatPostEdit.title, symbol: "pencil", identifier: "postMenuEdit") {
+                                editingOpenPost = true
+                            })
+                    }
+                    if deletable {
+                        list.append(
+                            MenuAction(
+                                title: ChatPostWords.deletePost, symbol: "trash", role: .destructive, identifier: "postDelete"
+                            ) { deletingOpenPost = true })
+                    }
+                    return list
+                }) {
+                    Image(systemName: "ellipsis").plimailFont(20).foregroundStyle(Color.ink)
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .accessibilityLabel(String(localized: "Plus d'actions"))
+                .accessibilityIdentifier("postMenu")
+            }
+        }
+        if mode != .post, let conversation {
+            if chat.canManage(conversation) {
+                IconButton(symbol: "person.2", label: String(localized: "Gérer le groupe")) { managing = true }
+                    .accessibilityIdentifier("chatManageGroup")
+            }
+            IconButton(symbol: conversation.isMuted ? "bell.slash" : "bell", label: String(localized: "Notifications")) {
+                settling = true
+            }
+            .accessibilityIdentifier("chatSettings")
+        }
+    }
+
     private var threadTitle: String {
         if mode == .post { return detail?.title ?? ChatPostWords.noTitle }
         return conversation?.name ?? ""
     }
 
     var body: some View {
-        content
+        VStack(spacing: 0) {
+            // Over the thread: the decoration of the photo reaches out of the line.
+            header.zIndex(1)
+            content
+        }
         .background(Color.canvas.ignoresSafeArea())
         .safeAreaInset(edge: .bottom, spacing: 0) {
             // Nobody answers a post that is not there (yet) or is deleted.
             if mode != .post || detail?.post.isDeleted == false { composer }
         }
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(Color.canvas, for: .navigationBar)
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                VStack(spacing: 0) {
-                    Text(threadTitle)
-                        .plimailFont(16, weight: .semibold).foregroundStyle(Color.ink).lineLimit(1)
-                        .accessibilityIdentifier("chatThreadTitle")
-                    if let line = headerLine {
-                        Text(line).plimailFont(11).foregroundStyle(Color.ink2).lineLimit(1)
-                            .accessibilityIdentifier("chatThreadSubtitle")
-                    }
-                }
-                // Opened from a notification, the conversation is not known yet: iOS 26 keeps the empty title's size, so the
-                // name that comes later never shows. A new title is a new view, measured again.
-                .id(threadTitle)
-            }
-            if mode == .post, let detail, mayEdit(detail.post) {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { editingOpenPost = true } label: {
-                        Image(systemName: "pencil").plimailFont(18).foregroundStyle(Color.ink)
-                            .frame(width: 44, height: 44).contentShape(Rectangle())
-                    }
-                    .accessibilityLabel(ChatPostEdit.title)
-                    .accessibilityIdentifier("postEdit")
-                }
-            }
-            if mode == .post, let detail, deletePrompt(detail.post) != nil || mayEdit(detail.post) {
-                ToolbarItem(placement: .topBarTrailing) {
-                    ThemedMenu(actions: {
-                        var list: [MenuAction] = []
-                        if mayEdit(detail.post) {
-                            list.append(
-                                MenuAction(title: ChatPostEdit.title, symbol: "pencil", identifier: "postMenuEdit") {
-                                    editingOpenPost = true
-                                })
-                        }
-                        if deletePrompt(detail.post) != nil {
-                            list.append(
-                                MenuAction(
-                                    title: ChatPostWords.deletePost, symbol: "trash", role: .destructive,
-                                    identifier: "postDelete"
-                                ) { deletingOpenPost = true })
-                        }
-                        return list
-                    }) {
-                        Image(systemName: "ellipsis.circle").plimailFont(18).foregroundStyle(Color.ink)
-                            .frame(width: 44, height: 44).contentShape(Rectangle())
-                    }
-                    .accessibilityLabel(String(localized: "Plus d'actions"))
-                    .accessibilityIdentifier("postMenu")
-                }
-            }
-            if mode != .post, let conversation {
-                ToolbarItem(placement: .topBarTrailing) { ChatSettingsMenu(conversation: conversation) { leave() } }
-            }
-            if mode != .post, let conversation, chat.canManage(conversation) {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { managing = true } label: {
-                        Image(systemName: "person.2").plimailFont(18).foregroundStyle(Color.ink)
-                            .frame(width: 44, height: 44).contentShape(Rectangle())
-                    }
-                    .accessibilityLabel(String(localized: "Gérer le groupe"))
-                    .accessibilityIdentifier("chatManageGroup")
-                }
-            }
-        }
+        .navigationBarBackButtonHidden(true)
+        .toolbar(.hidden, for: .navigationBar)
+        .background(PopGestureEnabler())
         .task(id: mode) {
             chat.openId = conversationId
             switch mode {
@@ -1195,6 +1237,12 @@ struct ChatThreadView: View {
                     identifier: "botSendHere"
                 ) { Task { await send(skippingBotCheck: true) } },
             ]
+        }
+        .sheet(isPresented: $settling) {
+            ChatNotificationsSheet(conversationId: conversationId) { leave() }.environment(store)
+        }
+        .sheet(isPresented: $showingPerson) {
+            if let peer = conversation?.peer { ChatPersonSheet(person: chat.person(peer.id) ?? peer).environment(store) }
         }
         .sheet(isPresented: $managing) {
             if let conversation {

@@ -193,7 +193,7 @@ export function EventProposal({
   const [state, setState] = useState<'idle' | 'busy' | 'added'>(settled ? 'added' : 'idle');
   const [failure, setFailure] = useState<string | null>(null);
   // One event for this proposal, however many times it is asked.
-  const [creation] = useState(() => newEventCreation(qc));
+  const [creation] = useState(newEventCreation);
   const shown = useRef(false);
   useEffect(() => {
     shown.current = true;

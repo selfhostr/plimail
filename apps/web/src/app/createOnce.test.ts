@@ -64,6 +64,46 @@ function creation(...steps: Step[]) {
   return { once, sent, update, remove, keys: () => new Set(sent.map((s) => s.key)).size };
 }
 
+const offline = () => new NetworkError('calendar.createEvent', new Error('offline'), true);
+
+describe('whether it may be there', () => {
+  it('is not when the question before the first try has no answer', async () => {
+    serverTakesKeys('silent');
+    const { once, sent } = creation();
+    await expect(once.save('a')).rejects.toBeInstanceOf(NetworkError);
+    expect(sent).toHaveLength(0);
+    expect(once.mayBeThere).toBe(false);
+  });
+
+  it('is not when the browser was offline: the try never left', async () => {
+    serverTakesKeys(true);
+    const { once, sent } = creation(offline());
+    await expect(once.save('a')).rejects.toBeInstanceOf(NetworkError);
+    expect(sent).toHaveLength(1);
+    expect(once.mayBeThere).toBe(false);
+  });
+
+  it('stays so when an earlier try may have arrived, whatever the later ones say', async () => {
+    serverTakesKeys(true);
+    const { once, sent } = creation(lost(), offline(), offline(), answer(403));
+    await expect(once.save('a')).rejects.toBeInstanceOf(NoAnswerError);
+    expect(sent).toHaveLength(3);
+    expect(once.mayBeThere).toBe(true);
+    await expect(once.save('a')).rejects.toBeInstanceOf(ApiError);
+    expect(once.mayBeThere).toBe(true);
+  });
+
+  it('is so after a lost answer of a server that takes no key', async () => {
+    serverTakesKeys(false);
+    const { once } = creation(lost());
+    await expect(once.save('a')).rejects.toBeInstanceOf(NetworkError);
+    expect(once.mayBeThere).toBe(true);
+    const refused = creation(answer(400));
+    await expect(refused.once.save('a')).rejects.toBeInstanceOf(ApiError);
+    expect(refused.once.mayBeThere).toBe(false);
+  });
+});
+
 describe('a server that takes keys', () => {
   it('sends the same request with the same key after a lost answer, a 5xx and busy', async () => {
     serverTakesKeys(true);

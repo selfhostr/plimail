@@ -1,8 +1,7 @@
 // The creation of an event, wherever it is asked (the form, « Dupliquer », the assistant): made once however many times
 // it is sent (app/createOnce.ts), and brought to what was written last when an earlier try made it.
 import { ApiError, type CallResult, type RouteById, route } from '@plimail/client';
-import type { QueryClient } from '@tanstack/react-query';
-import { api, type Calendar } from '../../app/api.ts';
+import { api } from '../../app/api.ts';
 import { CreateOnce, keyHeaders } from '../../app/createOnce.ts';
 import { currentLanguage } from '../../i18n/core.ts';
 import type { CreateBody, UpdateBody } from './draft.ts';
@@ -26,9 +25,7 @@ function updateOf(wanted: CreateBody, tried: readonly CreateBody[]): UpdateBody 
   };
 }
 
-export function newEventCreation(client: QueryClient): EventCreation {
-  const accountOf = (id: string) =>
-    client.getQueryData<Calendar[]>(['calendar.listCalendars'])?.find((c) => c.id === id)?.accountId;
+export function newEventCreation(): EventCreation {
   return new CreateOnce<CreateBody, MadeEvent>({
     create: (body, key) => api.call(route('calendar.createEvent'), { body }, keyHeaders(key)),
     idOf: (made) => made.eventId,
@@ -37,10 +34,8 @@ export function newEventCreation(client: QueryClient): EventCreation {
         const body = updateOf(wanted, tried);
         return { ...(await api.call(route('calendar.updateEvent'), { params: { eventId }, body })), eventId };
       } catch (err) {
-        // The server moves no event to another account: it says so with a 400 that has no code.
-        const account = accountOf(wanted.calendarId);
-        const moved = tried.some((b) => accountOf(b.calendarId) !== account);
-        if (moved && err instanceof ApiError && err.status === 400 && !err.code) return 'elsewhere';
+        // It is deleted on this code alone: any other refusal leaves it as it is.
+        if (err instanceof ApiError && err.status === 400 && err.code === 'other_account') return 'elsewhere';
         throw err;
       }
     },

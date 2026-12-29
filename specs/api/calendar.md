@@ -171,7 +171,9 @@ contact as it is now), and creates and mails nothing. Otherwise 409, with a `cod
 - `busy`: another try with this key is running, or a sync of the account is. The app sends the same request again a little
   later.
 - `create_changed`: the item exists, made by this key with another content, and was left as it is. `id` is the event,
-  contact or card (absent when the key made an item of another kind): the app updates it with what the person wrote last.
+  contact or card (absent when the key made an item of another kind): the app updates it with what the person wrote last. When the event is now wanted
+  on another account and the update says `other_account`, and only then, the app deletes it and creates it there with a
+  new key.
 - `create_gone`: the item was made, then deleted. The app says so; a new key creates it again.
 
 Rules:
@@ -846,8 +848,8 @@ another calendar of the same account).
   the added ones).
 - Scope `all`: edits the series; moving the start shifts the series and keeps its exceptions and exclusions
   (re-sent if the server dropped them, `putKeepingMarkers`).
-- Move: 404 `Calendar not found`; 403 read-only target; 400 `An event cannot move to a calendar on another
-  account`. Done with WebDAV `MOVE` (never in both or neither); a server that refuses MOVE gets a copy then a
+- Move: 404 `Calendar not found`; 403 read-only target; 400 `{ error: "An event cannot move to a calendar on
+  another account", code: "other_account" }`, nothing written (an older server sends no code). Done with WebDAV `MOVE` (never in both or neither); a server that refuses MOVE gets a copy then a
   guarded delete.
 - Attendees: only the organizer can change the list (403 `not_organizer`). An attendee editing their copy
   cannot change the time (403 `not_organizer_time`); other edits are kept locally on the copy.

@@ -5,14 +5,17 @@ import Testing
 
 @testable import PlimailKit
 
-/// Takes keys, and gives one answer to everything else; nil: none.
+/// Takes keys, and gives one answer to everything else; nil: `lost`. `lostMe`: how the question about the keys fails.
 private struct OneAnswer: ClientTransport {
     let status: Int?
     var body = #"{"error":"x"}"#
+    var lost: URLError.Code = .timedOut
+    var lostMe: URLError.Code?
 
     func send(_ request: HTTPRequest, body _: HTTPBody?, baseURL: URL, operationID: String) async throws -> (HTTPResponse, HTTPBody?) {
         let isMe = operationID == "auth_me"
-        guard let code = isMe ? 200 : status else { throw URLError(.timedOut) }
+        if isMe, let lostMe { throw URLError(lostMe) }
+        guard let code = isMe ? 200 : status else { throw URLError(lost) }
         let me = #"{"user":{"id":"u1","username":"alex","displayName":"Alex","avatar":null,"avatarColor":0,"isAdmin":false,"totpEnabled":false,"hasPassword":true,"hasLockPin":false,"lockPinLength":null,"locked":false,"createKeys":true}}"#
         let response = HTTPResponse(status: .init(code: code), headerFields: [.contentType: "application/json"])
         return (response, HTTPBody(isMe ? me : body))
@@ -26,9 +29,22 @@ private struct OneAnswer: ClientTransport {
     private let off = #"{"error":"x","code":"caldav_read_only"}"#
 
     private func client(_ status: Int?, _ body: String = #"{"error":"x"}"#) -> PlimailClient {
+        client(OneAnswer(status: status, body: body))
+    }
+
+    private func client(_ answer: OneAnswer) -> PlimailClient {
         PlimailClient(
-            serverURL: URL(string: "https://mail.example.com")!, store: InMemoryCredentialStore(),
-            transport: OneAnswer(status: status, body: body))
+            serverURL: URL(string: "https://mail.example.com")!, store: InMemoryCredentialStore(), transport: answer)
+    }
+
+    /// What is said of a creation asked once, its form then closed.
+    private func lateCreation(_ answer: OneAnswer) async throws -> LateFailure? {
+        let opening = OpenForm<NewEvent, MadeEvent>()
+        let steps = client(answer).eventSteps()
+        let creation = opening.creation { CreateOnce(steps: steps, pauses: []) }
+        let error = await #expect(throws: (any Error).self) { try await creation.save(event) }
+        opening.isOpen = false
+        return opening.late(try #require(error))
     }
 
     /// What is said of a call that fails.
@@ -61,6 +77,23 @@ private struct OneAnswer: ClientTransport {
         }
     }
 
+    @Test func withoutAConnectionNothingWasChanged() async throws {
+        for code in [URLError.Code.notConnectedToInternet, .cannotFindHost, .dnsLookupFailed, .cannotConnectToHost] {
+            let offline = OneAnswer(status: nil, lost: code)
+            #expect(await late { _ = try await client(offline).update(eventId: "e1", event) } == .failed)
+            #expect(await late { try await client(offline).deleteContact(id: "c1") } == .failed)
+            #expect(try await lateCreation(offline) == .failed)
+        }
+        #expect(try await lateCreation(OneAnswer(status: nil, lost: .networkConnectionLost)) == .unsure)
+        #expect(try await lateCreation(OneAnswer(status: nil, lost: .cancelled)) == .unsure)
+    }
+
+    @Test func aQuestionThatFailsBeforeTheFirstTryChangedNothing() async throws {
+        for code in [URLError.Code.timedOut, .networkConnectionLost, .notConnectedToInternet] {
+            #expect(try await lateCreation(OneAnswer(status: 200, lostMe: code)) == .failed)
+        }
+    }
+
     @Test func whileTheFormIsOpenItSaysItItself() async throws {
         let opening = OpenForm<NewContact, Contact>()
         #expect(opening.late(CreateProblem.noAnswer) == nil)
@@ -74,14 +107,14 @@ private struct OneAnswer: ClientTransport {
     @Test func aRefusalAfterATryWithoutAnAnswerStaysUnsure() async throws {
         let opening = OpenForm<NewEvent, MadeEvent>()
         let lost = client(nil)
-        let creation = opening.creation { CreateOnce(steps: lost.eventSteps(calendars: []), pauses: []) }
+        let creation = opening.creation { CreateOnce(steps: lost.eventSteps(), pauses: []) }
         await #expect(throws: CreateProblem.noAnswer) { try await creation.save(event) }
         opening.isOpen = false
         #expect(opening.late(PlimailError.rejected("forbidden", message: nil)) == .unsure)
 
         let refused = OpenForm<NewEvent, MadeEvent>()
         let no = client(403)
-        let first = refused.creation { CreateOnce(steps: no.eventSteps(calendars: []), pauses: []) }
+        let first = refused.creation { CreateOnce(steps: no.eventSteps(), pauses: []) }
         let error = await #expect(throws: PlimailError.self) { try await first.save(event) }
         refused.isOpen = false
         #expect(refused.late(try #require(error)) == .failed)

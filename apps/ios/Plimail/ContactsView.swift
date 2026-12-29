@@ -53,7 +53,7 @@ struct ContactsView: View {
         .toolbar(.hidden, for: .navigationBar)
         .navigationTitle("Contacts")
         .navigationDestination(item: $opened) { contact in
-            ContactDetailView(contact: contact, onSaved: replace, onDelete: remove)
+            ContactDetailView(contact: contact, onSaved: replace, onUnsure: { Task { await load() } }, onDelete: remove)
         }
         .tint(Color.ink)
         .task(id: Key(query: query, filter: filter)) {
@@ -63,10 +63,12 @@ struct ContactsView: View {
             await load()
         }
         .sheet(isPresented: $creating) {
-            ContactFormSheet { contact in
-                contacts.append(contact)
-                total = total.map { $0 + 1 }
-            }
+            ContactFormSheet(
+                unsure: { Task { await load() } },
+                done: { contact in
+                    contacts.append(contact)
+                    total = total.map { $0 + 1 }
+                })
         }
     }
 
@@ -107,6 +109,8 @@ struct ContactsView: View {
                     _ = model.failure(error)
                     let late = LateFailure(error)
                     store.show(late.deleteText(contact.name, in: .contacts), isError: true, stays: true)
+                    // It may be gone: the list says it.
+                    if late == .unsure { await load() }
                 }
             })
     }
@@ -329,14 +333,16 @@ struct ContactDetailView: View {
     @State private var editing = false
     @State private var confirmingDelete = false
     private let onSaved: (Contact) -> Void
+    private let onUnsure: () -> Void
     private let onDelete: (Contact) -> Void
 
     init(
-        contact: Contact, onSaved: @escaping (Contact) -> Void = { _ in },
+        contact: Contact, onSaved: @escaping (Contact) -> Void = { _ in }, onUnsure: @escaping () -> Void = {},
         onDelete: @escaping (Contact) -> Void = { _ in }
     ) {
         _contact = State(initialValue: contact)
         self.onSaved = onSaved
+        self.onUnsure = onUnsure
         self.onDelete = onDelete
     }
 
@@ -409,10 +415,12 @@ struct ContactDetailView: View {
             }
         }
         .sheet(isPresented: $editing) {
-            ContactFormSheet(editing: contact) { saved in
-                contact = saved
-                onSaved(saved)
-            }
+            ContactFormSheet(
+                editing: contact, unsure: onUnsure,
+                done: { saved in
+                    contact = saved
+                    onSaved(saved)
+                })
         }
         .themedConfirmation(String(localized: "Supprimer ce contact ?"), isPresented: $confirmingDelete) {
             [
@@ -455,6 +463,8 @@ private struct ContactFormSheet: View {
     @Environment(MailStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     private let editing: Contact?
+    /// The form is closed, and the contact may have been saved: the list is to be read again.
+    private let unsure: () -> Void
     private let done: (Contact) -> Void
     @State private var name: String
     @State private var email: String
@@ -464,8 +474,9 @@ private struct ContactFormSheet: View {
     @State private var saving = false
     @State private var failure: String?
 
-    init(editing: Contact? = nil, done: @escaping (Contact) -> Void) {
+    init(editing: Contact? = nil, unsure: @escaping () -> Void, done: @escaping (Contact) -> Void) {
         self.editing = editing
+        self.unsure = unsure
         self.done = done
         _name = State(initialValue: editing?.name ?? "")
         _email = State(initialValue: editing?.email ?? "")
@@ -571,6 +582,7 @@ private struct ContactFormSheet: View {
             guard let late = opening.late(error) else { return }
             let typed: String = input.name.trimmingCharacters(in: .whitespaces)
             store.show(late.saveText(typed.isEmpty ? input.email : typed, in: .contacts), isError: true, stays: true)
+            if late == .unsure { unsure() }
         } catch let problem as CreateProblem {
             failure = problem.text(forContact: true)
         } catch {

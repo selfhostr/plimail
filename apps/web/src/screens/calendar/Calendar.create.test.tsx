@@ -40,10 +40,13 @@ function agendaServer({
   lose = 0,
   loseUpdates = 0,
   extra = {},
+  first = [],
 }: {
   lose?: number;
   loseUpdates?: number;
   extra?: object;
+  /** What the first updates get, which change nothing. */
+  first?: (() => Response)[];
 } = {}) {
   let updatesLeft = loseUpdates;
   const events = new Map<string, Body>();
@@ -64,12 +67,14 @@ function agendaServer({
     }),
     http.patch(at('calendar.updateEvent'), async ({ request, params }) => {
       const id = String(params.eventId);
+      const instead = first.shift();
+      if (instead) return instead();
       const { scope: _, lang: _l, ...body } = (await request.json()) as Body;
       const before = events.get(id);
       if (!before) return HttpResponse.json({ error: 'Event not found' }, { status: 404 });
       if (body.calendarId === FAMILY && before.calendarId !== FAMILY)
         return HttpResponse.json(
-          { error: 'An event cannot move to a calendar on another account' },
+          { error: 'An event cannot move to a calendar on another account', code: 'other_account' },
           { status: 400 },
         );
       updates.push(body);
@@ -187,6 +192,45 @@ describe('a new event whose answer is lost', () => {
     expect(new Set(keys).size).toBe(2);
   });
 
+  it('is not deleted when it comes back from another account and the server refuses it for another reason', async () => {
+    const user = userEvent.setup();
+    twoAccounts();
+    const lost = () => HttpResponse.error();
+    const refused = () => HttpResponse.json({ error: 'Invalid title' }, { status: 400 });
+    const { events, keys } = agendaServer({ lose: 3, first: [lost, lost, lost, refused] });
+    await renderApp(week);
+    const form = await newForm(user, 'Café');
+    await save(user, form);
+    await within(form).findByRole('alert');
+    const calendar = within(form).getByLabelText('Agenda') as HTMLSelectElement;
+    const home = calendar.value;
+    await user.selectOptions(calendar, 'Famille');
+    await save(user, form);
+    await waitFor(() => expect(within(form).getByRole('alert').textContent).toBe(UNSURE));
+    await user.selectOptions(calendar, home);
+    await save(user, form);
+    await waitFor(() => expect(within(form).getByRole('alert').textContent).not.toBe(UNSURE));
+    expect([...events.values()]).toMatchObject([{ summary: 'Café', calendarId: home }]);
+    expect(keys).toHaveLength(4);
+  });
+
+  it('is not deleted on the word of an older server, whose refusal has no code', async () => {
+    const user = userEvent.setup();
+    twoAccounts();
+    const refused = () =>
+      HttpResponse.json({ error: 'An event cannot move to a calendar on another account' }, { status: 400 });
+    const { events } = agendaServer({ lose: 3, first: [refused] });
+    await renderApp(week);
+    const form = await newForm(user, 'Café');
+    await save(user, form);
+    await within(form).findByRole('alert');
+    await user.selectOptions(within(form).getByLabelText('Agenda'), 'Famille');
+    await save(user, form);
+    await waitFor(() => expect(within(form).getByRole('alert').textContent).not.toBe(UNSURE));
+    expect(events.size).toBe(1);
+    expect([...events.values()][0]?.calendarId).not.toBe(FAMILY);
+  });
+
   it('says that it was deleted meanwhile, then makes a new one', async () => {
     const user = userEvent.setup();
     const { events } = agendaServer({ lose: 3 });
@@ -248,6 +292,32 @@ describe('a new event whose answer is lost', () => {
     // Once it is made, another copy is another event.
     await duplicate();
     await waitFor(() => expect(events.size).toBe(2));
+  });
+});
+
+describe('« Dupliquer » refused after a try without an answer', () => {
+  it('goes on with the same copy when it is asked again', async () => {
+    const user = userEvent.setup();
+    const keys: (string | null)[] = [];
+    server.use(
+      http.post(at('calendar.createEvent'), ({ request }) => {
+        keys.push(request.headers.get('X-Idempotency-Key'));
+        if (keys.length === 1) return HttpResponse.error();
+        if (keys.length === 2) return HttpResponse.json({ error: 'x', code: 'read_only' }, { status: 403 });
+        return HttpResponse.json({ ok: true, eventId: fx.id(8001) });
+      }),
+    );
+    await renderApp(week);
+    for (const sent of [2, 3]) {
+      await user.pointer({
+        keys: '[MouseRight]',
+        target: await screen.findByRole('button', { name: /Dentiste/ }),
+      });
+      await user.click(await screen.findByRole('menuitem', { name: 'Dupliquer' }));
+      await waitFor(() => expect(keys).toHaveLength(sent));
+      if (sent === 2) await screen.findByRole('alert');
+    }
+    expect(new Set(keys).size).toBe(1);
   });
 });
 
@@ -330,6 +400,114 @@ describe('a form closed while it saves', () => {
     slow.end(HttpResponse.error());
     await screen.findByText(unsure('Un'));
     expect(slow.sent()).toBe(1);
+  });
+
+  it.each([
+    [
+      'was not told',
+      { inviteError: 'SMTP down' },
+      "« Un » : l'agenda est à jour, mais l'e-mail aux participants n'est pas parti : SMTP down",
+    ],
+    [
+      'may not have been told',
+      { inviteError: 'x', inviteErrorCode: 'check_sent' },
+      "« Un » : l'agenda est à jour, mais l'e-mail aux participants n'est peut-être pas parti. Vérifiez le dossier Envoyés ou demandez aux participants.",
+    ],
+  ])('says on the page the person went to that a guest %s, until dismissed', async (_name, extra, text) => {
+    const user = userEvent.setup();
+    const slow = slowFirst();
+    const { router } = await renderApp(week);
+    await save(user, await newForm(user, 'Un'));
+    await waitFor(() => expect(slow.sent()).toBe(1));
+    router.history.push('/contacts');
+    await screen.findByRole('heading', { name: 'Contacts', level: 1 });
+    slow.end(HttpResponse.json({ ok: true, eventId: fx.id(8001), ...extra }));
+    const notice = (await screen.findByText(text)).closest('[role="alert"]') as HTMLElement;
+    await user.click(within(notice).getByRole('button', { name: 'Fermer ce message' }));
+    expect(screen.queryByText(text)).toBeNull();
+  });
+
+  it('says it once while the page is there', async () => {
+    const user = userEvent.setup();
+    agendaServer({ extra: { inviteError: 'SMTP down' } });
+    await renderApp(week);
+    await save(user, await newForm(user, 'Un'));
+    await screen.findByText(/SMTP down/);
+    expect(screen.getAllByText(/SMTP down/)).toHaveLength(1);
+  });
+
+  it('says that nothing was changed when the server could not be asked before the first try', async () => {
+    const user = userEvent.setup();
+    let end = () => {};
+    const { keys } = agendaServer();
+    const { router } = await renderApp(week);
+    const form = await newForm(user, 'Un');
+    let asked = 0;
+    server.use(
+      http.get(at('auth.me'), () => {
+        asked++;
+        return new Promise<Response>((resolve) => {
+          end = () => resolve(HttpResponse.error());
+        }) as never;
+      }),
+    );
+    await save(user, form);
+    await waitFor(() => expect(asked).toBe(1));
+    router.history.push('/contacts');
+    await screen.findByRole('heading', { name: 'Contacts', level: 1 });
+    end();
+    await screen.findByText(failed('Un'));
+    expect(keys).toHaveLength(0);
+  });
+
+  /** Opens the menu of « Dentiste » and picks `item`. */
+  async function menu(user: ReturnType<typeof userEvent.setup>, item: string) {
+    await user.pointer({
+      keys: '[MouseRight]',
+      target: await screen.findByRole('button', { name: /Dentiste/ }),
+    });
+    await user.click(await screen.findByRole('menuitem', { name: item }));
+  }
+  const UNTOLD =
+    "« Dentiste » : l'agenda est à jour, mais l'e-mail aux participants n'est pas parti : SMTP down";
+  const lateWords = {
+    copy: "La copie de « Dentiste » n'a pas abouti. Elle a peut-être été faite : vérifiez dans l'agenda avant de recommencer.",
+    delete:
+      "La suppression de « Dentiste » n'a pas abouti. Elle a peut-être été faite, en tout ou en partie : vérifiez dans l'agenda avant de recommencer.",
+  };
+
+  it.each([
+    ['copy', 'post', 'calendar.createEvent', 'untold', UNTOLD],
+    ['copy', 'post', 'calendar.createEvent', 'lost', lateWords.copy],
+    ['delete', 'delete', 'calendar.deleteEvent', 'untold', UNTOLD],
+    ['delete', 'delete', 'calendar.deleteEvent', 'lost', lateWords.delete],
+  ] as const)('says it of a %s asked without a form (%s %s, %s)', async (what, method, id, how, text) => {
+    const user = userEvent.setup();
+    let end: (r: Response) => void = () => {};
+    let count = 0;
+    server.use(
+      http[method](at(id), () => {
+        if (count++) return HttpResponse.error();
+        return new Promise<Response>((resolve) => {
+          end = resolve;
+        }) as never;
+      }),
+    );
+    const { router } = await renderApp(week);
+    await menu(user, what === 'copy' ? 'Dupliquer' : 'Supprimer');
+    if (what === 'delete') {
+      const ask = await screen.findByRole('alertdialog');
+      await user.click(within(ask).getByRole('button', { name: 'Supprimer' }));
+    }
+    await waitFor(() => expect(count).toBe(1));
+    router.history.push('/contacts');
+    await screen.findByRole('heading', { name: 'Contacts', level: 1 });
+    end(
+      how === 'lost'
+        ? HttpResponse.error()
+        : HttpResponse.json({ ok: true, eventId: fx.id(8001), inviteError: 'SMTP down' }),
+    );
+    await screen.findByText(text);
   });
 
   /** Opens the form of « Dentiste »; `end` answers the request it then makes. */

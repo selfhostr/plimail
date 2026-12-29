@@ -661,6 +661,9 @@ extension PlimailClient {
         if failure?.code == "color_unavailable" {
             return .rejected(PlimailError.colorUnavailable, message: failure?.error)
         }
+        if failure?.code == "other_account" {
+            return .rejected(PlimailError.otherAccount, message: failure?.error)
+        }
         return .rejected("badRequest", message: failure?.error)
     }
 

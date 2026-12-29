@@ -44,6 +44,20 @@ export const tc = defineStrings('screens.calendar.moreStrings.tc', {
   originalTime: (when: string, zone: string) => `Heure d'origine : ${when} (${zone})`,
   shortcuts: 'Raccourcis : t aujourd’hui, j suivant, k précédent, w semaine, m mois, l liste',
   guestsUntold: "Les participants venus d'un fichier importé ne seront pas prévenus.",
+  /** Said once the page is left, so with the name of the event. */
+  late: {
+    changeFailed: (title: string) =>
+      `La modification de « ${title} » a échoué. Rien n'a été modifié dans l'agenda.`,
+    changeUnsure: (title: string) =>
+      `La modification de « ${title} » n'a pas abouti. Elle a peut-être été faite, en tout ou en partie : vérifiez dans l'agenda avant de recommencer.`,
+    copyFailed: (title: string) => `La copie de « ${title} » a échoué. Rien n'a été modifié dans l'agenda.`,
+    copyUnsure: (title: string) =>
+      `La copie de « ${title} » n'a pas abouti. Elle a peut-être été faite : vérifiez dans l'agenda avant de recommencer.`,
+    untold: (title: string, why: string) =>
+      `« ${title} » : l'agenda est à jour, mais l'e-mail aux participants n'est pas parti : ${why}`,
+    untoldUnsure: (title: string) =>
+      `« ${title} » : l'agenda est à jour, mais l'e-mail aux participants n'est peut-être pas parti. Vérifiez le dossier Envoyés ou demandez aux participants.`,
+  },
   /** An earlier answer to the same invitation has not ended. */
   answerBusy: "Votre réponse est déjà en cours d'envoi. Vérifiez dans un instant.",
   invite: {

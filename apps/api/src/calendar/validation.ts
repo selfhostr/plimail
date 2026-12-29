@@ -118,6 +118,12 @@ function dateValueError(input: { allDay: boolean; start: string; end: string }):
   return null;
 }
 
+/** The answer to a move to a calendar of another account: nothing is written. The apps make the event anew there on this code alone. */
+export const otherAccount: InputError = {
+  error: 'An event cannot move to a calendar on another account',
+  code: 'other_account',
+};
+
 /** The answer to an event colour that is not one of `Calendar.eventColors` of its calendar. */
 export const colorUnavailable: InputError = {
   error: 'This colour is not available for this calendar',

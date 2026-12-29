@@ -5,7 +5,7 @@ import { isIP } from 'node:net';
 import { isBlockedAddress } from '@plimail/core';
 // web-push 4 is ESM with named exports only: a default import is undefined and every send would throw.
 import { generateRequestDetails, WebPushError } from 'web-push';
-import { type PushRelay, relayHeaders } from './relay.ts';
+import { isOnRelay, type PushRelay, relayHeaders } from './relay.ts';
 import { instanceRelayBudget, RELAY_LIMIT_HEADER, type RelayBudget } from './relayBudget.ts';
 import type { Vapid } from './vapid.ts';
 
@@ -203,7 +203,7 @@ export function webPushSender(
         headers: relayHeaders(relay, target.endpoint),
       },
     );
-    const toRelay = relay !== null && new URL(target.endpoint).origin === relay.origin;
+    const toRelay = isOnRelay(relay, target.endpoint);
     const learn = (headers: Record<string, unknown> | undefined) => {
       if (toRelay) (network.budget ?? instanceRelayBudget).learn(headers?.[RELAY_LIMIT_HEADER]);
     };

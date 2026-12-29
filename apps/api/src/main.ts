@@ -242,6 +242,23 @@ const relay = boot.pushRelay;
 if (!vapid) log.info('push off: no VAPID pair, so only open pages can notify');
 else if (!relay) log.info('push to browsers only: the native apps need PUSH_RELAY_URL and PUSH_RELAY_TOKEN');
 else log.info({ relay: relay.origin }, 'push to browsers and to the native apps through the relay');
+// Before anything can push or register: the phones known under a former name of the relay, under the present one.
+if (relay?.previousOrigins) {
+  const names = { relay: relay.origin, previous: relay.previousOrigins };
+  try {
+    log.info(
+      { ...names, ...(await new PushDeviceStore(db).moveToRelay(relay)) },
+      'phones moved to the relay',
+    );
+  } catch (err) {
+    // They are still pushed to, under the former name, as long as it answers. The message only: the detail of a
+    // database error may hold an endpoint.
+    log.error(
+      { ...names, reason: (err as Error).message },
+      'phones not moved to the relay: tried again at the next start',
+    );
+  }
+}
 // A silent push to the iPhone app when mail was read, moved or deleted elsewhere, so it takes the notifications of
 // that mail off the lock screen. Only with a relay (the native apps' path); nothing while PUSH_DISABLED.
 const mailChanged =

@@ -193,6 +193,15 @@ describe('readBootConfig push relay', () => {
       /at least 32/,
     ],
     ['unparsable url', { PUSH_RELAY_URL: 'not a url', PUSH_RELAY_TOKEN: 't'.repeat(32) }, /PUSH_RELAY_URL/],
+    [
+      'http former url',
+      {
+        PUSH_RELAY_URL: 'https://push.example.org',
+        PUSH_RELAY_TOKEN: 't'.repeat(32),
+        PUSH_RELAY_PREVIOUS_URLS: 'http://old.example.org',
+      },
+      /PUSH_RELAY_PREVIOUS_URLS must be/,
+    ],
   ])('refuses %s when push is on, without printing a value', (_name, relay, re) => {
     const issues = issuesOf({ ...valid, ...vapid, ...relay });
     expect(issues).toHaveLength(1);

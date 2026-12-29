@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { Database } from '@plimail/core';
 import type { Generated, Kysely, RawBuilder } from 'kysely';
 import { sql } from 'kysely';
+import { type PushRelay, relayEndpoint } from './relay.ts';
 
 export type MobilePlatform = 'android' | 'ios';
 
@@ -116,6 +117,8 @@ export type PushDeviceInfo = {
 export type PushDeviceInput = {
   platform: MobilePlatform;
   endpoint: string;
+  /** The same endpoint under the relay's former names: a row left there is this phone's, and goes. */
+  formerEndpoints?: readonly string[];
   p256dh: string;
   auth: string;
   /** The authentication of the registering request: its device token, else its cookie session. */
@@ -190,6 +193,8 @@ export class PushDeviceStore {
     // A registration without a key clears the previous one: the app no longer has it, or never had it.
     const xwing = (await this.supportsXWing()) ? { xwing_key: input.xwing ?? null } : {};
     const features = (await this.supportsFeatures()) ? [...new Set(input.features ?? [])] : null;
+    const former = input.formerEndpoints ?? [];
+    const names = [input.endpoint, ...former];
     return this.db.transaction().execute(async (trx) => {
       // Serializes the count and the insert per user: two registrations at once cannot pass the cap together.
       await sql`SELECT pg_advisory_xact_lock(hashtext('push_devices'), hashtext(${userId}))`.execute(trx);
@@ -197,7 +202,7 @@ export class PushDeviceStore {
         .selectFrom('push_devices')
         .select((eb) => eb.fn.countAll<string>().as('n'))
         .where('user_id', '=', userId)
-        .where('endpoint', '<>', input.endpoint)
+        .where('endpoint', 'not in', names)
         .executeTakeFirstOrThrow();
       if (Number(n) >= MAX_PUSH_DEVICES) return null;
       await trx
@@ -205,7 +210,8 @@ export class PushDeviceStore {
         .where('endpoint', '=', input.endpoint)
         .where('user_id', '<>', userId)
         .execute();
-      await trx.deleteFrom('push_subscriptions').where('endpoint', '=', input.endpoint).execute();
+      if (former.length > 0) await trx.deleteFrom('push_devices').where('endpoint', 'in', former).execute();
+      await trx.deleteFrom('push_subscriptions').where('endpoint', 'in', names).execute();
       const values = {
         user_id: userId,
         platform: input.platform,
@@ -235,6 +241,45 @@ export class PushDeviceStore {
             .execute();
       }
       return info(row);
+    });
+  }
+
+  /**
+   * At start, after the relay changed its name: the endpoints under a former name (`previousOrigins`) are put under
+   * the present one, path unchanged, or the phones that never register again would be lost. When that endpoint has a
+   * row already it is the same phone: the one registered last stays, the other goes. Safe to run again, and undone by
+   * running it with the two names the other way round.
+   */
+  async moveToRelay(relay: Omit<PushRelay, 'token'>): Promise<{ moved: number; replaced: number }> {
+    if (!relay.previousOrigins?.length) return { moved: 0, replaced: 0 };
+    return this.db.transaction().execute(async (trx) => {
+      // No registration between the reading and the writing; a start never waits long for it.
+      await sql`SET LOCAL lock_timeout = '10s'`.execute(trx);
+      await sql`LOCK TABLE push_devices IN SHARE ROW EXCLUSIVE MODE`.execute(trx);
+      const rows = await trx
+        .selectFrom('push_devices')
+        .select(['id', 'endpoint'])
+        .orderBy('updated_at', 'desc')
+        .orderBy('created_at', 'desc')
+        .orderBy('id')
+        .execute();
+      const taken = new Set<string>();
+      const replaced: string[] = [];
+      const moved: { id: string; endpoint: string }[] = [];
+      for (const { id, endpoint } of rows) {
+        const target = relayEndpoint(relay, endpoint);
+        if (!target) continue;
+        if (taken.has(target)) replaced.push(id);
+        else if (target !== endpoint) moved.push({ id, endpoint: target });
+        taken.add(target);
+      }
+      if (replaced.length > 0)
+        await sql`DELETE FROM push_devices WHERE id = ANY(${replaced}::uuid[])`.execute(trx);
+      if (moved.length > 0)
+        await sql`UPDATE push_devices d SET endpoint = m.endpoint
+          FROM unnest(${moved.map((m) => m.id)}::uuid[], ${moved.map((m) => m.endpoint)}::text[]) AS m(id, endpoint)
+          WHERE d.id = m.id`.execute(trx);
+      return { moved: moved.length, replaced: replaced.length };
     });
   }
 

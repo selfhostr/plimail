@@ -53,6 +53,8 @@ export type ApiConfig = {
    * no relay. Validated with `PUSH_RELAY_TOKEN` at boot (`loadPushRelay`).
    */
   pushRelayOrigin?: string | null;
+  /** The other names of that relay (`PUSH_RELAY_PREVIOUS_URLS`): an app may still register under one. */
+  pushRelayPreviousOrigins?: string[];
   /**
    * The absolute lifetimes of device tokens (`DEVICE_TOKEN_TTL_DAYS` and co, auth/deviceTokens.ts). Left out:
    * the defaults.

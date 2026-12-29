@@ -7,11 +7,13 @@ import java.net.UnknownHostException
 
 /**
  * After this failure of a write, the server may still have carried it out: the answer was lost, or something on the way
- * spoke in its place. A 408 too: whoever gave up waiting may have passed the request on. Not after a refusal (another 4xx, a function switched off), nor when no connection was ever made.
+ * spoke in its place. A 408 too: whoever gave up waiting may have passed the request on. Not after a refusal (another 4xx,
+ * a function switched off), nor when no connection was ever made. OkHttp sends a `PUT`, `PATCH` or `DELETE` again by itself:
+ * when that one finds no connection, the first is only told in what the failure carries along.
  */
 fun Throwable.leavesDoubt(): Boolean = when (this) {
     is ApiException -> status == 408 || status >= 500 && !(isSwitchedOff && payload?.code != null)
-    is UnknownHostException, is ConnectException -> false
+    is UnknownHostException, is ConnectException -> (suppressed.toList() + listOfNotNull(cause)).any { it.leavesDoubt() }
     else -> meansNoServer()
 }
 

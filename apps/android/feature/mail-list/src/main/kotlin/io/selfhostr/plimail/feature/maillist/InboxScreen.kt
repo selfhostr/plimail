@@ -110,7 +110,6 @@ import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.designsystem.SearchCapsule
 import io.selfhostr.plimail.core.designsystem.Symbols
 import io.selfhostr.plimail.core.designsystem.reportsScroll
-import io.selfhostr.plimail.feature.maillist.data.FolderKind
 import io.selfhostr.plimail.feature.maillist.data.onTop
 import io.selfhostr.plimail.feature.maillist.data.FaviconSource
 

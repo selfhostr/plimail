@@ -53,6 +53,59 @@ final class AgendaCacheUITests: XCTestCase {
         XCTAssertGreaterThan(daysWithEvents(in: app), 10)
     }
 
+    /// Closed for good and opened again, the server slower than the test: the events are those the phone kept.
+    @MainActor
+    func testTheEventsAreThereAtTheNextLaunch() throws {
+        let app = XCUIApplication()
+        let pairing = "\(MockServerControl.url)/qr#pair=" + "pair" + String(repeating: "A", count: 39)
+        let french = ["-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR", "-agendaMode", "month"]
+        app.launchArguments = ["-reset", "-qrPayload", pairing] + french
+        app.launch()
+        let scan = app.buttons["scanQRButton"]
+        XCTAssertTrue(scan.waitForExistence(timeout: 15))
+        scan.tap()
+        let tab = app.buttons["tab-agenda"]
+        XCTAssertTrue(tab.waitForExistence(timeout: 45), "signed in")
+        tab.tap()
+        let today = app.buttons["agendaToday"]
+        XCTAssertTrue(today.waitForExistence(timeout: 30), "the month is on screen")
+        let filled = expectation(for: NSPredicate(format: "value CONTAINS %@", "Rendez-vous"), evaluatedWith: today)
+        wait(for: [filled], timeout: 30)
+        // Left as a person does, which writes the copy; back within the minute of the lock.
+        XCUIDevice.shared.press(.home)
+        sleep(3)
+        app.terminate()
+
+        XCTAssertTrue(MockServerControl.setSlow(ms: 60_000))
+        let again = XCUIApplication()
+        again.launchArguments = french
+        again.launch()
+        let agenda = again.buttons["tab-agenda"]
+        XCTAssertTrue(agenda.waitForExistence(timeout: 30))
+        agenda.tap()
+        let kept = again.buttons["agendaToday"]
+        XCTAssertTrue(kept.waitForExistence(timeout: 20))
+        XCTAssertTrue((kept.value as? String ?? "").contains("Rendez-vous"), "there as the month appears")
+        XCTAssertGreaterThan(daysWithEvents(in: again), 10)
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+        again.terminate()
+
+        // Without a network: the same, and a line that says it may be old.
+        let offline = XCUIApplication()
+        offline.launchArguments = french + ["-offline", "YES"]
+        offline.launch()
+        XCTAssertTrue(agenda.waitForExistence(timeout: 30))
+        agenda.tap()
+        XCTAssertTrue(kept.waitForExistence(timeout: 20))
+        XCTAssertTrue((kept.value as? String ?? "").contains("Rendez-vous"))
+        XCTAssertTrue(offline.descendants(matching: .any)["agendaOffline"].waitForExistence(timeout: 5))
+        let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        picture.name = "agenda-hors-ligne"
+        picture.lifetime = .keepAlways
+        add(picture)
+    }
+
     @MainActor
     private func daysWithEvents(in app: XCUIApplication) -> Int {
         app.buttons.matching(NSPredicate(format: "value CONTAINS %@", "Rendez-vous")).count

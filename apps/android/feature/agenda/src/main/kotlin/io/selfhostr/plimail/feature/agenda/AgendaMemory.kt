@@ -84,6 +84,13 @@ class AgendaMemory(
         return true
     }
 
+    /** What the phone kept of [range], before anything was read: older than any answer, and all of it to be read again. */
+    fun restore(events: List<Occurrence>, range: DayRange) {
+        if (readings.isNotEmpty()) return
+        for (event in events) known[event.id] = Known(event, DayRange(event.startDate(zone), event.endDate(zone)), request = 0)
+        range.days().forEach { readings[it] = Reading(request = 0, at = 0, outdated = true) }
+    }
+
     /** A change the server took: the events as [change] leaves them, until they are read again. */
     fun change(change: (List<Occurrence>) -> List<Occurrence>) {
         val request = ask()

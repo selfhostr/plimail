@@ -119,6 +119,20 @@ struct AgendaMemory: Sendable {
         return true
     }
 
+    // MARK: The phone's copy
+
+    func events(in starts: [Date]) -> [CalendarEvent] {
+        let intervals = starts.map { ($0, end(of: $0)) }
+        return events.filter { event in intervals.contains { event.touches($0.0, $0.1) } }
+    }
+
+    /// Older than any answer.
+    mutating func take(_ events: [CalendarEvent], months starts: [Date]) {
+        for event in events { known[event.id] = Known(event: event, request: 0) }
+        for start in starts { months[start] = Reading(end: end(of: start), request: 0, at: .distantPast, outdated: true) }
+        version += 1
+    }
+
     // MARK: The person's changes
 
     /// An event just saved, as the server will give it back.

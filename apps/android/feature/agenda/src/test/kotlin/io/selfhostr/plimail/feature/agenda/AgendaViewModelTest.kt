@@ -719,8 +719,77 @@ class AgendaViewModelTest {
         // Nothing can be read any more.
         routes["GET /api/calendar/events"] = 500 to """{"error":"boom"}"""
         vm.save()
-        val s = until { it.editor == null && it.error != null }
+        val s = until { it.editor == null && it.stale }
         assertEquals(listOf("Sport"), s.days[LocalDate.of(2026, 12, 5)].orEmpty().map { it.summary })
         assertTrue(s.days[LocalDate.of(2026, 12, 3)]!!.none { it.eventId == "e-sport" })
+    }
+
+    private val phone = io.selfhostr.plimail.core.testing.MemoryMailCache()
+
+    private fun started(owner: String? = "server|alice", network: io.selfhostr.plimail.core.network.NetworkMonitor? = null) =
+        AgendaViewModel(mock.api<CalendarApi>(), Fixtures.clock, store, scheduler, hours, copy = AgendaCopy(phone) { owner }, network = network)
+
+    private suspend fun kept(owner: String = "server|alice") = AgendaCopy(phone) { owner }.read()
+
+    /** The agenda read, then left: the phone has its copy. */
+    private suspend fun keep() {
+        val first = started()
+        eventually("loaded") { first.state.value.run { !loading && loaded != null } }
+        first.leave()
+        eventually("written") { kotlinx.coroutines.runBlocking { kept() != null } }
+    }
+
+    @Test
+    fun `the next start shows what the phone kept, and says it may be old while the server is away`() = runTest {
+        keep()
+        listOf("GET /api/calendar/events", "GET /api/calendar/calendars").forEach { routes[it] = 503 to "" }
+        val network = io.selfhostr.plimail.core.testing.TestNetwork(online = false)
+        val next = started(network = network)
+        eventually("shown") { next.state.value.run { stale && !loading } }
+        val s = next.state.value
+        assertNull(s.error)
+        assertEquals(3, s.days[LocalDate.of(2026, 12, 3)]!!.size)
+        assertEquals(3, s.calendars.size)
+
+        // The server is back, and an event was deleted meanwhile.
+        routes["GET /api/calendar/calendars"] = 200 to Fixtures.CALENDARS
+        routes["GET /api/calendar/events"] = 200 to """{"events":[]}"""
+        network.online.value = true
+        eventually("read again") { next.state.value.run { !stale && events.isEmpty() } }
+    }
+
+    @Test
+    fun `nobody else reads the copy, and a sign-out erases it for good`() = runTest {
+        keep()
+        assertNull(kept("server|bob"))
+        assertNull(kept("other|alice"))
+        val copy = AgendaCopy(phone) { "server|alice" }
+        val before = copy.generation
+        val picture = AgendaPicture(known = listOf(DayRange(LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 31))))
+        phone.clear()
+        assertNull(kept())
+        // What was asked for before the sign-out and comes after it.
+        copy.save(picture, Fixtures.calendars, LocalDate.of(2026, 12, 3), before)!!.join()
+        assertNull(kept())
+    }
+
+    @Test
+    fun `a large copy comes back whole, a damaged or older one not at all`() = runTest {
+        val day = LocalDate.of(2026, 12, 3)
+        val long = Fixtures.event("e-sport").copy(description = "é".repeat(700_000))
+        val copy = AgendaCopy(phone) { "server|alice" }
+        val picture = AgendaPicture(listOf(long), mapOf(day to listOf(long)), listOf(DayRange(day.withDayOfMonth(1), day.plusDays(20))))
+        copy.save(picture, Fixtures.calendars, day, copy.generation)!!.join()
+        assertEquals(listOf(long), kept()!!.events)
+        assertTrue(phone.value("agenda:1")!!.isNotEmpty())
+
+        val piece = phone.value("agenda:1")!!
+        phone.putValue("agenda:1", null, piece.dropLast(10))
+        assertNull(kept())
+        phone.putValue("agenda:1", null, piece)
+        phone.putValue("agenda", null, phone.value("agenda")!!.replace("\"format\":1", "\"format\":0"))
+        assertNull(kept())
+        phone.putValue("agenda", null, "{")
+        assertNull(kept())
     }
 }

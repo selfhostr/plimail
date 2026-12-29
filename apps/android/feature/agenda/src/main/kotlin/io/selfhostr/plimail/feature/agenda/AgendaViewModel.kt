@@ -38,6 +38,7 @@ import io.selfhostr.plimail.core.network.CreateKeys
 import io.selfhostr.plimail.core.network.CreateTimes
 import io.selfhostr.plimail.core.network.CreatedThenDeletedException
 import io.selfhostr.plimail.core.network.LookFailedException
+import io.selfhostr.plimail.core.network.NetworkMonitor
 import io.selfhostr.plimail.core.network.Removed
 import io.selfhostr.plimail.core.network.StillNoAnswerException
 import io.selfhostr.plimail.core.network.UnfinishedMoves
@@ -54,6 +55,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapNotNull
@@ -102,6 +104,8 @@ class AgendaViewModel @Inject constructor(
     private val notices: AgendaNotices = AgendaNotices(),
     private val kept: KeptMoves = KeptMoves(),
     private val resumer: MoveResumer? = null,
+    private val copy: AgendaCopy? = null,
+    private val network: NetworkMonitor? = null,
 ) : ViewModel() {
     private val _state = MutableStateFlow(
         clock.now().let {
@@ -128,6 +132,10 @@ class AgendaViewModel @Inject constructor(
     private var quietJob: Job? = null
     private var aheadJob: Job? = null
     private var pausedUntil = Long.MIN_VALUE
+    private var keepJob: Job? = null
+
+    /** The erases of the phone's copy when the last answer was asked for. */
+    private var copyGeneration = copy?.generation ?: 0
 
     /** Every event read so far, merged and filed away from the main thread, one change at a time. */
     private val memory = AgendaMemory(_state.value.zone)
@@ -156,6 +164,15 @@ class AgendaViewModel @Inject constructor(
                 throw e
             } catch (_: Exception) {
                 // The default (8 to 18) stays: only the tint of the grid differs.
+            }
+        }
+        // Back with a network: what is on screen may be old.
+        network?.let { n ->
+            viewModelScope.launch {
+                n.online.drop(1).filter { it }.collect {
+                    pausedUntil = Long.MIN_VALUE
+                    shownAgain()
+                }
             }
         }
         viewModelScope.launch { notices.all.collect { showNotices() } }
@@ -193,7 +210,7 @@ class AgendaViewModel @Inject constructor(
      * say), or the load failed: the day stays.
      */
     private suspend fun openRequested(request: EventToOpen) {
-        _state.first { it.loaded != null || it.error != null }
+        _state.first { it.loaded != null || it.error != null || it.stale }
         val day = request.day(_state.value.zone)
         if (day != null) {
             _state.update {
@@ -205,7 +222,7 @@ class AgendaViewModel @Inject constructor(
             val event = s.events.firstOrNull { it.matches(request) }
             when {
                 event != null -> listOf(event)
-                !s.loading && (s.error != null || day == null || s.loaded?.let { DayRange(day, day) in it } == true) -> emptyList()
+                !s.loading && (s.error != null || s.stale || day == null || s.loaded?.let { DayRange(day, day) in it } == true) -> emptyList()
                 else -> null
             }
         }.first()
@@ -330,6 +347,7 @@ class AgendaViewModel @Inject constructor(
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
             _state.update { it.copy(loading = true, error = null) }
+            restore()
             try {
                 val calendars = api.calendarListCalendars().bodyOrThrow()
                 setCalendars(calendars)
@@ -339,7 +357,7 @@ class AgendaViewModel @Inject constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.update { it.copy(loading = false, error = loadError(e)) }
+                _state.update { it.unread(e) }
             }
         }
     }
@@ -354,8 +372,49 @@ class AgendaViewModel @Inject constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.update { it.copy(loading = false, error = loadError(e)) }
+                _state.update { it.unread(e) }
             }
+        }
+    }
+
+    /** The days on screen could not be read: known already, a discreet line says that they may be old. */
+    private fun AgendaUiState.unread(e: Exception): AgendaUiState {
+        val needed = neededRange(view, selected, visibleMonth)
+        val known = loaded != null && (needed == null || needed in loaded)
+        val failure = loadError(e)
+        return if (known && failure != AgendaError.TooMany) copy(loading = false, stale = true) else copy(loading = false, error = failure)
+    }
+
+    /** What the phone kept, until the server answers. */
+    private suspend fun restore() {
+        if (read.known.isNotEmpty()) return
+        val kept = copy?.read() ?: return
+        remember { restore(kept.events, kept.range) }
+        _state.update { it.copy(calendars = it.calendars.ifEmpty { kept.calendars }).showing() }
+    }
+
+    /** Keeps the days around today for the next start, a moment after the last change. */
+    private fun keepSoon() {
+        if (copy == null) return
+        keepJob?.cancel()
+        keepJob = viewModelScope.launch {
+            delay(3_000)
+            keep()
+        }
+    }
+
+    private fun keep() {
+        keepJob = null
+        val s = _state.value
+        copy?.save(read, s.calendars, s.today, copyGeneration)
+    }
+
+    /** The agenda leaves the screen: what waits is sent, and written, now. */
+    fun leave() {
+        commitPending()
+        if (keepJob != null) {
+            keepJob?.cancel()
+            keep()
         }
     }
 
@@ -369,7 +428,7 @@ class AgendaViewModel @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 pausedUntil = elapsed() + PauseMs
-                _state.update { it.copy(error = loadError(e)) }
+                _state.update { it.unread(e) }
             }
         }
     }
@@ -406,6 +465,7 @@ class AgendaViewModel @Inject constructor(
         }
         remember { merge(events, range, request, focus, elapsed()) }
         _state.update { it.showing() }
+        keepSoon()
         return true
     }
 
@@ -432,6 +492,7 @@ class AgendaViewModel @Inject constructor(
 
     private suspend fun fetchEvents(changed: Boolean = true) {
         val s = _state.value
+        copy?.let { copyGeneration = it.generation }
         val request = turn.withLock {
             if (changed) memory.expire()
             memory.ask()
@@ -450,10 +511,12 @@ class AgendaViewModel @Inject constructor(
             val next = st.showing()
             next.copy(
                 loading = false,
+                stale = false,
                 error = if (loaded.size < all.size) AgendaError.TooMany else st.error,
                 detail = st.detail?.let { d -> next.events.firstOrNull { it.id == d.id } ?: d },
             )
         }
+        keepSoon()
         readAhead()
     }
 

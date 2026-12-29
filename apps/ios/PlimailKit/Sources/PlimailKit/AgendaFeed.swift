@@ -15,6 +15,8 @@ public final class AgendaFeed {
 
     /// Whether the view moves under the finger: the events that are not needed at once wait for it to stop.
     @ObservationIgnored public var isMoving: () -> Bool = { false }
+    /// Told that what is on screen changed, for the copy the phone keeps.
+    @ObservationIgnored public var changed: () -> Void = {}
     /// How long what was read is good enough not to be asked for again as it comes back on screen.
     private static let freshness: TimeInterval = 60
     /// After a request ahead failed, none for a while.
@@ -196,6 +198,19 @@ public final class AgendaFeed {
         show(await keeper.change { memory in events.forEach { memory.put($0) } })
     }
 
+    // MARK: The phone's copy
+
+    /// Shows what the phone kept, until the server answers.
+    public func restore(_ kept: KeptAgenda) async {
+        calendarIds = Set(kept.calendars.map(\.id))
+        show(await keeper.change { $0.restore(kept) })
+    }
+
+    /// What to keep for the next launch; nil when there is nothing to.
+    public func kept(calendars: [CalendarInfo], today: Date = .now) async -> KeptAgenda? {
+        await keeper.kept(calendars: calendars, today: today)
+    }
+
     // MARK: On screen
 
     /// Puts what was read on screen, once the scroll is at rest unless it shows months nothing is known of.
@@ -220,6 +235,7 @@ public final class AgendaFeed {
             shownVersion = picture.version
         }
         if picture.months != months { months = picture.months }
+        changed()
     }
 
     /// The memory as it was after its `number`th change.
@@ -249,6 +265,8 @@ public final class AgendaFeed {
         func ahead(of focus: Date, asked: Set<Date>) -> AgendaSpan? { memory.ahead(of: focus, asked: asked) }
 
         func readNoMoreAhead() { memory.readNoMoreAhead() }
+
+        func kept(calendars: [CalendarInfo], today: Date) -> KeptAgenda? { memory.kept(calendars: calendars, today: today) }
 
         func apply(_ events: [CalendarEvent], for span: AgendaSpan, request: Int, focus: Date) -> Picture? {
             memory.apply(events, for: span, request: request, focus: focus) ? picture() : nil

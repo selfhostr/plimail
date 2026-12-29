@@ -194,7 +194,7 @@ public actor MailCache {
 
     // MARK: Files
 
-    func file(_ name: String) -> URL {
+    nonisolated func file(_ name: String) -> URL {
         directory.appendingPathComponent(name, isDirectory: false)
     }
 

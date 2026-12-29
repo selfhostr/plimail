@@ -327,6 +327,8 @@ data class AgendaUiState(
     /** The days known around the ones on screen, without a gap. */
     val loaded: DayRange? = null,
     val loading: Boolean = false,
+    /** The server did not give the days on screen again: they are those the phone has. */
+    val stale: Boolean = false,
     val syncing: Boolean = false,
     val error: AgendaError? = null,
     val notices: List<AgendaNotice> = emptyList(),

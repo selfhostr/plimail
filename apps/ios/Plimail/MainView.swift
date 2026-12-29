@@ -76,6 +76,8 @@ struct MainView: View {
     private var wired: some View {
         tabs
         .task(id: store.revision) { await refreshBadges() }
+        // Once the first screen has drawn: the agenda then opens on what the phone kept.
+        .task(priority: .utility) { _ = await store.restoreAgenda() }
         // The app icon adds the chat's unread count (the tab's) to the mail's.
         .task {
             guard store.sample == nil else { return }

@@ -400,6 +400,18 @@ describe('calendar.getMessageInvitation', () => {
     expect(kit.deps.calendar.sent.map((m) => m.to)).toEqual([['carl@other.example']]);
   });
 
+  it('refuses a message id that is not a UUID instead of failing in the database', async () => {
+    kit = await createKit();
+    for (const [path, extra] of [
+      ['/api/calendar/invitations/add', {}],
+      ['/api/calendar/invitations/reply', { status: 'ACCEPTED' }],
+    ] as const) {
+      const res = await kit.call('POST', path, { uid: 'm1', messageId: 'John Doe', ...extra });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: 'Invalid request' });
+    }
+  });
+
   it("answers nothing for a mail that is not the user's, as for one that does not exist", async () => {
     kit = await createKit();
     const account = await mailAccount(kit);

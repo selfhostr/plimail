@@ -44,4 +44,9 @@ describe('mergeIcs', () => {
     expect(out.indexOf('SUMMARY:Event 0\r')).toBeLessThan(out.indexOf('SUMMARY:Event 449\r'));
     expect(out).toContain('X-WR-CALNAME:Big\\; one');
   });
+
+  it('escapes a backslash in the calendar name, once', async () => {
+    const out = await mergeIcs('A\\; b,\\n', []);
+    expect(out).toContain('X-WR-CALNAME:A\\\\\\; b\\,\\\\n\r\n');
+  });
 });

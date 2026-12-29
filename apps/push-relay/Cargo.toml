@@ -19,7 +19,7 @@ hex = "0.4"
 # ES256 token of APNs and RS256 assertion of the Google service account, on the aws-lc-rs that rustls already builds.
 jsonwebtoken = { version = "11", default-features = false, features = ["use_pem", "aws_lc_rs"] }
 # VAPID signatures of the instances.
-p256 = { version = "0.13", features = ["ecdsa"] }
+p256 = { version = "0.14", features = ["ecdsa"] }
 rand = "0.10"
 # APNs only speaks HTTP/2.
 reqwest = { version = "0.13", default-features = false, features = ["json", "form", "rustls", "http2"] }

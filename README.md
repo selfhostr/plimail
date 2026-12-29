@@ -194,6 +194,9 @@ Pull requests are welcome against `main`. All checks must pass before a change i
 
 The code is also mirrored on [CodeFloe](https://codefloe.com/selfhostr/plimail).
 
+Plimail is made by [laupernoe](https://github.com/laupernoe) and [Theroxat](https://github.com/Theroxat), with
+[Claude](https://claude.com/claude-code) as a major contributor to the code.
+
 ## Getting Support
 
 1. [Found a bug?](https://github.com/selfhostr/plimail/issues)

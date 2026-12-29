@@ -27,7 +27,7 @@ import { ConfirmDialog } from './Dialogs.tsx';
 import { dayLabel } from './dayLabel.ts';
 import { failureText } from './failure.ts';
 import { IconEdit, IconMore, IconPaperclip, IconReplies } from './icons.tsx';
-import { LinkPreviews } from './LinkPreviews.tsx';
+import { LinkPreviews, soleLink } from './LinkPreviews.tsx';
 import menus from './Menus.module.css';
 import { Markdown } from './markdown.tsx';
 import { dayOf } from './model.ts';
@@ -594,7 +594,8 @@ function PostMessage(props: {
     !props.first && !m.deletedAt && !m.card && !m.webhook && m.attachments.length === 0
       ? emojiOnly(m.text)
       : null;
-  const body = big ? (
+  const link = m.deletedAt || m.card ? null : soleLink(text, m.previews);
+  const body = link ? null : big ? (
     <BigEmoji emoji={big} fresh={isFresh(m.createdAt)} />
   ) : filesOnly ? null : m.deletedAt ? (
     <p className={s.deletedText}>{tc.deleted}</p>
@@ -611,6 +612,7 @@ function PostMessage(props: {
       conversationId={m.conversationId}
       messageId={m.id}
       own={!m.webhook && !m.botId && m.authorId === props.viewer.userId}
+      link={link}
     />
   );
   const files = !m.deletedAt && (

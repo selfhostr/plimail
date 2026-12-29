@@ -319,6 +319,11 @@
   overflow-wrap: anywhere;
 }
 
+/* The words of a message with link cards: as wide as the cards under them (LinkPreviews.module.css). */
+.withCards {
+  max-width: 440px;
+}
+
 .mention {
   padding: 0 2px;
   border-radius: var(--radius-item);

@@ -58,7 +58,7 @@ import { dayLabel } from './dayLabel.ts';
 import { ExternalTag } from './ExternalTag.tsx';
 import { failureText } from './failure.ts';
 import { IconBot, IconEdit, IconHash, IconHelp, IconPeople, IconReply } from './icons.tsx';
-import { LinkPreviews } from './LinkPreviews.tsx';
+import { LinkPreviews, soleLink } from './LinkPreviews.tsx';
 import {
   dayOf,
   groupMessages,
@@ -852,7 +852,8 @@ function MessageView({
     (message.previews ?? []).length === 0
       ? emojiOnly(shown)
       : null;
-  const text = big ? (
+  const link = message.card ? null : soleLink(shown, message.previews);
+  const text = link ? null : big ? (
     <div className={s.text}>
       <BigEmoji emoji={big} fresh={isFresh(message.createdAt)} />
       {editedMark}
@@ -860,7 +861,7 @@ function MessageView({
   ) : shown === '' ? (
     editedMark && <p className={s.text}>{editedMark}</p>
   ) : (
-    <p className={s.text}>
+    <p className={cx(s.text, (message.previews?.length ?? 0) > 0 && s.withCards)}>
       {parts.map((p, i) =>
         p.mention ? (
           // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one text never move
@@ -925,7 +926,9 @@ function MessageView({
         conversationId={conversationId}
         messageId={message.id}
         own={own}
+        link={link}
       />
+      {link && editedMark && <p className={s.text}>{editedMark}</p>}
       <ReactionChips
         reactions={message.reactions}
         selfId={selfId}

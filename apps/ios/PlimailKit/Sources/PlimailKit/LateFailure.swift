@@ -9,12 +9,12 @@ public enum LateFailure: Sendable, Equatable {
 
     public enum Place: Sendable { case agenda, contacts }
 
-    /// `mayBeThere`: a part of it is done, or may be, whatever this last failure says.
-    public init(_ error: any Error, mayBeThere: Bool = false) {
+    /// Of an edit or a delete, sent once: this failure is all that is known.
+    public init(_ error: any Error) {
         // A call under way that was cancelled may have arrived.
         let cutShort: Bool = PlimailClient.networkError(error)?.code == .cancelled
         let noAnswer: Bool = (error as? CreateProblem) == .noAnswer
-        let doubt: Bool = mayBeThere || cutShort || noAnswer || CreateRefusal.leavesDoubt(error)
+        let doubt: Bool = cutShort || noAnswer || CreateRefusal.leavesDoubt(error)
         self = doubt ? .unsure : .failed
     }
 

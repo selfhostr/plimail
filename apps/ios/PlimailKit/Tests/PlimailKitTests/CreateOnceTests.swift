@@ -276,6 +276,41 @@ private func event(_ summary: String, in calendar: String = "work", color: NewEv
         }
     }
 
+    /// The failures of one creation after the other; the last one from then on.
+    private func failing(_ codes: [URLError.Code], keyed: Bool = true) -> (CreateOnce<NewEvent, MadeEvent>, @MainActor () -> Int) {
+        var steps = client(CreatingServer()).eventSteps(calendars: calendars)
+        var sent = 0
+        steps.takesKeys = { keyed }
+        steps.create = { _, _ in
+            sent += 1
+            throw URLError(codes[min(sent, codes.count) - 1])
+        }
+        return (CreateOnce(steps: steps, pauses: short), { sent })
+    }
+
+    @Test func aTryThatNeverLeftCountsForNothing() async throws {
+        let (offline, sent) = failing([.notConnectedToInternet])
+        await #expect(throws: URLError.self) { try await offline.save(event("Café")) }
+        #expect(sent() == 1)
+        #expect(!offline.mayBeThere)
+
+        // After a lost answer the doubt stays, whatever the later tries say.
+        let (lost, tries) = failing([.networkConnectionLost, .notConnectedToInternet])
+        await #expect(throws: CreateProblem.noAnswer) { try await lost.save(event("Café")) }
+        #expect(tries() == 3)
+        #expect(lost.mayBeThere)
+    }
+
+    @Test func anAnswerLostWithoutAKeyMayBeThere() async throws {
+        let (lost, sent) = failing([.networkConnectionLost], keyed: false)
+        await #expect(throws: URLError.self) { try await lost.save(event("Café")) }
+        #expect(sent() == 1)
+        #expect(lost.mayBeThere)
+        let (offline, _) = failing([.cannotConnectToHost], keyed: false)
+        await #expect(throws: URLError.self) { try await offline.save(event("Café")) }
+        #expect(!offline.mayBeThere)
+    }
+
     @Test func whatTheServerSaysOfAKey() {
         #expect(CreateRefusal(code: "busy", id: nil) == .doubt)
         #expect(CreateRefusal(code: "create_changed", id: "e1") == .changed(id: "e1"))

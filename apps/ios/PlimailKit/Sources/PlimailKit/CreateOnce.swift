@@ -62,11 +62,18 @@ enum CreateRefusal: Error, Equatable {
     /// Whether the server may have done what this failed call asked.
     static func leavesDoubt(_ error: any Error) -> Bool {
         if let refusal = error as? CreateRefusal { return refusal == .doubt }
-        if let network = PlimailClient.networkError(error) { return network.code != .cancelled }
+        if let network = PlimailClient.networkError(error) { return network.code != .cancelled && !neverSent(error) }
         if case PlimailError.rejected(let name, _) = error {
             return ["badGateway", "internalServerError", "gatewayTimeout", "serviceUnavailable", "undocumented"].contains(name)
         }
         return PlimailClient.isNoServer(error)
+    }
+
+    /// Whether no connection was ever made for this failed call: nothing left the phone.
+    static func neverSent(_ error: any Error) -> Bool {
+        guard let network = PlimailClient.networkError(error) else { return false }
+        let codes: [URLError.Code] = [.notConnectedToInternet, .cannotFindHost, .dnsLookupFailed, .cannotConnectToHost]
+        return codes.contains(network.code)
     }
 }
 
@@ -97,6 +104,8 @@ public final class CreateOnce<Content: Sendable, Made: Sendable> {
     private var made: String?
     /// The thing was asked to be deleted, to be made anew elsewhere.
     private var replacing = false
+    /// A try without a key had no answer: nothing can tell what became of it.
+    private var lostUnkeyed = false
     /// The form is closed: a try under way ends, no other follows.
     fileprivate var closed = false
 
@@ -105,8 +114,11 @@ public final class CreateOnce<Content: Sendable, Made: Sendable> {
         self.pauses = pauses
     }
 
-    /// The thing is there, or may be, in whole or in part.
-    var mayBeThere: Bool { made != nil || !tried.isEmpty }
+    /// The thing is there, or may be, in whole or in part. False: nothing that was sent can have made it, whatever the last
+    /// failure is (the question before the first try, or no network).
+    var mayBeThere: Bool { lostUnkeyed || begun }
+    /// An earlier try with the key made it, or may have.
+    private var begun: Bool { made != nil || !tried.isEmpty }
 
     /// Throws `CreateProblem`, `CancellationError` once the form is closed, or what the server refused.
     public func save(_ content: Content) async throws -> Made {
@@ -119,7 +131,7 @@ public final class CreateOnce<Content: Sendable, Made: Sendable> {
                 // What is there already is changed by its id: no key is needed.
                 if made == nil { keyed = try await steps.takesKeys() }
             } catch {
-                guard !tried.isEmpty, CreateRefusal.leavesDoubt(error) else { throw error }
+                guard begun, CreateRefusal.leavesDoubt(error) || CreateRefusal.neverSent(error) else { throw error }
                 failure = error
                 continue
             }
@@ -127,13 +139,20 @@ public final class CreateOnce<Content: Sendable, Made: Sendable> {
             guard keyed else {
                 // Never a second try by itself on such a server.
                 if let failure { throw failure }
-                return try await steps.create(content, nil)
+                do {
+                    return try await steps.create(content, nil)
+                } catch {
+                    if LateFailure(error) == .unsure { lostUnkeyed = true }
+                    throw error
+                }
             }
             do {
                 if let made { return try await finish(made, content) }
                 return try await send(content)
             } catch {
-                guard CreateRefusal.leavesDoubt(error) else { throw error }
+                // Without a network, this try changes nothing to the doubt an earlier one left.
+                let stillInDoubt: Bool = begun && CreateRefusal.neverSent(error)
+                guard stillInDoubt || CreateRefusal.leavesDoubt(error) else { throw error }
                 failure = error
             }
         }
@@ -150,7 +169,7 @@ public final class CreateOnce<Content: Sendable, Made: Sendable> {
         } catch CreateRefusal.changed(let named) {
             id = named
         } catch {
-            if CreateRefusal.leavesDoubt(error) { tried.append(content) }
+            if LateFailure(error) == .unsure { tried.append(content) }
             throw error
         }
         made = id
@@ -187,7 +206,7 @@ public final class CreateOnce<Content: Sendable, Made: Sendable> {
             return try await steps.update(id, content, tried)
         } catch {
             // It may hold this too from now on.
-            if CreateRefusal.leavesDoubt(error) { tried.append(content) }
+            if LateFailure(error) == .unsure { tried.append(content) }
             throw error
         }
     }
@@ -234,7 +253,10 @@ public final class OpenForm<Content: Sendable, Made: Sendable> {
 
     /// What to say outside the form of a save that failed; nil while the form is open and says it.
     public func late(_ error: any Error) -> LateFailure? {
-        isOpen ? nil : LateFailure(error, mayBeThere: kept?.mayBeThere ?? false)
+        if isOpen { return nil }
+        // A creation knows better than its last failure what may have arrived.
+        guard let kept else { return LateFailure(error) }
+        return kept.mayBeThere ? .unsure : .failed
     }
 }
 

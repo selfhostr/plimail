@@ -53,7 +53,7 @@ export function HiddenNav({
         href: `/chat?room=${r.id}`,
         active: search.room === r.id,
         hasNew: false,
-        icon: <IconRoom />,
+        icon: <IconRoom size={20} />,
         show: () => room.mutate({ id: r.id, hidden: false }),
       })),
   ];

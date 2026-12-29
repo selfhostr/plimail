@@ -1,6 +1,6 @@
 // The three left columns (mail, chat, agenda) have rows of one height, one radius, one indent: every one of them takes
 // its height from the --size-nav-item token and the main button its own from --size-primary-button, so a density
-// moves the three together. Chat's people are the one exception (Discord-sized rows), built on the same token.
+// moves the three together. Chat's people and bots are rows like its channels.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { size } from '@plimail/tokens';
@@ -51,17 +51,16 @@ describe('the left columns', () => {
     expect(shell).not.toMatch(/--nav-row: calc/);
   });
 
-  it('read the people names off the 16 px token and the messages off the 15 px one', () => {
-    expect(rule(read('screens/chat/ChatNav.module.css'), '.people .row')).toContain(
-      'font-size: var(--fs-person)',
-    );
+  it('read the messages off their own token', () => {
     expect(read('screens/chat/Chat.module.css')).toMatch(/\n\.text \{\s*font-size: var\(--fs-message\)/);
   });
 
-  it('size the people of the chat from the row token, plus the room of a decoration', () => {
+  it('give the people of the chat the row of the channels, with a small photo', () => {
     const chat = read('screens/chat/ChatNav.module.css');
-    expect(rule(chat, '.people .row')).toContain('calc(var(--size-nav-item) + 24px)');
-    expect(rule(chat, '.people .face > span')).toContain('width: 36px');
-    expect(rule(chat, '.voiceFace > span')).toContain('width: 26px');
+    expect(chat).not.toMatch(/\.people[^{]*\{[^}]*(height|font-size)/);
+    expect(rule(chat, '.person')).toContain('height: var(--size-nav-item)');
+    expect(rule(chat, '.face')).toContain('width: 20px');
+    expect(rule(chat, '.face > span')).toContain('width: 22px');
+    expect(rule(chat, '.voiceFace > span')).toContain('width: 22px');
   });
 });

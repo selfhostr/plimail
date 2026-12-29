@@ -1,7 +1,8 @@
 import { EmptyState } from '@plimail/ui';
-import { type ComponentType, lazy, useState } from 'react';
+import { type ComponentType, useState } from 'react';
 import { Link } from 'react-aria-components';
 import { useMe } from '../app/api.ts';
+import { lazy } from '../app/lazyFile.tsx';
 import { useChatMe } from '../screens/chat/me.ts';
 import { tb } from '../screens/chat/moreStrings.ts';
 import { Loading } from '../settings/kit/Kit.tsx';

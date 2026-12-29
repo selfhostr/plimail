@@ -1,8 +1,9 @@
 /** Réglages > Général: what the others see of the user in the Messagerie, their name (PATCH /api/auth/profile) and photo. */
 import { route } from '@plimail/client';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { api, useMe } from '../app/api.ts';
+import { lazy } from '../app/lazyFile.tsx';
 import { useMember } from '../screens/chat/api.ts';
 import { a } from './accounts/strings.ts';
 import { ErrorText, Group, kit, PrimaryButton, Row, Status, TextButton } from './kit/Kit.tsx';

@@ -5,9 +5,10 @@
 import { route } from '@plimail/client';
 import { cx, IconClose, IconSearch } from '@plimail/ui';
 import { useQuery } from '@tanstack/react-query';
-import { lazy, Suspense, useEffect, useEffectEvent, useId, useRef, useState } from 'react';
+import { Suspense, useEffect, useEffectEvent, useId, useRef, useState } from 'react';
 import { Button } from 'react-aria-components';
 import { api, useMe } from '../app/api.ts';
+import { lazy } from '../app/lazyFile.tsx';
 import s from '../screens/mail/MailScreen.module.css';
 import { shortcutLabel } from '../shortcuts/platform.ts';
 import { t } from '../strings.ts';

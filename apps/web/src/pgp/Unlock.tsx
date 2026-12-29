@@ -1,7 +1,8 @@
 import { route } from '@plimail/client';
 import type { PrivateKey } from 'openpgp';
-import { lazy, type ReactNode, Suspense, useCallback, useRef, useState } from 'react';
+import { type ReactNode, Suspense, useCallback, useRef, useState } from 'react';
 import { api } from '../app/api.ts';
+import { lazy } from '../app/lazyFile.tsx';
 import { PgpError, unlockPrivateKey } from './openpgp.ts';
 import type { OwnKey } from './queries.ts';
 import { deriveKeySecret } from './secret.ts';

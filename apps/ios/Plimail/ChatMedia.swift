@@ -228,7 +228,7 @@ struct PresenceDot: View {
     }
 }
 
-/// A picture in full screen, on a dark ground, pinched to zoom, under the bar of every preview.
+/// A picture in full screen, pinched to zoom, under the bar of every preview.
 struct ChatImageViewer: View {
     let path: String
     let title: String
@@ -260,7 +260,8 @@ struct ChatImageViewer: View {
                 // Zoomed, it stays under the bar.
                 .clipped()
         }
-        .background(Color.black.ignoresSafeArea())
+        // The ground of `ChatImage`, down to the edge.
+        .background(Color.surface2.ignoresSafeArea())
         .sheet(item: $shared) { file in ActivitySheet(url: file.url).presentationDetents([.medium, .large]) }
     }
 

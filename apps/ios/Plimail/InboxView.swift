@@ -442,7 +442,7 @@ struct InboxView: View {
         switch scope {
         case .account: true
         case .mailbox(let mailbox): mailbox.role == .inbox
-        case .all, .label, .promotions: false
+        case .all, .label: false
         }
     }
 

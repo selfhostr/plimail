@@ -81,8 +81,8 @@ enum Removal: Equatable {
     case notSpam
 }
 
-/// ios-mockups/Main.png: the burger, the title, the assistant and the search on the top line, the account chips,
-/// the messages in one list, "Nouveau message". The top line and the chips hide while the list is read downward
+/// ios-mockups/Main.png: the burger, the title, the assistant and the search on the top line, where the list is
+/// (over every mailbox, the account chips), the messages in one list, "Nouveau message". The top line and the chips hide while the list is read downward
 /// (`ShellPage`). Search is its own screen (`searchScreen`). Swipe right: read or unread; left: archive, and all the way:
 /// trash, both with "Annuler" in the toast. Pull down: sync. The list reads page after page as it scrolls; the
 /// search asks the server (the loaded list filters at once while it answers). A draft opens in the composer.
@@ -362,12 +362,7 @@ struct InboxView: View {
                     trailing: .init(
                         symbol: "person.2", label: String(localized: "Contacts"), identifier: "contactsButton",
                         action: { showingContacts = true }))
-                Text(title)
-                    .plimailFont(13, weight: .medium)
-                    .foregroundStyle(Color.ink2)
-                    .lineLimit(1)
-                    .padding(.horizontal, 20)
-                    .accessibilityIdentifier("listTitle")
+                placeLine
             }
             Group {
                 if store.isOffline && store.sample == nil {
@@ -380,9 +375,47 @@ struct InboxView: View {
                 }
             }
             .padding(.horizontal, 16)
-            chips
+            // One mailbox or one folder open: `placeLine` says which, there is nothing left to filter.
+            if scope == .all { chips }
         }
         .padding(.bottom, 8)
+    }
+
+    /// Under the search, where the list is: the mailbox's colour, then « Boîte de réception » and the mailbox's name, or the
+    /// folder's name. A list over every mailbox has no colour.
+    private var placeLine: some View {
+        let account = scopeAccountId.flatMap { store.account($0) }
+        let inbox = showsInbox
+        let name = inbox ? String(localized: "Boîte de réception") : title
+        // The colour says the mailbox of a folder: said in words to who does not see it.
+        let spoken = [name, account?.name].compactMap(\.self).joined(separator: ", ")
+        return HStack(spacing: 7) {
+            if let account {
+                Circle().fill(Color(accountHex: account.color) ?? Color.info).frame(width: 9, height: 9)
+            }
+            Text(name)
+                .plimailFont(13, weight: account == nil ? .medium : .semibold)
+                .foregroundStyle(account == nil ? Color.ink2 : Color.ink)
+                .layoutPriority(1)
+            if inbox, let account {
+                Text(account.name).plimailFont(13).foregroundStyle(Color.ink2)
+            }
+        }
+        .lineLimit(1)
+        .padding(.horizontal, 20)
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isStaticText)
+        .accessibilityLabel(spoken)
+        .accessibilityIdentifier("listTitle")
+    }
+
+    /// The inbox of one mailbox, by the mailbox itself or by its folder.
+    private var showsInbox: Bool {
+        switch scope {
+        case .account: true
+        case .mailbox(let mailbox): mailbox.role == .inbox
+        case .all, .label, .promotions: false
+        }
     }
 
     private var chips: some View {

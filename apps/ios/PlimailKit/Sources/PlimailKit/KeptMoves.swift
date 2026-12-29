@@ -63,7 +63,9 @@ public final class KeptMoves {
         .init(
             keep: { content, progress in
                 // Once told, it stays the person's to decide; and this creation may arrive.
-                let told: KeptMove.Notice? = self.store.move(progress.id)?.notice
+                var told: KeptMove.Notice? = self.store.move(progress.id)?.notice
+                // Saved again from the notice of an original still there: the person decided, and the move starts again.
+                if told == .stillThere { told = nil }
                 let notice: KeptMove.Notice? = told != nil && progress.step == .creating ? .unsure : told
                 try self.store.write(content, progress, notice: notice)
                 self.held.insert(progress.id)
@@ -91,6 +93,10 @@ public final class KeptMoves {
     func creation(of move: KeptMove, pauses: [Duration]) -> CreateOnce<NewEvent, MadeEvent> {
         var steps = steps
         steps.moves = keeping
+        if move.notice == .stillThere {
+            return CreateOnce(
+                steps: steps, pauses: pauses, startingAgain: move.progress, isKeyUsable: isRemembered(move.progress.originalKey))
+        }
         return CreateOnce(
             steps: steps, pauses: pauses, ending: move.progress, content: move.content, isKeyUsable: isRemembered(move.progress.key))
     }

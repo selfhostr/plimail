@@ -1,8 +1,8 @@
 import PlimailKit
 import SwiftUI
 
-/// An event whose move from one account to another did not end (`KeptMoves`): where it is, and its form again when it is in no
-/// calendar, or may be in none.
+/// An event whose move from one account to another did not end (`KeptMoves`): where it is, and its form again, as it was
+/// typed.
 struct MovesBar: View {
     @Environment(AppModel.self) private var model
     @Environment(MailStore.self) private var store
@@ -23,14 +23,12 @@ struct MovesBar: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
-                if move.notice != .stillThere {
-                    Button(KeptMove.reopen.text) { Task { await reopen(move) } }
-                        .plimailFont(14, weight: .semibold)
-                        .foregroundStyle(Color.ink)
-                        .frame(minHeight: 44)
-                        .disabled(opening)
-                        .accessibilityIdentifier("movesBarReopen")
-                }
+                Button(KeptMove.reopen.text) { Task { await reopen(move) } }
+                    .plimailFont(14, weight: .semibold)
+                    .foregroundStyle(Color.ink)
+                    .frame(minHeight: 44)
+                    .disabled(opening)
+                    .accessibilityIdentifier("movesBarReopen")
                 Button {
                     if move.notice == .stillThere { Task { await moves.dismiss(move) } } else { discarding = move }
                 } label: {

@@ -212,6 +212,8 @@ public final class CreateOnce<Content: Sendable, Made: Sendable> {
     private var removing = false
     /// It was deleted so, and is not known to be made anew.
     private var removed = false
+    /// The server no longer knows the key: sent again, it would make a second item.
+    private var isKeyForgotten = false
     /// A try had no answer, and nothing can tell what became of it: it had no key, or the server takes none any more.
     private var untold = false
     /// The form is closed: a try under way ends, no other follows.
@@ -239,6 +241,23 @@ public final class CreateOnce<Content: Sendable, Made: Sendable> {
         } else {
             untold = wasSent || move.isUntold
         }
+        letGo()
+    }
+
+    /// The same for a move whose original was said to be still there: it is changed where it is or, wanted on another account,
+    /// deleted and made anew. `isKeyUsable`: the server still remembers the key that made it.
+    convenience init(steps: Steps, pauses: [Duration] = [.seconds(2), .seconds(5)], startingAgain move: MoveProgress, isKeyUsable: Bool) {
+        self.init(steps: steps, pauses: pauses)
+        var again = move
+        // One that was never sent is made when it is needed: the server counts its days from then.
+        if again.step == .notCreated { again.key = MoveProgress.Key() }
+        self.move = again
+        key = again.originalKey
+        isKeyForgotten = !isKeyUsable
+        made = again.originalId
+        untold = again.isUntold
+        // Its delete may have been sent, and may still arrive.
+        removing = true
         letGo()
     }
 
@@ -439,7 +458,7 @@ public final class CreateOnce<Content: Sendable, Made: Sendable> {
     /// The id of what the key made; nil when it is deleted. Its answer says nothing of what the item holds now.
     private func idNow(_ content: Content) async throws -> String? {
         // Without a key it would be one more.
-        guard try await steps.takesKeys() else { throw cannotTell() }
+        guard !isKeyForgotten, try await steps.takesKeys() else { throw cannotTell() }
         do {
             let there = try await steps.create(content, key.value)
             return steps.idOf(there)
@@ -454,6 +473,7 @@ public final class CreateOnce<Content: Sendable, Made: Sendable> {
     private func renew() {
         // What replaces a deleted item has its key already, on the phone.
         if let move, move.step == .notCreated, move.originalKey == key { key = move.key } else { key = MoveProgress.Key() }
+        isKeyForgotten = false
         tried = []
         made = nil
         removing = false

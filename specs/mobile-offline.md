@@ -103,14 +103,15 @@ lose it.
   notice says that the event may be there when a creation had been sent. Once told, only the person decides, at the next
   launches too: they may have made the event again by hand. The same goes for an original said to be there that is gone
   later. The form opened again carries the kept key while it is usable.
+- The notice of an original still there opens the form again too, with what was typed. A save from it is a new decision of the
+  person: the event is changed where it is, or its move starts again and can end by itself.
 - The record stays until the event is created, saved from that form, or given up by the person.
 - **Sign-out asked for**: five seconds at most to end the moves, then a question: try again, sign out and lose them, or
   stay. On the lock screen nothing is sent, and the question names no event.
 - **Session refused by the server**: the record stays, shown to nobody. The same person on the same server finds it;
   the sign-in of anybody else, or on another server, erases it unread.
 - Android differs in this: the person is known by the server and the username; the notices show in the Agenda and Contacts
-  tabs; the notice of an original still there also opens the form again, and a save from it is a new decision of the person;
-  an answered delete is a proof that the original is gone.
+  tabs; an answered delete is a proof that the original is gone.
 
 ## Must be tested
 

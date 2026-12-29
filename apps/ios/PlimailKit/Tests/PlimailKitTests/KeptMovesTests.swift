@@ -131,6 +131,81 @@ private func coffee(_ calendar: String, _ summary: String = "Café", reminders: 
         #expect(phone.server.madeCount == 1 && phone.records == 1)
     }
 
+    @Test func stillThereItsFormOpensAgainAndMovesIt() async throws {
+        let phone = Phone()
+        _ = await phone.endsWhileMoving(.before(deletion))
+        let run = phone.run()
+        await run.resume()
+        let move = try #require(run.moves.notices.first)
+        #expect(move.notice == .stillThere)
+        let creation = run.moves.creation(of: move, pauses: quick)
+        #expect(run.moves.notices.isEmpty, "its form is open")
+        #expect(try await creation.save(move.content).id == "item-2")
+        #expect(Array(phone.server.items.keys) == ["item-2"] && phone.server.madeCount == 2)
+        #expect(phone.server.items["item-2"]?["calendarId"] as? String == "other")
+        #expect(phone.records == 0 && run.moves.notices.isEmpty)
+    }
+
+    @Test func stillThereItsFormCanLeaveItInItsCalendar() async throws {
+        let phone = Phone()
+        _ = await phone.endsWhileMoving(.before(deletion))
+        let run = phone.run()
+        await run.resume()
+        let creation = run.moves.creation(of: try #require(run.moves.notices.first), pauses: quick)
+        #expect(try await creation.save(coffee("work", "Thé")).id == "item-1")
+        #expect(phone.server.items["item-1"]?["summary"] as? String == "Thé" && phone.server.madeCount == 1)
+        #expect(!phone.server.asked.contains(deletion) && phone.records == 0)
+    }
+
+    @Test func stillThereItsFormClosedWithoutASaveSaysSoAgain() async throws {
+        let phone = Phone()
+        _ = await phone.endsWhileMoving(.before(deletion))
+        let run = phone.run()
+        await run.resume()
+        let move = try #require(run.moves.notices.first)
+        let form = OpenForm<NewEvent, MadeEvent>()
+        _ = form.creation { run.moves.creation(of: move, pauses: quick) }
+        form.isOpen = false
+        await run.resume()
+        #expect(run.moves.notices.map(\.notice) == [.stillThere] && phone.records == 1)
+        #expect(Array(phone.server.items.keys) == ["item-1"])
+    }
+
+    @Test func movedAgainFromItsFormAndKilledItIsEnded() async throws {
+        let phone = Phone()
+        _ = await phone.endsWhileMoving(.before(deletion))
+        let run = phone.run()
+        await run.resume()
+        let move = try #require(run.moves.notices.first)
+        let creation = run.moves.creation(of: move, pauses: quick)
+        phone.server.killApp(.after(deletion))
+        await #expect(throws: (any Error).self) { try await creation.save(move.content) }
+        phone.server.setDown(false)
+        #expect(phone.server.items.isEmpty && phone.records == 1)
+        let next = phone.run()
+        await next.resume()
+        #expect(Array(phone.server.items.keys) == ["item-2"] && phone.server.madeCount == 2)
+        #expect(phone.records == 0 && next.moves.notices.isEmpty)
+    }
+
+    /// Its delete arrived late, and the form was open: with the key that made it known or forgotten, no second event by itself.
+    @Test(arguments: [true, false]) func goneWhileItsFormIsOpen(_ isKeyKnown: Bool) async throws {
+        let phone = Phone()
+        _ = await phone.endsWhileMoving(.before(deletion))
+        let run = phone.run()
+        await run.resume()
+        if !isKeyKnown { phone.now += 30 * 86_400 }
+        let move = try #require(run.moves.notices.first)
+        let creation = run.moves.creation(of: move, pauses: quick)
+        phone.server.deleteAll()
+        if !isKeyKnown {
+            await #expect(throws: CreateProblem.cannotTell) { try await creation.save(move.content) }
+            #expect(phone.server.items.isEmpty && phone.records == 1)
+        }
+        #expect(try await creation.save(move.content).id == "item-2")
+        #expect(phone.server.items.count == 1 && phone.records == 0)
+    }
+
     @Test func anEventUnderAnotherIdOrThatCannotBeReadIsNotMissing() async throws {
         for hides in [true, false] {
             let phone = Phone()

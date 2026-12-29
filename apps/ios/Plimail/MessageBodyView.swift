@@ -38,10 +38,10 @@ enum BodyDocument {
         let useDark = dark && !body.lightOnly && !recolor
         let palette = useDark ? Palette.dark : Palette.light
         let background = dark && body.lightOnly && !recolor ? palette.background : "transparent"
-        let darkCss = useDark ? BodyDarkening.usableDarkCss(body) : nil
+        let darkCss = useDark ? BodyDarkening.usableDarkCss(body).map(WindowHeightUnits.fixed(inCSS:)) : nil
         let content: String
         if let html = body.html {
-            content = server.map { fromServer(html, server: $0) } ?? html
+            content = WindowHeightUnits.fixed(inHTML: server.map { fromServer(html, server: $0) } ?? html)
         } else if let text = body.text {
             content = "<div class=\"plimail-text\">\(escape(text))</div>"
         } else {
@@ -56,6 +56,9 @@ enum BodyDocument {
         page += "<style id=\"pl-light\">html{color-scheme:\(scheme);background:\(background);-webkit-text-size-adjust:100%}"
         page += "body{margin:0;padding:\(background == "transparent" ? "0" : "12px");color:\(palette.text);"
         page += "font:16px/1.55 -apple-system,system-ui,sans-serif;overflow-wrap:anywhere}"
+        // The web view is as tall as the page: a page as tall as the web view (`height:100%`) and its margins would never end.
+        // Positioned, the body is also what an absolute box measures itself by.
+        page += "html:root,html:root>body{height:auto!important;min-height:0!important;position:relative!important}"
         page += "img{max-width:100%!important;height:auto!important}table{max-width:100%!important}a{color:\(palette.link)}"
         page += "blockquote{margin:0 0 0 4px;padding-left:12px;border-left:2px solid \(palette.quote)}"
         page += "pre,.plimail-text{white-space:pre-wrap}</style>"
@@ -167,6 +170,10 @@ struct MessageBodyView: UIViewRepresentable {
         let binding = $height
         coordinator.onHeight = { binding.wrappedValue = $0 }
         let dark = context.environment.colorScheme == .dark
+        // Called at each change of height too: the page of a long email is not written again for nothing.
+        let source = BodyCoordinator.Source(content: content, dark: dark, server: client?.serverURL)
+        guard coordinator.source != source else { return }
+        coordinator.source = source
         let html = BodyDocument.html(content, dark: dark, server: client?.serverURL)
         coordinator.darkening = BodyDarkening.applies(content, dark: dark) ? BodyDarkening.script(.dark) : nil
         if coordinator.loadedHTML != html {
@@ -202,6 +209,14 @@ enum BodyWebViews {
 /// The web view's delegate and the only source of its images (see `BodyDocument.baseURL`).
 @MainActor
 final class BodyCoordinator: NSObject, WKNavigationDelegate, WKURLSchemeHandler {
+    /// What the page was written from.
+    struct Source: Equatable {
+        let content: MessageBody
+        let dark: Bool
+        let server: URL?
+    }
+
+    var source: Source?
     var messageId = ""
     var client: PlimailClient?
     var loadedHTML: String?

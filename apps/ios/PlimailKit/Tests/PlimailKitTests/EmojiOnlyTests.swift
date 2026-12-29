@@ -43,19 +43,4 @@ import Testing
         #expect(EmojiOnlySize.of("ok 😀") == nil)
         #expect(EmojiOnlySize.of(String(repeating: "😀", count: 500)) == nil)
     }
-
-    @Test func liveArrivalsAreTakenOnceAndExpire() {
-        var arrivals = LiveArrivals(window: 8)
-        let start = Date(timeIntervalSince1970: 1000)
-        arrivals.note("a", at: start)
-        arrivals.note("b", at: start)
-        let first = arrivals.take("a", at: start.addingTimeInterval(2))
-        let again = arrivals.take("a", at: start.addingTimeInterval(3))
-        let late = arrivals.take("b", at: start.addingTimeInterval(20))
-        let unknown = arrivals.take("never", at: start)
-        #expect(first)
-        #expect(!again)
-        #expect(!late)
-        #expect(!unknown)
-    }
 }

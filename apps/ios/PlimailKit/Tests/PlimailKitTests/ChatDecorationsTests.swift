@@ -71,12 +71,6 @@ import Testing
         #expect(ChatDecorations.shows(avatarSize: 24) && ChatDecorations.shows(avatarSize: 96))
     }
 
-    @Test func theStatusDotMovesOntoThePhotoCorner() {
-        #expect(ChatDecorations.dotInset(avatarSize: 44) == 3.5)
-        #expect(ChatDecorations.dotInset(avatarSize: 24) == 1)
-        #expect(ChatDecorations.dotInset(avatarSize: 8) == 0)
-    }
-
     @Test func theFeatureFlagIsAnObjectNotNull() throws {
         func features(_ json: String) throws -> ChatFeatures { try ChatCoding.decoder().decode(ChatFeatures.self, from: Data(json.utf8)) }
         #expect(try features(#"{"decorations":{"version":"v","available":["or"]}}"#).decorations)

@@ -61,7 +61,7 @@ final class ChatPostsUITests: XCTestCase {
 
     @MainActor
     private func back(_ app: XCUIApplication) {
-        app.navigationBars.buttons.firstMatch.tap()
+        app.buttons["chatBackButton"].tap()
         XCTAssertTrue(row(app, "Budget du lac").waitForExistence(timeout: 10))
     }
 

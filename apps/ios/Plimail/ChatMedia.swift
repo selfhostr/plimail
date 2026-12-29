@@ -19,17 +19,52 @@ final class ChatMedia {
         cache.totalCostLimit = 192 << 20
         return cache
     }()
+    /// The profile photos and their decorations: small, on every row, and wanted at once. The system empties an `NSCache`
+    /// when the app goes behind another one, and often says then that memory is short: these stay, unless they have grown
+    /// (a large organisation) past `heldLimit`.
+    private var held: [String: UIImage] = [:]
+    private static let heldLimit = 32 << 20
     private var loading: [String: Task<UIImage?, Never>] = [:]
     /// Set by the store once signed in; nil in the previews, which show the placeholder.
     var client: PlimailClient?
 
+    private init() {
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main
+        ) { _ in
+            MainActor.assumeIsolated { ChatMedia.shared.memoryIsShort() }
+        }
+    }
+
+    private func memoryIsShort() {
+        let size = held.values.reduce(0) { $0 + Self.cost(of: $1) }
+        if size > Self.heldLimit { held = [:] }
+    }
+
+    /// The same session again changes nothing: SwiftUI makes a store it then drops each time the app comes back to the front
+    /// (`MainView.init`), and what is on screen must not be emptied by it.
     func use(_ next: PlimailClient?) {
+        guard next == nil || next !== client else { return }
         client = next
+        held = [:]
         cache.removeAllObjects()
         loading = [:]
     }
 
     private static func key(_ path: String, _ side: Int) -> String { side == tileSide ? path : "\(side) \(path)" }
+
+    /// A picture asked for with `keep`, if memory still has it.
+    func kept(_ path: String) -> UIImage? { held[path] }
+
+    /// Reads a picture and holds it for the session: a profile photo, a decoration.
+    @discardableResult
+    func keep(_ path: String) async -> UIImage? {
+        if let hit = held[path] { return hit }
+        let asked = client
+        guard let found = await image(path), asked === client else { return nil }
+        held[path] = found
+        return found
+    }
 
     func cached(_ path: String, side: Int = tileSide) -> UIImage? { cache.object(forKey: Self.key(path, side) as NSString) }
 
@@ -79,25 +114,33 @@ struct ChatImage: View {
     var animated = false
     /// Full screen: drawn larger, over the tile's picture until it is there.
     var large = false
+    /// A profile photo: held for the session, drawn with the row and not after it.
+    var kept = false
     @State private var image: UIImage?
     @State private var failed = false
 
     var body: some View {
+        let shown = kept ? ChatMedia.shared.kept(path) ?? image : image
         ZStack {
             Color.surface2
-            if failed, image == nil {
+            if failed, shown == nil {
                 Image(systemName: "photo").plimailFont(20).foregroundStyle(Color.ink3)
             }
-            if let image {
-                if animated, image.images != nil {
-                    AnimatedImageView(image: image, contentMode: contentMode)
+            if let shown {
+                if animated, shown.images != nil {
+                    AnimatedImageView(image: shown, contentMode: contentMode)
                 } else {
-                    Image(uiImage: image.images?.first ?? image).resizable().aspectRatio(contentMode: contentMode)
+                    Image(uiImage: shown.images?.first ?? shown).resizable().aspectRatio(contentMode: contentMode)
                 }
             }
         }
         .task(id: path) {
             failed = false
+            if kept {
+                image = await ChatMedia.shared.keep(path)
+                failed = image == nil && !Task.isCancelled
+                return
+            }
             image = ChatMedia.shared.cached(path)
             if large {
                 if let full = await ChatMedia.shared.image(path, side: ChatMedia.viewerSide) { image = full }
@@ -142,14 +185,13 @@ struct ChatPerson: View {
     /// is their initial, whatever photo they have set.
     var showsPhoto = true
     @Environment(MailStore.self) private var store
-    @State private var hasDecoration = false
 
     var body: some View {
         let chat = store.chat
         let status = chat.status(of: userId, fallbackOnline: fallbackOnline)
         ZStack {
             if showsPhoto, let path = chat.photoPath(of: userId) {
-                ChatImage(path: path)
+                ChatImage(path: path, kept: true)
                     .frame(width: size, height: size)
                     .clipShape(Circle())
                     .accessibilityIdentifier("avatarPhoto")
@@ -159,16 +201,9 @@ struct ChatPerson: View {
             }
         }
         // The badge is the Messagerie's: wherever the photo is not shown (every other tab, the mail's profile) it is not either.
-        .decorated(userId: showsPhoto ? userId : nil, size: size, active: $hasDecoration)
-        // The ring is wider than the photo's box (the photo takes 75 % of it, the ring's hole 41 % of the image): a decorated
-        // avatar keeps a margin on every side so that the ring is not cut off by the screen's edge, nor over the name or the
-        // row above and below. An avatar without a decoration takes the room it always did.
-        .padding(hasDecoration ? size * 0.2 : 0)
+        .decorated(userId: showsPhoto ? userId : nil, size: size)
         .overlay(alignment: .bottomTrailing) {
-            if showsStatus {
-                let inset: CGFloat = hasDecoration ? CGFloat(ChatDecorations.dotInset(avatarSize: Double(size))) + size * 0.2 : 0
-                PresenceDot(status: status, size: max(10, size * 0.28)).offset(x: -inset, y: -inset)
-            }
+            if showsStatus { PresenceDot(status: status, size: max(10, size * 0.28)) }
         }
         .accessibilityHidden(true)
     }

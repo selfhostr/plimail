@@ -480,6 +480,8 @@ const seedPreviews = () => {
     description: 'Horaires et accès.', video: false, image: img('pv-icon', 128, 128, false) }]);
   mk(3, camille, 'Regardez https://example.org/video', [{ id: 'pv-video', url: 'https://example.org/video', siteName: 'Vidéos', title: 'Une visite du lac',
     description: 'Trois minutes.', video: true, image: img('pv-video', 1280, 720, true) }]);
+  mk(4, camille, 'https://example.org/article', [{ id: 'pv-text', url: 'https://example.org/article', siteName: 'Example', title: 'Un article sans image',
+    description: null, video: false, image: null }]);
 };
 // Replies (specs/api/chat.md#replies): `replyToId` is what the mock keeps, `replyTo` what it says (read from the original at each
 // answer); `GET /__mock/chat?replies=old` is a server before replies: no `replyTo` field at all.
@@ -1020,8 +1022,8 @@ const mockServer = createServer(async (req, res) => {
         id: 'd1000000-0000-4000-8000-000000000990', seq: String(chat.seq), title: 'Lien à vérifier', createdAt: new Date(Date.now() - 60000).toISOString(),
         text: '[https://mail.example.org/login](https://login.example.net/x)' });
     }
-    // `previews=1`: three link cards in "general": a large picture and a small icon (messages of the user, who may take them
-    // off), a video (Camille's).
+    // `previews=1`: four link cards in "general": a large picture and a small icon (messages of the user, who may take them
+    // off), a video and a link alone without a picture (Camille's).
     if (url.searchParams.get('previews') === '1' && !chat.messages.some((m) => m.previews?.length)) seedPreviews();
     if (url.searchParams.get('replies') === 'old') chat.repliesMode = 'old';
     if (url.searchParams.get('emoji') === '1' && !chat.messages.some((m) => m.text === '🎉')) seedEmoji();
@@ -1913,8 +1915,9 @@ const mockServer = createServer(async (req, res) => {
     }
     if (route === 'GET /api/chat/decorations/directory') {
       if (!chat.decorationsOn) return send(res, 404, { error: 'Not found', code: 'decorations_unavailable' });
-      const wears = ['phenix', 'mythique', 'phenix', 'mythique'];
-      return send(res, 200, { version: 'mock1', entries: chat.people.map((p, i) => ({ userId: p.id, address: p.username === 'camille' ? 'camille@example.net' : `${p.username}@example.org`, decoration: wears[i % wears.length] })) });
+      // The user and Camille wear one, Marc and Sophie none.
+      const wears = ['phenix', 'mythique'];
+      return send(res, 200, { version: 'mock1', entries: chat.people.slice(0, wears.length).map((p, i) => ({ userId: p.id, address: p.username === 'camille' ? 'camille@example.net' : `${p.username}@example.org`, decoration: wears[i] })) });
     }
     const decoration = /^GET \/api\/chat\/decorations\/images\/([a-z]+)(-small)?\.webp$/.exec(route);
     if (decoration) {

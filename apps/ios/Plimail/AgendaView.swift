@@ -137,7 +137,7 @@ struct AgendaView: View {
             }
         }
         .overlay(alignment: .bottomTrailing) {
-            FloatingButton(symbol: "plus", title: String(localized: "Nouvel événement"), label: String(localized: "Nouvel événement")) {
+            FloatingButton(label: String(localized: "Nouvel événement")) {
                 // A finger of a pinch that came down on the button is not a tap on it.
                 guard !pinching else { return }
                 creatingAt = nil
@@ -236,6 +236,8 @@ struct AgendaView: View {
                 case .month: weekdayLetters
                 case .threeDays: threeDayHeads
                 case .day: AgendaWeekStrip(day: $selected)
+                    // Seven days side by side: with a larger text they were wider than the screen, and took every tab with them.
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 case .list: EmptyView()
                 }
             }
@@ -264,7 +266,7 @@ struct AgendaView: View {
     private var titleRow: some View {
         HStack(spacing: 4) {
             ProfileAvatarButton().padding(.leading, -6)
-            TabHeaderTitle(text: title, identifier: "agendaTitle").padding(.leading, 2)
+            TabHeaderTitle(text: title, identifier: "agendaTitle").padding(.leading, 8)
             Spacer(minLength: 8)
             if !todayInView {
                 todayButton.transition(.scale(scale: 0.5).combined(with: .opacity))

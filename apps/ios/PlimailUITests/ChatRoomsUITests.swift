@@ -32,6 +32,14 @@ final class ChatRoomsUITests: XCTestCase {
 
     private func element(_ app: XCUIApplication, _ id: String) -> XCUIElement { app.descendants(matching: .any)[id] }
 
+    /// The long press on a room of the list.
+    @MainActor
+    private func openMenu(_ app: XCUIApplication, of room: String) {
+        let row = element(app, "room-\(room)")
+        XCTAssertTrue(row.waitForExistence(timeout: 20))
+        row.press(forDuration: 1)
+    }
+
     @MainActor
     private func tapWhenReady(_ element: XCUIElement) {
         XCTAssertTrue(element.waitForExistence(timeout: 20), "\(element)")
@@ -171,7 +179,7 @@ final class ChatRoomsUITests: XCTestCase {
         XCTAssertTrue((made?["memberIds"] as? [String])?.contains(camille) == true)
 
         // Changed: renamed, open to everyone.
-        tapWhenReady(element(app, "roomMenu-Jeux"))
+        openMenu(app, of: "Jeux")
         tapWhenReady(app.buttons["roomEditAction"])
         let rename = app.textFields["roomEditName"]
         XCTAssertTrue(rename.waitForExistence(timeout: 10))
@@ -185,7 +193,7 @@ final class ChatRoomsUITests: XCTestCase {
         XCTAssertEqual(MockServerControl.rooms().first { $0["name"] as? String == "Jeux2" }?["access"] as? String, "org")
 
         // Deleted, after the confirmation.
-        tapWhenReady(element(app, "roomMenu-Jeux2"))
+        openMenu(app, of: "Jeux2")
         tapWhenReady(app.buttons["roomDeleteAction"])
         tapWhenReady(app.buttons["roomDeleteConfirm"])
         XCTAssertTrue(element(app, "room-Jeux2").waitForDisappearance(timeout: 20))
@@ -358,7 +366,10 @@ final class ChatRoomsUITests: XCTestCase {
         let app = launchSignedIn()
         openChat(app)
         XCTAssertTrue(element(app, "room-Café").waitForExistence(timeout: 20))
-        XCTAssertFalse(element(app, "roomMenu-Café").exists, "only managers get the room's menu")
+        openMenu(app, of: "Café")
+        XCTAssertTrue(app.buttons["roomHide-Café"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["roomEditAction"].exists, "only managers change a room")
+        app.buttons["roomHide-Café"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 4)).tap()
         join(app, "Café")
         tapWhenReady(app.buttons["callPersonMenu-Camille Roy"])
         XCTAssertTrue(app.buttons["callVolumeAction"].waitForExistence(timeout: 5))

@@ -1,7 +1,6 @@
 import XCTest
 
-/// Messagerie has the same floating "Nouveau message" button as Courrier and Agenda: same place, shrinks when the list
-/// scrolls down, opens the creation (a message or a group), and is not over an open conversation.
+/// Messagerie has the same round button as Courrier and Agenda: same place, whatever the list does, opens the creation (a message or a group), and is not over an open conversation.
 final class ChatComposeButtonUITests: XCTestCase {
     private var mockURL: String { MockServerControl.url }
 
@@ -38,50 +37,27 @@ final class ChatComposeButtonUITests: XCTestCase {
         add(attachment)
     }
 
-    /// Whether the screen pixel at `point` (in points) is dark.
     @MainActor
-    private func isDark(_ app: XCUIApplication, at point: CGPoint) -> Bool {
-        guard let image = app.screenshot().image.cgImage else { return false }
-        let scale = CGFloat(image.width) / app.frame.width
-        guard let crop = image.cropping(to: CGRect(x: point.x * scale, y: point.y * scale, width: 1, height: 1)),
-            let data = crop.dataProvider?.data, let bytes = CFDataGetBytePtr(data)
-        else { return false }
-        return (Int(bytes[0]) + Int(bytes[1]) + Int(bytes[2])) / 3 < 80
-    }
-
-    @MainActor
-    func testTheFloatingButtonIsThereShrinksAndCreates() throws {
+    func testTheRoundButtonNeverChangesAndCreates() throws {
         XCTAssertTrue(MockServerControl.addManyChatSalons())
         let app = launchSignedIn()
         tapWhenReady(app.buttons["tab-chat"])
         let button = app.buttons["newDirectButton"]
         XCTAssertTrue(button.waitForExistence(timeout: 20), "the floating button is in Messagerie")
         XCTAssertEqual(app.buttons.matching(identifier: "newDirectButton").count, 1, "and only that one: none at the top right")
-        XCTAssertEqual(button.label, "Nouveau message")
-        let wide = button.frame.width
-        XCTAssertGreaterThan(wide, 120, "with its label")
-        XCTAssertGreaterThan(button.frame.minY, app.frame.height * 0.6, "at the bottom")
-        XCTAssertGreaterThan(button.frame.maxX, app.frame.width - 24, "at the right")
+        XCTAssertEqual(button.label, "Nouveau message", "VoiceOver reads what it does")
+        let frame = button.frame
+        XCTAssertEqual(frame.width, frame.height, accuracy: 1, "round")
+        XCTAssertLessThan(frame.width, 64, "without a label")
+        XCTAssertGreaterThan(frame.minY, app.frame.height * 0.6, "at the bottom")
+        XCTAssertGreaterThan(frame.maxX, app.frame.width - 24, "at the right")
         screenshot("compose-messagerie")
 
         let list = app.collectionViews.firstMatch
         for _ in 0..<3 { list.swipeUp() }
-        // The accessibility frame keeps the full width (the label is clipped, not removed): the pixels tell. The left end
-        // of the expanded button is dark; once it shrinks to its 56 pt symbol that spot is the list again.
-        func leftEndIsDark() -> Bool {
-            // Along the top edge, inside the corner radius: every point dark means the button is there (text under it is not
-            // dark all along).
-            (0..<8).allSatisfy { isDark(app, at: CGPoint(x: button.frame.minX + 24 + CGFloat($0) * 6, y: button.frame.minY + 5)) }
-        }
-        let end = Date().addingTimeInterval(4)
-        while Date() < end, leftEndIsDark() { usleep(200_000) }
-        screenshot("compose-messagerie-reduit")
-        XCTAssertFalse(leftEndIsDark(), "it shrinks to the symbol when the list scrolls down")
-        XCTAssertEqual(button.label, "Nouveau message", "VoiceOver still reads it")
-        for _ in 0..<6 { list.swipeDown() }
-        let back = Date().addingTimeInterval(4)
-        while Date() < back, !leftEndIsDark() { usleep(200_000) }
-        XCTAssertTrue(leftEndIsDark(), "and the label is back at the top")
+        sleep(1)
+        screenshot("compose-messagerie-defile")
+        XCTAssertEqual(button.frame, frame, "it does not move nor shrink when the list scrolls")
 
         tapWhenReady(button)
         XCTAssertTrue(app.buttons["newDirectAction"].waitForExistence(timeout: 10), "a message")

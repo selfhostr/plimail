@@ -82,7 +82,7 @@ final class ChatLot4UITests: XCTestCase {
         }
         openThread(app)
         waitForActivity("the open conversation") { _, frames in frames.last?["conversationId"] as? String == Self.general && frames.last?["visible"] as? Bool == true }
-        tapWhenReady(app.navigationBars.buttons.element(boundBy: 0))
+        tapWhenReady(app.buttons["chatBackButton"])
         waitForActivity("no conversation once back on the list") { _, frames in
             frames.last?["conversationId"] is NSNull && frames.count >= 3
         }
@@ -123,7 +123,7 @@ final class ChatLot4UITests: XCTestCase {
         tapWhenReady(app.descendants(matching: .any)["chat-general"])
         XCTAssertTrue(app.staticTexts["chatThreadTitle"].waitForExistence(timeout: 20))
         XCTAssertFalse(app.buttons["chatManageGroup"].exists, "general is Camille's: a member cannot manage it")
-        tapWhenReady(app.navigationBars.buttons.element(boundBy: 0))
+        tapWhenReady(app.buttons["chatBackButton"])
 
         tapWhenReady(app.buttons["newDirectButton"])
         tapWhenReady(app.buttons["newGroupAction"])

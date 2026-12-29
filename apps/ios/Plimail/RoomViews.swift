@@ -124,14 +124,14 @@ struct RoomRow: View {
     private var line: String {
         if isCurrent { return String(localized: "Vous y êtes") }
         guard room.canJoin else { return String(localized: "Réservé aux membres") }
-        return Self.count(room.participants.count)
+        return count
     }
 
-    private static func count(_ people: Int) -> String {
-        switch people {
+    private var count: String {
+        switch room.participants.count {
         case 0: String(localized: "Personne")
         case 1: String(localized: "1 personne")
-        default: String(localized: "\(people) personnes")
+        default: String(localized: "\(room.participants.count) personnes")
         }
     }
 
@@ -180,7 +180,7 @@ struct RoomRow: View {
         if !room.canJoin {
             parts.append(String(localized: "Réservé aux membres"))
         } else {
-            parts.append(Self.count(room.participants.count))
+            parts.append(count)
             if let occupancy = room.occupancy { parts.append(String(localized: "\(occupancy.count) sur \(occupancy.limit)")) }
             for person in room.participants.prefix(Self.shown) {
                 var line = person.name

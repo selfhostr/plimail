@@ -101,7 +101,7 @@ final class ShellBarUITests: XCTestCase {
 
     @MainActor
     private func leaveThread(_ app: XCUIApplication) {
-        tapWhenReady(app.navigationBars.buttons.element(boundBy: 0))
+        tapWhenReady(app.buttons["chatBackButton"])
         XCTAssertTrue(app.staticTexts["chatThreadTitle"].waitForNonExistence(timeout: 10))
     }
 

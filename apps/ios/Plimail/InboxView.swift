@@ -81,9 +81,9 @@ enum Removal: Equatable {
     case notSpam
 }
 
-/// ios-mockups/Main.png: the burger, the title, the assistant and the search on the top line, where the list is
-/// (over every mailbox, the account chips), the messages in one list, "Nouveau message". The top line and the chips hide while the list is read downward
-/// (`ShellPage`). Search is its own screen (`searchScreen`). Swipe right: read or unread; left: archive, and all the way:
+/// ios-mockups/Main.png: the burger, the title, the assistant and the search on the top line, where the list is (over
+/// every mailbox, with the account chips), the messages in one list, "Nouveau message". All that is above the list hides
+/// while it is read downward (`ShellPage`). Search is its own screen (`searchScreen`). Swipe right: read or unread; left: archive, and all the way:
 /// trash, both with "Annuler" in the toast. Pull down: sync. The list reads page after page as it scrolls; the
 /// search asks the server (the loaded list filters at once while it answers). A draft opens in the composer.
 /// Offline, the list is the one this phone kept (`MailCache`), under a "Hors ligne" line, and is read again once
@@ -388,7 +388,9 @@ struct InboxView: View {
         let inbox = showsInbox
         let name = inbox ? String(localized: "Boîte de réception") : title
         // The colour says the mailbox of a folder: said in words to who does not see it.
-        let spoken = [name, account?.name].compactMap(\.self).joined(separator: ", ")
+        let failing = account?.hasError == true
+        let spoken = [name, account?.name, failing ? String(localized: "Erreur de connexion") : nil]
+            .compactMap(\.self).joined(separator: ", ")
         return HStack(spacing: 7) {
             if let account {
                 Circle().fill(Color(accountHex: account.color) ?? Color.info).frame(width: 9, height: 9)
@@ -399,6 +401,10 @@ struct InboxView: View {
                 .layoutPriority(1)
             if inbox, let account {
                 Text(account.name).plimailFont(13).foregroundStyle(Color.ink2)
+            }
+            // What the mailbox's chip says with a dot.
+            if failing {
+                Image(systemName: "exclamationmark.triangle.fill").plimailFont(11).foregroundStyle(Color.warning)
             }
         }
         .lineLimit(1)

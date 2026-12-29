@@ -11,6 +11,9 @@ struct ChatDraftFile: Identifiable {
     var data: Data
     var thumbnail: UIImage?
 
+    /// What the server takes for one file.
+    static let maxBytes = 25 << 20
+
     var isImage: Bool { contentType.hasPrefix("image/") }
 
     /// An image the server shows in the thread (PNG, JPEG, GIF, WebP) goes as it is, with its own bytes (a GIF stays

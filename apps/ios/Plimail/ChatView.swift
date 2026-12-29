@@ -1561,6 +1561,11 @@ struct ChatThreadView: View {
         for url in urls {
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            // Before it is read: a film of a few gigabytes would take all the memory iOS leaves the app.
+            guard PickedFile.bytes(of: url) <= ChatDraftFile.maxBytes else {
+                store.show(String(localized: "« \(url.lastPathComponent) » est trop volumineux : 25 Mo au plus par fichier."), isError: true)
+                continue
+            }
             guard let data = try? Data(contentsOf: url) else {
                 store.show(String(localized: "Impossible de lire \(url.lastPathComponent)."), isError: true)
                 continue

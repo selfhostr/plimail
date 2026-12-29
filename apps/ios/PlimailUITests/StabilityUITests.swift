@@ -270,6 +270,51 @@ final class StabilityUITests: XCTestCase {
         waitForKeyboard(app, up: true, "the field still takes the keyboard")
     }
 
+    /// Every key of the PIN can be reached, at the largest text and with the phone on its side.
+    @MainActor
+    func testThePinCanAlwaysBeTyped() throws {
+        let app = launchSignedIn(extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+        app.activate()
+        XCTAssertTrue(app.staticTexts["lockTitle"].waitForExistence(timeout: 15), "the PIN screen")
+        for side in [UIDeviceOrientation.portrait, .landscapeLeft] {
+            XCUIDevice.shared.orientation = side
+            sleep(1)
+            shot("verrou-\(side == .portrait ? "debout" : "couche")")
+            for digit in ["1", "0"] {
+                let key = app.buttons["key-\(digit)"]
+                func isThere() -> Bool { key.exists && key.isHittable && app.frame.contains(key.frame) }
+                for _ in 0..<8 where !isThere() {
+                    // Under the edge, a key may not be in the tree at all.
+                    let up = !key.exists || key.frame.midY > app.frame.midY
+                    app.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: up ? 0.7 : 0.4)).press(
+                        forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: up ? 0.4 : 0.7)),
+                        withVelocity: .slow, thenHoldForDuration: 0.2)
+                }
+                XCTAssertTrue(isThere(), "\(digit), \(side.rawValue)")
+            }
+        }
+    }
+
+    /// At the largest text the agenda's week fits the screen, and a mail opened in the tab under it has its back button.
+    @MainActor
+    func testTheLargestTextStaysOnTheScreen() throws {
+        let app = launchSignedIn(extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        press(app.buttons["tab-agenda"])
+        for day in ["weekDay-0", "weekDay-6"] {
+            XCTAssertTrue(app.buttons[day].waitForExistence(timeout: 20))
+            XCTAssertTrue(app.frame.contains(app.buttons[day].frame), "\(day) at \(app.buttons[day].frame)")
+        }
+        shot("agenda-tres-grand-texte")
+        press(app.buttons["tab-mail"])
+        press(app.staticTexts["Dîner samedi ?"].firstMatch)
+        let back = app.buttons["backButton"]
+        XCTAssertTrue(back.waitForExistence(timeout: 20))
+        sleep(1)
+        XCTAssertTrue(app.frame.contains(back.frame), "the back button at \(back.frame)")
+    }
+
     // MARK: A person in a hurry
 
     /// Taps, swipes, tabs, notifications, rotations, the lock, the network, in an order drawn from a seed: the app must be alive
@@ -380,7 +425,7 @@ final class StabilityUITests: XCTestCase {
 
     /// What closes the screens of the app, the most local first.
     private static let exits = [
-        "actionSheetCancel", "previewClose", "chatImageClose", "callMinimize", "discardAndClose", "closeEditorButton", "profileCloseButton",
+        "discardAndClose", "deleteDraftAndClose", "actionSheetCancel", "previewClose", "chatImageClose", "callMinimize", "closeEditorButton", "profileCloseButton",
         "searchCancelButton", "selectionDoneButton", "backButton",
     ]
     private static let exitLabels = ["Annuler", "Fermer", "Terminé", "OK", "Refuser", "Retour", "Cancel", "Close", "Done", "Back"]
@@ -396,16 +441,27 @@ final class StabilityUITests: XCTestCase {
         for _ in 0..<20 {
             if app.state != .runningForeground { app.activate() }
             if system.count > 0 { tried.append("alert"); system.element(boundBy: system.count - 1).tap(); continue }
+            // A tap on the sign-out of the PIN screen: in again.
+            if app.buttons["scanQRButton"].exists {
+                tried.append("sign in")
+                app.buttons["scanQRButton"].tap()
+                _ = bar.waitForExistence(timeout: 30)
+                continue
+            }
             if app.staticTexts["lockTitle"].exists {
                 tried.append("PIN")
+                // What the taps already typed goes first.
+                for _ in 0..<3 { app.buttons["Effacer"].tap() }
                 for digit in ["1", "2", "3", "4"] { app.buttons["key-\(digit)"].tap() }
                 _ = app.staticTexts["lockTitle"].waitForNonExistence(timeout: 10)
                 continue
             }
             if bar.exists, bar.isHittable, !keyboardIsUp(app) {
+                tried.append("tab")
                 bar.tap()
-                XCTAssertTrue(any(app, "composeButton").waitForExistence(timeout: 10), "the list answers: \(hurry.story), \(tried)")
-                return
+                // The tab may still have a mail open: its own way out is next.
+                if any(app, "composeButton").waitForExistence(timeout: 5) { return }
+                continue
             }
             // The list read downward folds its bar: up again.
             if !bar.exists, any(app, "composeButton").exists, any(app, "composeButton").isHittable { tried.append("up"); app.swipeDown(); continue }

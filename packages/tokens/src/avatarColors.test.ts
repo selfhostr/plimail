@@ -1,6 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { avatarColors, avatarText, avatarVar, CHANNEL_COLOR_COUNT, channelColorIndex } from './avatarColors.ts';
+import {
+  avatarColors,
+  avatarText,
+  avatarVar,
+  CHANNEL_COLOR_COUNT,
+  channelColorIndex,
+} from './avatarColors.ts';
 import { contrast } from './contrast.ts';
 import { renderCss } from './tokens.ts';
 

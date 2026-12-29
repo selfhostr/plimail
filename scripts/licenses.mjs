@@ -10,7 +10,7 @@
 //
 // Both read `pnpm licenses list --prod --json`, so they need an installed node_modules.
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 // OSI-approved licenses, and the dual-license expressions found in the tree (each offers an OSI choice).

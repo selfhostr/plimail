@@ -114,10 +114,20 @@ test('images are shown once over several mails, the frame does not jump, no cons
   await cdp.send('Network.enable');
   const asked = new Map<string, string>();
   const fromCache = new Set<string>();
+  // Ten seconds after the list, the offline copy asks for the same pictures (`offline/persist.ts`), which a slow machine
+  // sees before the end. The browser's cache answers it, but not here: `page.route` turns that cache off. It is no picture
+  // shown, so only its address counts.
+  const forOffline = new Set<string>();
   cdp.on('Network.requestWillBeSent', (e) => {
-    if (INLINE.test(e.request.url)) asked.set(e.requestId, e.request.url.split('?')[0] as string);
+    if (!INLINE.test(e.request.url)) return;
+    asked.set(e.requestId, e.request.url.split('?')[0] as string);
+    if (e.type !== 'Image') forOffline.add(e.requestId);
   });
   cdp.on('Network.requestServedFromCache', (e) => fromCache.add(e.requestId));
+  // A picture the offline copy already had.
+  cdp.on('Network.responseReceived', (e) => {
+    if (e.response.fromDiskCache) fromCache.add(e.requestId);
+  });
 
   await page.goto(`/mail/${mailbox.accountId}/INBOX`);
   // The top document samples the frame's height at every animation frame (a script cannot run in the frame).
@@ -164,13 +174,14 @@ test('images are shown once over several mails, the frame does not jump, no cons
     expect(new Set(settled).size, `heights ${r.join(',')}`).toBeLessThanOrEqual(1);
   }
 
-  const toNetwork = [...asked].filter(([id]) => !fromCache.has(id)).map(([, url]) => url);
-  const counts = new Map<string, number>();
-  for (const u of toNetwork) counts.set(u, (counts.get(u) ?? 0) + 1);
-  // One logo for three mails and three photos: four addresses, each fetched once.
+  const toNetwork = [...asked].filter(([id]) => !fromCache.has(id) && !forOffline.has(id));
+  const counts = new Map<string, number>([...asked.values()].map((u) => [u, 0]));
+  for (const [, u] of toNetwork) counts.set(u, (counts.get(u) ?? 0) + 1);
+  // One logo for three mails and three photos: four addresses, each fetched once (or kept by the offline copy before).
   expect(counts.size).toBe(4);
+  const kept = new Set([...asked].filter(([id]) => forOffline.has(id)).map(([, u]) => u));
   expect(
-    [...counts.values()].every((n) => n === 1),
+    [...counts].every(([u, n]) => n === 1 || (n === 0 && kept.has(u))),
     JSON.stringify([...counts]),
   ).toBe(true);
   expect(errors, 'console errors').toEqual([]);

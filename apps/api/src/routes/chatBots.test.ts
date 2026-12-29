@@ -6,7 +6,7 @@ import type { ChatRoom, WsServerEvent } from '@plimail/contract';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createBotPolls } from '../chat/bots.ts';
 import { FAKE_KEY, FAKE_SECRET, FakeLiveKit, webhook } from '../chat/fakeLiveKit.ts';
-import { type LiveKitConfig, livekitRoomName, verifyJwt } from '../chat/livekit.ts';
+import { LiveKitApi, type LiveKitConfig, livekitRoomName, verifyJwt } from '../chat/livekit.ts';
 import { createChatPusher } from '../chat/push.ts';
 import { botTokenRef, createRooms, type Rooms } from '../chat/rooms.ts';
 import { createTestDb, type TestDb } from '../testing/db.ts';
@@ -53,6 +53,10 @@ async function user(name = 'u'): Promise<string> {
 const tokenHash = (token: string) => createHash('sha256').update(token).digest('hex');
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** Its calls wait longer than the 5 s of the app: a machine that stands still meanwhile is no LiveKit that is down. */
+const patient = (config: LiveKitConfig | null, now?: () => number) =>
+  config ? new LiveKitApi(config, { now, timeoutMs: 60_000 }) : undefined;
+
 type Options = { livekit?: LiveKitConfig | null; sessionIds?: (userId: string) => string[] };
 
 async function world(opts: Options = {}) {
@@ -80,6 +84,7 @@ async function world(opts: Options = {}) {
     hub: deps.hub,
     log: deps.log,
     config: livekit,
+    api: patient(livekit, now),
     eventMs: 40,
     now,
     sessionIds: opts.sessionIds
@@ -1340,6 +1345,7 @@ describe('voice', () => {
       hub: w.deps.hub,
       log: w.deps.log,
       config: cfg(),
+      api: patient(cfg(), Date.now),
       eventMs: 40,
       now: Date.now,
     });

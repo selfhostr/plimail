@@ -85,6 +85,7 @@ interface LockActions {
     fun delete() {}
     fun submit() {}
     fun biometric() {}
+    fun askSignOut() {}
     fun signOut() {}
 }
 
@@ -143,6 +144,7 @@ fun LockRoute(viewModel: LockViewModel = hiltViewModel()) {
             override fun delete() = viewModel.delete()
             override fun submit() = viewModel.submit()
             override fun biometric() = prompt()
+            override fun askSignOut() = viewModel.askSignOut()
             override fun signOut() = viewModel.signOut()
         },
     )
@@ -278,7 +280,7 @@ fun LockScreen(state: LockUiState, actions: LockActions) {
     val colors = PlimailTheme.colors
     var confirm by rememberSaveable { mutableStateOf(false) }
     val signOut: @Composable (Dp) -> Unit = { height ->
-        TextButton(onClick = { confirm = true }, enabled = !state.signingOut, modifier = Modifier.height(height)) {
+        TextButton(onClick = { confirm = true; actions.askSignOut() }, enabled = !state.signingOut, modifier = Modifier.height(height)) {
             Text(stringResource(R.string.lock_sign_out), fontSize = FontSize.base, color = colors.ink2, maxLines = 1)
         }
     }
@@ -337,11 +339,15 @@ fun LockScreen(state: LockUiState, actions: LockActions) {
             onDismissRequest = { confirm = false },
             title = { Text(stringResource(R.string.lock_sign_out_title)) },
             text = {
-                val body = stringResource(R.string.lock_sign_out_body)
-                Text(if (state.waitingShares > 0) body + " " + pluralStringResource(io.selfhostr.plimail.core.ui.R.plurals.shares_erased, state.waitingShares, state.waitingShares) else body)
+                val texts = listOfNotNull(
+                    stringResource(R.string.lock_sign_out_body),
+                    state.waitingShares.takeIf { it > 0 }?.let { pluralStringResource(io.selfhostr.plimail.core.ui.R.plurals.shares_erased, it, it) },
+                    state.movesAtStake.takeIf { it > 0 }?.let { pluralStringResource(io.selfhostr.plimail.core.ui.R.plurals.moves_at_stake, it, it) },
+                )
+                Text(texts.joinToString(" "))
             },
             confirmButton = {
-                TextButton(onClick = { confirm = false; actions.signOut() }) { Text(stringResource(R.string.lock_sign_out), color = colors.warningInk) }
+                TextButton(onClick = { confirm = false; actions.signOut() }) { Text(stringResource(if (state.movesAtStake > 0) io.selfhostr.plimail.core.ui.R.string.move_sign_out_anyway else R.string.lock_sign_out), color = colors.warningInk) }
             },
             dismissButton = { TextButton(onClick = { confirm = false }) { Text(stringResource(R.string.lock_cancel)) } },
         )

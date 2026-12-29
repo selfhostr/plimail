@@ -7,6 +7,7 @@ import io.selfhostr.plimail.api.endpoints.AuthApi
 import io.selfhostr.plimail.api.models.AuthLogoutRequest
 import io.selfhostr.plimail.core.auth.AppLock
 import io.selfhostr.plimail.core.auth.AuthState
+import io.selfhostr.plimail.core.auth.KeptMoves
 import io.selfhostr.plimail.core.auth.SessionRepository
 import io.selfhostr.plimail.core.network.NetworkMonitor
 import io.selfhostr.plimail.core.network.bodyOrThrow
@@ -44,6 +45,7 @@ class AppViewModel @Inject constructor(
     private val clock: TimeFormatStore,
     private val agendaRequests: AgendaOpenRequests,
     private val shares: ShareStore,
+    private val moves: KeptMoves,
 ) : ViewModel() {
     val auth: StateFlow<AuthState> = sessions.state
 
@@ -102,8 +104,26 @@ class AppViewModel @Inject constructor(
         appLock.onForeground()
     }
 
+    private val _movesAtStake = MutableStateFlow(0)
+
+    /** « Se déconnecter » with the session unreadable would lose so many moves: the person decides. */
+    val movesAtStake: StateFlow<Int> = _movesAtStake.asStateFlow()
+
+    /** [signOut], unless something being moved would be lost: with the session unreadable, nothing can be sent to end it. */
+    fun askSignOut() {
+        viewModelScope.launch {
+            val left = moves.countAtStake()
+            if (left == 0) signOut() else _movesAtStake.value = left
+        }
+    }
+
+    fun stay() {
+        _movesAtStake.value = 0
+    }
+
     /** `auth.logout` with the token revokes the device on the server; the local copy goes either way. */
     fun signOut() {
+        stay()
         val owner = owner()
         shares.erase(owner)
         viewModelScope.launch {

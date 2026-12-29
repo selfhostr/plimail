@@ -18,12 +18,18 @@ import androidx.test.core.app.ApplicationProvider
 import io.selfhostr.plimail.api.endpoints.AuthApi
 import io.selfhostr.plimail.api.endpoints.CalendarApi
 import io.selfhostr.plimail.core.auth.AppLock
+import io.selfhostr.plimail.core.auth.AuthModule
+import io.selfhostr.plimail.core.auth.KeptMove
+import io.selfhostr.plimail.core.auth.MoveKind
+import io.selfhostr.plimail.core.auth.MoveOriginal
+import io.selfhostr.plimail.core.auth.MoveResumer
 import io.selfhostr.plimail.core.auth.ConversationGrouping
 import io.selfhostr.plimail.core.auth.InMemoryConversationGroupingPrefs
 import io.selfhostr.plimail.core.auth.InMemoryLockPrefs
 import io.selfhostr.plimail.core.auth.InMemorySessionStore
 import io.selfhostr.plimail.core.auth.SessionRepository
 import io.selfhostr.plimail.core.auth.StoredSession
+import io.selfhostr.plimail.core.auth.shareOwner
 import io.selfhostr.plimail.core.database.RoomMailCache
 import io.selfhostr.plimail.core.designsystem.DecorationSource
 import io.selfhostr.plimail.core.push.FcmTokens
@@ -65,6 +71,7 @@ import io.selfhostr.plimail.feature.widgets.AgendaSnapshot
 import io.selfhostr.plimail.feature.widgets.AgendaWidgetStore
 import io.selfhostr.plimail.feature.widgets.WidgetEvent
 import kotlinx.coroutines.CoroutineScope
+import io.selfhostr.plimail.core.network.CreateTimes
 import io.selfhostr.plimail.core.network.UnfinishedMoves
 import io.selfhostr.plimail.feature.agenda.AgendaNotice
 import io.selfhostr.plimail.feature.agenda.AgendaNotices
@@ -73,6 +80,7 @@ import io.selfhostr.plimail.feature.contacts.ContactNotices
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -123,15 +131,18 @@ class ForgetPersonTest {
     private val moves = UnfinishedMoves(CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined + movesJob))
     private val agendaNotices = AgendaNotices()
     private val contactNotices = ContactNotices()
+    private val keptMoves = AuthModule.keptMoves(context, sessions)
+    private val lock = AppLock(InMemoryLockPrefs(), sessions, mock.api<AuthApi>(), Clock.systemUTC(), moves = keptMoves)
     private val forget = ForgetPerson(
         context,
-        AppLock(InMemoryLockPrefs(), sessions, mock.api<AuthApi>(), Clock.systemUTC()),
+        lock,
         MailRepository(mock.api(), mock.api(), mock.api(), storage, TestNetwork(), ConversationGrouping(InMemoryConversationGroupingPrefs(), mock.api(), mock.api()), pictures = pictures),
         PushRegistrar(mock.api(), mock.api(), PushRelayClient(), pushStore, fcm, mock.current, PushAppInfo("0", "fr-CH")),
         reminders, agenda, requests, recipients, searches, RecentChats(), decorations, FaviconCache(mock.api()), undo, SecretClipboard(context),
         sends,
         ScheduledSends(ScheduledRepository(mock.api(), mock.api(), OkHttpClient()), { _, _ -> error("nothing is uploaded") }, TestNetwork(), undo, sends, DraftFinder(mock.api(), mock.api()), takeBacks, context),
-        moves, agendaNotices, contactNotices,
+        moves, agendaNotices, contactNotices, keptMoves,
+        MoveResumer(keptMoves, sessions, lock, { true }, CreateTimes(0, emptyList()), emptySet(), TestNetwork()),
     )
     private val notifications = context.getSystemService(NotificationManager::class.java)
 
@@ -245,6 +256,41 @@ class ForgetPersonTest {
         mock.current.onInvalidToken?.invoke("t4")
         gone()
         assertFalse(sessions.session != null)
+    }
+
+    @Test
+    fun `what was being moved waits for the same person, and goes with a sign-out or somebody else`() = runBlocking {
+        val scope = CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined + kotlinx.coroutines.SupervisorJob())
+        val server = mock.server.url("/").toString()
+        val folder = File(context.filesDir, "kept_moves")
+        fun files() = folder.walk().filter { it.isFile }.toList()
+        fun gone() = assertTrue(files().isEmpty())
+        suspend fun keep() {
+            val id = java.util.UUID.randomUUID().toString()
+            assertTrue(keptMoves.hold(id))
+            assertTrue(keptMoves.put(KeptMove(id, sessions.state.value.shareOwner!!, MoveKind.Event, MARK, 1, MoveOriginal("e1"), JsonPrimitive(MARK), null)))
+            assertEquals(1, files().size)
+        }
+        forget.follow(sessions.state, scope)
+        sessions.signedIn(StoredSession(server, "t1", "d", "first"))
+        keep()
+        mock.current.onInvalidToken?.invoke("t1")
+        assertFalse(sessions.session != null)
+        assertEquals(emptyList<KeptMove>(), keptMoves.all())
+        assertEquals(1, files().size)
+        sessions.signedIn(StoredSession(server, "t2", "d", "first"))
+        assertEquals(MARK, keptMoves.all().single().title)
+        // Refused again, and somebody else signs in.
+        mock.current.onInvalidToken?.invoke("t2")
+        sessions.signedIn(StoredSession(server, "t3", "d", "second"))
+        gone()
+        // The same name on another server is somebody else.
+        keep()
+        sessions.signedIn(StoredSession("https://mail.example.org/", "t4", "d", "second"))
+        gone()
+        keep()
+        lock.leave { }
+        gone()
     }
 
     @Test

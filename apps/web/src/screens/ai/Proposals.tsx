@@ -7,7 +7,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-aria-components';
 import { api, useCalendars } from '../../app/api.ts';
-import { CreateGoneError, NoAnswerError } from '../../app/createOnce.ts';
+import { CannotTellError, CreateGoneError, CreateRemovedError, NoAnswerError } from '../../app/createOnce.ts';
 import {
   lastCalendarId,
   pickCalendar,
@@ -229,7 +229,11 @@ export function EventProposal({
       onSettled?.();
     } catch (err) {
       if (!shown.current) sayLate('save', form.summary, err, creation.mayBeThere);
-      const told = err instanceof NoAnswerError || err instanceof CreateGoneError;
+      const told =
+        err instanceof NoAnswerError ||
+        err instanceof CreateGoneError ||
+        err instanceof CreateRemovedError ||
+        err instanceof CannotTellError;
       setFailure(told ? writeError(err) : ta.event.failed);
       setState('idle');
     }

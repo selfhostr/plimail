@@ -1,5 +1,11 @@
 import { ApiError } from '@plimail/client';
-import { CreateGoneError, leavesDoubt, NoAnswerError } from '../../app/createOnce.ts';
+import {
+  CannotTellError,
+  CreateGoneError,
+  CreateRemovedError,
+  leavesDoubt,
+  NoAnswerError,
+} from '../../app/createOnce.ts';
 import { plainMessage } from '../../app/plain/plain.ts';
 import { t } from '../../strings.ts';
 import { showToast } from '../../toast/store.ts';
@@ -38,6 +44,10 @@ export function sayLate(
   err: unknown,
   mayBeThere = leavesDoubt(err),
 ) {
+  if (err instanceof CreateRemovedError) {
+    sayAnywhere(err.unsure ? tc.late.removedUnsure : tc.late.removed, title);
+    return;
+  }
   const e = t.agenda.errors;
   const [failed, unsure] = {
     save: [e.lateFailed, e.lateUnsure] as const,
@@ -62,6 +72,12 @@ export function writeError(err: unknown): string {
       ? writeError(cause)
       : t.agenda.errors.noAnswer;
   }
+  if (err instanceof CreateRemovedError) {
+    const text = err.unsure ? tc.removedUnsure : tc.removed;
+    // Why it is refused there tells what to change before the next save.
+    return err.cause instanceof ApiError ? `${writeError(err.cause)} ${text}` : text;
+  }
+  if (err instanceof CannotTellError) return tc.cannotTell;
   if (err instanceof CreateGoneError) return t.agenda.errors.gone;
   if (!(err instanceof ApiError)) return t.agenda.errors.network;
   if (isConflict(err)) return t.agenda.errors.conflict;

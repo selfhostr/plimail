@@ -46,6 +46,10 @@ export const tc = defineStrings('screens.calendar.moreStrings.tc', {
   guestsUntold: "Les participants venus d'un fichier importé ne seront pas prévenus.",
   /** Said once the page is left, so with the name of the event. */
   late: {
+    removed: (title: string) =>
+      `L'événement « ${title} » a été retiré de son premier agenda et n'est pas encore dans l'agenda choisi. Créez-le de nouveau.`,
+    removedUnsure: (title: string) =>
+      `L'événement « ${title} » a été retiré de son premier agenda, et le serveur n'a pas confirmé son ajout à l'agenda choisi. Vérifiez cet agenda avant de le créer de nouveau.`,
     changeFailed: (title: string) =>
       `La modification de « ${title} » a échoué. Rien n'a été modifié dans l'agenda.`,
     changeUnsure: (title: string) =>
@@ -58,6 +62,13 @@ export const tc = defineStrings('screens.calendar.moreStrings.tc', {
     untoldUnsure: (title: string) =>
       `« ${title} » : l'agenda est à jour, mais l'e-mail aux participants n'est peut-être pas parti. Vérifiez le dossier Envoyés ou demandez aux participants.`,
   },
+  /** A move to another account, half done: deleted there, not created here. */
+  removed:
+    "L'événement a été retiré de son premier agenda et n'est pas encore dans l'agenda choisi. Enregistrez-le de nouveau.",
+  removedUnsure:
+    "L'événement a été retiré de son premier agenda, et le serveur n'a pas confirmé son ajout à l'agenda choisi. Vérifiez cet agenda avant de l'enregistrer de nouveau.",
+  cannotTell:
+    "Le premier envoi est resté sans réponse et Plimail ne peut pas vérifier si l'événement est déjà dans cet agenda. Enregistrez de nouveau pour l'ajouter quand même.",
   /** An earlier answer to the same invitation has not ended. */
   answerBusy: "Votre réponse est déjà en cours d'envoi. Vérifiez dans un instant.",
   invite: {

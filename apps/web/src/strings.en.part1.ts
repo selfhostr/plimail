@@ -341,6 +341,16 @@ export const part1: Pick<
       `Saving “${name}” failed after the form was closed. Nothing was changed in your contacts.`,
     lateUnsure: (name: string) =>
       `Saving “${name}” did not complete after the form was closed. It may have been done, fully or in part: check your contacts before trying again.`,
+    saveRemoved:
+      'The contact was removed from its first address book and is not in the chosen address book yet. Save it again.',
+    saveRemovedUnsure:
+      'The contact was removed from its first address book, and the server did not confirm that it was added to the chosen one. Check that address book before saving it again.',
+    lateRemoved: (name: string) =>
+      `The contact “${name}” was removed from its first address book and is not in the chosen address book yet. Create it again.`,
+    lateRemovedUnsure: (name: string) =>
+      `The contact “${name}” was removed from its first address book, and the server did not confirm that it was added to the chosen one. Check that address book before creating it again.`,
+    saveCannotTell:
+      'The first attempt got no answer and Plimail cannot check whether the contact already exists. Save again to add it anyway.',
     saveGone: 'This contact was created, then deleted. Try again to create it anew.',
     saveReadOnly: 'This address book is read-only.',
     saveFailed: 'Saving failed.',

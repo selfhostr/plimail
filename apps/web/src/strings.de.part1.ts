@@ -347,6 +347,16 @@ export const part1: Pick<
       `Das Speichern von „${name}“ ist nach dem Schliessen des Formulars fehlgeschlagen. In Ihren Kontakten wurde nichts geändert.`,
     lateUnsure: (name: string) =>
       `Das Speichern von „${name}“ wurde nach dem Schliessen des Formulars nicht abgeschlossen. Möglicherweise ist es ganz oder teilweise erfolgt: Prüfen Sie Ihre Kontakte, bevor Sie es erneut versuchen.`,
+    saveRemoved:
+      'Der Kontakt wurde aus seinem ersten Adressbuch entfernt und steht noch nicht im gewählten Adressbuch. Speichern Sie ihn erneut.',
+    saveRemovedUnsure:
+      'Der Kontakt wurde aus seinem ersten Adressbuch entfernt, und der Server hat das Hinzufügen zum gewählten Adressbuch nicht bestätigt. Prüfen Sie dieses Adressbuch, bevor Sie ihn erneut speichern.',
+    lateRemoved: (name: string) =>
+      `Der Kontakt „${name}“ wurde aus seinem ersten Adressbuch entfernt und steht noch nicht im gewählten Adressbuch. Erstellen Sie ihn erneut.`,
+    lateRemovedUnsure: (name: string) =>
+      `Der Kontakt „${name}“ wurde aus seinem ersten Adressbuch entfernt, und der Server hat das Hinzufügen zum gewählten Adressbuch nicht bestätigt. Prüfen Sie dieses Adressbuch, bevor Sie ihn erneut erstellen.`,
+    saveCannotTell:
+      'Der erste Versuch blieb ohne Antwort und Plimail kann nicht prüfen, ob der Kontakt bereits existiert. Speichern Sie erneut, um ihn trotzdem hinzuzufügen.',
     saveGone:
       'Dieser Kontakt wurde erstellt und dann gelöscht. Versuchen Sie es erneut, um ihn neu zu erstellen.',
     saveReadOnly: 'Dieses Adressbuch ist schreibgeschützt.',

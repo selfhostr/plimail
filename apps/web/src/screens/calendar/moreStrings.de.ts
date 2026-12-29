@@ -45,6 +45,10 @@ export const tc: Shape<typeof fc> = {
   shortcuts: 'Tastenkürzel: t heute, j nächster, k vorheriger, w Woche, m Monat, l Liste',
   guestsUntold: 'Gäste aus einer importierten Datei werden nicht benachrichtigt.',
   late: {
+    removed: (title: string) =>
+      `Der Termin „${title}“ wurde aus seinem ersten Kalender entfernt und steht noch nicht im gewählten Kalender. Erstellen Sie ihn erneut.`,
+    removedUnsure: (title: string) =>
+      `Der Termin „${title}“ wurde aus seinem ersten Kalender entfernt, und der Server hat das Hinzufügen zum gewählten Kalender nicht bestätigt. Prüfen Sie diesen Kalender, bevor Sie ihn erneut erstellen.`,
     changeFailed: (title: string) =>
       `Das Ändern von „${title}“ ist fehlgeschlagen. Im Kalender wurde nichts geändert.`,
     changeUnsure: (title: string) =>
@@ -58,6 +62,13 @@ export const tc: Shape<typeof fc> = {
     untoldUnsure: (title: string) =>
       `„${title}“: Der Kalender ist aktuell, aber die E-Mail an die Gäste wurde vielleicht nicht gesendet. Prüfen Sie den Ordner Gesendet oder fragen Sie die Gäste.`,
   },
+  /** A move to another account, half done: deleted there, not created here. */
+  removed:
+    'Der Termin wurde aus seinem ersten Kalender entfernt und steht noch nicht im gewählten Kalender. Speichern Sie ihn erneut.',
+  removedUnsure:
+    'Der Termin wurde aus seinem ersten Kalender entfernt, und der Server hat das Hinzufügen zum gewählten Kalender nicht bestätigt. Prüfen Sie diesen Kalender, bevor Sie ihn erneut speichern.',
+  cannotTell:
+    'Der erste Versuch blieb ohne Antwort und Plimail kann nicht prüfen, ob der Termin bereits in diesem Kalender steht. Speichern Sie erneut, um ihn trotzdem hinzuzufügen.',
   /** An earlier answer to the same invitation has not ended. */
   answerBusy: 'Ihre Antwort wird bereits gesendet. Sehen Sie gleich noch einmal nach.',
   invite: {

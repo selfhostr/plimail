@@ -20,6 +20,22 @@ export class NoAnswerError extends Error {
 export class CreateGoneError extends Error {
   override name = 'CreateGoneError';
 }
+/**
+ * It was deleted where it was, to be made anew where it is wanted, and that is not done, or not known to be (`unsure`).
+ * `cause`: how the last try ended. Asked again, it is created.
+ */
+export class CreateRemovedError extends Error {
+  override name = 'CreateRemovedError';
+  readonly unsure: boolean;
+  constructor(unsure: boolean, cause: unknown) {
+    super('deleted, not created again', { cause });
+    this.unsure = unsure;
+  }
+}
+/** An earlier try had no answer, and the server takes no key any more to say what became of it. Asked again, it is made. */
+export class CannotTellError extends Error {
+  override name = 'CannotTellError';
+}
 /** The form was closed between two tries: nothing more is sent, and there is nobody to tell. */
 export class CreateStoppedError extends Error {
   override name = 'CreateStoppedError';
@@ -70,10 +86,12 @@ export class CreateOnce<C, T> {
   #tried: C[] = [];
   /** What an earlier try made, once the server named it. */
   #made: Made<C> | null = null;
-  /** The thing was asked to be deleted, to be made anew elsewhere. */
-  #replacing = false;
-  /** A try without a key had no answer: nothing can tell what became of it. */
-  #lostUnkeyed = false;
+  /** The thing was asked to be deleted, to be made anew elsewhere, and that had no answer. */
+  #removing = false;
+  /** It was deleted so, and is not known to be made anew. */
+  #removed = false;
+  /** A try had no answer, and nothing can tell what became of it: it had no key, or the server takes none any more. */
+  #untold = false;
   #stopped = false;
 
   constructor(io: Io<C, T>) {
@@ -95,7 +113,7 @@ export class CreateOnce<C, T> {
    * failure is (the question before the first try, or a browser offline).
    */
   get mayBeThere() {
-    return this.#lostUnkeyed || this.#begun;
+    return this.#untold || this.#begun;
   }
 
   /** An earlier try with the key made it, or may have. */
@@ -104,6 +122,16 @@ export class CreateOnce<C, T> {
   }
 
   async save(content: C): Promise<T> {
+    try {
+      const done = await this.#save(content);
+      this.#removed = false;
+      return done;
+    } catch (err) {
+      throw this.#removed ? new CreateRemovedError(this.mayBeThere, err) : err;
+    }
+  }
+
+  async #save(content: C): Promise<T> {
     let failure: unknown;
     for (const pause of [0, ...createPauses.ms]) {
       if (pause) await new Promise((done) => setTimeout(done, pause));
@@ -113,26 +141,26 @@ export class CreateOnce<C, T> {
         // What is there already is changed by its id: no key is needed.
         if (!this.#made) keyed = await takesKeys();
       } catch (err) {
-        if (!this.#begun || !(leavesDoubt(err) || neverSent(err))) throw err;
+        if (!(this.#begun || this.#removed) || !(leavesDoubt(err) || neverSent(err))) throw err;
         failure = err;
         continue;
       }
       if (this.#stopped) throw new CreateStoppedError();
       if (!keyed) {
-        // Never a second try by itself on such a server.
-        if (failure) throw failure;
+        // Never a second try on such a server without the person asking: it would make two.
+        if (this.#tried.length) throw this.#cannotTell();
         try {
           return await this.#io.create(content, undefined);
         } catch (err) {
-          if (leavesDoubt(err)) this.#lostUnkeyed = true;
+          if (leavesDoubt(err)) this.#untold = true;
           throw err;
         }
       }
       try {
         return await (this.#made ? this.#finish(this.#made, content) : this.#send(content));
       } catch (err) {
-        // Offline, this try changes nothing to the doubt an earlier one left.
-        if (!leavesDoubt(err) && !(neverSent(err) && this.#begun)) throw err;
+        // Offline, this try changes nothing to the doubt an earlier one left, nor to what was deleted.
+        if (!leavesDoubt(err) && !(neverSent(err) && (this.#begun || this.#removed))) throw err;
         failure = err;
       }
     }
@@ -147,12 +175,16 @@ export class CreateOnce<C, T> {
       const code = refusal(err);
       if (code === 'create_gone') {
         this.#renew();
+        this.#removed = false;
         throw new CreateGoneError('created, then deleted');
       }
       if (code !== 'create_changed') throw err;
       this.#made = this.#named(err, content) ?? (await this.#otherKind());
     }
-    if (this.#made) return this.#finish(this.#made, content);
+    if (this.#made) {
+      this.#removed = false;
+      return this.#finish(this.#made, content);
+    }
     this.#renew();
     return this.#send(content);
   }
@@ -163,6 +195,7 @@ export class CreateOnce<C, T> {
    */
   async #finish(made: Made<C>, content: C, again = false): Promise<T> {
     const earlier = { ...made, tried: this.#tried };
+    let deleting = this.#removing;
     try {
       const done = await this.#io.update(earlier, content).catch((err) => {
         // It may hold this too from now on.
@@ -170,11 +203,14 @@ export class CreateOnce<C, T> {
         throw err;
       });
       if (done !== 'elsewhere') {
-        this.#replacing = false;
+        this.#removing = false;
         return done;
       }
-      this.#replacing = true;
-      await this.#io.remove(earlier);
+      deleting = true;
+      await this.#io.remove(earlier).catch((err) => {
+        if (leavesDoubt(err)) this.#removing = true;
+        throw err;
+      });
     } catch (err) {
       if (!(err instanceof ApiError && err.status === 404) || again) throw err;
       // Another id after a sync, or deleted: the server knows by the key.
@@ -183,19 +219,29 @@ export class CreateOnce<C, T> {
         this.#made = { ...made, id };
         return this.#finish(this.#made, content, true);
       }
-      const wanted = this.#replacing;
-      this.#renew();
-      if (!wanted) throw new CreateGoneError('created, then deleted');
-      return this.#send(content);
+      if (!deleting) {
+        this.#renew();
+        throw new CreateGoneError('created, then deleted');
+      }
     }
+    // Kept until it is made anew: the next tries, and the next saves, create it.
     this.#renew();
+    this.#removed = true;
     return this.#send(content);
+  }
+
+  /** Asked again, it is a first try. */
+  #cannotTell(): CannotTellError {
+    this.#renew();
+    this.#removed = false;
+    this.#untold = true;
+    return new CannotTellError('no key to ask about an earlier try');
   }
 
   /** The id of what the key made; null when it is deleted. Its answer says nothing of what the item holds now. */
   async #idNow({ like }: Made<C>): Promise<string | null> {
     // Without a key it would be one more.
-    if (!(await takesKeys())) return null;
+    if (!(await takesKeys())) throw this.#cannotTell();
     try {
       return this.#io.idOf(await this.#io.create(like, this.#key));
     } catch (err) {
@@ -238,6 +284,6 @@ export class CreateOnce<C, T> {
     this.#key = uuid();
     this.#tried = [];
     this.#made = null;
-    this.#replacing = false;
+    this.#removing = false;
   }
 }

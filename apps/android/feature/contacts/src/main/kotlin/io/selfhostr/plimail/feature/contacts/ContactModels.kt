@@ -8,6 +8,12 @@ import io.selfhostr.plimail.api.models.ContactListItem
 import io.selfhostr.plimail.api.models.RemoteContact
 import io.selfhostr.plimail.api.models.RemoteContactDetail
 import io.selfhostr.plimail.api.models.RemoteContactName
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
 import java.text.Normalizer
 
 /**
@@ -30,6 +36,13 @@ sealed interface ContactSource {
 
         fun of(key: String): ContactSource = if (key == LOCAL_KEY) Local else Book(key)
     }
+}
+
+/** By its [ContactSource.key]. */
+internal object ContactSourceSerializer : KSerializer<ContactSource> {
+    override val descriptor = PrimitiveSerialDescriptor("ContactSource", PrimitiveKind.STRING)
+    override fun serialize(encoder: Encoder, value: ContactSource) = encoder.encodeString(value.key)
+    override fun deserialize(decoder: Decoder): ContactSource = ContactSource.of(decoder.decodeString())
 }
 
 /** The chips under the search field: the server's contacts (all, kept by hand, collected) or one address book. */
@@ -85,6 +98,7 @@ data class ContactCard(
 }
 
 /** The edit form, the same for both sources. */
+@Serializable
 data class ContactDraft(
     val firstName: String = "",
     val lastName: String = "",
@@ -96,6 +110,9 @@ data class ContactDraft(
     val cleanEmails: List<String> get() = emails.map { it.trim() }.filter { it.isNotEmpty() }
     val cleanPhones: List<String> get() = phones.map { it.trim() }.filter { it.isNotEmpty() }
     val fullName: String get() = listOf(firstName.trim(), lastName.trim()).filter { it.isNotEmpty() }.joinToString(" ")
+
+    /** What the contact is known by, when it says anything. */
+    internal val label: String get() = (listOf(fullName, organization) + cleanEmails + cleanPhones).firstOrNull { it.isNotBlank() }.orEmpty().trim()
 
     companion object {
         /** A card with a display name only (no first or last name) puts that name in the first name field. */

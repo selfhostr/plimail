@@ -75,4 +75,11 @@
     <string name="contacts_notice_save_unsure">Das Speichern von „%1$s“ wurde nach dem Schließen des Formulars nicht abgeschlossen. Möglicherweise ist es ganz oder teilweise erfolgt: Prüfen Sie Ihre Kontakte, bevor Sie es erneut versuchen.</string>
     <string name="contacts_notice_close">Schließen</string>
     <string name="contacts_error_delete">Der Kontakt konnte nicht gelöscht werden.</string>
+    <string name="contacts_notice_move_removed">Der Kontakt „%1$s“ wurde aus seinem ersten Adressbuch entfernt und ist noch nicht im gewählten Adressbuch. Speichern Sie ihn erneut.</string>
+    <string name="contacts_notice_move_unsure">Der Kontakt „%1$s“ wurde aus seinem ersten Adressbuch entfernt, und der Server hat das Hinzufügen zum gewählten Adressbuch nicht bestätigt. Prüfen Sie dieses Adressbuch, bevor Sie ihn erneut speichern.</string>
+    <string name="contacts_notice_move_untouched">„%1$s“ wurde nicht verschoben: Der Kontakt steht noch in seinem ersten Adressbuch.</string>
+    <string name="contacts_move_reopen">Erneut öffnen</string>
+    <string name="contacts_move_discard">Verwerfen</string>
+    <string name="contacts_move_discard_title">„%1$s“ verwerfen?</string>
+    <string name="contacts_move_discard_body">Die auf diesem Telefon aufbewahrte Kopie wird gelöscht.</string>
 </resources>

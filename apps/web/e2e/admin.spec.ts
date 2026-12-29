@@ -111,7 +111,10 @@ for (const theme of themes) {
 
   test(`${theme} admin: a user who is not an admin sees no group and no page`, async ({ page }) => {
     await page.addInitScript(() => {
-      (globalThis as { __mockNotAdmin?: boolean }).__mockNotAdmin = true;
+      const page = globalThis as { __mockNotAdmin?: boolean; __mockNoChat?: boolean };
+      page.__mockNotAdmin = true;
+      // Outside the chat too: its admins keep the page of their bots, which shows as soon as the chat has answered.
+      page.__mockNoChat = true;
     });
     await page.goto('/settings/general');
     await expect(page.getByRole('heading', { level: 1, name: 'Général' })).toBeVisible();

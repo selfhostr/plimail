@@ -80,6 +80,47 @@ final class AgendaPinchUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["agendaTitle"].label.hasPrefix("Mars"), app.staticTexts["agendaTitle"].label)
     }
 
+    /// The year view opens on the year of the month on screen, whichever it is, and the today button comes back to
+    /// this year from far away: the months on screen are those of the year in the title.
+    @MainActor
+    func testYearViewShowsTheYearOfItsTitle() throws {
+        let app = launchOnTheDay()
+        for from in Self.chain.dropLast() {
+            view(from, in: app).pinch(withScale: 0.5, velocity: -1)
+            XCTAssertTrue(view(from, in: app).waitForDisappearance(timeout: 5), "\(from) has gone")
+        }
+        let year = view("agendaYear", in: app)
+        XCTAssertTrue(year.waitForExistence(timeout: 5))
+        let title = app.staticTexts["agendaTitle"]
+        let thisYear = String(Calendar.current.component(.year, from: .now))
+
+        for _ in 0..<4 { year.swipeUp() }
+        sleep(1)
+        let later = title.label
+        XCTAssertGreaterThan(Int(later) ?? 0, Int(thisYear) ?? 0, "scrolled to a later year")
+        screenshot("agenda-annee-plus-loin")
+        // A month of that year, then out again.
+        let month = app.buttons.matching(NSPredicate(format: "label ENDSWITH %@", " " + later))
+            .allElementsBoundByIndex.first(where: \.isHittable)
+        try XCTUnwrap(month, "a month of \(later) is on screen").tap()
+        XCTAssertTrue(view("agendaMonth", in: app).waitForExistence(timeout: 5))
+        XCTAssertTrue(year.waitForDisappearance(timeout: 5))
+        XCTAssertTrue(title.label.hasSuffix(later), title.label)
+        view("agendaMonth", in: app).pinch(withScale: 0.5, velocity: -1)
+        XCTAssertTrue(year.waitForExistence(timeout: 5))
+        let january = app.buttons["Janvier \(later)"]
+        XCTAssertTrue(january.waitForExistence(timeout: 5) && january.isHittable, "back on \(later)")
+        XCTAssertEqual(title.label, later)
+        screenshot("agenda-annee-retour")
+
+        app.buttons["todayButton"].tap()
+        sleep(1)
+        let now = app.buttons["Janvier \(thisYear)"]
+        XCTAssertTrue(now.waitForExistence(timeout: 5) && now.isHittable, "today is back on \(thisYear)")
+        XCTAssertEqual(title.label, thisYear)
+        screenshot("agenda-annee-aujourdhui")
+    }
+
     /// The list ("Planning") comes and goes with its button, and a pinch on it goes back to the grid it came from.
     @MainActor
     func testListOpensFromTheHeaderAndPinchesBack() throws {

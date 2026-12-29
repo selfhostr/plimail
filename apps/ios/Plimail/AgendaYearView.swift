@@ -15,6 +15,10 @@ struct AgendaYearView: View {
     private static let yearsAround = 40
     @State private var position: Int?
     @State private var years: [Int]
+    /// The height every year takes, that of the tallest one possible: nil until `ruler` is measured.
+    @State private var yearHeight: CGFloat?
+    /// The year the today button left: still drawn while it scrolls away.
+    @State private var left: Int?
 
     init(year: Binding<Int>, scrollRequest: Int, targets: AgendaZoomTargets, open: @escaping (Date) -> Void) {
         _year = year
@@ -29,11 +33,27 @@ struct AgendaYearView: View {
     private var calendar: Calendar { .current }
 
     var body: some View {
+        ZStack {
+            ruler
+            if let yearHeight { scroll(yearHeight) }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// Not a lazy stack: it places a year from the heights of those above, which it guesses until they are drawn, and
+    /// iOS 26 then showed another year than the title's. Here every year has its exact place, and only the ones near
+    /// the screen are drawn.
+    private func scroll(_ height: CGFloat) -> some View {
         ScrollViewReader { proxy in
             ScrollView(.vertical) {
-                LazyVStack(spacing: 0) {
+                VStack(spacing: 0) {
                     ForEach(years, id: \.self) { value in
-                        yearBlock(value)
+                        VStack(spacing: 0) {
+                            if isNear(value) { yearBlock(value) }
+                        }
+                        .frame(maxWidth: .infinity)
+                        .frame(height: height, alignment: .top)
+                        .id(value)
                     }
                 }
                 .scrollTargetLayout()
@@ -41,15 +61,26 @@ struct AgendaYearView: View {
             }
             .scrollPosition(id: $position, anchor: .top)
             .reportsScroll()
+            .onAppear { proxy.scrollTo(year, anchor: .top) }
             .onChange(of: position) { _, now in
                 if let now, now != year { year = now }
             }
             .onChange(of: scrollRequest) {
                 let thisYear = calendar.component(.year, from: .now)
-                withAnimation(.snappy) { proxy.scrollTo(thisYear, anchor: .top) }
+                left = position
+                // Both: iOS 26 does not tell `position` of a scroll by the proxy, and a year already there is not
+                // brought back to its top by `position`.
+                withAnimation(.snappy) {
+                    position = thisYear
+                    proxy.scrollTo(thisYear, anchor: .top)
+                }
             }
         }
         .accessibilityIdentifier("agendaYear")
+    }
+
+    private func isNear(_ value: Int) -> Bool {
+        [position ?? year, left].compactMap(\.self).contains { abs(value - $0) <= 2 }
     }
 
     private func yearBlock(_ value: Int) -> some View {
@@ -82,7 +113,22 @@ struct AgendaYearView: View {
             .padding(.horizontal, 16)
         }
         .padding(.bottom, 24)
-        .id(value)
+    }
+
+    /// The tallest year there can be, four rows of months of six weeks, never seen: it follows the text size.
+    private var ruler: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(String(year)).plimailFont(22, weight: .semibold, digits: true).padding(.top, 8)
+            VStack(spacing: 18) {
+                ForEach(0..<4, id: \.self) { _ in MiniMonth(start: .now, weeks: 6) }
+            }
+        }
+        .padding(.bottom, 24)
+        .fixedSize(horizontal: false, vertical: true)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { yearHeight = $0 }
+        .hidden()
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
     }
 
     /// Where a tap on a year's title goes: this month in the current year, January in the others.
@@ -96,6 +142,8 @@ struct AgendaYearView: View {
 /// One month of the year view: its name, then the days in rows of seven, Monday first.
 private struct MiniMonth: View {
     let start: Date
+    /// The weeks to draw, when not the month's own.
+    var weeks: Int?
     private var calendar: Calendar { .current }
 
     var body: some View {
@@ -103,7 +151,7 @@ private struct MiniMonth: View {
         let days = calendar.range(of: .day, in: .month, for: start)?.count ?? 30
         // Monday is 0.
         let lead = (calendar.component(.weekday, from: start) + 5) % 7
-        let rows = (lead + days + 6) / 7
+        let rows = weeks ?? (lead + days + 6) / 7
         VStack(alignment: .leading, spacing: 4) {
             Text(start.formatted(.dateTime.month(.wide)).capitalizedFirst)
                 .plimailFont(15, weight: .semibold)

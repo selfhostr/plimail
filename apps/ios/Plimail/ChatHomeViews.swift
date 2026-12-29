@@ -87,6 +87,7 @@ struct ChatNotificationsSheet: View {
     @Environment(\.dismiss) private var dismiss
     /// The height of what is inside, which the sheet takes: it grows with the text size.
     @State private var height: CGFloat = 380
+    @ScaledMetric(relativeTo: .body) private var iconWidth: CGFloat = 26
 
     var body: some View {
         let chat = store.chat
@@ -103,7 +104,7 @@ struct ChatNotificationsSheet: View {
                 .padding(.horizontal, 4)
                 Card {
                     ForEach(ChatNotifications.allCases, id: \.self) { item in
-                        if item != ChatNotifications.allCases.first { RowDivider().padding(.leading, 52) }
+                        if item != ChatNotifications.allCases.first { RowDivider().padding(.leading, 26 + iconWidth) }
                         line(
                             ChatHomeMenu.title(item), symbol: ChatHomeMenu.symbol(item), usual: item == usual,
                             checked: item == choice, identifier: "chatNotify-\(item.rawValue)"
@@ -145,11 +146,14 @@ struct ChatNotificationsSheet: View {
     ) -> some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                Image(systemName: symbol).plimailFont(18).foregroundStyle(Color.ink).frame(width: 26)
-                Text(title).plimailFont(16, weight: checked ? .semibold : .regular).foregroundStyle(Color.ink)
-                    .multilineTextAlignment(.leading)
+                Image(systemName: symbol).plimailFont(18).foregroundStyle(Color.ink).frame(width: iconWidth)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).plimailFont(16, weight: checked ? .semibold : .regular).foregroundStyle(Color.ink)
+                        .multilineTextAlignment(.leading)
+                    if usual { Text("Par défaut").plimailFont(13).foregroundStyle(Color.ink2) }
+                }
+                .padding(.vertical, 8)
                 Spacer(minLength: 8)
-                if usual { Text("Par défaut").plimailFont(13).foregroundStyle(Color.ink2) }
                 if checked { Image(systemName: "checkmark").plimailFont(15, weight: .semibold).foregroundStyle(Color.ink) }
             }
             .padding(.horizontal, 14)
@@ -218,6 +222,7 @@ struct ChatPersonRow: View {
                         Text(member.username).plimailFont(14).foregroundStyle(Color.ink2).lineLimit(1)
                     }
                 }
+                .padding(.vertical, 6)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, ChatRowMetrics.inset)
@@ -241,7 +246,9 @@ struct ChatPersonSheet: View {
         ScrollView {
             VStack(spacing: 6) {
                 ChatPerson(initial: person.initial, userId: person.id, size: 96, showsStatus: false)
-                    .padding(.vertical, 40)
+                    // Room for a decoration.
+                    .padding(.top, 48)
+                    .padding(.bottom, 26)
                 HStack(spacing: 8) {
                     Text(person.name).plimailFont(22, weight: .semibold).foregroundStyle(Color.ink)
                         .multilineTextAlignment(.center)

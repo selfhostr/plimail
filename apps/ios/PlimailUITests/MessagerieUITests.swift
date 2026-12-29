@@ -109,6 +109,7 @@ final class MessagerieUITests: XCTestCase {
         XCTAssertTrue(MockServerControl.giveMeAChatPhoto())
         let app = launchSignedIn()
         openList(app)
+        sleep(4)  // the photo, the ring of the title row and the one of the list
         screenshot("retour-avant")
         let fetched = MockServerControl.decorationFetches().count
         XCTAssertGreaterThan(fetched, 0)
@@ -118,7 +119,7 @@ final class MessagerieUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["chatTitle"].waitForExistence(timeout: 10))
         screenshot("retour-aussitot")
         sleep(3)
-        XCTAssertEqual(MockServerControl.decorationFetches().count, fetched, "no image is read again")
+        XCTAssertEqual(MockServerControl.decorationFetches().count, fetched, "no image is read again: \(MockServerControl.decorationFetches())")
     }
 
     @MainActor

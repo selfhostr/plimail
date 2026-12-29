@@ -102,6 +102,7 @@ struct RoomRow: View {
                         .foregroundStyle(isCurrent ? Color.info : Color.ink2)
                         .lineLimit(1)
                 }
+                .padding(.vertical, 6)
                 .frame(maxWidth: .infinity, minHeight: ChatRowMetrics.height, alignment: .leading)
             }
             if room.canJoin, !room.participants.isEmpty {

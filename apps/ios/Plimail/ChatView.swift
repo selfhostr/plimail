@@ -282,7 +282,7 @@ struct ChatView: View {
                 .chatRowStyle()
             }
             botsSection(home)
-            Color.clear.frame(height: 100).chatRowStyle()
+            Color.clear.frame(height: 150).chatRowStyle()  // the last row stops above the round button
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
@@ -520,6 +520,7 @@ private struct ChatRowView: View {
                     }
                 }
             }
+            .padding(.vertical, 6)
             .frame(maxWidth: .infinity, minHeight: ChatRowMetrics.height, alignment: .leading)
         }
         .padding(.horizontal, ChatRowMetrics.inset)

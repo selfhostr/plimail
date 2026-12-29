@@ -421,6 +421,23 @@ const postSummary = (m) => {
 };
 
 let fileStatus = 0;
+// `GET /__mock/mail?everyFile=1`: « Photos de la randonnée » carries a file of every kind a phone previews differently, among
+// them one with a password, a broken one and one of no known type. Built at the first call.
+let everyFile = null;
+const filesOfEveryKind = () => {
+  const stored = (name) => readFileSync(new URL(`fixtures/files/${name}`, import.meta.url));
+  return [
+    ['plan.pdf', 'application/pdf', stored('plan.pdf')],
+    ['protege.pdf', 'application/pdf', stored('protege.pdf')],
+    ['abime.pdf', 'application/pdf', Buffer.from('%PDF-1.4\nbroken')],
+    ['panorama.png', 'image/png', png(1600, 500, (x, y) => [x % 256, y % 256, 120])],
+    ['clip.mp4', 'video/mp4', stored('clip.mp4')],
+    ['notes.txt', 'text/plain', Buffer.from('Départ à 8 h.\n'.repeat(200))],
+    ['depenses.csv', 'text/csv', Buffer.from('Quoi;CHF\nTrain;42\nRepas;31\n')],
+    ['sortie.ics', 'text/calendar', Buffer.from('BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:mock\r\nBEGIN:VEVENT\r\nUID:1\r\nDTSTART:20270102T080000Z\r\nDTEND:20270102T100000Z\r\nSUMMARY:Sortie\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n')],
+    ['donnees.xyz', 'application/octet-stream', Buffer.from([0, 1, 2, 3, 4, 5, 6, 7])],
+  ];
+};
 // What the newer servers add and the older ones lack, switched by the UI tests: `GET /__mock/accounts?places=on` gives the
 // accounts and the chat a notification choice for the computer and the phone apart (`notifications`, the default of the
 // chat in the preferences, the conversations' settings); absent, as before. `GET /__mock/mail?verified=true|false|absent`
@@ -1223,6 +1240,17 @@ const mockServer = createServer(async (req, res) => {
       const draft = Object.values(messages).flatMap((l) => l.messages).find((m) => m.id.startsWith('c1a20009'));
       bodies[draft.id].html = '<p>Salut Jonas,</p><p><img src="data:image/png;base64,iVBORw0KGgo=" alt=""></p>';
     }
+    if (url.searchParams.get('everyFile') === '1') {
+      everyFile ??= filesOfEveryKind();
+      bodies['c1a20003-3b4c-4d5e-9f6a-7b8c9d0e1f2a'].attachments = everyFile.map(([filename, type, data], n) => ({
+        part: String(20 + n), filename, type, size: data.length, encoding: 'base64', disposition: 'attachment',
+      }));
+    }
+    // `tall=1`: « Dîner samedi ? » is as tall as its window, and a little more.
+    if (url.searchParams.get('tall') === '1')
+      bodies['c1a20001-3b4c-4d5e-9f6a-7b8c9d0e1f2a'].html =
+        '<style>html,body{height:100%!important;padding:9px 0}</style><div style="min-height:100vh;padding:20px 0"><p>Haut comme la fenêtre.</p></div>'
+        + '<div style="position:absolute;top:30px;height:100%;width:1px"></div>';
     if (url.searchParams.get('forged') === '1') forgedPart = true;
     if (url.searchParams.get('verified')) verifiedMode = url.searchParams.get('verified');
     const personal = '3f6c2a1e-8b4d-4c2a-9e71-5d0b6a7c8e11';
@@ -1665,6 +1693,11 @@ const mockServer = createServer(async (req, res) => {
     // A file answers with its own type, as the real server does (servedAttachmentType), or with the status the
     // test asked for (`/__mock/files?status=503`).
     if (fileStatus) return send(res, fileStatus, { error: 'Mock file error' });
+    const kind = everyFile?.[Number(sub[3].split('/')[1]) - 20];
+    if (kind) {
+      res.writeHead(200, { 'Content-Type': kind[1], 'Content-Disposition': `attachment; filename="${kind[0]}"` });
+      return res.end(kind[2]);
+    }
     // The real server names every attachment it serves (Content-Disposition); the phone tells it from a captive Wi-Fi's page by that.
     res.writeHead(200, {
       'Content-Type': sub[3] === 'image' ? 'image/png' : 'application/pdf',

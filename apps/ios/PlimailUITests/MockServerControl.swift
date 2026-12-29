@@ -144,6 +144,12 @@ enum MockServerControl {
     /// The draft « Sortie vélo dimanche » holds two files, `parcours.pdf` (part 2) and `carte.png` (part 3).
     static func giveTheDraftFiles() -> Bool { call("mail?draftFiles=1") }
 
+    /// « Photos de la randonnée » carries a file of every kind: PDF (one with a password, one broken), picture, video, text...
+    static func attachEveryKindOfFile() -> Bool { call("mail?everyFile=1") }
+
+    /// « Dîner samedi ? » is laid out from the height of its window (`min-height: 100vh`).
+    static func makeAMailAsTallAsItsWindow() -> Bool { call("mail?tall=1") }
+
     /// Its text, written on the web, holds a picture.
     static func giveTheDraftPictures() -> Bool { call("mail?draftPictures=1") }
 

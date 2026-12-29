@@ -202,7 +202,7 @@ export function ChatNav() {
                   <div className={q.holder} {...menuOn((at) => setMenu({ id: c.id, at }))}>
                     <NavItem
                       href={`/chat?c=${c.id}`}
-                      icon={<ChannelIcon posts={c.posts} />}
+                      icon={<ChannelIcon id={c.id} posts={c.posts} muted={isMuted(c)} />}
                       isActive={search.c === c.id}
                       count={c.unread}
                       countLabel={(x) => (c.mentioned ? `${tc.unread(x)}, ${tc.mentioned}` : tc.unread(x))}

@@ -124,7 +124,7 @@ export function ChatSearch() {
                         <span className={s.resultHead}>
                           <span className={s.resultAuthor}>{m.authorName}</span>
                           <span className={s.resultWhere}>
-                            {c?.kind === 'team' && <ChannelIcon posts={c.posts} size={12} />}
+                            {c?.kind === 'team' && <ChannelIcon id={c.id} posts={c.posts} size={14} />}
                             {c?.name}
                           </span>
                           <time className={s.resultTime} dateTime={m.createdAt}>

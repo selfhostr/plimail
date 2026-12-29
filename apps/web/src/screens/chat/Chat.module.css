@@ -14,6 +14,15 @@
   flex-shrink: 0;
 }
 
+.channelMark {
+  flex-shrink: 0;
+}
+
+/* A muted channel: its colour steps back with its grey name. */
+.channelMuted {
+  opacity: 0.45;
+}
+
 /* Avatars and presence */
 
 .avatar {

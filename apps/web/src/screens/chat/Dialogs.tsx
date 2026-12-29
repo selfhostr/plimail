@@ -139,7 +139,7 @@ export function TeamDialog(props: {
     <ChatModal onClose={props.onClose} wide>
       <form onSubmit={submit} className={s.form}>
         <Heading slot="title" className={s.dialogTitle}>
-          <ChannelIcon posts={posts} /> {props.team ? tc.editTeam : tc.newTeam}
+          <ChannelIcon id={props.team?.id} posts={posts} /> {props.team ? tc.editTeam : tc.newTeam}
         </Heading>
         <label className={s.field}>
           {tc.teamName}

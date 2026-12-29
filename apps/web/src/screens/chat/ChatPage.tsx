@@ -379,7 +379,7 @@ function Conversation({
               {inBotChannel ? (
                 <IconBot />
               ) : conversation.kind === 'team' ? (
-                <ChannelIcon posts={conversation.posts} />
+                <ChannelIcon id={conversation.id} posts={conversation.posts} size={24} />
               ) : (
                 <Avatar
                   name={conversation.name}
@@ -614,7 +614,7 @@ function Conversation({
       {settings && (
         <ChatModal onClose={() => setSettings(false)} wide>
           <Heading slot="title" className={s.dialogTitle}>
-            <ChannelIcon posts={conversation.posts} /> {tc.teamSettings} · {conversation.name}
+            <ChannelIcon id={conversation.id} posts={conversation.posts} /> {tc.teamSettings} · {conversation.name}
           </Heading>
           {team && (
             <div>

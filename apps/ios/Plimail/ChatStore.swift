@@ -148,7 +148,6 @@ final class ChatStore {
         isSample = sample
         // The pictures of the chat are fetched with this session; those of another account must not show.
         ChatMedia.shared.use(sample ? nil : client)
-        EmojiAnimationCenter.shared.use(sample ? nil : client)
         DecorationStore.shared.use(sample ? nil : client)
         if sample { seedSample() }
     }
@@ -1098,21 +1097,10 @@ final class ChatStore {
 
     // MARK: Live
 
-    /// The messages that arrived live in the last seconds (the emoji-only ones animate once, never from the history).
-    @ObservationIgnored private var liveArrivals = LiveArrivals()
-
-    private func noteLiveArrival(_ message: ChatMessage) {
-        let known = threads[message.conversationId]?.contains { $0.id == message.id } ?? false
-        if !known { liveArrivals.note(message.id) }
-    }
-
-    func takeLiveArrival(_ id: String) -> Bool { liveArrivals.take(id) }
-
     func handle(_ event: ChatEvent) {
         switch event {
         case .message(let message):
             messageEndsTyping(message)
-            noteLiveArrival(message)
             received(message)
             postsLive(message)
         case .read(let id, let seq):

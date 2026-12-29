@@ -13357,29 +13357,6 @@
         }
       }
     },
-    "Licence" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Licence"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Lizenz"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Licenza"
-          }
-        }
-      }
-    },
     "Lieu" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -20328,29 +20305,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Uscita audio"
-          }
-        }
-      }
-    },
-    "Source" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Source"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Quelle"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Origine"
           }
         }
       }

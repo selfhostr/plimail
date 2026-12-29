@@ -226,4 +226,9 @@
     <string name="news_offline_empty">The list needs the network.</string>
     <string name="news_truncated">Only %1$d senders are shown.</string>
     <string name="news_account">Mailbox %1$s</string>
+    <string name="folder_tree_expanded">Expanded</string>
+    <string name="folder_tree_collapsed">Collapsed</string>
+    <string name="folder_tree_level">Level %1$d</string>
+    <string name="folder_tree_open">Open %1$s</string>
+    <string name="folder_tree_close">Close %1$s</string>
 </resources>

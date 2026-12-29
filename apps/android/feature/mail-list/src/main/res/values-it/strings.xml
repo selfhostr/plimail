@@ -230,4 +230,9 @@
     <string name="news_offline_empty">L\'elenco richiede la rete.</string>
     <string name="news_truncated">Sono mostrati solo %1$d mittenti.</string>
     <string name="news_account">Casella %1$s</string>
+    <string name="folder_tree_expanded">Aperta</string>
+    <string name="folder_tree_collapsed">Chiusa</string>
+    <string name="folder_tree_level">Livello %1$d</string>
+    <string name="folder_tree_open">Apri %1$s</string>
+    <string name="folder_tree_close">Chiudi %1$s</string>
 </resources>

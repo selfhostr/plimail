@@ -11,6 +11,7 @@ private final class FakeSystem: PhoneContactsSystem, @unchecked Sendable {
     private var _signals = 0
     private var _allows = true
     private var _disables = true
+    private var _failures = 0
 
     var enabled: Bool {
         get { lock.withLock { _enabled } }
@@ -25,12 +26,25 @@ private final class FakeSystem: PhoneContactsSystem, @unchecked Sendable {
         get { lock.withLock { _disables } }
         set { lock.withLock { _disables = newValue } }
     }
+    /// The next signals that fail.
+    var failures: Int {
+        get { lock.withLock { _failures } }
+        set { lock.withLock { _failures = newValue } }
+    }
     var signals: Int { lock.withLock { _signals } }
 
     func isEnabled() -> Bool { enabled }
     func enable() async throws { if allows { enabled = true } }
     func disable() async throws { if disables { enabled = false } }
-    func signal() async throws { lock.withLock { _signals += 1 } }
+    func signal() async throws {
+        let fails = lock.withLock {
+            guard _failures > 0 else { return false }
+            _failures -= 1
+            return true
+        }
+        if fails { throw Unreachable() }
+        lock.withLock { _signals += 1 }
+    }
 }
 
 private struct Unreachable: Error {}
@@ -137,6 +151,20 @@ private struct Phone {
         #expect(phone.names == ["Bruno Roux", "Dora Roux"])
         #expect(phone.system.signals > told)
         #expect(await phone.source.detailed.filter { $0 == "Bruno Roux" }.count == 1, "details are read once")
+    }
+
+    @Test func iOSIsAskedAgainUntilItHasReadTheCopy() async throws {
+        let phone = Phone()
+        phone.system.failures = 1
+        try await phone.turnOn()
+        #expect(phone.system.signals > 0, "at once after an expired position")
+        await phone.source.set(["Dora Roux"], in: "work")
+        phone.system.failures = 100
+        await phone.keeper.refresh(owner: "me", from: phone.source, force: true)
+        phone.system.failures = 0
+        let told = phone.system.signals
+        await phone.keeper.refresh(owner: "me", from: phone.source, force: true)
+        #expect(phone.system.signals > told, "nothing new, but it was never told")
     }
 
     @Test func aServerOutOfReachTakesNothingAway() async throws {

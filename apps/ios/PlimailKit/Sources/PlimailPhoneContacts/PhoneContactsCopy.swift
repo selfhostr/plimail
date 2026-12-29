@@ -17,6 +17,10 @@ public struct PhoneContactsCopy: Codable, Sendable, Equatable {
         /// The addresses, the birthday and the photo of this version were read.
         var detailed: Bool
         var revision: Int
+        /// What iOS knows it by: the server's id, or for a contact with a photo another one at each change. iOS 26.2 stops the
+        /// extension when a contact it already has comes with another photo (`CNPropertyNotFetchedException`), and every later
+        /// reading with it: such a contact is taken away and given anew, never updated.
+        var phoneId: String
     }
 
     public private(set) var version = PhoneContactsCopy.currentVersion
@@ -100,7 +104,7 @@ public struct PhoneContactsCopy: Codable, Sendable, Equatable {
         }
         return Entry(
             contact: contact, book: book, version: item.version, detailed: old?.detailed == true && old?.version == item.version,
-            revision: 0)
+            revision: 0, phoneId: old?.phoneId ?? item.id)
     }
 
     private mutating func replace(with next: [String: Entry]) {
@@ -111,13 +115,16 @@ public struct PhoneContactsCopy: Codable, Sendable, Equatable {
             if let old = entries[id], old.contact == entry.contact {
                 next[id]?.revision = old.revision
             } else {
+                let phoneId = entry.contact.photo == nil ? id : "\(id)#\(coming)"
+                if let old = entries[id], old.phoneId != phoneId { deleted[old.phoneId] = coming }
                 next[id]?.revision = coming
-                deleted[id] = nil
+                next[id]?.phoneId = phoneId
+                deleted[phoneId] = nil
                 changed = true
             }
         }
-        for id in entries.keys where next[id] == nil {
-            deleted[id] = coming
+        for (id, old) in entries where next[id] == nil {
+            deleted[old.phoneId] = coming
             changed = true
         }
         entries = next
@@ -226,11 +233,11 @@ extension PhoneContactsCopy {
     public func page(marker: Data?, offset: Int, count: Int) throws -> Page {
         let now = Position(epoch: epoch, revision: revision)
         if let marker, Position(marker) != now { throw Expired() }
-        let ids = entries.keys.sorted()
-        let start = min(max(offset, 0), ids.count)
-        let end = min(start + max(count, 1), ids.count)
-        let contacts = ids[start..<end].compactMap { id in entries[id].map { (id, $0.contact) } }
-        return Page(contacts: contacts, marker: marker ?? now.data, more: end < ids.count)
+        let all = entries.values.sorted { $0.phoneId < $1.phoneId }
+        let start = min(max(offset, 0), all.count)
+        let end = min(start + max(count, 1), all.count)
+        let contacts = all[start..<end].map { ($0.phoneId, $0.contact) }
+        return Page(contacts: contacts, marker: marker ?? now.data, more: end < all.count)
     }
 
     /// What changed since `marker`, oldest first.
@@ -238,15 +245,17 @@ extension PhoneContactsCopy {
         guard let from = Position(marker), from.epoch == epoch, from.revision <= revision else { throw Expired() }
         // Deletions it has not been told of may be among the forgotten ones.
         if from.revision < forgotten || (from.revision == forgotten && from.after != nil) { throw Expired() }
-        var waiting: [(revision: Int, id: String)] = []
-        for (id, entry) in entries where Self.follows(entry.revision, id, from) { waiting.append((entry.revision, id)) }
-        for (id, revision) in deleted where Self.follows(revision, id, from) { waiting.append((revision, id)) }
+        var waiting: [(revision: Int, id: String, contact: PhoneContact?)] = []
+        for entry in entries.values where Self.follows(entry.revision, entry.phoneId, from) {
+            waiting.append((entry.revision, entry.phoneId, entry.contact))
+        }
+        for (id, revision) in deleted where Self.follows(revision, id, from) { waiting.append((revision, id, nil)) }
         waiting.sort { ($0.revision, $0.id) < ($1.revision, $1.id) }
         let batch = waiting.prefix(max(count, 1))
         let more = batch.count < waiting.count
         var changes = Changes(updated: [], deleted: [], marker: Position(epoch: epoch, revision: revision).data, more: more)
-        for (_, id) in batch {
-            if let entry = entries[id] { changes.updated.append((id, entry.contact)) } else { changes.deleted.append(id) }
+        for (_, id, contact) in batch {
+            if let contact { changes.updated.append((id, contact)) } else { changes.deleted.append(id) }
         }
         if more, let last = batch.last {
             changes.marker = Position(epoch: epoch, revision: last.revision, after: last.id).data

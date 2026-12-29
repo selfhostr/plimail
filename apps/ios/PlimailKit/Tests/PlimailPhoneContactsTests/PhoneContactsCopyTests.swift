@@ -179,6 +179,31 @@ private func readAll(_ copy: PhoneContactsCopy, count: Int) throws -> (held: [St
         #expect(copy.contacts["a"]?.birthday == "1980-02-03", "kept until they are read again")
     }
 
+    /// iOS 26.2 stops the extension on an update of a contact with a photo: it is taken away and given anew.
+    @Test func aContactWithAPhotoIsReplacedNeverUpdated() throws {
+        var copy = copy([item("a", "Anne Roux"), item("b", "Bruno Roux")])
+        var known = Set(try readAll(copy, count: 5).held.keys)
+        var marker = try readAll(copy, count: 5).marker
+        func follow(_ names: [String]) throws {
+            let changes = try copy.changes(since: marker, count: 50)
+            #expect(changes.updated.allSatisfy { $0.contact.photo == nil || !known.contains($0.id) })
+            known.subtract(changes.deleted)
+            known.formUnion(changes.updated.map(\.id))
+            marker = changes.marker
+            let all = try readAll(copy, count: 5).held
+            #expect(known == Set(all.keys))
+            #expect(all.values.map(\.fullName).sorted() == names)
+        }
+        copy.setDetails([("a", "1", details, "photo.jpg"), ("b", "1", details, nil)])
+        try follow(["Anne Roux", "Bruno Roux"])
+        copy.update(books: [work], lists: ["work": [item("a", "Anne Blanc", version: "2"), item("b", "Bruno Roux")]], unread: [])
+        try follow(["Anne Blanc", "Bruno Roux"])
+        copy.setDetails([("a", "2", details, nil)])
+        try follow(["Anne Blanc", "Bruno Roux"])
+        copy.update(books: [work], lists: ["work": []], unread: [])
+        try follow([])
+    }
+
     @Test func anAnswerForAnOlderVersionIsLeft() {
         var copy = copy([item("a", "Anne Roux", version: "2")])
         copy.setDetails([("a", "1", details, nil), ("gone", "1", details, nil)])

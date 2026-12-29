@@ -17,8 +17,10 @@ Settings › Apps › Contacts, and deleting the app removes it.
   which answers from the copy. The extension has no network code. iOS also comes by itself, mostly at night on the charger.
 - iOS keeps a position (the "sync anchor") and gives it back: `epoch` (one per copy), `revision` (one per reading that changed
   something) and the last contact given within it. A position of an erased copy, or older than the last 5000 deletions, is
-  answered `changeAnchorExpired`, and iOS reads everything again.
-- A contact keeps the server's id in the phone: a change updates it, never adds a second one.
+  answered `changeAnchorExpired`: iOS empties its list, and reads everything when it is asked once more, which the app does.
+- A contact keeps the server's id in the phone: a change updates it, never adds a second one. A contact with a photo is taken away
+  and given anew under another id instead: iOS 26.2 stops the extension when a contact it has comes with another photo, and no later
+  change would get through.
 
 Two things Apple promises and a developer reported otherwise on its forums, to be checked on a real iPhone at each new iOS: the
 caller's name (thread 859345: the photo shows but not the name, and nothing while locked) and the source leaving with a deleted app

@@ -85,7 +85,6 @@ final class PhoneContactsUITests: XCTestCase {
         // iOS's own question, whoever shows it.
         let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         sleep(5)
-        screenshot("question-ios")
         for title in ["Autoriser", "Activer", "Allow", "Enable", "OK"] {
             for place in [system, app] where place.buttons[title].exists && place.buttons[title].isHittable { place.buttons[title].tap() }
         }

@@ -265,6 +265,11 @@ public final class PhoneContactsKeeper {
         try store.save(copy, turn: turn)
     }
 
+    /// iOS answers a position the copy no longer knows by emptying its list, fails, and reads the copy only when asked again.
+    private func signal() async throws {
+        do { try await system?.signal() } catch { try await system?.signal() }
+    }
+
     /// Writes the copy when it changed, and tells iOS until it was told. False when the reading is over: another one began, the
     /// contacts were turned off, or the disk is full.
     private func write(_ copy: PhoneContactsCopy, over before: PhoneContactsCopy, turn: Int) async -> Bool {
@@ -274,7 +279,7 @@ public final class PhoneContactsKeeper {
         }
         guard running?.turn == turn, choice?.signalled != copy.state, copy.revision > 0 else { return running?.turn == turn }
         do {
-            try await system?.signal()
+            try await signal()
             guard running?.turn == turn else { return false }
             choice?.signalled = copy.state
         } catch {

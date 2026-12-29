@@ -63,7 +63,7 @@ interface ContactEditActions {
 @Composable
 fun ContactEditRoute(onDone: () -> Unit, viewModel: ContactEditViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    LaunchedEffect(state.saved) { if (state.saved != null) onDone() }
+    LaunchedEffect(state.saved, state.over) { if (state.saved != null || state.over) onDone() }
     ContactEditScreen(
         state,
         object : ContactEditActions {

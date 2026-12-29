@@ -64,6 +64,11 @@ struct LockView: View {
                 .plimailFont(14)
                 .foregroundStyle(Color.ink2)
                 .frame(minHeight: 44)
+                // An alert goes only by its buttons: they answer.
+                .alert(model.leavingLocked ?? "", isPresented: Binding(get: { model.leavingLocked != nil }, set: { _ in })) {
+                    Button(KeptMove.leaveAnyway.text, role: .destructive) { model.leaveFromLock(true) }
+                    Button("Annuler", role: .cancel) { model.leaveFromLock(false) }
+                }
         }
         .padding(.horizontal, 40)
         .padding(.top, 72)

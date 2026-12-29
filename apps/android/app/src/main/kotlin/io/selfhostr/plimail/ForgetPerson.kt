@@ -9,6 +9,8 @@ import io.selfhostr.plimail.feature.agenda.AgendaNotices
 import io.selfhostr.plimail.core.network.UnfinishedMoves
 import io.selfhostr.plimail.core.auth.AppLock
 import io.selfhostr.plimail.core.auth.AuthState
+import io.selfhostr.plimail.core.auth.KeptMoves
+import io.selfhostr.plimail.core.auth.MoveResumer
 import io.selfhostr.plimail.core.auth.shareOwner
 import io.selfhostr.plimail.core.designsystem.DecorationSource
 import io.selfhostr.plimail.core.network.PictureCache
@@ -43,7 +45,8 @@ import javax.inject.Inject
  *
  * What stays on purpose: the choices of the phone that name nobody (theme, clock, grouping, noise reduction, hidden widgets,
  * the calendars a widget shows, by id), and what other apps shared, which waits a day for its own account
- * ([ShareWork.follow]); a sign-out the user asks for erases that too.
+ * ([ShareWork.follow]), and what was deleted in one place and is not made in the other yet ([KeptMoves]), which waits for the
+ * same person: a sign-out the user asks for erases both ([AppLock.leave]), and somebody else signing in the second.
  */
 class ForgetPerson @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -65,6 +68,8 @@ class ForgetPerson @Inject constructor(
     private val moves: UnfinishedMoves,
     private val agendaNotices: AgendaNotices,
     private val contactNotices: ContactNotices,
+    private val keptMoves: KeptMoves,
+    private val resumer: MoveResumer,
 ) {
     /** Follows the session for the whole app. Called once by the application, on the main thread, before any screen. */
     fun follow(auth: StateFlow<AuthState>, scope: CoroutineScope) {
@@ -72,6 +77,8 @@ class ForgetPerson @Inject constructor(
             var owner: String? = null
             auth.collect { state ->
                 val next = state.shareOwner
+                // Before anything of theirs is read or shown.
+                if (next != null) keptMoves.signedIn(next)
                 if (state is AuthState.SignedOut) {
                     // Its lock at once: the next person signs in without it.
                     appLock.reset()
@@ -90,7 +97,14 @@ class ForgetPerson @Inject constructor(
     /** Every step runs whatever becomes of the others; what the next screen could show goes first, the network last. */
     suspend fun forget(signedOut: Boolean = true): Unit = coroutineScope {
         // First: what they were saving never goes to the next account.
-        step("moves") { moves.forget() }
+        step("moves") {
+            moves.forget()
+            // Still kept after a refused session; whoever signs in next is told by the resumer.
+            if (signedOut) {
+                resumer.forget()
+                keptMoves.leave()
+            }
+        }
         step("notices") {
             agendaNotices.forget()
             contactNotices.forget()

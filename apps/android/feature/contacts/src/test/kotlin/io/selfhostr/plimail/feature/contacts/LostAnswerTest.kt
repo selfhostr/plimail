@@ -5,6 +5,15 @@ import androidx.lifecycle.ViewModelStore
 import io.selfhostr.plimail.api.endpoints.AddressBooksApi
 import io.selfhostr.plimail.api.endpoints.AuthApi
 import io.selfhostr.plimail.api.endpoints.ContactsApi
+import io.selfhostr.plimail.core.auth.AppLock
+import io.selfhostr.plimail.core.auth.DiskMoveFiles
+import io.selfhostr.plimail.core.auth.InMemoryLockPrefs
+import io.selfhostr.plimail.core.auth.InMemorySessionStore
+import io.selfhostr.plimail.core.auth.KeptMoves
+import io.selfhostr.plimail.core.auth.MoveFiles
+import io.selfhostr.plimail.core.auth.MoveResumer
+import io.selfhostr.plimail.core.auth.SessionRepository
+import io.selfhostr.plimail.core.auth.StoredSession
 import io.selfhostr.plimail.core.network.CreateTimes
 import io.selfhostr.plimail.core.network.NetworkModule
 import io.selfhostr.plimail.core.network.Removed
@@ -13,6 +22,11 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import io.selfhostr.plimail.core.testing.MainDispatcherExtension
 import io.selfhostr.plimail.core.testing.MockServer
+import io.selfhostr.plimail.core.testing.TestNetwork
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -31,12 +45,16 @@ import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.mockwebserver.SocketPolicy
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.RegisterExtension
+import org.junit.jupiter.api.io.TempDir
+import java.io.File
+import java.time.Clock
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
@@ -186,12 +204,37 @@ class LostAnswerTest {
         put("note", body.kept("note"))
     }
 
+    @TempDir
+    lateinit var dir: File
+    private var full = false
+    private val kept by lazy {
+        val disk = DiskMoveFiles(dir)
+        KeptMoves(object : MoveFiles by disk {
+            override fun write(owner: String, id: String, text: String) = !full && disk.write(owner, id, text)
+        })
+    }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val sessions = SessionRepository(InMemorySessionStore(), mock.current)
+        .apply { signedIn(StoredSession(mock.server.url("/").toString(), "plmd_t", "d", "alice")) }
+
+    /** As the application does, once it is in front. */
+    private val resumer by lazy {
+        val lock = AppLock(InMemoryLockPrefs(), sessions, mock.api<AuthApi>(), Clock.systemUTC(), moves = kept)
+        MoveResumer(
+            kept, sessions, lock, NetworkModule.createKeys(mock.api<AuthApi>()), CreateTimes(0, listOf(0, 0)), setOf(ContactMoves(repository, notices)), scope,
+        ).also {
+            it.follow(scope)
+            it.onScreen(true)
+        }
+    }
+
     private val screens = ViewModelStore()
     private val moves by lazy { UnfinishedMoves() }
     private val notices = ContactNotices()
 
     private fun form(source: String = "local") = ContactEditViewModel(
-        SavedStateHandle(mapOf("source" to source)), repository, NetworkModule.createKeys(mock.api<AuthApi>()), CreateTimes(0, listOf(0, 0)), moves, notices,
+        SavedStateHandle(mapOf("source" to source)), repository, NetworkModule.createKeys(mock.api<AuthApi>()), CreateTimes(0, listOf(0, 0)), moves, notices, kept, resumer,
     ).also { vm ->
         screens.put("form", vm)
         vm.edit { it.copy(firstName = "Lina", lastName = "Morel", phones = listOf("+41 79 555 01 02"), note = "Rencontrée au salon") }
@@ -206,7 +249,10 @@ class LostAnswerTest {
     private fun count(call: String) = calls.count { it == call }
 
     @AfterEach
-    fun close() = mock.close()
+    fun close() {
+        scope.cancel()
+        mock.close()
+    }
 
     @Test
     fun `a contact that arrived without an answer is not sent again, and the list reads again`() {
@@ -529,19 +575,24 @@ class LostAnswerTest {
 
     @Test
     fun `left before a failure of the creation, the list says it until it is dismissed, and reads again`() {
-        for ((answer, kind) in listOf(Way.Refuses to ContactNotice.Kind.Removed, Way.ActsInSilence to ContactNotice.Kind.RemovedUnsure)) {
+        for ((answer, kind) in listOf(Way.Refuses to ContactNotice.Kind.Removed, Way.ActsInSilence to ContactNotice.Kind.UnderWay)) {
             local.clear()
             book.clear()
-            val list = ContactsListViewModel(repository, notices)
+            val list = ContactsListViewModel(repository, notices, resumer)
             val reads = java.util.concurrent.atomic.AtomicInteger(Int.MAX_VALUE)
             leaveDuringDelete {
                 way = answer
                 reads.set(count("GET /api/contacts"))
             }
-            eventually { list.notices.value == listOf(ContactNotice(kind, "Lina Morel-Roy")) }
+            eventually { list.notices.value.map { it.kind to it.name } == listOf(kind to "Lina Morel-Roy") }
+            assertEquals(answer == Way.Refuses, list.notices.value.single().lost)
             eventually { count("GET /api/contacts") > reads.get() }
-            list.dismissNotice(list.notices.value.single())
-            assertTrue(list.notices.value.isEmpty())
+            if (answer == Way.Refuses) list.discard(list.notices.value.single()) else {
+                way = Way.Answers
+                runBlocking { resumer.resume().join() }
+                assertEquals(1, book.size)
+            }
+            eventually { list.notices.value.isEmpty() && records() == 0 }
         }
     }
 
@@ -567,7 +618,13 @@ class LostAnswerTest {
 
     @Test
     fun `after a sign-out nothing more is sent, nor said`() {
-        leaveDuringDelete(before = moves::forget) { }
+        val leave = {
+            sessions.signOut()
+            moves.forget()
+            resumer.forget()
+            kept.leave()
+        }
+        leaveDuringDelete(before = leave) { }
         Thread.sleep(300)
         assertTrue(book.isEmpty())
         assertTrue(notices.all.value.isEmpty())
@@ -582,5 +639,130 @@ class LostAnswerTest {
         book.clear()
         val state = vm.save(Way.Answers)
         assertEquals(ContactError.Deleted to null, state.error to state.removed)
+    }
+
+    // ---- The app ends in between ---------------------------------------------------------------------------
+
+    /** The next start of the app, with what is on the disk and nothing else. */
+    private inner class Restarted {
+        val kept = KeptMoves(DiskMoveFiles(dir))
+        val notices = ContactNotices()
+        val sessions = SessionRepository(InMemorySessionStore(), mock.current)
+            .apply { signedIn(StoredSession(mock.server.url("/").toString(), "plmd_t", "d", "alice")) }
+        val createKeys = NetworkModule.createKeys(mock.api<AuthApi>())
+        val times = CreateTimes(0, listOf(0, 0))
+        val resumer = MoveResumer(
+            kept, sessions, AppLock(InMemoryLockPrefs(), sessions, mock.api<AuthApi>(), Clock.systemUTC(), moves = kept), createKeys, times,
+            setOf(ContactMoves(repository, notices)), TestNetwork(),
+        )
+
+        fun resume() = runBlocking { resumer.resume().join() }
+
+        fun reopened(): ContactEditViewModel = ContactEditViewModel(
+            SavedStateHandle(mapOf("source" to "local", "move" to notices.all.value.single().move)), repository, createKeys, times, moves, notices, kept, resumer,
+        ).also {
+            screens.put("again", it)
+            eventually { !it.state.value.loading }
+        }
+    }
+
+    private fun records() = dir.walk().filter { it.isFile }.count()
+
+    /**
+     * The app ends while the server is at the delete of a contact on its way to the book, which [arrives] or not: its
+     * process never hears of it.
+     */
+    private fun killedAtDelete(arrives: Boolean) {
+        val vm = arrivedThenChanged("local")
+        vm.onTarget(ContactSource.Book("b1"))
+        val there = CountDownLatch(1)
+        meanwhile = deleting to {
+            there.countDown()
+            // As if the process was gone: whatever it goes on with meets a phone without its server.
+            way = if (arrives) Way.ActsInSilence else Way.Loses
+        }
+        way = Way.Answers
+        vm.save()
+        assertTrue(there.await(5, TimeUnit.SECONDS))
+        eventually { !vm.state.value.saving }
+        way = Way.Answers
+        keys.clear()
+        calls.clear()
+    }
+
+    @Test
+    fun `killed at the delete, the contact is made once at the next start`() {
+        killedAtDelete(arrives = true)
+        assertEquals(0 to 0, local.size to book.size)
+        val app = Restarted()
+        app.resume()
+        assertEquals(1, book.size)
+        assertTrue("Morel-Roy" in book.values.single().toString())
+        assertEquals(0, records())
+        assertTrue(app.notices.all.value.isEmpty())
+        Restarted().resume()
+        assertEquals(1, book.size)
+    }
+
+    @Test
+    fun `killed before the delete, the contact stays, and the form opens again`() {
+        killedAtDelete(arrives = false)
+        val app = Restarted()
+        app.resume()
+        assertEquals(1 to 0, local.size to book.size)
+        assertTrue(calls.none { it.startsWith("DELETE") || it.startsWith("POST") })
+        assertEquals(listOf(ContactNotice.Kind.Untouched to "Lina Morel-Roy"), app.notices.all.value.map { it.kind to it.name })
+        val vm = app.reopened()
+        assertEquals("Morel-Roy", vm.state.value.draft.lastName)
+        assertEquals(ContactSource.Book("b1"), vm.state.value.target)
+        assertTrue(app.notices.all.value.isEmpty())
+        assertNotNull(vm.save(Way.Answers).saved)
+        assertEquals(0 to 1, local.size to book.size)
+        assertEquals(0, records())
+    }
+
+    @Test
+    fun `a contact refused at the next start opens again, and goes with its key`() {
+        killedAtDelete(arrives = true)
+        val app = Restarted()
+        meanwhile = { call: String -> call == "POST /api/address-books/b1/contacts" } to { way = Way.Refuses }
+        app.resume()
+        assertTrue(app.notices.all.value.single().lost)
+        val vm = app.reopened()
+        assertEquals(Removed.NotMade, vm.state.value.removed)
+        vm.edit { it.copy(note = "") }
+        assertNotNull(vm.save(Way.Answers).saved)
+        assertEquals(1, book.size)
+        assertEquals(0, records())
+        // Opened again once it is over: the form closes by itself.
+        val late = ContactEditViewModel(
+            SavedStateHandle(mapOf("source" to "local", "move" to "gone")), repository, app.createKeys, app.times, moves, app.notices, app.kept, app.resumer,
+        )
+        eventually { late.state.value.over }
+    }
+
+    @Test
+    fun `closed again, the contact is said again over the list, and kept`() {
+        killedAtDelete(arrives = true)
+        val app = Restarted()
+        meanwhile = { call: String -> call == "POST /api/address-books/b1/contacts" } to { way = Way.Refuses }
+        app.resume()
+        app.reopened()
+        assertTrue(app.notices.all.value.isEmpty())
+        screens.clear()
+        app.resume()
+        assertTrue(app.notices.all.value.single().lost)
+        assertEquals(1, records())
+        assertFalse(app.kept.isHeld(app.notices.all.value.single().move!!))
+    }
+
+    @Test
+    fun `what cannot be written on the phone deletes nothing`() {
+        val vm = arrivedThenChanged("local")
+        vm.onTarget(ContactSource.Book("b1"))
+        full = true
+        assertEquals(ContactError.Save, vm.save(Way.Answers).error)
+        assertTrue(calls.none { it.startsWith("DELETE") })
+        assertEquals(1 to 0, local.size to book.size)
     }
 }

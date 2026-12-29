@@ -4,11 +4,15 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import io.selfhostr.plimail.core.auth.KeptMoves
+import io.selfhostr.plimail.core.auth.MoveResumer
 import io.selfhostr.plimail.core.network.CreateKeys
+import io.selfhostr.plimail.core.network.PlimailHttp
 import io.selfhostr.plimail.core.network.CreateTimes
 import io.selfhostr.plimail.core.network.Removed
 import io.selfhostr.plimail.core.network.UnfinishedMoves
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -29,6 +33,8 @@ data class ContactEditUiState(
     val removed: Removed? = null,
     /** Set once saved: the screen closes. */
     val saved: ContactCard? = null,
+    /** Nothing is left to open: the screen closes. */
+    val over: Boolean = false,
 ) {
     /** The check of the bar: what [ContactEditViewModel.save] would accept, and nothing loading or saving. */
     val canSave: Boolean get() = !loading && !saving && draft.isSaveable(target)
@@ -44,16 +50,22 @@ internal fun ContactDraft.isSaveable(target: ContactSource): Boolean {
 class ContactEditViewModel @Inject constructor(
     handle: SavedStateHandle,
     private val repository: ContactsRepository,
-    createKeys: CreateKeys = CreateKeys { false },
-    createTimes: CreateTimes = CreateTimes(),
-    moves: UnfinishedMoves = UnfinishedMoves(),
+    private val createKeys: CreateKeys = CreateKeys { false },
+    private val createTimes: CreateTimes = CreateTimes(),
+    private val moves: UnfinishedMoves = UnfinishedMoves(),
     private val notices: ContactNotices = ContactNotices(),
+    private val kept: KeptMoves = KeptMoves(),
+    private val resumer: MoveResumer? = null,
 ) : ViewModel() {
     // The fields of [ContactEditDestination], read by name (see ContactDetailViewModel).
     private val id: String? = handle["id"]
     private var original: ContactCard? = null
 
-    private val creation = ContactCreation(repository, createKeys, createTimes, moves)
+    /** The record of a move that did not end, opened again ([reopen]). */
+    private val move: String? = handle["move"]
+    private var cleared = false
+
+    private var creation = ContactCreation(repository, createKeys, createTimes, moves, kept)
 
     private val _state = MutableStateFlow(
         ContactEditUiState(isNew = id == null, target = ContactSource.of(handle.get<String>("source") ?: ContactSource.LOCAL_KEY)),
@@ -63,9 +75,42 @@ class ContactEditViewModel @Inject constructor(
     init {
         if (id == null) {
             loadBooks()
-            viewModelScope.launch { creation.prepare() }
+            if (move != null) reopen(move) else viewModelScope.launch { creation.prepare() }
         } else {
             loadContact(id)
+        }
+    }
+
+    /** Its contact as it was to be made. The record stays until it is saved, and its key goes with the save. */
+    private fun reopen(id: String) {
+        _state.update { it.copy(loading = true) }
+        // To its end: held, the record must have its form, or be let go.
+        viewModelScope.launch(NonCancellable) {
+            val move = resumer?.open(id)
+            if (move == null) {
+                // Ended meanwhile, unless another form has it.
+                if (kept.read(id) == null) notices.over(id)
+                _state.update { it.copy(loading = false, over = true) }
+                return@launch
+            }
+            val wanted: WantedContact
+            try {
+                wanted = PlimailHttp.json.decodeFromJsonElement(WantedContact.serializer(), move.content)
+                creation = ContactCreation(repository, createKeys, createTimes, moves, kept, move)
+            } catch (_: Exception) {
+                // Not what this version writes: the notice stays, to give it up.
+                kept.release(id, tell = false)
+                _state.update { it.copy(loading = false, over = true) }
+                return@launch
+            }
+            if (cleared) return@launch creation.close()
+            // Said again if the form is closed without its end.
+            notices.over(id)
+            val d = wanted.draft
+            _state.update {
+                it.copy(draft = d.copy(emails = d.emails.ifEmpty { listOf("") }, phones = d.phones.ifEmpty { listOf("") }), target = wanted.target, loading = false, removed = creation.removed)
+            }
+            viewModelScope.launch { creation.prepare() }
         }
     }
 
@@ -131,20 +176,22 @@ class ContactEditViewModel @Inject constructor(
 
     /** The end of a save that went on after its form was left: a failure is said over the list, which reads its contacts again. */
     private fun left(failure: Exception?, draft: ContactDraft) {
-        if (failure != null) {
+        // What is kept goes on by itself, and says how it ends: not to be made again meanwhile.
+        if (failure != null && creation.move == null) {
             val kind = when (creation.removed) {
                 Removed.NotMade -> ContactNotice.Kind.Removed
                 Removed.Unsure -> ContactNotice.Kind.RemovedUnsure
                 null -> ContactNotice.Kind.SaveUnsure
             }
-            val name = listOf(draft.fullName, draft.organization) + draft.cleanEmails + draft.cleanPhones
-            notices.say(ContactNotice(kind, name.first { it.isNotBlank() }.trim()))
+            notices.say(ContactNotice(kind, draft.label))
         }
         repository.changed()
     }
 
     /** Left without an answer: a contact that may have arrived shows in the list, rather than being typed again. */
     override fun onCleared() {
+        cleared = true
+        creation.close()
         if (_state.value.saved == null && creation.mayBeThere) repository.changed()
     }
 }

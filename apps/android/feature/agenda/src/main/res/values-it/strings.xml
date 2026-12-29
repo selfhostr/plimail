@@ -171,4 +171,11 @@
     <string name="working_hours_end_earlier">Termina un’ora prima</string>
     <string name="working_hours_end_later">Termina un’ora dopo</string>
     <string name="agenda_error_working_hours">Questi orari di lavoro non sono stati accettati: l’inizio deve precedere la fine, in ore intere da 0 a 24.</string>
+    <string name="agenda_notice_move_removed">L’evento «%1$s» è stato rimosso dal suo primo calendario e non è ancora in quello scelto. Salvalo di nuovo.</string>
+    <string name="agenda_notice_move_unsure">L’evento «%1$s» è stato rimosso dal suo primo calendario e il server non ha confermato l’aggiunta a quello scelto. Controlla quel calendario prima di salvarlo di nuovo.</string>
+    <string name="agenda_notice_move_untouched">«%1$s» non è stato spostato: l’evento è ancora nel suo primo calendario.</string>
+    <string name="agenda_move_reopen">Riapri</string>
+    <string name="agenda_move_discard">Elimina</string>
+    <string name="agenda_move_discard_title">Eliminare «%1$s»?</string>
+    <string name="agenda_move_discard_body">La copia conservata su questo telefono sarà cancellata.</string>
 </resources>

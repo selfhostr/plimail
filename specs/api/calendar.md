@@ -175,6 +175,7 @@ contact as it is now), and creates and mails nothing. Otherwise 409, with a `cod
   wrote last. When the event is now wanted on another account and the update says `other_account`, and only then, the app
   deletes it and creates it there with a new key. Until that creation is known to be done, the app remembers that the
   event was deleted: it creates it at the next save, and says that it is in neither calendar yet.
+  The phone apps keep it past their end ([an event being moved](../mobile-offline.md#an-event-being-moved)).
 - `create_gone`: the item was made, then deleted. The app says so; a new key creates it again.
 
 Rules:

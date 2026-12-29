@@ -150,6 +150,7 @@ struct AgendaView: View {
         .sheet(isPresented: $managingCalendars, onDismiss: { Task { await load() } }) {
             AgendaCalendarsSheet()
         }
+        .onChange(of: store.agendaRevision) { Task { await load(remindersChanged: true) } }
         .sheet(isPresented: $creating) {
             NewEventSheet(calendars: calendars.filter { !$0.readOnly }, day: creatingAt ?? selected, start: creatingAt) {
                 Task { await load(remindersChanged: true) }
@@ -824,7 +825,7 @@ private struct AnswerButton: View {
 }
 
 /// "Nouvel événement": a title, a calendar, its colour, all day or the times, a place.
-private struct NewEventSheet: View {
+struct NewEventSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(MailStore.self) private var store
     @Environment(\.dismiss) private var dismiss
@@ -851,17 +852,33 @@ private struct NewEventSheet: View {
     /// The user changed the list: a calendar's defaults no longer replace it.
     @State private var remindersTouched = false
     @State private var defaults: [String: [EventReminder]] = [:]
+    private let kept: KeptMove?
     @State private var opening = OpenForm<NewEvent, MadeEvent>()
     @Environment(\.timeFormat) private var timeFormat
 
-    /// `start`: the time a tap on the grid chose; else the next full hour of `day`.
+    /// `start`: the time a tap on the grid chose; else the next full hour of `day`. `kept`: an event whose move did not end, as it
+    /// was typed.
     init(
-        calendars: [CalendarInfo], day: Date, start: Date? = nil, editing: CalendarEvent? = nil,
+        calendars: [CalendarInfo], day: Date, start: Date? = nil, editing: CalendarEvent? = nil, kept: KeptMove? = nil,
         created: @escaping () -> Void
     ) {
         _calendars = State(initialValue: calendars)
         self.editing = editing
+        self.kept = kept
         self.created = created
+        if let event = kept?.content.shown() {
+            let isOffered: Bool = calendars.contains { $0.id == event.calendarId }
+            if case .color(let hex) = event.colorChange { _color = State(initialValue: hex) }
+            _summary = State(initialValue: event.summary)
+            _location = State(initialValue: event.location)
+            _allDay = State(initialValue: event.allDay)
+            _calendarId = State(initialValue: isOffered ? event.calendarId : calendars.first?.id ?? "")
+            _reminders = State(initialValue: event.reminders)
+            _remindersTouched = State(initialValue: true)
+            _start = State(initialValue: event.start)
+            _end = State(initialValue: event.end)
+            return
+        }
         _color = State(initialValue: editing?.color)
         _summary = State(initialValue: editing?.summary ?? "")
         _location = State(initialValue: editing?.location ?? "")
@@ -913,7 +930,11 @@ private struct NewEventSheet: View {
             keepOfferedColor()
         }
         .task { await loadReminders() }
-        .onAppear { opening.isOpen = true }
+        .onAppear {
+            opening.isOpen = true
+            // From its opening on, the form has the move in hand.
+            if let kept, let moves = store.moves { _ = opening.creation { moves.creation(of: kept) } }
+        }
         .onDisappear { opening.isOpen = false }
     }
 
@@ -1243,32 +1264,29 @@ private struct NewEventSheet: View {
             original: editing?.color, chosen: color, isNew: editing == nil, offered: chosenCalendar?.eventColors != nil)
         let event = NewEvent(
             calendarId: calendarId, summary: summary.trimmingCharacters(in: .whitespaces), location: location,
-            allDay: allDay, start: start, end: end, colorChange: change)
-        let wanted = shownReminders
+            allDay: allDay, start: start, end: end, colorChange: change, reminders: shownReminders)
+        let wanted = event.reminders
         let title: String = event.summary.isEmpty ? String(localized: "(sans titre)") : event.summary
         do {
             var remindersSaved = true
             var mail = EventMail.fine
             if store.sample == nil {
-                let eventId: String
                 if let editing {
                     mail = try await store.client.update(eventId: editing.eventId, event)
-                    eventId = editing.eventId
-                } else {
-                    let creation = opening.creation { store.client.eventCreation() }
-                    let made: MadeEvent = try await creation.save(event)
-                    eventId = made.id
-                    mail = made.mail
-                }
-                // The event is saved: its reminders go by their own route, for the whole series as the form edits
-                // it. Unchanged, or never read, they are left as they are.
-                let changed = editing == nil ? !wanted.isEmpty : savedReminders.map { $0 != wanted } ?? false
-                if changed {
-                    do {
-                        try await store.client.setEventReminders(eventId: eventId, wanted, scope: "all")
-                    } catch {
-                        remindersSaved = false
+                    // The event is saved: its reminders go by their own route, for the whole series as the form edits
+                    // it. Unchanged, or never read, they are left as they are.
+                    if let savedReminders, savedReminders != wanted {
+                        do {
+                            try await store.client.setEventReminders(eventId: editing.eventId, wanted, scope: "all")
+                        } catch {
+                            remindersSaved = false
+                        }
                     }
+                } else {
+                    let creation = opening.creation { store.client.eventCreation(keptIn: store.moves) }
+                    let made: MadeEvent = try await creation.save(event)
+                    mail = made.mail
+                    remindersSaved = made.remindersSaved
                 }
             }
             created()
@@ -1288,6 +1306,8 @@ private struct NewEventSheet: View {
         } catch let error where !opening.isOpen {
             // It also ends a session the server no longer knows.
             _ = model.failure((error as? CreateRemoved)?.cause ?? error)
+            // The phone keeps it: it is made, or told, from there (`MovesBar`). « Create it again » would make two.
+            if opening.isKept { return created() }
             guard let late = opening.late(error) else { return }
             store.show(late.saveText(title, in: .agenda), isError: true, stays: true)
             if late != .failed { created() }

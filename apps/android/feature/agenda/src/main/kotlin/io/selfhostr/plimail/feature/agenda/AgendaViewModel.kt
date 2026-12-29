@@ -118,7 +118,7 @@ class AgendaViewModel @Inject constructor(
                 // The default (8 to 18) stays: only the tint of the grid differs.
             }
         }
-        viewModelScope.launch { notices.all.collect { all -> _state.update { it.copy(notices = all) } } }
+        viewModelScope.launch { notices.all.collect { showNotices() } }
         viewModelScope.launch { notices.changes.drop(1).collect { loadEvents() } }
         viewModelScope.launch { openRequests.pending.filterNotNull().collect { openRequested(it) } }
     }
@@ -351,11 +351,19 @@ class AgendaViewModel @Inject constructor(
 
     fun dismissError() = _state.update { it.copy(error = null) }
 
-    fun dismissNotice(notice: AgendaNotice) = notices.dismiss(notice)
+    fun dismissNotice(notice: AgendaNotice) {
+        notices.dismiss(notice)
+        showNotices()
+    }
+
+    private fun showNotices() = _state.update { it.copy(notices = notices.all.value) }
 
     /** Says [kind] of an event in the banner of the agenda, which stays whatever is read or opened next. */
     private fun tell(kind: AgendaNotice.Kind?, event: String) {
-        if (kind != null) notices.say(AgendaNotice(kind, event.trim()))
+        if (kind == null) return
+        notices.say(AgendaNotice(kind, event.trim()))
+        // At once, with what else the end of the write changes.
+        showNotices()
     }
 
     // ---- Invitations (the bell) ---------------------------------------------------------------------------

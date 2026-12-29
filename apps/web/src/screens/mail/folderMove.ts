@@ -94,7 +94,11 @@ export function startFolderDrag(next: DraggedFolder) {
   dragged = next;
   // The row that started the drag may be gone by its end (the list was refetched): the end still clears it.
   window.addEventListener('dragend', endFolderDrag, { once: true });
-  for (const l of listeners) l();
+  // Not at once: the Favoris section opens and pushes the rows down, and a browser whose dragged row moves while the drag
+  // starts may give the drag up.
+  setTimeout(() => {
+    if (dragged === next) for (const l of listeners) l();
+  }, 0);
 }
 
 export function endFolderDrag() {

@@ -7,6 +7,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link } from 'react-aria-components';
 import { api, useCalendars } from '../../app/api.ts';
+import { CreateGoneError, NoAnswerError } from '../../app/createOnce.ts';
 import {
   lastCalendarId,
   pickCalendar,
@@ -14,6 +15,8 @@ import {
   useCalendarPrefs,
   useCalendarView,
 } from '../../settings/calendar/calendarPrefs.ts';
+import { newEventCreation } from '../calendar/create.ts';
+import { writeError } from '../calendar/errors.ts';
 import { whenText } from '../calendar/whenText.ts';
 import { useTaskLists } from '../tasks/api.ts';
 import { taskRoutes } from '../tasks/contract.ts';
@@ -187,7 +190,10 @@ export function EventProposal({
   const { zone } = useCalendarView();
   const [proposed] = useState(form);
   const [calendarId, setCalendarId] = useState<string | null>(null);
-  const [state, setState] = useState<'idle' | 'busy' | 'added' | 'failed'>(settled ? 'added' : 'idle');
+  const [state, setState] = useState<'idle' | 'busy' | 'added'>(settled ? 'added' : 'idle');
+  const [failure, setFailure] = useState<string | null>(null);
+  // One event for this proposal, however many times it is asked.
+  const [creation] = useState(() => newEventCreation(qc));
   const { defaultCalendarId } = useCalendarPrefs();
   const target = calendarId ?? (pickCalendar(writable, defaultCalendarId, lastCalendarId()) || null);
 
@@ -197,26 +203,27 @@ export function EventProposal({
   const add = async () => {
     if (!target) return;
     setState('busy');
+    setFailure(null);
     try {
-      await api.call(route('calendar.createEvent'), {
-        body: {
-          calendarId: target,
-          summary: form.summary,
-          allDay: form.allDay,
-          start: form.allDay ? form.start : new Date(form.start).toISOString(),
-          end: form.allDay ? form.end : new Date(form.end).toISOString(),
-          timezone: form.allDay ? null : Intl.DateTimeFormat().resolvedOptions().timeZone,
-          location: form.location.trim() || null,
-          description: event.description,
-        },
+      await creation.save({
+        calendarId: target,
+        summary: form.summary,
+        allDay: form.allDay,
+        start: form.allDay ? form.start : new Date(form.start).toISOString(),
+        end: form.allDay ? form.end : new Date(form.end).toISOString(),
+        timezone: form.allDay ? null : Intl.DateTimeFormat().resolvedOptions().timeZone,
+        location: form.location.trim() || null,
+        description: event.description,
       });
       rememberCalendar(target);
       setState('added');
       onSettled?.();
-      void qc.invalidateQueries({ queryKey: [route('calendar.listEvents').id] });
-    } catch {
-      setState('failed');
+    } catch (err) {
+      const told = err instanceof NoAnswerError || err instanceof CreateGoneError;
+      setFailure(told ? writeError(err) : ta.event.failed);
+      setState('idle');
     }
+    void qc.invalidateQueries({ queryKey: [route('calendar.listEvents').id] });
   };
 
   const type = form.allDay ? 'date' : 'datetime-local';
@@ -294,9 +301,9 @@ export function EventProposal({
               ))}
             </select>
           </label>
-          {state === 'failed' ? (
+          {failure ? (
             <p role="alert" className={s.error}>
-              {ta.event.failed}
+              {failure}
             </p>
           ) : (
             <span className={s.disclaimer} />

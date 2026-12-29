@@ -185,6 +185,10 @@ export const part1: Pick<
       invalid: (why: string) => `Richiesta rifiutata: ${why}`,
       generic: 'Operazione non riuscita. Riprova.',
       network: 'Il server non è raggiungibile.',
+      noAnswer: 'Il server non ha confermato il salvataggio. Riprova: l’evento non verrà creato due volte.',
+      gone: 'Questo evento è stato creato, poi eliminato. Riprova per crearlo di nuovo.',
+      inviteUnsure:
+        'L’evento è salvato, ma l’invito potrebbe non essere partito. Controlla la cartella Inviati o chiedi agli invitati.',
       inviteFailed: (why: string) => `L’evento è salvato, ma l’invito non è stato inviato: ${why}`,
       dismiss: 'Chiudi questo messaggio',
     },
@@ -326,6 +330,9 @@ export const part1: Pick<
     error: 'Impossibile caricare i contatti.',
     truncated: 'L’elenco è troncato: affina la ricerca per vedere il resto.',
     saveConflict: 'La scheda è stata modificata altrove. È stata ricaricata, riprova.',
+    saveNoAnswer:
+      'Il server non ha confermato il salvataggio. Riprova: il contatto non verrà creato due volte.',
+    saveGone: 'Questo contatto è stato creato, poi eliminato. Riprova per crearlo di nuovo.',
     saveReadOnly: 'Questa rubrica è di sola lettura.',
     saveFailed: 'Salvataggio non riuscito.',
     unnamed: 'Senza nome',

@@ -86,18 +86,22 @@ extension PlimailClient {
     }
 
     /// Answers an invitation: the server writes the answer in the calendar and mails it to the organizer.
-    public func reply(to invitation: PendingInvitation, _ answer: CalendarEvent.Answer) async throws {
+    /// `PlimailError.isAnswerBusy`: an earlier answer is still being sent.
+    @discardableResult
+    public func reply(to invitation: PendingInvitation, _ answer: CalendarEvent.Answer) async throws -> EventMail {
         let status = Operations.CalendarReplyInvitation.Input.Body.JsonPayload.StatusPayload(rawValue: answer.rawValue)!
         let body = Operations.CalendarReplyInvitation.Input.Body.JsonPayload(
             uid: invitation.uid, recurrenceId: invitation.recurrenceId, status: status,
             calendarId: invitation.calendarId, lang: AppLanguage.current, timezone: TimeZone.current.identifier)
-        try await signedIn {
+        return try await signedIn {
             switch try await client.calendarReplyInvitation(body: .json(body)) {
-            case .ok: return
+            case .ok(let ok):
+                let done = try ok.body.json
+                return EventMail(error: done.inviteError, code: done.inviteErrorCode)
             case .unauthorized: throw PlimailError.unauthorized(nil)
             case .badRequest(let r): throw PlimailError.rejected("badRequest", message: try? r.body.json.error)
             case .notFound(let r): throw PlimailError.rejected("notFound", message: try? r.body.json.error)
-            case .conflict(let r): throw PlimailError.rejected("conflict", message: try? r.body.json.error)
+            case .conflict(let r): throw PlimailError.answerConflict(try? r.body.json)
             case let other: throw Self.rejection(other)
             }
         }

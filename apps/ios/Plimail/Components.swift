@@ -296,9 +296,22 @@ struct ToastView: View {
             Text(toast.text)
                 .plimailFont(15)
                 .foregroundStyle(Color.onPrimary)
-                .lineLimit(2)
+                .lineLimit(toast.stays ? 10 : 2)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, toast.stays ? 12 : 0)
                 .accessibilityIdentifier("toastText")
+            if toast.stays {
+                Button(action: dismiss) {
+                    Image(systemName: "xmark")
+                        .plimailFont(13, weight: .semibold)
+                        .foregroundStyle(Color.onPrimary)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(String(localized: "Fermer"))
+                .accessibilityIdentifier("toastClose")
+            }
             if toast.canUndo {
                 Button(action: undo) {
                     HStack(spacing: 7) {
@@ -329,7 +342,7 @@ struct ToastView: View {
             }
         }
         .padding(.leading, 18)
-        .padding(.trailing, toast.canUndo ? 6 : 18)
+        .padding(.trailing, toast.canUndo || toast.stays ? 6 : 18)
         .frame(minHeight: 56)
         .background(Color.primaryFill, in: RoundedRectangle(cornerRadius: 28))
         .shadow(color: .black.opacity(0.25), radius: 8, y: 6)

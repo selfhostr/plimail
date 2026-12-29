@@ -30,6 +30,7 @@ export const me: In<typeof MeUser> = {
   hasLockPin: false,
   lockPinLength: null,
   locked: false,
+  createKeys: true,
 };
 
 function account(n: number, name: string, email: string): In<typeof AccountWithAliases> {

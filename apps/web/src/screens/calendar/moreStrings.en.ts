@@ -44,6 +44,8 @@ export const tc: Shape<typeof fc> = {
   originalTime: (when: string, zone: string) => `Original time: ${when} (${zone})`,
   shortcuts: 'Shortcuts: t today, j next, k previous, w week, m month, l list',
   guestsUntold: 'Guests that came with an imported file will not be told.',
+  /** An earlier answer to the same invitation has not ended. */
+  answerBusy: 'Your reply is already being sent. Check again in a moment.',
   invite: {
     region: 'Invitation',
     request: 'Event invitation',
@@ -82,6 +84,7 @@ export const tc: Shape<typeof fc> = {
     calendar: 'Destination calendar',
     failed: 'The reply could not be sent.',
     smtpOff: 'Sending mail is turned off on this server: your reply was not sent.',
+    untold: 'Your reply is saved, but the email to the organizer was not sent. Tell them yourself if needed.',
     readOnly: 'This calendar is read-only: the invitation was not added to it.',
     noCalendar: 'No calendar allows adding the event.',
   },

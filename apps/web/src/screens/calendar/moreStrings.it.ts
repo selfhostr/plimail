@@ -44,6 +44,8 @@ export const tc: Shape<typeof fc> = {
   originalTime: (when: string, zone: string) => `Orario originale: ${when} (${zone})`,
   shortcuts: 'Scorciatoie: t oggi, j successivo, k precedente, w settimana, m mese, l elenco',
   guestsUntold: 'Gli invitati arrivati con un file importato non saranno avvisati.',
+  /** An earlier answer to the same invitation has not ended. */
+  answerBusy: 'La risposta è già in fase di invio. Controlla tra un momento.',
   invite: {
     region: 'Invito',
     request: 'Invito a un evento',
@@ -83,6 +85,7 @@ export const tc: Shape<typeof fc> = {
     calendar: 'Calendario di destinazione',
     failed: 'Impossibile inviare la risposta.',
     smtpOff: "L'invio di posta è disattivato su questo server: la risposta non è stata inviata.",
+    untold: "La risposta è salvata, ma l'e-mail all'organizzatore non è partita. Avvisalo tu, se necessario.",
     readOnly: "Questo calendario è in sola lettura: l'invito non è stato aggiunto.",
     noCalendar: "Nessun calendario permette di aggiungere l'evento.",
   },

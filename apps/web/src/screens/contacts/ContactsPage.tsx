@@ -3,13 +3,14 @@ import { Button, EmptyState, IconButton, IconSearch } from '@plimail/ui';
 import { Link, useRouter } from '@tanstack/react-router';
 import { useState } from 'react';
 import { Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
+import { CreateGoneError, CreateStoppedError, NoAnswerError } from '../../app/createOnce.ts';
 import { useCommand } from '../../palette/bus.ts';
 import { LoadError, SkeletonRows } from '../../status/StateViews.tsx';
 import { t } from '../../strings.ts';
 import { SyncButton } from '../../syncbutton/SyncButton.tsx';
 import { IconMore } from '../mail/icons.tsx';
 import pop from '../mail/Popover.module.css';
-import { ContactForm } from './ContactForm.tsx';
+import { ContactForm, type OpenContactForm } from './ContactForm.tsx';
 import { contactsHref } from './ContactsNav.tsx';
 import s from './ContactsPage.module.css';
 import { Detail } from './Detail.tsx';
@@ -23,6 +24,7 @@ import { findDuplicates, type mergePlan } from './merge.ts';
 import { displayName, FAVORITES, initials, matches, sections } from './model.ts';
 import {
   exportBook,
+  newContactCreation,
   saveErrorOf,
   useAllContacts,
   useChangeGroup,
@@ -32,7 +34,7 @@ import {
   useImportContacts,
   useUpdateContact,
 } from './queries.ts';
-import type { ContactDetail } from './routes.ts';
+import type { ContactDetail, ContactWriteT } from './routes.ts';
 import { useToasts } from './Toasts.tsx';
 
 const c = t.contactsPage;
@@ -42,6 +44,8 @@ export type ContactsSearch = { group?: string; book?: string; c?: string; new?: 
 type Dialog = 'edit' | 'delete' | 'merge' | 'renameGroup' | 'deleteGroup' | null;
 
 const saveMessage = (err: unknown) => {
+  if (err instanceof NoAnswerError) return c.saveNoAnswer;
+  if (err instanceof CreateGoneError) return c.saveGone;
   const kind = saveErrorOf(err);
   return kind === 'conflict' ? c.saveConflict : kind === 'readOnly' ? c.saveReadOnly : c.saveFailed;
 };
@@ -62,7 +66,7 @@ export function ContactsPage({ search }: { search: ContactsSearch }) {
   const [dialog, setDialog] = useState<Dialog>(null);
   const [groupName, setGroupName] = useState('');
   const [importError, setImportError] = useState(0);
-  const [failed, setFailed] = useState<'form' | 'import' | 'merge' | null>(null);
+  const [failed, setFailed] = useState<'import' | 'merge' | null>(null);
   const toasts = useToasts();
   const create = useCreateContact();
   const update = useUpdateContact();
@@ -100,27 +104,30 @@ export function ContactsPage({ search }: { search: ContactsSearch }) {
     setFailed(null);
   };
 
-  const submitForm = async (write: Parameters<typeof create.mutateAsync>[0]['write'], bookId: string) => {
-    setFailed(null);
+  const submitForm = async (write: ContactWriteT, bookId: string, form: OpenContactForm) => {
     try {
       if (dialog === 'edit' && detail.data) {
         await update.mutateAsync({ id: detail.data.id, etag: detail.data.etag, write });
         toasts.push({ text: c.saved });
-        closeDialog();
+        if (form.isOpen) closeDialog();
       } else {
-        const made = await create.mutateAsync({ bookId, write });
+        const made = await create.mutateAsync({ creation: form.creation, bookId, write });
         toasts.push({ text: c.created(displayName(made) || c.unnamed) });
-        go(contactsHref({ ...keep, c: made.id }));
+        if (form.isOpen) go(contactsHref({ ...keep, c: made.id }));
       }
+      return null;
     } catch (err) {
-      setFailed('form');
-      toasts.push({ text: saveMessage(err), error: true });
+      if (err instanceof CreateStoppedError) return null;
+      const text = saveMessage(err);
+      toasts.push({ text, error: true });
+      return text;
     }
   };
 
   const restore = async (card: ContactDetail) => {
     try {
-      const made = await create.mutateAsync({ bookId: card.bookId, write: writeFromDetail(card) });
+      const creation = newContactCreation();
+      const made = await create.mutateAsync({ creation, bookId: card.bookId, write: writeFromDetail(card) });
       toasts.push({ text: c.restored(displayName(card) || c.unnamed) });
       go(contactsHref({ ...keep, c: made.id }));
     } catch {
@@ -353,23 +360,10 @@ export function ContactsPage({ search }: { search: ContactsSearch }) {
         />
       )}
       {creating && !isPending && (
-        <ContactForm
-          books={writable}
-          busy={create.isPending}
-          error={failed === 'form' && create.isError ? saveMessage(create.error) : null}
-          onSubmit={(write, bookId) => void submitForm(write, bookId)}
-          onClose={() => go(contactsHref(keep))}
-        />
+        <ContactForm books={writable} onSubmit={submitForm} onClose={() => go(contactsHref(keep))} />
       )}
       {dialog === 'edit' && detail.data && (
-        <ContactForm
-          contact={detail.data}
-          books={writable}
-          busy={update.isPending}
-          error={failed === 'form' && update.isError ? saveMessage(update.error) : null}
-          onSubmit={(write, bookId) => void submitForm(write, bookId)}
-          onClose={closeDialog}
-        />
+        <ContactForm contact={detail.data} books={writable} onSubmit={submitForm} onClose={closeDialog} />
       )}
       {dialog === 'delete' && selected && (
         <Confirm

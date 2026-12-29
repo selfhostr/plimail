@@ -1,10 +1,11 @@
 import { Button } from '@plimail/ui';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { t } from '../../strings.ts';
 import s from './Dialogs.module.css';
 import { Sheet } from './Dialogs.tsx';
 import { emptyForm, type FormState, formOf, isSavable, type Line, writeOf } from './form.ts';
 import { initials } from './model.ts';
+import { type ContactCreation, newContactCreation } from './queries.ts';
 import type { AddressBookT, ContactDetail, ContactWriteT } from './routes.ts';
 
 const f = t.contactsPage.form;
@@ -75,27 +76,38 @@ function Lines({
   );
 }
 
+/** One opening of the form: the end of its save closes no other, and leads nowhere once it is closed. */
+export type OpenContactForm = { isOpen: boolean; creation: ContactCreation };
+
 /** Creates a card (no `contact`) or edits one: every field of the vCard the list does not show. */
 export function ContactForm({
   contact,
   books,
-  busy,
-  error,
   onSubmit,
   onClose,
 }: {
   contact?: ContactDetail;
   /** The books a card can be written to. Only a creation chooses one. */
   books: AddressBookT[];
-  busy: boolean;
-  error: string | null;
-  onSubmit: (write: ContactWriteT, bookId: string) => void;
+  /** Resolves with what to say when it failed. */
+  onSubmit: (write: ContactWriteT, bookId: string, form: OpenContactForm) => Promise<string | null>;
   onClose: () => void;
 }) {
   const [state, setState] = useState<FormState>(() => (contact ? formOf(contact) : emptyForm()));
   const [bookId, setBookId] = useState(contact?.bookId ?? books[0]?.id ?? '');
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [tried, setTried] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [form] = useState<OpenContactForm>(() => ({ isOpen: true, creation: newContactCreation() }));
+  useEffect(() => {
+    form.isOpen = true;
+    form.creation.resume();
+    return () => {
+      form.isOpen = false;
+      form.creation.stop();
+    };
+  }, [form]);
   const file = useRef<HTMLInputElement>(null);
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) =>
     setState((old) => ({ ...old, [key]: value }));
@@ -113,9 +125,13 @@ export function ContactForm({
     reader.readAsDataURL(picked);
   };
 
-  const submit = () => {
+  const submit = async () => {
     setTried(true);
-    if (isSavable(state)) onSubmit(writeOf(state, contact), bookId);
+    if (!isSavable(state) || busy) return;
+    setBusy(true);
+    setError(null);
+    setError(await onSubmit(writeOf(state, contact), bookId, form));
+    setBusy(false);
   };
   const field = (label: string, key: 'given' | 'family' | 'organization') => (
     <label className={s.label}>
@@ -141,7 +157,7 @@ export function ContactForm({
         noValidate
         onSubmit={(e) => {
           e.preventDefault();
-          submit();
+          void submit();
         }}
       >
         <div className={s.photoRow}>

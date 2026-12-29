@@ -34,6 +34,8 @@ final class MailStore {
         let id = UUID()
         var text: String
         var isError = false
+        /// Until it is closed or replaced: something to read, and perhaps to do.
+        var stays = false
         /// Runs when "Annuler" is tapped.
         var undo: (@MainActor () -> Void)?
         /// Runs when the toast goes without "Annuler": the action itself.
@@ -404,16 +406,17 @@ final class MailStore {
     }
 
     /// Shows `text`; with `commit`, runs it once the toast has gone unless "Annuler" was tapped first. A new
-    /// toast commits the one it replaces at once.
+    /// toast commits the one it replaces at once. `stays`: until it is closed or replaced.
     func show(
-        _ text: String, isError: Bool = false, undo: (@MainActor () -> Void)? = nil,
+        _ text: String, isError: Bool = false, stays: Bool = false, undo: (@MainActor () -> Void)? = nil,
         commit: (@MainActor () async -> Void)? = nil
     ) {
         if let previous = toast, let pending = previous.commit {
             Task { await pending() }
         }
-        let next = Toast(text: text, isError: isError, undo: undo, commit: commit)
+        let next = Toast(text: text, isError: isError, stays: stays, undo: undo, commit: commit)
         toast = next
+        if stays { return }
         let seconds = undo == nil ? Self.toastSeconds : Self.undoSeconds
         Task {
             try? await Task.sleep(for: .seconds(seconds))

@@ -1,9 +1,12 @@
+import { route } from '@plimail/client';
 import { ai } from '@plimail/contract';
 import { screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { createPauses } from '../../app/createOnce.ts';
 import { createdEvents, resetAiMock } from '../../mocks/aiFixtures.ts';
+import { createOnceFor } from '../../mocks/createKeys.ts';
 import { id } from '../../mocks/fixtures.ts';
 import * as mail from '../../mocks/mailFixtures.ts';
 import { server } from '../../mocks/server.ts';
@@ -299,6 +302,33 @@ describe('the assistant in the reading pane', () => {
       location: 'VM de build',
       timezone: 'Europe/Zurich',
     });
+  });
+
+  it('adds the proposed event once when its answer is lost', async () => {
+    const pauses = createPauses.ms;
+    createPauses.ms = [1, 1];
+    const events = new Set<string>();
+    let left = 3;
+    server.use(
+      http.post(`*${route('calendar.createEvent').path}`, async ({ request }) => {
+        const answer = createOnceFor(request, 'event', await request.json(), () => {
+          const id = crypto.randomUUID();
+          events.add(id);
+          return { id, answer: { ok: true, eventId: id } };
+        });
+        return left-- > 0 ? HttpResponse.error() : answer;
+      }),
+    );
+    const { user, dialog } = await openMenu();
+    await user.click(within(dialog).getByRole('menuitem', { name: /Ajouter à l’agenda/ }));
+    const panel = await screen.findByRole('region', { name: 'Événement proposé' });
+    const add = await within(panel).findByRole('button', { name: "Ajouter à l'agenda" });
+    await user.click(add);
+    expect((await within(panel).findByRole('alert')).textContent).toMatch(/ne sera pas créé deux fois/);
+    await user.click(add);
+    expect((await within(panel).findByRole('status')).textContent).toBe("Ajouté à l'agenda.");
+    expect(events.size).toBe(1);
+    createPauses.ms = pauses;
   });
 
   it('drops the answer when another message opens', async () => {

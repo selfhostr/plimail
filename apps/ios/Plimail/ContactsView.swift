@@ -457,6 +457,7 @@ private struct ContactFormSheet: View {
     @State private var email: String
     @State private var phone: String
     @State private var organization: String
+    @State private var opening = OpenForm<NewContact, Contact>()
     @State private var saving = false
     @State private var failure: String?
 
@@ -515,6 +516,8 @@ private struct ContactFormSheet: View {
         .background(Color.canvas.ignoresSafeArea())
         .tint(Color.ink)
         .presentationBackground(Color.canvas)
+        .onAppear { opening.isOpen = true }
+        .onDisappear { opening.isOpen = false }
     }
 
     private var canSave: Bool {
@@ -526,6 +529,7 @@ private struct ContactFormSheet: View {
     private func save() async {
         let store = self.store
         let model = self.model
+        let opening = self.opening
         saving = true
         defer { saving = false }
         let input = NewContact(name: name, email: email, phone: phone, organization: organization)
@@ -543,13 +547,17 @@ private struct ContactFormSheet: View {
                     contact = edited
                 }
             } else if store.sample == nil {
-                contact = try await store.client.create(input)
+                let creation = opening.creation { store.client.contactCreation() }
+                contact = try await creation.save(input)
             } else {
                 contact = Contact(id: UUID().uuidString, name: name, email: email.isEmpty ? nil : email)
             }
             done(contact)
             store.show(editing == nil ? String(localized: "Contact ajouté") : String(localized: "Contact modifié"))
-            dismiss()
+            // Closed meanwhile, it would close the form opened since.
+            if opening.isOpen { dismiss() }
+        } catch let problem as CreateProblem {
+            failure = problem.text(forContact: true)
         } catch {
             failure = model.failure(error)
         }

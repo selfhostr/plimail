@@ -2,6 +2,7 @@ import { route } from '@plimail/client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, type Calendar, type Occurrence } from '../../app/api.ts';
 import { currentLanguage } from '../../i18n/core.ts';
+import type { EventCreation } from './create.ts';
 import type { CreateBody, Scope, UpdateBody } from './draft.ts';
 import { rangeOf } from './layout.ts';
 
@@ -44,7 +45,7 @@ function refetchEvents(client: ReturnType<typeof useQueryClient>) {
 export function useCreateEvent() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (body: CreateBody) => api.call(route('calendar.createEvent'), { body }),
+    mutationFn: ({ creation, body }: { creation: EventCreation; body: CreateBody }) => creation.save(body),
     onSettled: () => refetchEvents(client),
   });
 }

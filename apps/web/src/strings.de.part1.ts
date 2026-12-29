@@ -185,6 +185,11 @@ export const part1: Pick<
       invalid: (why: string) => `Anfrage abgelehnt: ${why}`,
       generic: 'Der Vorgang ist fehlgeschlagen. Erneut versuchen.',
       network: 'Der Server ist nicht erreichbar.',
+      noAnswer:
+        'Der Server hat das Speichern nicht bestätigt. Versuchen Sie es erneut: Der Termin wird nicht zweimal erstellt.',
+      gone: 'Dieser Termin wurde erstellt und dann gelöscht. Versuchen Sie es erneut, um ihn neu zu erstellen.',
+      inviteUnsure:
+        'Der Termin ist gespeichert, aber die Einladung wurde vielleicht nicht gesendet. Prüfen Sie den Ordner Gesendet oder fragen Sie die Gäste.',
       inviteFailed: (why: string) =>
         `Der Termin ist gespeichert, aber die Einladung wurde nicht gesendet: ${why}`,
       dismiss: 'Diese Meldung schliessen',
@@ -328,6 +333,10 @@ export const part1: Pick<
     error: 'Die Kontakte konnten nicht geladen werden.',
     truncated: 'Die Liste ist gekürzt: Suche eingrenzen, um den Rest zu sehen.',
     saveConflict: 'Die Karte wurde anderswo geändert. Sie wurde neu geladen, bitte erneut versuchen.',
+    saveNoAnswer:
+      'Der Server hat das Speichern nicht bestätigt. Versuchen Sie es erneut: Der Kontakt wird nicht zweimal erstellt.',
+    saveGone:
+      'Dieser Kontakt wurde erstellt und dann gelöscht. Versuchen Sie es erneut, um ihn neu zu erstellen.',
     saveReadOnly: 'Dieses Adressbuch ist schreibgeschützt.',
     saveFailed: 'Speichern fehlgeschlagen.',
     unnamed: 'Kein Name',

@@ -44,6 +44,8 @@ export const tc = defineStrings('screens.calendar.moreStrings.tc', {
   originalTime: (when: string, zone: string) => `Heure d'origine : ${when} (${zone})`,
   shortcuts: 'Raccourcis : t aujourd’hui, j suivant, k précédent, w semaine, m mois, l liste',
   guestsUntold: "Les participants venus d'un fichier importé ne seront pas prévenus.",
+  /** An earlier answer to the same invitation has not ended. */
+  answerBusy: "Votre réponse est déjà en cours d'envoi. Vérifiez dans un instant.",
   invite: {
     region: 'Invitation',
     request: 'Invitation à un événement',
@@ -81,6 +83,8 @@ export const tc = defineStrings('screens.calendar.moreStrings.tc', {
     calendar: 'Agenda de destination',
     failed: "La réponse n'a pas pu être envoyée.",
     smtpOff: "L'envoi de courrier est désactivé sur ce serveur : votre réponse n'a pas été envoyée.",
+    untold:
+      "Votre réponse est enregistrée, mais l'e-mail à l'organisateur n'est pas parti. Prévenez-le vous-même si besoin.",
     readOnly: "Cet agenda est en lecture seule : l'invitation n'y a pas été ajoutée.",
     noCalendar: "Aucun agenda ne permet d'ajouter l'événement.",
   },

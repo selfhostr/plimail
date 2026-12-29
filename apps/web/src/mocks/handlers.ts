@@ -19,6 +19,7 @@ import { chatTranscriptionHandlers } from './chatTranscription.ts';
 import { composeHandlers, signatureSwitch } from './compose.ts';
 import { contactGroupHandlers } from './contactGroups.ts';
 import * as cx from './contactsFixtures.ts';
+import { createOnceFor, forgetCreated } from './createKeys.ts';
 import * as fx from './fixtures.ts';
 import { inlineImageHandlers, withInlineUrls } from './inlineImages.ts';
 import { labelHandlers } from './labels.ts';
@@ -285,7 +286,10 @@ function calendarWriteHandlers() {
   const path = (id: RouteId) => `*${contractRoute(id).path}`;
   return [
     http.patch(path('calendar.updateEvent'), () => HttpResponse.json({ ok: true })),
-    http.delete(path('calendar.deleteEvent'), () => HttpResponse.json({ ok: true })),
+    http.delete(path('calendar.deleteEvent'), ({ params }) => {
+      forgetCreated(String(params.eventId));
+      return HttpResponse.json({ ok: true });
+    }),
     http.post(path('calendar.replyEvent'), () => HttpResponse.json({ ok: true })),
     http.get(path('calendar.searchEvents'), ({ request }) => {
       const q = (new URL(request.url).searchParams.get('q') ?? '').toLowerCase();
@@ -314,11 +318,14 @@ const changed = () => HttpResponse.json({ error: 'changed', code: 'conflict' }, 
 /** The write side of the address books: it keeps the cards, so a reload shows what was saved. */
 function contactWrites() {
   return [
-    http.post(`*${bookRoutes.createContact.path}`, async ({ request, params }) =>
-      HttpResponse.json(cx.createContact(String(params.id), (await request.json()) as never) as never, {
-        status: 201,
-      }),
-    ),
+    http.post(`*${bookRoutes.createContact.path}`, async ({ request, params }) => {
+      const body = (await request.json()) as object;
+      const book = String(params.id);
+      return createOnceFor(request, 'card', { book, ...body }, () => {
+        const card = cx.createContact(book, body as never);
+        return { id: card.id, answer: card };
+      });
+    }),
     http.put(`*${bookRoutes.updateContact.path}`, async ({ request, params }) => {
       const { etag, ...write } = (await request.json()) as { etag: string | null };
       const done = cx.updateContact(String(params.id), etag, write as never);
@@ -332,6 +339,7 @@ function contactWrites() {
       const etag = new URL(request.url).searchParams.get('etag');
       if (etag === null) return HttpResponse.json({ error: 'etag is required' }, { status: 400 });
       const done = cx.deleteContact(String(params.id), etag);
+      if (done === 'ok') forgetCreated(String(params.id));
       return done === undefined ? gone() : done === 'conflict' ? changed() : HttpResponse.json({ ok: true });
     }),
     http.get(

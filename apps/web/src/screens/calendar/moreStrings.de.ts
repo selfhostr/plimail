@@ -44,6 +44,8 @@ export const tc: Shape<typeof fc> = {
   originalTime: (when: string, zone: string) => `Ursprüngliche Zeit: ${when} (${zone})`,
   shortcuts: 'Tastenkürzel: t heute, j nächster, k vorheriger, w Woche, m Monat, l Liste',
   guestsUntold: 'Gäste aus einer importierten Datei werden nicht benachrichtigt.',
+  /** An earlier answer to the same invitation has not ended. */
+  answerBusy: 'Ihre Antwort wird bereits gesendet. Sehen Sie gleich noch einmal nach.',
   invite: {
     region: 'Einladung',
     request: 'Termineinladung',
@@ -83,6 +85,8 @@ export const tc: Shape<typeof fc> = {
     calendar: 'Zielkalender',
     failed: 'Die Antwort konnte nicht gesendet werden.',
     smtpOff: 'Der E-Mail-Versand ist auf diesem Server deaktiviert: Die Antwort wurde nicht gesendet.',
+    untold:
+      'Ihre Antwort ist gespeichert, aber die E-Mail an den Organisator wurde nicht gesendet. Informieren Sie ihn bei Bedarf selbst.',
     readOnly: 'Dieser Kalender ist schreibgeschützt: Die Einladung wurde nicht hinzugefügt.',
     noCalendar: 'Kein Kalender erlaubt das Hinzufügen des Termins.',
   },

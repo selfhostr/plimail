@@ -55,7 +55,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         _ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any]
     ) async -> UIBackgroundFetchResult {
         guard SilentPush.isMailChanged(userInfo: userInfo) else { return .noData }
-        return await PushCenter.shared.clearStale() ? .newData : .noData
+        let removed = await PushCenter.shared.clearStale()
+        // Whatever was taken off: the icon counts what is unread, not what the notification centre still shows.
+        await PushCenter.shared.refreshBadge()
+        return removed ? .newData : .noData
     }
 
     /// With its completion handler, not `async`: UIKit wants to hear the end on the main thread, or it stops the app, and an
@@ -377,7 +380,8 @@ final class PushCenter {
         }
     }
 
-    /// Takes off the screen what was dealt with on another device: mail and chat. True when something was removed.
+    /// Takes off the screen what was dealt with on another device: mail and chat. True when something was removed. The
+    /// icon is the caller's to refresh.
     @discardableResult
     func clearStale() async -> Bool {
         async let mail = clearStaleMail()
@@ -445,7 +449,6 @@ final class PushCenter {
         let stale = StaleNotifications.identifiers(delivered: delivered, states: states)
         guard !stale.isEmpty else { return false }
         center.removeDeliveredNotifications(withIdentifiers: stale)
-        await refreshBadge(client: client)
         return true
     }
 

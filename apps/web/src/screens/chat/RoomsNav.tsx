@@ -211,7 +211,7 @@ export function RoomsNav({
               <div className={cx(n.roomRow, q.holder)} {...menuOn((at) => setMenu({ id: room.id, at }))}>
                 <NavItem
                   href={`/chat?room=${room.id}`}
-                  icon={<IconRoom />}
+                  icon={<IconRoom size={20} />}
                   isActive={search.room === room.id}
                   isDisabled={!room.canJoin}
                   onPress={() => enter(room)}

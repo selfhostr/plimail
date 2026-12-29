@@ -1,5 +1,5 @@
 /* The left column of the Discussions screen: « Nouveau message », the search, then the teams, the voice rooms and the
-   people. Rows are the height of the mail's and the agenda's (--size-nav-item); the people are the exception. */
+   people. Rows are the height of the mail's and the agenda's (--size-nav-item); the people and the bots included. */
 
 .primary {
   flex-shrink: 0;
@@ -111,8 +111,10 @@
 
 .person {
   display: flex;
+  box-sizing: border-box;
   align-items: center;
   width: 100%;
+  height: var(--size-nav-item);
   padding: 0 var(--space-6);
   border: 0;
   border-radius: var(--radius-item);
@@ -132,43 +134,30 @@
   outline-offset: -2px;
 }
 
+/* A person's or a bot's photo stands where a channel's square does: a slot as wide as that square, so that the names
+   share one left edge, and a disc a little larger, which the eye reads as the same size. */
 .face {
   display: flex;
   flex-shrink: 0;
+  justify-content: center;
+  width: 20px;
 }
 
 .face > span {
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
 }
 
-/* Under « Personnes » there is room: Discord-sized rows (nav row + 24 px: room for the decoration of the person above and below), a 36 px photo, a 16 px name (--fs-person, used nowhere else). */
-.people .row {
-  box-sizing: border-box;
-  height: calc(var(--size-nav-item) + 24px);
-  font-size: var(--fs-person);
+.face > span > svg {
+  width: 14px;
+  height: 14px;
 }
 
-.people .face {
-  margin: 0 var(--space-4);
-}
-
-.people .face > span {
-  width: 36px;
-  height: 36px;
-  font-size: var(--fs-md);
-}
-
-.people .face > span > svg {
-  width: 18px;
-  height: 18px;
-}
-
-.people .face [data-status] {
-  right: -1px;
-  bottom: -1px;
-  width: 12px;
-  height: 12px;
+/* The frame of a decoration stays short of the frames of the rows above and below, whatever the width of its ring. */
+.face [data-decoration],
+.face [data-animated] {
+  max-width: 38px;
+  max-height: 38px;
 }
 
 .clip {
@@ -250,7 +239,7 @@
   box-sizing: border-box;
   width: 100%;
   height: var(--size-nav-item);
-  padding: 0 var(--space-6) 0 42px;
+  padding: 0 var(--space-6) 0 44px;
   border: 0;
   border-radius: var(--radius-item);
   background: transparent;
@@ -280,14 +269,14 @@
 }
 
 .voiceFace > span {
-  width: 26px;
-  height: 26px;
-  font-size: var(--fs-sm);
+  width: 22px;
+  height: 22px;
+  font-size: var(--fs-xs);
 }
 
 .voiceFace > span > svg {
-  width: 15px;
-  height: 15px;
+  width: 14px;
+  height: 14px;
 }
 
 .voiceFace [data-status] {
@@ -336,10 +325,6 @@
 
 [data-compact] .top {
   margin-bottom: var(--space-4);
-}
-
-[data-compact] .people .row {
-  height: var(--size-nav-item);
 }
 
 [data-compact] .nav {

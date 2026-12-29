@@ -418,7 +418,7 @@ internal abstract class MailCacheDatabase : RoomDatabase() {
     abstract fun dao(): MailCacheDao
 }
 
-/** 1 to 2: the rows kept for offline reading gain `senderVerified` (null: not known, so no decoration). */
+/** 1 to 2: the rows kept for offline reading gain `senderVerified` (null: not known). */
 internal val MIGRATION_1_2 = object : Migration(1, 2) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE list_rows ADD COLUMN senderVerified INTEGER")

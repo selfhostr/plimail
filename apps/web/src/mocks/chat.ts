@@ -28,7 +28,6 @@ import type {
 import { type ChatReplyTo, editedByOther, mayEditChatMessage, splitLegacyChatQuote } from '@plimail/contract';
 import { HttpResponse } from 'msw';
 import { BOT_CHANNEL_ID, botsOn, DJ_ID } from './botsData.ts';
-import { addresses, decorationOf, decorationsFeature, resetDecorations } from './chatDecorations.ts';
 import * as fx from './fixtures.ts';
 import { pdfBytes } from './previewFiles.ts';
 import { body, fail, mockRoute } from './settings/route.ts';
@@ -452,10 +451,13 @@ function db() {
   return state as NonNullable<typeof state>;
 }
 
+/** The addresses an admin gave members (specs/api/chat.md). */
+const addresses = new Map<string, string>();
+
 /** Tests: start again from the fixture. */
 export function resetChat() {
+  addresses.clear();
   state = null;
-  resetDecorations();
 }
 
 let broadcast: ((message: string) => void) | null = null;
@@ -492,7 +494,6 @@ const member = (p: Person): ChatMember => ({
   status: shown(p).status,
   customStatus: customOf(p),
   jobTitle: p.jobTitle ?? null,
-  decoration: decorationOf(p.id),
 });
 
 /** A status that ended is not returned, like the server. */
@@ -1059,7 +1060,6 @@ export const chatHandlers = [
             maxAttachmentBytes: MAX_BYTES,
             voiceTranscription: !sttOff(),
             rooms: !roomsOff(),
-            decorations: decorationsFeature(),
             createChannels: !roleOf(fx.me.id).external,
           },
           calendarDnd: db().mySettings.calendarDnd,
@@ -1592,7 +1592,6 @@ export const chatHandlers = [
             photoUrl: db().photos.has(p.id) ? `/api/chat/photos/${p.id}?v=${db().photos.get(p.id)}` : null,
             customStatus: customOf(p),
             jobTitle: p.jobTitle ?? null,
-            decoration: decorationOf(p.id),
           })),
         },
   ),

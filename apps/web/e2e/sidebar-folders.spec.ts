@@ -82,7 +82,7 @@ test('drag a folder above its sibling: the column changes, the server folders do
   const patches = preferencePatches(page);
   const release = await drag(page, row(page, 'Projets/Rénovation'), row(page, 'Projets/Copropriété'), 0.15);
   await expect(row(page, 'Projets/Copropriété')).toHaveAttribute('data-drop-zone', 'before');
-  await page.screenshot({ path: join(outDir, 'drop-line.png') });
+  await page.screenshot({ path: join(outDir, 'drop-preview.png') });
   await release();
   await expect.poll(() => order(page, ['Copropriété', 'Rénovation'])).toEqual(['Rénovation', 'Copropriété']);
   expect(patches.at(-1)).toEqual({ folderOrder: { [ASSO]: ['Projets/Rénovation', 'Projets/Copropriété'] } });
@@ -92,9 +92,7 @@ test('drag a folder above its sibling: the column changes, the server folders do
     .screenshot({ path: join(outDir, 'reordered.png') });
 });
 
-test('Alt + arrow and the menu reorder from the keyboard, the focus stays on the folder', async ({
-  page,
-}) => {
+test('Alt + arrow reorders from the keyboard, the focus stays on the folder', async ({ page }) => {
   await open(page);
   const writes = folderWrites(page);
   const inbox = nav(page)
@@ -107,7 +105,12 @@ test('Alt + arrow and the menu reorder from the keyboard, the focus stays on the
   await expect(nav(page).getByText('« Réception » en position 2 sur 6.')).toBeAttached();
   await page.keyboard.press('Shift+F10');
   const menu = page.getByRole('menu', { name: 'Actions du dossier Réception' });
-  await menu.getByRole('menuitem', { name: 'Monter' }).click();
+  await expect(menu.getByRole('menuitem', { name: 'Monter' })).toHaveCount(0);
+  await expect(menu.getByRole('menuitem', { name: 'Descendre' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  await inbox.focus();
+  await page.keyboard.press('Alt+ArrowUp');
   await expect.poll(() => order(page, ['Réception', 'Envoyés'])).toEqual(['Réception', 'Envoyés']);
   expect(writes).toEqual([]);
 });

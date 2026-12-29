@@ -171,7 +171,7 @@ describe('chat profile: visibility', () => {
 
     const { profiles } = await w.ok(a2, 'GET', '/api/chat/profiles');
     expect(profiles).toHaveLength(2);
-    const none = { customStatus: null, jobTitle: null, decoration: null };
+    const none = { customStatus: null, jobTitle: null };
     expect(profiles).toContainEqual({ userId: a1, photoUrl: profile.photoUrl, ...none });
     expect(profiles).toContainEqual({ userId: a2, photoUrl: null, ...none });
     expect((await w.ok(b1, 'GET', '/api/chat/profiles')).profiles).toEqual([
@@ -309,7 +309,6 @@ describe('chat profile: removal and name', () => {
       photoUrl: null,
       customStatus: null,
       jobTitle: null,
-      decoration: null,
     });
   });
 
@@ -358,7 +357,6 @@ describe('chat profile: custom status and job title', () => {
       photoUrl: null,
       customStatus: status,
       jobTitle: 'Gérant',
-      decoration: null,
     });
     expect(
       w
@@ -373,7 +371,6 @@ describe('chat profile: custom status and job title', () => {
       photoUrl: null,
       customStatus: status,
       jobTitle: 'Gérant',
-      decoration: null,
     });
     const { members } = await w.ok(a2, 'GET', '/api/chat/members');
     expect(members.find((m: { id: string }) => m.id === a1)).toMatchObject({

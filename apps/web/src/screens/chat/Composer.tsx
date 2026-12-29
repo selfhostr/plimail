@@ -464,7 +464,7 @@ export function Composer(props: {
                 pick(m);
               }}
             >
-              <Avatar name={m.displayName ?? m.username} userId={m.id} plain small noDecoration />
+              <Avatar name={m.displayName ?? m.username} userId={m.id} plain small />
               <span>{m.displayName ?? m.username}</span>
               <span className={s.pickUser}>@{m.username}</span>
             </div>

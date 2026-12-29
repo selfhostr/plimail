@@ -115,7 +115,7 @@ function seedInvites(): InviteRow[] {
     used_by_username: used ?? null,
   });
   return [
-    inv(1, 'lea.dubois@gmail.com', 60 * 5, 7),
+    inv(1, 'lea.dubois@exemple.ch', 60 * 5, 7),
     inv(2, 'compta@atelier-bois.ch', 60 * 24 * 2, 3),
     inv(3, 'sam@example.org', 60 * 24 * 3, 7, 'sam'),
     inv(4, 'paul.n@outlook.com', 60 * 24 * 20, 7),
@@ -146,11 +146,11 @@ function seedEvents(): Event[] {
     ev(2, 'login_failed', 'admin', 18, false, null, '203.0.113.7'),
     ev(3, 'login_failed', 'admin', 19, false, null, '203.0.113.7'),
     ev(4, 'login', 'theo', 42, true, null, '203.0.113.24'),
-    ev(5, 'admin_invite_create', 'lea.dubois@gmail.com', 60 * 2, true, 'noe'),
+    ev(5, 'admin_invite_create', 'lea.dubois@exemple.ch', 60 * 2, true, 'noe'),
     ev(6, 'login', 'claire', 60 * 3, true, null, '198.51.100.4'),
     {
       ...ev(11, 'admin_mail_update', 'claire', 60 * 4, true, 'noe'),
-      detail: 'claire@asso-riviere.ch · auth_pass, imap_host · mail.asso-riviere.ch:993',
+      detail: 'claire@asso-riviere.example · auth_pass, imap_host · mail.asso-riviere.example:993',
     },
     ev(7, 'admin_totp_disable', 'julien', 60 * 20, true, 'theo'),
     ev(8, 'register', 'sam', 60 * 24 * 2),

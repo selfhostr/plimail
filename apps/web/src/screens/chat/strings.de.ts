@@ -238,6 +238,8 @@ export const tc: Shape<Omit<typeof fr, 'app' | 'unreadTotal' | 'rooms'>> = {
     hint: 'Nur im Chat sichtbar, für die Mitglieder Ihrer Organisation. Ihr Konto hat kein Foto.',
     pick: 'Bild auswählen',
     zoom: 'Zoom',
+    photoOf: (name: string) => `Foto von ${name}`,
+    openCard: (name: string) => `Profil von ${name}`,
     preview: 'Vorschau',
     save: 'Foto speichern',
     formats: 'JPEG oder PNG, höchstens 5 MB.',

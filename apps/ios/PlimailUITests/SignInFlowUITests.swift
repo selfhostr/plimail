@@ -70,17 +70,19 @@ final class SignInFlowUITests: XCTestCase {
 
         // The first sign-in opens on the first account's inbox (`-reset` forgets the view a previous run left).
         XCTAssertTrue(waitPastSavePasswordPrompt(app, until: app.staticTexts["Dîner samedi ?"]))
-        XCTAssertTrue(app.buttons["chip-AL"].exists)
-        XCTAssertTrue(app.buttons["chip-CO"].exists)
+        XCTAssertEqual(app.staticTexts["listTitle"].label, "Boîte de réception, Personnel")
+        XCTAssertFalse(app.buttons["chip-all"].exists, "no account to choose inside one mailbox")
         XCTAssertFalse(app.staticTexts["Ordre du jour de jeudi"].exists, "only the first account's mail")
-        // "Toutes": every account's inbox, newest first, split into today and older.
-        XCTAssertTrue(tap(app.buttons["chip-all"], in: app, until: app.staticTexts["Ordre du jour de jeudi"]))
+        // Every mailbox: every account's inbox, newest first, and the accounts to choose from.
+        openEveryMailbox(app)
+        XCTAssertTrue(app.staticTexts["Ordre du jour de jeudi"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["chip-all"].exists && app.buttons["chip-AL"].exists && app.buttons["chip-CO"].exists)
         XCTAssertTrue(app.staticTexts["Dîner samedi ?"].exists)
         screenshot("4-courrier")
 
         // One account through its chip.
         // The offer to save the password can close just as the chip is tapped and take the tap with it: once more.
-        let work = app.staticTexts.matching(NSPredicate(format: "identifier == 'listTitle' AND label == 'Travail'"))
+        let work = app.staticTexts.matching(NSPredicate(format: "identifier == 'listTitle' AND label BEGINSWITH 'Boîte de réception, Travail'"))
             .firstMatch
         XCTAssertTrue(tap(app.buttons["chip-CO"], in: app, until: work))
         XCTAssertTrue(app.staticTexts["Dîner samedi ?"].waitForDisappearance())
@@ -95,7 +97,7 @@ final class SignInFlowUITests: XCTestCase {
         XCTAssertFalse(inbox.exists, "one mailbox open at a time")
         XCTAssertTrue(tap(app.buttons["account-Personnel"], in: app, until: inbox))
         tap(inbox, in: app)
-        XCTAssertTrue(app.staticTexts["listTitle"].waitForLabel("Boîte de réception"))
+        XCTAssertTrue(app.staticTexts["listTitle"].waitForLabel("Boîte de réception, Personnel"))
         XCTAssertTrue(app.staticTexts["Ordre du jour de jeudi"].waitForDisappearance())
         XCTAssertTrue(app.staticTexts["Photos de la randonnée"].waitForExistence(timeout: 15))
         screenshot("6-boite-de-reception")
@@ -164,7 +166,7 @@ final class SignInFlowUITests: XCTestCase {
         tap(app.buttons["backButton"], in: app)
 
         // The server's search: it finds a draft, which no loaded list holds.
-        tap(app.buttons["chip-all"], in: app)
+        openEveryMailbox(app)
         XCTAssertTrue(tap(app.buttons["searchButton"], in: app, until: app.textFields["searchField"]))
         let search = app.textFields["searchField"]
         tap(search, in: app)
@@ -178,7 +180,7 @@ final class SignInFlowUITests: XCTestCase {
         let drafts = app.buttons["mailbox-Personnel-Drafts"]
         XCTAssertTrue(tap(app.buttons["mailboxesButton"], in: app, until: drafts))
         tap(drafts, in: app)
-        XCTAssertTrue(app.staticTexts["listTitle"].waitForLabel("Brouillons"))
+        XCTAssertTrue(app.staticTexts["listTitle"].waitForLabel("Brouillons, Personnel"))
         let draft = app.staticTexts["Sortie vélo dimanche"]
         XCTAssertTrue(draft.waitForExistence(timeout: 15))
         tap(draft, in: app)
@@ -352,8 +354,9 @@ final class SignInFlowUITests: XCTestCase {
         XCTAssertTrue(scan.waitForExistence(timeout: 15))
         tap(scan, in: app)
         XCTAssertTrue(waitPastSavePasswordPrompt(app, until: app.staticTexts["Dîner samedi ?"]))
-        let work = app.staticTexts.matching(NSPredicate(format: "identifier == 'listTitle' AND label == 'Travail'"))
+        let work = app.staticTexts.matching(NSPredicate(format: "identifier == 'listTitle' AND label BEGINSWITH 'Boîte de réception, Travail'"))
             .firstMatch
+        openEveryMailbox(app)
         XCTAssertTrue(tap(app.buttons["chip-CO"], in: app, until: work))
 
         // Signed by Alice, whose key the keyring holds and the user verified.
@@ -444,7 +447,7 @@ final class SignInFlowUITests: XCTestCase {
         offline.launch()
         XCTAssertTrue(offline.descendants(matching: .any)["offlineBanner"].waitForExistence(timeout: 30))
         XCTAssertTrue(offline.staticTexts["Dîner samedi ?"].waitForExistence(timeout: 15), "the kept list")
-        XCTAssertTrue(offline.buttons["chip-AL"].exists, "the kept accounts")
+        XCTAssertEqual(offline.staticTexts["listTitle"].label, "Boîte de réception, Personnel", "the kept accounts")
         // Closed for longer than the account's delay: the kept mail opens behind the PIN, which only the server checks.
         if offline.staticTexts["lockTitle"].waitForExistence(timeout: 5) {
             screenshot("20-hors-ligne-verrou")
@@ -471,6 +474,15 @@ final class SignInFlowUITests: XCTestCase {
         XCTAssertTrue(toast.waitForExistence(timeout: 5))
         XCTAssertEqual(toast.label, "Hors ligne : cette action demande une connexion.")
         XCTAssertTrue(offline.staticTexts["readSubject"].exists, "the message stays open")
+    }
+
+    /// The burger, then « Toutes les boîtes ».
+    @MainActor
+    private func openEveryMailbox(_ app: XCUIApplication) {
+        let all = app.buttons["allMailboxes"]
+        XCTAssertTrue(tap(app.buttons["mailboxesButton"], in: app, until: all))
+        tap(all, in: app)
+        XCTAssertTrue(app.staticTexts["listTitle"].waitForLabel("Toutes les boîtes"))
     }
 
     /// Taps `element`, first closing the offer to save the password that iOS may show over the screen at any

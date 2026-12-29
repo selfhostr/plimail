@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The bottom bar, shared by the four top-level screens. -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="fr">
+    <string name="tab_mail">Courrier</string>
+    <string name="tab_agenda">Agenda</string>
+    <string name="tab_contacts">Contacts</string>
+    <string name="tab_chat">Messagerie</string>
+    <string name="tab_assistant">Assistant</string>
+    <string name="tab_settings">Réglages</string>
+    <!-- The labels picker, shared by the list and the reader. -->
+    <string name="labels_title">Étiquettes</string>
+    <string name="labels_cancel">Annuler</string>
+    <string name="labels_done">Terminé</string>
+    <string name="labels_none">Aucune étiquette. Créez-en depuis le web.</string>
+    <string name="labels_on">Posée</string>
+    <string name="shell_mailboxes">Boîtes et dossiers</string>
+    <string name="shell_back">Retour</string>
+    <string name="shell_search">Rechercher</string>
+    <string name="shell_clear">Effacer</string>
+    <string name="shell_close">Fermer</string>
+</resources>

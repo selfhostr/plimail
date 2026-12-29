@@ -63,6 +63,8 @@ struct RootView: View {
         }
         .preferredColorScheme(appearance.colorScheme)
         .tint(Color.ink)
+        // Every screen and sheet of the app: a drag on what scrolls puts the keyboard away, unless a list says otherwise.
+        .scrollDismissesKeyboard(.interactively)
         .onAppear {
             // The app switcher's picture shows no mail of an account with a PIN.
             SecrecyCover.shared.start(
@@ -72,6 +74,9 @@ struct RootView: View {
                     return !model.locked && model.lockSettings?.hasPin == true
                 },
                 locks: { [model] in model.willReturn() })
+            // Started in the background by a push, then opened much later: iOS may have said that the app returns before anything
+            // listened. The lock is decided again before the first frame.
+            _ = model.willReturn()
         }
         .onChange(of: lockedUser(), initial: true) { _, user in
             LockWindow.shared.show(user, model: model, scheme: appearance.colorScheme)
@@ -147,6 +152,8 @@ final class LockWindow {
             }
             return
         }
+        // Left to its field, the keyboard opens by itself once the app is unlocked. Asked while the field's window is still key.
+        Keyboard.close()
         previous = scene.windows.first { $0.isKeyWindow && $0 !== window }
         let host = UIHostingController(
             rootView: LockView(user: user).environment(model).preferredColorScheme(scheme).tint(Color.ink))

@@ -1,5 +1,4 @@
 import PlimailKit
-import QuickLook
 import SwiftUI
 
 // What the reader shows of an OpenPGP message (the web's PgpReader.tsx): a banner that says whether it is
@@ -220,26 +219,25 @@ struct PGPPlainText: View {
 /// The decrypted message: its text, as text (the server never sanitized it, so no HTML is drawn), and its files.
 struct PGPPlainView: View {
     let plain: PGPOpened
-    @State private var preview: URL?
+    @State private var preview: SharedFile?
     @State private var files: [URL] = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             PGPPlainText(text: plain.text)
             if !plain.attachments.isEmpty {
-                VStack(spacing: 8) {
-                    ForEach(plain.attachments) { file in
-                        AttachmentRow(
-                            attachment: Attachment(
-                                part: file.id, filename: file.filename, type: file.mimeType, size: file.data?.count ?? 0),
-                            downloading: false,
-                            action: { preview = write(file) })
+                AttachmentCards(
+                    attachments: plain.attachments.map {
+                        Attachment(part: $0.id, filename: $0.filename, type: $0.mimeType, size: $0.data?.count ?? 0)
                     }
+                ) { card in
+                    preview = plain.attachments.first { $0.id == card.part }.flatMap(write).map(SharedFile.init)
                 }
                 .accessibilityIdentifier("pgpAttachments")
             }
         }
-        .quickLookPreview($preview)
+        // A shared one stays until the next launch: another app may still be reading it.
+        .sheet(item: $preview) { file in FilePreview(url: file.url, onShare: { files.removeAll { file.url.path().hasPrefix($0.path()) } }) }
         // A decrypted file is written only to be shown, protected, and removed when the message is left.
         .onDisappear {
             for url in files { try? FileManager.default.removeItem(at: url) }

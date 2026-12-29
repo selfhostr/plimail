@@ -8,9 +8,10 @@ private val SPOKEN = setOf("fr", "en", "de", "it")
 
 /**
  * The locale of the app's texts: the phone's, or the app's own language (Android 13), with its region. A phone that
- * speaks none of the four reads French (`values`), so its dates and numbers are French too.
+ * speaks none of the four reads English (`values`), so its dates and numbers are English too, in its own region.
  */
-fun appLocale(locale: Locale = Locale.getDefault()): Locale = if (locale.language in SPOKEN) locale else Locale.FRANCE
+fun appLocale(locale: Locale = Locale.getDefault()): Locale =
+    if (locale.language in SPOKEN) locale else Locale.Builder().setLanguage("en").setRegion(locale.country).build()
 
 /** The language the server is told: "fr", "en", "de" or "it". */
 fun appLanguage(): String = appLocale().language

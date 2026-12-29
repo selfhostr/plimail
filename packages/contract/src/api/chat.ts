@@ -11,7 +11,6 @@ import {
   queryInt,
 } from '../common.ts';
 import { defineRoutes } from '../route.ts';
-import { ChatDecorationId, ChatDecorationsFeature } from './chat-decorations.ts';
 import { ChatPresenceStatus } from './chat-presence.ts';
 import { ChatCustomStatus } from './chat-profile.ts';
 import { ChatVoice } from './chat-voice.ts';
@@ -81,8 +80,6 @@ export const ChatMember = z.object({
   customStatus: ChatCustomStatus.nullable().optional(),
   /** The member's job title; null: none. Always sent. */
   jobTitle: z.string().nullable().optional(),
-  /** The decoration the member wears around their photo (chat-decorations.md); null: none. Always sent. */
-  decoration: ChatDecorationId.nullable().optional(),
   /**
    * An external person (specs/api/chat.md#external-people), whose `role` is then `member`. Sent as true to the
    * members of the organisation only, and left out in every other case. Since v2.6.
@@ -353,8 +350,6 @@ export const ChatFeatures = z.object({
   rooms: z.boolean().optional(),
   /** The caller may make teams and voice rooms. Since v2.6; an older server leaves it out, and everyone may. */
   createChannels: z.boolean().optional(),
-  /** The decorations around the photo the server has images for (chat-decorations.md); null: none. */
-  decorations: ChatDecorationsFeature.nullable().optional(),
 });
 export type ChatFeatures = z.infer<typeof ChatFeatures>;
 
@@ -397,7 +392,7 @@ export const ChatAdminMember = z.object({
   /** The colour of the member's avatar (auth.md#avatar-colour). */
   avatarColor: AvatarColor,
   role: ChatAdminRole,
-  /** The mail address the admin gave the member (normalized), null: none. Specs: chat-decorations.md. */
+  /** The mail address the admin gave the member (normalized), null: none. Specs: chat.md. */
   email: z.string().nullable(),
   /** How many enabled bots they made: those are disabled when they become external or leave. */
   bots: z.number().int().optional(),

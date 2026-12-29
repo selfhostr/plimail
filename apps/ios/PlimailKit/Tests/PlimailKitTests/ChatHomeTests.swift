@@ -175,6 +175,59 @@ import Testing
         #expect(home.rooms.map(\.id) == ["r3", "r1", "r2"])
     }
 
+    @Test func theBotChannelIsApartFromTheGroups() {
+        var bots = team("bots", bots: true)
+        let home = ChatHomeList(conversations: [bots, team("a")], rooms: [], members: [], me: nil, order: ChatOrder())
+        #expect(home.teams.map(\.id) == ["a"])
+        #expect(home.botChannel?.id == "bots")
+        bots.hidden = true
+        let without = ChatHomeList(conversations: [bots], rooms: [], members: [], me: nil, order: ChatOrder())
+        #expect(without.botChannel == nil)
+        #expect(without.hiddenConversations.map(\.id) == ["bots"])
+    }
+
+    @Test func onlyAConversationWithSomethingNewIsMarkedRead() {
+        #expect(!team("a").holdsUnread)
+        #expect(team("a", unread: 1).holdsUnread)
+        var quiet = team("a", unread: 1).applying(notifications: .off)
+        #expect(quiet.unread == 0 && quiet.holdsUnread)
+        quiet.countRead()
+        #expect(!quiet.holdsUnread)
+        var new = team("a")
+        new.isNew = true
+        #expect(new.holdsUnread)
+    }
+
+    // MARK: Search
+
+    @Test func theSearchFindsPeopleGroupsAndRoomsHiddenOnesIncluded() {
+        let zoe = person("u1", "Zoé Favre"), ana = person("u2", "Ana")
+        let plans = team("t1", "Zone sud", hidden: true)
+        let home = ChatHomeList(
+            conversations: [team("t2"), plans, direct("d", with: ana, hidden: true)], rooms: [room("r1")],
+            members: [zoe, ana], me: nil, order: ChatOrder())
+        let found = home.matching(" zo ")
+        #expect(found.people.map(\.member.id) == ["u1"])
+        #expect(found.teams.map(\.id) == ["t1"])
+        #expect(found.rooms.isEmpty)
+        #expect(found.hiddenCount == 0)
+        // Accents and capitals do not count; a hidden direct message is found by its person.
+        #expect(home.matching("ZOE").people.map(\.member.id) == ["u1"])
+        #expect(home.matching("ana").people.first?.conversation?.id == "d")
+        #expect(home.matching("  ") == home)
+    }
+
+    @Test func theSearchFindsABotByItsNameAndTheChannelFindsThemAll() {
+        let bots = [ChatBot(id: "b1", name: "djsnake", prefix: "!"), ChatBot(id: "b2", name: "Veille", prefix: "?"),
+            ChatBot(id: "b3", name: "old", prefix: "-", enabled: false)]
+        let home = ChatHomeList(
+            conversations: [team("c", "robots", bots: true)], rooms: [], members: [], me: nil, order: ChatOrder(), bots: bots)
+        #expect(home.bots.map(\.id) == ["b1", "b2"])
+        #expect(home.matching("snake").bots.map(\.id) == ["b1"] && home.matching("snake").botChannel?.id == "c")
+        #expect(home.matching("robot").bots.count == 2)
+        #expect(home.matching("zzz").botChannel == nil)
+    }
+
     // MARK: People
 
     @Test func peopleListTheExistingConversationsFirstThenTheOthersByName() {

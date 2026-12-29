@@ -151,6 +151,12 @@ enum MockServerControl {
     /// The draft « Sortie vélo dimanche » holds two files, `parcours.pdf` (part 2) and `carte.png` (part 3).
     static func giveTheDraftFiles() -> Bool { call("mail?draftFiles=1") }
 
+    /// « Photos de la randonnée » carries a file of every kind: PDF (one with a password, one broken), picture, video, text...
+    static func attachEveryKindOfFile() -> Bool { call("mail?everyFile=1") }
+
+    /// « Dîner samedi ? » is laid out from the height of its window (`min-height: 100vh`).
+    static func makeAMailAsTallAsItsWindow() -> Bool { call("mail?tall=1") }
+
     /// Its text, written on the web, holds a picture.
     static func giveTheDraftPictures() -> Bool { call("mail?draftPictures=1") }
 
@@ -193,14 +199,8 @@ enum MockServerControl {
     /// Every change asked for, oldest first: the address (`null`: removed), then `password` or `-`.
     static func recoveryCalls() -> [String] { get("recovery")?["calls"] as? [String] ?? [] }
 
-    /// The decoration images the app asked for, in order (`phenix`, `mythique-small`...).
-    static func decorationFetches() -> [String] { get("chat")?["decorationFetches"] as? [String] ?? [] }
-
     /// Messages made only of emojis (1, 3 and 10 of them), then an ordinary one, in the first salon.
     static func addEmojiMessages() -> Bool { call("chat?emoji=1") }
-
-    /// The server has decorations (`features.decorations`): a ring around the photo of each member, from the directory.
-    static func enableDecorations() -> Bool { call("chat?decorations=on") }
 
     /// The bot channel "bots", the bot djsnake (prefix `!`: play, pause, skip) and its tile in "Café". Call after `enableRooms`.
     static func enableBots() -> Bool { call("chat?bots=on") }

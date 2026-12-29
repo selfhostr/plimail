@@ -43,12 +43,10 @@ struct ContactsView: View {
         }
         .background(Color.canvas.ignoresSafeArea())
         .overlay(alignment: .bottomTrailing) {
-            FloatingButton(
-                symbol: "plus", title: String(localized: "Nouveau contact"), label: String(localized: "Nouveau contact")
-            ) { creating = true }
+            FloatingButton(label: String(localized: "Nouveau contact")) { creating = true }
             .accessibilityIdentifier("newContactButton")
         }
-        // Its own page: reading this list down shrinks its button, not the bar of the tab under it.
+        // Its own page: reading this list down does not fold the bar of the tab under it.
         .environment(page)
         .toolbar(.hidden, for: .navigationBar)
         .navigationTitle("Contacts")
@@ -56,6 +54,8 @@ struct ContactsView: View {
             ContactDetailView(contact: contact, onSaved: replace, onUnsure: { Task { await load() } }, onDelete: remove)
         }
         .tint(Color.ink)
+        // Left to the field, the keyboard opens by itself when the list comes back from under the contact.
+        .onChange(of: opened) { _, contact in if contact != nil { searchFocused = false } }
         .task(id: Key(query: query, filter: filter)) {
             // Back from a contact the list is not read again: a contact deleted there is still on the server until
             // its toast has gone, and would reappear. A pull reads it.

@@ -32,9 +32,7 @@ const GLYPHS: Record<string, string[]> = {
   // The initial in the avatar of the rail, then the unread count in a badge: sized to their box, not read as text.
   'shell/Rail.module.css': ['16px', '10px'],
   // The heading of an open post, a notch above the largest text size.
-  'screens/chat/Chat.module.css': ['10px', '22px'],
-  // The initials in the enlarged photo of a person, sized to the photo (300 px).
-  'screens/chat/decorations/Decorations.module.css': ['6rem', '6rem'],
+  'screens/chat/Chat.module.css': ['10px', '22px', '6rem'],
   // The period of the agenda and the title of the event open in its list, to the validated mockup.
   'screens/calendar/DateJump.module.css': ['3px'],
   'screens/calendar/ListView.module.css': ['calc(var(--fs-xl) + 4px)'],

@@ -16,7 +16,6 @@ import {
 } from 'react-aria-components';
 import { preloadSignOut } from '../app/lazy.ts';
 import { useSignOut } from '../screens/auth/queries.ts';
-import { Frame } from '../screens/chat/decorations/Decoration.tsx';
 import p from '../screens/mail/Popover.module.css';
 import { IconLogout } from './icons.tsx';
 import w from './ProfileMenu.module.css';
@@ -44,7 +43,6 @@ export function ProfileMenu({
   className,
   avatarClass,
   avatar,
-  userId,
   panel,
   panelClass,
   open,
@@ -57,8 +55,6 @@ export function ProfileMenu({
   avatarClass?: string | undefined;
   /** In place of the initial (the chat photo with its status). Decorative: the name is said by the button. */
   avatar?: ReactNode;
-  /** Whose avatar it is: the decoration they wear is drawn around it, in the Messagerie only (with the chat photo). */
-  userId?: string | undefined;
   /** The whole popover, in place of the plain menu: a user in an organisation has their profile in it (chat/ProfileMenuPanel.tsx). */
   panel?: (close: () => void) => ReactNode;
   panelClass?: string | undefined;
@@ -85,17 +81,15 @@ export function ProfileMenu({
         {/* The name comes from this text, not from an aria-label: the label would have to contain the visible
             initial (axe label-content-name-mismatch). */}
         <span style={VISUALLY_HIDDEN}>{name ? `${name} ${label}` : label}</span>
-        <Frame userId={avatar ? userId : null} size={30}>
-          {avatar ? (
-            <span aria-hidden="true" className={avatarClass} data-photo="" title={name}>
-              {avatar}
-            </span>
-          ) : (
-            <span aria-hidden="true" className={avatarClass} title={name}>
-              {name.charAt(0).toUpperCase()}
-            </span>
-          )}
-        </Frame>
+        {avatar ? (
+          <span aria-hidden="true" className={avatarClass} data-photo="" title={name}>
+            {avatar}
+          </span>
+        ) : (
+          <span aria-hidden="true" className={avatarClass} title={name}>
+            {name.charAt(0).toUpperCase()}
+          </span>
+        )}
       </Button>
     </>
   );

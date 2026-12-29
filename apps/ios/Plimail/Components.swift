@@ -190,11 +190,15 @@ struct IconButton: View {
     let label: String
     var size: CGFloat = 20
     var color = Color.ink
+    /// On a round ground, as the editors' cross: what must be seen over anything.
+    var filled = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol).plimailFont(size)
+            Image(systemName: symbol).plimailFont(size, weight: filled ? .semibold : .regular)
+                .frame(width: 36, height: 36)
+                .background(filled ? Color.surface2 : Color.clear, in: Circle())
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
@@ -203,73 +207,81 @@ struct IconButton: View {
     }
 }
 
-/// The new-thing button at the bottom right ("Nouveau message", "Nouvel événement", "Nouveau contact"): a rounded
-/// rectangle with its symbol and label, above the bar. When the list scrolls down it shrinks, animated, to the
-/// 56 pt symbol alone and drops to the bottom with the bar; scrolling back up brings the label back. Without a
-/// `title` it is the 56 pt square at all times.
-struct FloatingButton: View {
-    let symbol: String
-    let title: String?
-    let label: String
-    var expanded: Bool?
+/// The way back at the left of the top line of a pushed screen: an open mail, an open conversation.
+struct BackButton: View {
+    var identifier = "backButton"
     let action: () -> Void
-    @Environment(ShellPage.self) private var page: ShellPage?
-    @State private var titleWidth: CGFloat = 0
-
-    init(symbol: String, title: String?, label: String, expanded: Bool? = nil, action: @escaping () -> Void) {
-        self.symbol = symbol
-        self.title = title
-        self.label = label
-        self.expanded = expanded
-        self.action = action
-    }
-
-    private var showsTitle: Bool { title != nil && (expanded ?? !(page?.scrolledDown ?? false)) }
-
-    /// Above the bar while it is shown; at the bottom, over the home indicator's margin, when it is hidden.
-    private var bottomInset: CGFloat {
-        guard let page else { return 16 }
-        return page.showsBar ? ShellBar.contentHeight + 16 : 6
-    }
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 0) {
-                Image(systemName: symbol).font(.system(size: 22, weight: .semibold))
-                if let title {
-                    Text(title)
-                        .plimailFont(15, weight: .semibold)
-                        .lineLimit(1)
-                        .fixedSize()
-                        .background(
-                            GeometryReader { proxy in Color.clear.preference(key: TitleWidthKey.self, value: proxy.size.width) }
-                        )
-                        .padding(.leading, 10)
-                        .frame(width: showsTitle ? titleWidth + 10 : 0, alignment: .leading)
-                        .clipped()
-                        .opacity(showsTitle ? 1 : 0)
-                }
-            }
-            .onPreferenceChange(TitleWidthKey.self) { titleWidth = $0 }
-            .padding(.leading, showsTitle ? 16 : 17)
-            .padding(.trailing, showsTitle ? 20 : 17)
-            .frame(height: 56)
-            .foregroundStyle(Color.onPrimary)
-            .background(Color.primaryFill, in: RoundedRectangle(cornerRadius: 18))
-            .shadow(color: .black.opacity(0.55), radius: 8, y: 6)
+            Image(systemName: "chevron.left")
+                .font(.system(size: 19, weight: .semibold))
+                .foregroundStyle(Color.ink)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Retour")
+        .accessibilityIdentifier(identifier)
+    }
+}
+
+/// Keeps the swipe back from the left edge on a screen that hides the navigation bar: the system bar that carries
+/// the gesture is hidden, and its own delegate then refuses it.
+/// Only while the screen is there and has a screen under it: a swipe that begins on the last screen of the stack leaves the
+/// whole stack deaf to every touch, until the app is closed.
+struct PopGestureEnabler: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> UIViewController { Probe() }
+    func updateUIViewController(_ controller: UIViewController, context: Context) {}
+
+    private final class Probe: UIViewController, UIGestureRecognizerDelegate {
+        private weak var gesture: UIGestureRecognizer?
+        private weak var stack: UINavigationController?
+        private weak var before: (any UIGestureRecognizerDelegate)?
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            guard let found = navigationController?.interactivePopGestureRecognizer, found.delegate !== self else { return }
+            (gesture, stack, before) = (found, navigationController, found.delegate)
+            found.delegate = self
+            found.isEnabled = true
+        }
+
+        override func viewDidDisappear(_ animated: Bool) {
+            super.viewDidDisappear(animated)
+            if gesture?.delegate === self { gesture?.delegate = before }
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let stack else { return false }
+            return stack.viewControllers.count > 1 && stack.transitionCoordinator == nil
+        }
+    }
+}
+
+/// The new-thing button at the bottom right (a message, an event, a contact): a round « + » above the bar. It keeps its
+/// place and its size while the list scrolls.
+struct FloatingButton: View {
+    let label: String
+    let action: () -> Void
+    @Environment(ShellPage.self) private var page: ShellPage?
+
+    private var bottomInset: CGFloat { page?.hasBar == true ? ShellBar.contentHeight + 16 : 16 }
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "plus").font(.system(size: 22, weight: .semibold))
+                .foregroundStyle(Color.onPrimary)
+                .frame(width: 56, height: 56)
+                .background(Color.primaryFill, in: Circle())
+                .shadow(color: .black.opacity(0.3), radius: 8, y: 4)
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
         .padding(.trailing, 16)
         .padding(.bottom, bottomInset)
-        .animation(.easeInOut(duration: 0.22), value: showsTitle)
-        .animation(.easeInOut(duration: 0.22), value: bottomInset)
     }
-}
-
-private struct TitleWidthKey: PreferenceKey {
-    static let defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
 
 /// The message at the bottom of the screen, with "Annuler" when the action can be undone. Dark on a light
@@ -738,6 +750,14 @@ struct MenuAction {
     let action: () -> Void
 }
 
+/// The keyboard of whatever field has it, wherever the field is.
+@MainActor
+enum Keyboard {
+    static func close() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
+}
+
 /// Choices that go together: a thin line, or the section's title, sets them apart from the next.
 struct MenuSection {
     var title: String?
@@ -795,7 +815,7 @@ final class MenuPresenter {
         let previous = shown
         // The keyboard's window sits over this one: a sheet from the bottom would hide under it.
         if case .sheet = style {
-            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+            Keyboard.close()
         }
         window.isHidden = false
         withAnimation(.snappy(duration: 0.2)) { shown = Shown(style: style, sections: sections, onDismiss: onDismiss) }

@@ -153,13 +153,6 @@
   height: 14px;
 }
 
-/* The frame of a decoration stays short of the frames of the rows above and below, whatever the width of its ring. */
-.face [data-decoration],
-.face [data-animated] {
-  max-width: 38px;
-  max-height: 38px;
-}
-
 .people > li + li {
   margin-top: var(--space-2);
 }

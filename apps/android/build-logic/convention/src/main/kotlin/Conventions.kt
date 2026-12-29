@@ -50,7 +50,7 @@ internal fun Project.configureAndroidKotlin(android: CommonExtension<*, *, *, *,
     }
     tasks.withType<Test>().configureEach {
         useJUnitPlatform()
-        // The tests read the app in French, its source language; Robolectric takes it from test-resources.
+        // The tests read the app in French, the language it is written in (`values-fr`); Robolectric takes it from test-resources.
         systemProperty("user.language", "fr")
         systemProperty("user.country", "FR")
     }

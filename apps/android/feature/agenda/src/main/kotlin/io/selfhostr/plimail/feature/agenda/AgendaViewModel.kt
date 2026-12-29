@@ -128,6 +128,9 @@ class AgendaViewModel @Inject constructor(
     /** The last answer to an invitation of the bell (by its key) or to an event (by its id) that had no answer itself. */
     private val doubtfulAnswers = mutableMapOf<String, Answer>()
     private var loadJob: Job? = null
+
+    /** The calendars were asked for and no answer came yet, not even a refusal. */
+    private var calendarsPending = false
     private var pendingJob: Job? = null
     private var quietJob: Job? = null
     private var aheadJob: Job? = null
@@ -349,14 +352,17 @@ class AgendaViewModel @Inject constructor(
             _state.update { it.copy(loading = true, error = null) }
             restore()
             try {
+                calendarsPending = true
                 val calendars = api.calendarListCalendars().bodyOrThrow()
                 setCalendars(calendars)
                 loadInvitations()
+                calendarsPending = false
                 fetchEvents()
                 reminders.reschedule()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                calendarsPending = false
                 _state.update { it.unread(e) }
             }
         }
@@ -364,6 +370,8 @@ class AgendaViewModel @Inject constructor(
 
     /** [changed]: something changed on the server, or may have: every day known is read again, behind the ones on screen. */
     private fun loadEvents(changed: Boolean = true) {
+        // Cancelling that reading would leave the agenda without its calendars: it starts again, with the days now on screen.
+        if (calendarsPending) return refresh()
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
             _state.update { it.copy(loading = true, error = null) }

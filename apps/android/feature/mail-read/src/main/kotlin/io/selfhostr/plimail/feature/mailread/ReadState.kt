@@ -47,7 +47,7 @@ data class ReaderMessage(
     val accountName: String = "",
     /**
      * `sender_verified`: the server that received the mail vouches for its sender (true), or does not (false), or
-     * nothing is known (null, absent on an older server). Kept for later; no decoration is drawn from it.
+     * nothing is known (null, absent on an older server). Kept for later.
      */
     val senderVerified: Boolean? = null,
 ) {

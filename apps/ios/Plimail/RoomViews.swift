@@ -63,7 +63,8 @@ struct VoiceMarkIcon: View {
     }
 }
 
-/// One room of the list: its name, a lock or « n/limit », and who is in it, with who is muted and who shares a screen.
+/// One room of the list, drawn as the rows of the conversations: its name, « n/limit », how many are in, then who they are,
+/// with who is muted and who shares a screen. A tap enters it; a long press opens its menu.
 struct RoomRow: View {
     let room: ChatRoom
     let isCurrent: Bool
@@ -77,83 +78,40 @@ struct RoomRow: View {
     private static let shown = 5
 
     var body: some View {
-        HStack(alignment: .top, spacing: 0) {
-            content
-            if room.canManage {
-                ThemedMenu(sections: { menuSections }) {
-                    Image(systemName: "ellipsis")
-                        .plimailFont(16, weight: .semibold)
-                        .foregroundStyle(Color.ink2)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: ChatRowMetrics.gap) {
+                ChannelDisc(id: room.id, pale: !room.canJoin) {
+                    Image(systemName: room.canJoin ? "speaker.wave.2.fill" : "lock.fill")
+                        .font(.system(size: ChatRowMetrics.disc * 0.36, weight: .semibold))
                 }
-                .accessibilityLabel(String(localized: "Actions du salon \(room.name)"))
-                .accessibilityIdentifier("roomMenu-\(room.name)")
-            }
-        }
-        .padding(.leading, 20)
-        .padding(.trailing, room.canManage ? 8 : 20)
-        .padding(.vertical, 6)
-    }
-
-    /// What a tap on the row opens: the icon, the name and who is in.
-    private var content: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: room.canJoin ? "speaker.wave.2.fill" : "lock.fill")
-                .plimailFont(16, weight: .semibold)
-                .foregroundStyle(room.canJoin ? Color.ink : Color.ink3)
-                .frame(width: 44, height: 44)
-                .background(Color.lineStrong, in: Circle())
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    Text(room.name)
-                        .plimailFont(16, weight: .medium)
-                        .foregroundStyle(room.canJoin ? Color.ink : Color.ink3)
-                        .lineLimit(1)
-                    if !room.canJoin {
-                        Text("Réservé aux membres").plimailFont(12).foregroundStyle(Color.ink3).lineLimit(1)
-                    } else if let occupancy = room.occupancy {
-                        Text("\(occupancy.count)/\(occupancy.limit)")
-                            .plimailFont(12, weight: .medium, digits: true)
-                            .foregroundStyle(Color.ink2)
-                            .accessibilityHidden(true)
-                    }
-                    if isCurrent {
-                        Text("Vous y êtes").plimailFont(12, weight: .medium).foregroundStyle(Color.info).lineLimit(1)
-                    }
-                }
-                .frame(minHeight: 24, alignment: .leading)
-                if room.canJoin {
-                    ForEach(room.participants.prefix(Self.shown)) { person in
-                        HStack(spacing: 6) {
-                            RoomPersonAvatar(identity: person.identity, userId: person.userId, name: person.name, size: 20)
-                            Text(person.name).plimailFont(14).foregroundStyle(Color.inkBody).lineLimit(1)
-                            if person.voiceMark == .deafened {
-                                DeafenedIcon(size: 11).foregroundStyle(Color.ink3)
-                                    .accessibilityIdentifier("roomDeafened-\(person.name)")
-                            } else if person.voiceMark == .muted {
-                                Image(systemName: "mic.slash.fill").plimailFont(11).foregroundStyle(Color.ink3)
-                                    .accessibilityIdentifier("roomMuted-\(person.name)")
-                            }
-                            if person.sharingScreen {
-                                Image(systemName: "rectangle.on.rectangle").plimailFont(11).foregroundStyle(Color.info)
-                                    .accessibilityIdentifier("roomSharing-\(person.name)")
-                            }
-                            if person.camera {
-                                Image(systemName: "video.fill").plimailFont(11).foregroundStyle(Color.info)
-                                    .accessibilityIdentifier("roomCamera-\(person.name)")
-                            }
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(room.name)
+                            .plimailFont(16)
+                            .foregroundStyle(room.canJoin ? Color.ink : Color.ink2)
+                            .lineLimit(1)
+                        Spacer(minLength: 0)
+                        if room.canJoin, let occupancy = room.occupancy {
+                            Text("\(occupancy.count)/\(occupancy.limit)")
+                                .plimailFont(12, digits: true)
+                                .foregroundStyle(Color.ink2)
                         }
                     }
-                    if room.participants.count > Self.shown {
-                        Text("et \(room.participants.count - Self.shown) autres")
-                            .plimailFont(13).foregroundStyle(Color.ink2)
-                    }
+                    Text(line)
+                        .plimailFont(14)
+                        .foregroundStyle(isCurrent ? Color.info : Color.ink2)
+                        .lineLimit(1)
                 }
+                .padding(.vertical, 6)
+                .frame(maxWidth: .infinity, minHeight: ChatRowMetrics.height, alignment: .leading)
             }
-            Spacer(minLength: 0)
+            if room.canJoin, !room.participants.isEmpty {
+                people
+                    .padding(.leading, ChatRowMetrics.disc + ChatRowMetrics.gap)
+                    .padding(.bottom, 10)
+            }
         }
+        .padding(.horizontal, ChatRowMetrics.inset)
         .contentShape(Rectangle())
         .onTapGesture(perform: open)
         .themedContextMenu(isEnabled: room.canManage || !extraSections.isEmpty) { menuSections }
@@ -161,6 +119,50 @@ struct RoomRow: View {
         .accessibilityAddTraits(.isButton)
         .accessibilityLabel(accessibilityText)
         .accessibilityIdentifier("room-\(room.name)")
+    }
+
+    /// Under the name, where the other rows have their last message.
+    private var line: String {
+        if isCurrent { return String(localized: "Vous y êtes") }
+        guard room.canJoin else { return String(localized: "Réservé aux membres") }
+        return count
+    }
+
+    private var count: String {
+        switch room.participants.count {
+        case 0: String(localized: "Personne")
+        case 1: String(localized: "1 personne")
+        default: String(localized: "\(room.participants.count) personnes")
+        }
+    }
+
+    private var people: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(room.participants.prefix(Self.shown)) { person in
+                HStack(spacing: 6) {
+                    RoomPersonAvatar(identity: person.identity, userId: person.userId, name: person.name, size: 20)
+                    Text(person.name).plimailFont(14).foregroundStyle(Color.inkBody).lineLimit(1)
+                    if person.voiceMark == .deafened {
+                        DeafenedIcon(size: 11).foregroundStyle(Color.ink3)
+                            .accessibilityIdentifier("roomDeafened-\(person.name)")
+                    } else if person.voiceMark == .muted {
+                        Image(systemName: "mic.slash.fill").plimailFont(11).foregroundStyle(Color.ink3)
+                            .accessibilityIdentifier("roomMuted-\(person.name)")
+                    }
+                    if person.sharingScreen {
+                        Image(systemName: "rectangle.on.rectangle").plimailFont(11).foregroundStyle(Color.info)
+                            .accessibilityIdentifier("roomSharing-\(person.name)")
+                    }
+                    if person.camera {
+                        Image(systemName: "video.fill").plimailFont(11).foregroundStyle(Color.info)
+                            .accessibilityIdentifier("roomCamera-\(person.name)")
+                    }
+                }
+            }
+            if room.participants.count > Self.shown {
+                Text("et \(room.participants.count - Self.shown) autres").plimailFont(13).foregroundStyle(Color.ink2)
+            }
+        }
     }
 
     private var menuSections: [MenuSection] { (room.canManage ? [MenuSection(manageActions)] : []) + extraSections }
@@ -179,8 +181,7 @@ struct RoomRow: View {
         if !room.canJoin {
             parts.append(String(localized: "Réservé aux membres"))
         } else {
-            let count = room.participants.count
-            parts.append(count == 0 ? String(localized: "Personne") : String(localized: "\(count) personnes"))
+            parts.append(count)
             if let occupancy = room.occupancy { parts.append(String(localized: "\(occupancy.count) sur \(occupancy.limit)")) }
             for person in room.participants.prefix(Self.shown) {
                 var line = person.name

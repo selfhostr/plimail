@@ -320,3 +320,15 @@ import Testing
         #expect(page.hasBefore == true && page.hasAfter == false)
     }
 }
+
+/// A server of before still sends the avatar decorations: they are ignored.
+@Suite struct ChatOlderServerDecorations {
+    @Test func theFeatureAndTheMemberFieldAreIgnored() throws {
+        let features = try ChatCoding.decoder().decode(
+            ChatFeatures.self, from: Data(#"{"gifs":true,"decorations":{"version":"v","available":["or"]}}"#.utf8))
+        #expect(features.gifs)
+        let member = try ChatCoding.decoder().decode(
+            ChatMember.self, from: Data(#"{"id":"u1","username":"lea","role":"member","online":true,"decoration":"or"}"#.utf8))
+        #expect(member.username == "lea")
+    }
+}

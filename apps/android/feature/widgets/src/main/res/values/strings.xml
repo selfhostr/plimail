@@ -1,41 +1,37 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="fr">
-    <!-- Home screen widgets (the agenda), as on iOS -->
-    <string name="widget_today_name">Aujourd\'hui</string>
-    <string name="widget_today_description">La date du jour et vos prochains événements, dans la couleur de leur calendrier.</string>
-    <string name="widget_week_name">Semaine</string>
-    <string name="widget_week_description">Les sept prochains jours d\'un coup d\'œil, puis ce qui vient ensuite.</string>
-    <string name="widget_open_app">Ouvrez Plimail</string>
-    <string name="widget_sign_in">Connectez-vous dans l\'app pour afficher votre agenda ici.</string>
-    <string name="widget_unread">L\'agenda n\'a pas encore pu être lu.</string>
-    <string name="widget_nothing">Rien de prévu</string>
-    <string name="widget_nothing_detail">dans les 7 prochains jours</string>
-    <string name="widget_hidden">Contenu masqué</string>
-    <string name="widget_hidden_detail">Affichez-le dans Plimail : Réglages › Verrouillage › Masquer le contenu des widgets.</string>
-    <string name="widget_loading">Chargement…</string>
-
-    <!-- Configuration of a widget -->
-    <string name="widget_config_title">Agenda</string>
-    <string name="widget_config_cancel">Annuler</string>
-    <string name="widget_config_locked">Déverrouillez Plimail, puis choisissez les calendriers du widget.</string>
-    <string name="widget_config_save">Enregistrer</string>
-    <string name="widget_config_accounts">Comptes</string>
-    <string name="widget_config_all">Tous</string>
-    <string name="widget_config_some">Certains</string>
-    <string name="widget_config_calendars">Calendriers</string>
-    <string name="widget_config_calendars_note">Aucun coché : tous les calendriers des comptes choisis, et ceux partagés avec vous.</string>
-    <string name="widget_config_shared">Partagés avec moi</string>
-    <string name="widget_config_loading">Chargement des calendriers…</string>
-    <string name="widget_config_none">Ouvrez Plimail et connectez-vous pour choisir vos calendriers.</string>
-    <string name="widget_config_no_account">Choisissez au moins un compte.</string>
-    <string name="widget_all_day">Toute la journée</string>
-    <string name="widget_under_way">En cours · jusqu\'à %1$s</string>
-    <string name="widget_tomorrow">Demain · %1$s</string>
-    <string name="widget_untitled">(sans titre)</string>
-    <string name="widget_column_none">%1$s, aucun événement</string>
+<resources>
+    <string name="widget_today_name">Today</string>
+    <string name="widget_today_description">Today’s date and your next events, in the colour of their calendar.</string>
+    <string name="widget_week_name">Week</string>
+    <string name="widget_week_description">The next seven days at a glance, then what comes after.</string>
+    <string name="widget_open_app">Open Plimail</string>
+    <string name="widget_sign_in">Open the app and sign in to see your calendar here.</string>
+    <string name="widget_unread">The calendar couldn’t be read yet.</string>
+    <string name="widget_nothing">Nothing planned</string>
+    <string name="widget_nothing_detail">in the next 7 days</string>
+    <string name="widget_hidden">Content hidden</string>
+    <string name="widget_hidden_detail">Show it in Plimail: Settings › Lock › Hide the content of widgets.</string>
+    <string name="widget_loading">Loading…</string>
+    <string name="widget_config_title">Calendar</string>
+    <string name="widget_config_cancel">Cancel</string>
+    <string name="widget_config_locked">Unlock Plimail, then choose the widget’s calendars.</string>
+    <string name="widget_config_save">Save</string>
+    <string name="widget_config_accounts">Accounts</string>
+    <string name="widget_config_all">All</string>
+    <string name="widget_config_some">Some</string>
+    <string name="widget_config_calendars">Calendars</string>
+    <string name="widget_config_calendars_note">None ticked: all calendars of the chosen accounts, and those shared with you.</string>
+    <string name="widget_config_shared">Shared with me</string>
+    <string name="widget_config_loading">Loading calendars…</string>
+    <string name="widget_config_none">Open Plimail and sign in to choose your calendars.</string>
+    <string name="widget_config_no_account">Choose at least one account.</string>
+    <string name="widget_all_day">All day</string>
+    <string name="widget_under_way">Now · until %1$s</string>
+    <string name="widget_tomorrow">Tomorrow · %1$s</string>
+    <string name="widget_untitled">(untitled)</string>
+    <string name="widget_column_none">%1$s, no events</string>
     <plurals name="widget_column_events">
-        <item quantity="one">%1$s, %2$d événement</item>
-        <item quantity="many">%1$s, %2$d événements</item>
-        <item quantity="other">%1$s, %2$d événements</item>
+        <item quantity="one">%1$s, %2$d event</item>
+        <item quantity="other">%1$s, %2$d events</item>
     </plurals>
 </resources>

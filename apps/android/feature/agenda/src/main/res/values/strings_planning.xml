@@ -1,21 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="fr">
-    <!-- Planning view: week cards with bars, solid event cards -->
-    <string name="planning_no_free_day">Aucun jour libre</string>
+<resources>
+    <string name="planning_no_free_day">No free day</string>
     <plurals name="planning_free_days">
-        <item quantity="one">%1$d jour libre</item>
-        <item quantity="many">%1$d jours libres</item>
-        <item quantity="other">%1$d jours libres</item>
+        <item quantity="one">%1$d free day</item>
+        <item quantity="other">%1$d free days</item>
     </plurals>
-    <string name="planning_free">libre</string>
+    <string name="planning_free">free</string>
     <plurals name="planning_events">
-        <item quantity="one">%1$d événement</item>
-        <item quantity="many">%1$d événements</item>
-        <item quantity="other">%1$d événements</item>
+        <item quantity="one">%1$d event</item>
+        <item quantity="other">%1$d events</item>
     </plurals>
-    <string name="planning_tomorrow">demain</string>
-    <string name="planning_whole_day">journée</string>
-    <string name="planning_to_answer">à répondre</string>
-    <string name="planning_now">Maintenant</string>
-    <string name="planning_pending">Invitation en attente de réponse</string>
+    <string name="planning_tomorrow">tomorrow</string>
+    <string name="planning_whole_day">all day</string>
+    <string name="planning_to_answer">reply needed</string>
+    <string name="planning_now">Now</string>
+    <string name="planning_pending">Invitation awaiting a reply</string>
 </resources>

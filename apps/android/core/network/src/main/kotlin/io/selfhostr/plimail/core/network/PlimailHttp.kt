@@ -50,6 +50,7 @@ object PlimailHttp {
             .connectionPool(connections)
             .addInterceptor(ServerUrlInterceptor(current))
             .addInterceptor(RequestedWithInterceptor())
+            .addInterceptor(AcceptLanguageInterceptor())
             .addInterceptor(BearerInterceptor(current))
             .addInterceptor(InvalidTokenInterceptor(current))
             .addInterceptor(SentOnceInterceptor(connections, now))

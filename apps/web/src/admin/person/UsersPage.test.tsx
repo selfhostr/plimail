@@ -48,7 +48,7 @@ describe('admin: the page of a person', () => {
   it('shows their mail, calendar and contact accounts, with what is wrong in plain words', async () => {
     await open(CLAIRE, 'claire');
     const mail = await group('Comptes mail');
-    expect(await within(mail).findByText(/claire@asso-riviere\.ch/)).toBeTruthy();
+    expect(await within(mail).findByText(/claire@asso-riviere\.example/)).toBeTruthy();
     expect(within(await group('Agendas')).getByText(/Agenda de l’atelier/)).toBeTruthy();
     const contacts = await group('Contacts');
     expect(await within(contacts).findByText(/Le serveur ne répond pas\./)).toBeTruthy();

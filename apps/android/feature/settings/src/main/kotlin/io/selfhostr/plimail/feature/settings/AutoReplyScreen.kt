@@ -25,6 +25,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
+import io.selfhostr.plimail.core.ui.appLocale
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -139,7 +140,7 @@ internal fun AutoReplyScreen(state: AutoReplyUiState, vm: AutoReplyViewModel, on
 /** « Du » or « Au »: the day in the phone's format, a tap opens the date picker. */
 @Composable
 private fun DateRow(title: String, day: String?, onClick: () -> Unit) {
-    val label = day?.let { runCatching { LocalDate.parse(it).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)) }.getOrNull() ?: it }.orEmpty()
+    val label = day?.let { runCatching { LocalDate.parse(it).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(appLocale())) }.getOrNull() ?: it }.orEmpty()
     PageRow(title, modifier = Modifier.clickable(role = Role.Button, onClick = onClick)) {
         Text(label, modifier = Modifier.weight(1f, fill = false), style = TextStyle(fontSize = 16.sp), color = PlimailTheme.colors.ink2)
     }

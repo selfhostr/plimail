@@ -93,6 +93,29 @@
         }
       }
     },
+    "« %@ » est trop volumineux : 25 Mo au plus par fichier." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” is too large: 25 MB at most per file."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«%@» ist zu gross: höchstens 25 MB pro Datei."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«%@» è troppo grande: al massimo 25 MB per file."
+          }
+        }
+      }
+    },
     "(expéditeur inconnu)" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -296,75 +319,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ su %@"
-          }
-        }
-      }
-    },
-    "%@ vient de la prendre." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ has just taken it."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ hat sie gerade genommen."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ l’ha appena presa."
-          }
-        }
-      }
-    },
-    "%@, déjà prise" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@, already taken"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@, bereits vergeben"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@, già presa"
-          }
-        }
-      }
-    },
-    "%@, portée par %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@, worn by %@"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@, getragen von %@"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@, indossata da %@"
           }
         }
       }
@@ -2470,29 +2424,6 @@
         }
       }
     },
-    "Améthyste" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Amethyst"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Amethyst"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ametista"
-          }
-        }
-      }
-    },
     "Annuler" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2880,29 +2811,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Archivi"
-          }
-        }
-      }
-    },
-    "Argent" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Silver"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Silber"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Argento"
           }
         }
       }
@@ -5161,29 +5069,6 @@
         }
       }
     },
-    "Cette décoration n’est plus disponible." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This decoration is no longer available."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Diese Dekoration ist nicht mehr verfügbar."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Questa decorazione non è più disponibile."
-          }
-        }
-      }
-    },
     "Cette demande a déjà reçu une réponse." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6909,29 +6794,6 @@
         }
       }
     },
-    "Cosmos" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cosmos"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kosmos"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cosmo"
-          }
-        }
-      }
-    },
     "Couleur" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -7135,52 +6997,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Crea una password per le app"
-          }
-        }
-      }
-    },
-    "Cuivre" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Copper"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kupfer"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rame"
-          }
-        }
-      }
-    },
-    "Cyber" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cyber"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cyber"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cyber"
           }
         }
       }
@@ -7457,52 +7273,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Scollega un dispositivo in Plimail sul computer: Impostazioni › Sicurezza."
-          }
-        }
-      }
-    },
-    "Décoration" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Decoration"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dekoration"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Decorazione"
-          }
-        }
-      }
-    },
-    "Déjà prise" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Already taken"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bereits vergeben"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Già presa"
           }
         }
       }
@@ -8013,29 +7783,6 @@
         }
       }
     },
-    "Diamant" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Diamond"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Diamant"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Diamante"
-          }
-        }
-      }
-    },
     "Dix fichiers au plus par message." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8538,52 +8285,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Viene rimossa da tutti i messaggi."
-          }
-        }
-      }
-    },
-    "Elle vient d’être prise par quelqu’un d’autre." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Someone else has just taken it."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Jemand anderes hat sie gerade genommen."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Qualcun altro l’ha appena presa."
-          }
-        }
-      }
-    },
-    "Émeraude" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Emerald"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Smaragd"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Smeraldo"
           }
         }
       }
@@ -9815,29 +9516,6 @@
         }
       }
     },
-    "Faucheuse" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Reaper"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sensenmann"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mietitore"
-          }
-        }
-      }
-    },
     "Fermer" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -9995,29 +9673,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Formato dell’ora"
-          }
-        }
-      }
-    },
-    "Foudre" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Lightning"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Blitz"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Fulmine"
           }
         }
       }
@@ -11195,29 +10850,6 @@
         }
       }
     },
-    "Inferno" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Inferno"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Inferno"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Inferno"
-          }
-        }
-      }
-    },
     "Invitation acceptée" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -11950,29 +11582,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Impossibile aprire la conversazione."
-          }
-        }
-      }
-    },
-    "La décoration n’a pas pu être changée." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The decoration could not be changed."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Die Dekoration konnte nicht geändert werden."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Non è stato possibile cambiare la decorazione."
           }
         }
       }
@@ -14783,29 +14392,6 @@
         }
       }
     },
-    "Mythique" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mythic"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mythisch"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mitica"
-          }
-        }
-      }
-    },
     "Navigateur" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -15772,29 +15358,6 @@
         }
       }
     },
-    "Océan" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ocean"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ozean"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Oceano"
-          }
-        }
-      }
-    },
     "OK" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -15860,29 +15423,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Opzioni"
-          }
-        }
-      }
-    },
-    "Or" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gold"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gold"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Oro"
           }
         }
       }
@@ -16600,29 +16140,6 @@
         }
       }
     },
-    "Partager %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Share %@"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ teilen"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Condividi %@"
-          }
-        }
-      }
-    },
     "Partager l'écran" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -16895,29 +16412,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Forse"
-          }
-        }
-      }
-    },
-    "Phénix" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Phoenix"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Phönix"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Fenice"
           }
         }
       }
@@ -19615,29 +19109,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sale vocali"
-          }
-        }
-      }
-    },
-    "Samouraï" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Samurai"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Samurai"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Samurai"
           }
         }
       }
@@ -24882,6 +24353,144 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "L'iPhone non lo ha consentito. Attivi Plimail in Impostazioni › App › Contatti."
+          }
+        }
+      }
+    },
+    "1 personne" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 person"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 Person"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 persona"
+          }
+        }
+      }
+    },
+    "Bots" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bots"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bots"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bot"
+          }
+        }
+      }
+    },
+    "Voir tout le monde (%lld)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "See everyone (%lld)"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle anzeigen (%lld)"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostra tutti (%lld)"
+          }
+        }
+      }
+    },
+    "Aucune discussion. Écrivez à quelqu'un avec le bouton +." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No conversations yet. Write to someone with the + button."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noch keine Unterhaltungen. Schreiben Sie jemandem über die Schaltfläche +."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nessuna conversazione. Scrivi a qualcuno con il pulsante +."
+          }
+        }
+      }
+    },
+    "Gérer" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Manage"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verwalten"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gestisci"
+          }
+        }
+      }
+    },
+    "Profil de %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Profile of %@"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Profil von %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Profilo di %@"
           }
         }
       }

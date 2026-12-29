@@ -3,7 +3,7 @@ import Testing
 
 @testable import PlimailKit
 
-// The server's verdict on a mail's sender is kept and decoded; no avatar of a mail wears a badge any more.
+// The server's verdict on a mail's sender is kept and decoded.
 
 private func row(
     _ verified: Bool?, from: String? = "camille@example.net", conversation: ConversationInfo? = nil
@@ -13,7 +13,7 @@ private func row(
         conversation: conversation, senderVerified: verified)
 }
 
-@Suite struct SenderVerifiedDecoration {
+@Suite struct SenderVerifiedFlags {
     @Test func aFlagChangeLeavesTheVerdictAlone() {
         var mail = row(true)
         mail.apply(.init(id: "m1", isRead: false, isStarred: true))
@@ -48,7 +48,7 @@ private func row(
     }
 
     @Test func aVerdictThatIsNotABooleanIsNotTrustedAsOne() throws {
-        // Strings and numbers never decode as true: the row fails to decode rather than being decorated.
+        // Strings and numbers never decode as true: the row fails to decode.
         #expect(throws: (any Error).self) { _ = try decoded { $0["senderVerified"] = "true" } }
         #expect(throws: (any Error).self) { _ = try decoded { $0["senderVerified"] = ["x"] } }
     }

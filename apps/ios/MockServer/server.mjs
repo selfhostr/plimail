@@ -3,7 +3,7 @@
 // TOTP `123456`, and the session in a `connect.sid` cookie. No dependencies.
 import { createHash, randomBytes } from 'node:crypto';
 import { deflateSync } from 'node:zlib';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 
 const fixture = (name) => JSON.parse(readFileSync(new URL(`fixtures/${name}.json`, import.meta.url), 'utf8'));
@@ -27,16 +27,13 @@ const crc32 = (buf) => {
   for (const b of buf) c = crcTable[(c ^ b) & 0xff] ^ (c >>> 8);
   return (c ^ 0xffffffff) >>> 0;
 };
-function png(width, height, pixel, alpha = false) {
-  // `alpha`: the pixel function answers [r, g, b, a] and the image is RGBA (a ring with a hole, for the decorations).
-  const bytes = alpha ? 4 : 3;
-  const raw = Buffer.alloc((width * bytes + 1) * height);
+function png(width, height, pixel) {
+  const raw = Buffer.alloc((width * 3 + 1) * height);
   for (let y = 0; y < height; y++)
     for (let x = 0; x < width; x++) {
-      const [r, g, b, a] = pixel(x, y);
-      const at = y * (width * bytes + 1) + 1 + x * bytes;
+      const [r, g, b] = pixel(x, y);
+      const at = y * (width * 3 + 1) + 1 + x * 3;
       raw[at] = r; raw[at + 1] = g; raw[at + 2] = b;
-      if (alpha) raw[at + 3] = a;
     }
   const chunk = (type, data) => {
     const head = Buffer.alloc(8);
@@ -49,7 +46,7 @@ function png(width, height, pixel, alpha = false) {
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(width, 0);
   ihdr.writeUInt32BE(height, 4);
-  ihdr[8] = 8; ihdr[9] = alpha ? 6 : 2;
+  ihdr[8] = 8; ihdr[9] = 2;
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
 }
 // An animated GIF: `frames` are functions (x, y) -> palette index, over a 16-colour palette.
@@ -179,7 +176,6 @@ function loadChat() {
     voiceUploads: [],
     // Voice rooms (specs/api/chat-rooms.md): off until `GET /__mock/chat?rooms=on` (then `features.rooms` is true).
     roomsOn: false,
-    decorationsOn: false,
     rooms: [],
     // What the rooms' routes received, for the UI tests: `join:<room>`, `mute:<identity>`, `remove:<identity>`.
     roomActions: [],
@@ -421,6 +417,23 @@ const postSummary = (m) => {
 };
 
 let fileStatus = 0;
+// `GET /__mock/mail?everyFile=1`: « Photos de la randonnée » carries a file of every kind a phone previews differently, among
+// them one with a password, a broken one and one of no known type. Built at the first call.
+let everyFile = null;
+const filesOfEveryKind = () => {
+  const stored = (name) => readFileSync(new URL(`fixtures/files/${name}`, import.meta.url));
+  return [
+    ['plan.pdf', 'application/pdf', stored('plan.pdf')],
+    ['protege.pdf', 'application/pdf', stored('protege.pdf')],
+    ['abime.pdf', 'application/pdf', Buffer.from('%PDF-1.4\nbroken')],
+    ['panorama.png', 'image/png', png(1600, 500, (x, y) => [x % 256, y % 256, 120])],
+    ['clip.mp4', 'video/mp4', stored('clip.mp4')],
+    ['notes.txt', 'text/plain', Buffer.from('Départ à 8 h.\n'.repeat(200))],
+    ['depenses.csv', 'text/csv', Buffer.from('Quoi;CHF\nTrain;42\nRepas;31\n')],
+    ['sortie.ics', 'text/calendar', Buffer.from('BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:mock\r\nBEGIN:VEVENT\r\nUID:1\r\nDTSTART:20270102T080000Z\r\nDTEND:20270102T100000Z\r\nSUMMARY:Sortie\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n')],
+    ['donnees.xyz', 'application/octet-stream', Buffer.from([0, 1, 2, 3, 4, 5, 6, 7])],
+  ];
+};
 // What the newer servers add and the older ones lack, switched by the UI tests: `GET /__mock/accounts?places=on` gives the
 // accounts and the chat a notification choice for the computer and the phone apart (`notifications`, the default of the
 // chat in the preferences, the conversations' settings); absent, as before. `GET /__mock/mail?verified=true|false|absent`
@@ -428,7 +441,6 @@ let fileStatus = 0;
 let placesOn = false;
 let verifiedMode = 'keep';
 let forgedPart = false;
-let decorationFetches = [];
 // How an address signs in (specs/api/oauth.md, "One way in"), set by `GET /__mock/signin?...`: `server=old` leaves `signIn`
 // out; `google=on` has a Google app (`redirect`); `outcome` is what the next checks of a code answer (`pending`, `done`,
 // `offline` for a 502, or an error code); `imap=off` keeps Outlook.com refusing IMAP; `life` is the life of the next codes in
@@ -480,6 +492,8 @@ const seedPreviews = () => {
     description: 'Horaires et accès.', video: false, image: img('pv-icon', 128, 128, false) }]);
   mk(3, camille, 'Regardez https://example.org/video', [{ id: 'pv-video', url: 'https://example.org/video', siteName: 'Vidéos', title: 'Une visite du lac',
     description: 'Trois minutes.', video: true, image: img('pv-video', 1280, 720, true) }]);
+  mk(4, camille, 'https://example.org/article', [{ id: 'pv-text', url: 'https://example.org/article', siteName: 'Example', title: 'Un article sans image',
+    description: null, video: false, image: null }]);
 };
 // Replies (specs/api/chat.md#replies): `replyToId` is what the mock keeps, `replyTo` what it says (read from the original at each
 // answer); `GET /__mock/chat?replies=old` is a server before replies: no `replyTo` field at all.
@@ -531,7 +545,7 @@ const chatEditable = (m, me) => (m.webhook ? 'chat_message_webhook' : m.authorId
 
 function load() {
   loadChat();
-  placesOn = false; verifiedMode = 'keep'; forgedPart = false; decorationFetches = []; signIn = freshSignIn();
+  placesOn = false; verifiedMode = 'keep'; forgedPart = false; signIn = freshSignIn();
   user = fixture('user');
   accounts = fixture('accounts');
   folders = fixture('folders');
@@ -1020,8 +1034,8 @@ const mockServer = createServer(async (req, res) => {
         id: 'd1000000-0000-4000-8000-000000000990', seq: String(chat.seq), title: 'Lien à vérifier', createdAt: new Date(Date.now() - 60000).toISOString(),
         text: '[https://mail.example.org/login](https://login.example.net/x)' });
     }
-    // `previews=1`: three link cards in "general": a large picture and a small icon (messages of the user, who may take them
-    // off), a video (Camille's).
+    // `previews=1`: four link cards in "general": a large picture and a small icon (messages of the user, who may take them
+    // off), a video and a link alone without a picture (Camille's).
     if (url.searchParams.get('previews') === '1' && !chat.messages.some((m) => m.previews?.length)) seedPreviews();
     if (url.searchParams.get('replies') === 'old') chat.repliesMode = 'old';
     if (url.searchParams.get('emoji') === '1' && !chat.messages.some((m) => m.text === '🎉')) seedEmoji();
@@ -1034,8 +1048,6 @@ const mockServer = createServer(async (req, res) => {
     // status (`roomJoin=0` stops); `roomEvent=1`: Sophie comes into "Café" and the sockets are told; `roomLeave=1`: the user
     // leaves every room (the media server's webhook would say so).
     if (url.searchParams.get('rooms') === 'on') seedRooms();
-    // `decorations=on`: the server has decorations (features.decorations); `decorations=off` takes them away.
-    if (url.searchParams.get('decorations')) chat.decorationsOn = url.searchParams.get('decorations') === 'on';
     // `bots=on`: the bot channel, the bot djsnake and its tile in "Café" (after `rooms=on`); `bots=off` takes them away.
     if (url.searchParams.get('bots') === 'on') seedBots();
     if (url.searchParams.get('bots') === 'off') { chat.botsOn = false; chat.bots = []; chat.conversations = chat.conversations.filter((c) => c.id !== botChannelId); }
@@ -1058,7 +1070,7 @@ const mockServer = createServer(async (req, res) => {
     if (url.searchParams.get('photo') === 'me') chat.photos[chat.people[0].id] = { version: 1, data: mockAvatar() };
     if (url.searchParams.get('resolve')) resolveVoice();
     const mine = chat.details[chat.people[0].id] ?? {};
-    return send(res, 200, { decorationFetches, sent: chat.messages.filter((m) => m.authorId === chat.people[0].id).map((m) => `${m.conversationId === botChannelId ? 'bots' : m.conversationId}:${m.text}`), roomActions: chat.roomActions, rooms: chat.rooms, voiceUploads: chat.voiceUploads, org: chat.org, presenceStatus: chat.presenceSettings.status, jobTitle: mine.jobTitle ?? null });
+    return send(res, 200, { sent: chat.messages.filter((m) => m.authorId === chat.people[0].id).map((m) => `${m.conversationId === botChannelId ? 'bots' : m.conversationId}:${m.text}`), roomActions: chat.roomActions, rooms: chat.rooms, voiceUploads: chat.voiceUploads, org: chat.org, presenceStatus: chat.presenceSettings.status, jobTitle: mine.jobTitle ?? null });
   }
   // Thirty more contacts, so that their list scrolls.
   if (route === 'GET /__mock/contacts') {
@@ -1257,6 +1269,17 @@ const mockServer = createServer(async (req, res) => {
       const draft = Object.values(messages).flatMap((l) => l.messages).find((m) => m.id.startsWith('c1a20009'));
       bodies[draft.id].html = '<p>Salut Jonas,</p><p><img src="data:image/png;base64,iVBORw0KGgo=" alt=""></p>';
     }
+    if (url.searchParams.get('everyFile') === '1') {
+      everyFile ??= filesOfEveryKind();
+      bodies['c1a20003-3b4c-4d5e-9f6a-7b8c9d0e1f2a'].attachments = everyFile.map(([filename, type, data], n) => ({
+        part: String(20 + n), filename, type, size: data.length, encoding: 'base64', disposition: 'attachment',
+      }));
+    }
+    // `tall=1`: « Dîner samedi ? » is as tall as its window, and a little more.
+    if (url.searchParams.get('tall') === '1')
+      bodies['c1a20001-3b4c-4d5e-9f6a-7b8c9d0e1f2a'].html =
+        '<style>html,body{height:100%!important;padding:9px 0}</style><div style="min-height:100vh;padding:20px 0"><p>Haut comme la fenêtre.</p></div>'
+        + '<div style="position:absolute;top:30px;height:100%;width:1px"></div>';
     if (url.searchParams.get('forged') === '1') forgedPart = true;
     if (url.searchParams.get('verified')) verifiedMode = url.searchParams.get('verified');
     const personal = '3f6c2a1e-8b4d-4c2a-9e71-5d0b6a7c8e11';
@@ -1699,6 +1722,11 @@ const mockServer = createServer(async (req, res) => {
     // A file answers with its own type, as the real server does (servedAttachmentType), or with the status the
     // test asked for (`/__mock/files?status=503`).
     if (fileStatus) return send(res, fileStatus, { error: 'Mock file error' });
+    const kind = everyFile?.[Number(sub[3].split('/')[1]) - 20];
+    if (kind) {
+      res.writeHead(200, { 'Content-Type': kind[1], 'Content-Disposition': `attachment; filename="${kind[0]}"` });
+      return res.end(kind[2]);
+    }
     // The real server names every attachment it serves (Content-Disposition); the phone tells it from a captive Wi-Fi's page by that.
     res.writeHead(200, {
       'Content-Type': sub[3] === 'image' ? 'image/png' : 'application/pdf',
@@ -1893,15 +1921,13 @@ const mockServer = createServer(async (req, res) => {
     if (route === 'GET /api/chat/me')
       return send(res, 200, {
         org: chat.org, role: chat.org ? chat.role : null, userId: me.id,
-        features: { gifs: chat.gifSearch, maxAttachmentBytes: 26214400, ...(chat.voiceMode === 'old' ? {} : { voiceTranscription: chat.voiceMode !== 'off' }), ...(chat.roomsOn ? { rooms: true } : {}), ...(chat.decorationsOn ? { decorations: {} } : {}) },
+        features: { gifs: chat.gifSearch, maxAttachmentBytes: 26214400, ...(chat.voiceMode === 'old' ? {} : { voiceTranscription: chat.voiceMode !== 'off' }), ...(chat.roomsOn ? { rooms: true } : {}) },
         calendarDnd: chat.presenceSettings.calendarDnd,
         unreadTotal: chat.org ? chatUnreadTotal() : 0,
         ...(chat.createChannels === false ? { createChannels: false } : {}),
       });
     const closed = () => send(res, 404, { error: 'Not found', code: 'chat_not_found' });
     if (!chat.org) return closed();
-    // Decorations (specs/api/chat-decorations.md): the directory, and an image per id (a coloured ring with a clear hole, as
-    // the real ones are; the mock serves a PNG under the `.webp` name and the app reads it by its bytes).
     const settingsRoute = /^PATCH \/api\/chat\/conversations\/([^/]+)\/settings$/.exec(route);
     if (settingsRoute && placesOn) {
       const found = chat.conversations.find((c) => c.id === settingsRoute[1]);
@@ -1910,34 +1936,6 @@ const mockServer = createServer(async (req, res) => {
       if (['all', 'computer', 'phone', 'none'].includes(input.notifications)) found.notifications = input.notifications;
       if (typeof input.hidden === 'boolean') found.hidden = input.hidden;
       return send(res, 200, { settings: { notifications: found.notifications ?? prefs.chatNotifications ?? 'all', hidden: !!found.hidden } });
-    }
-    if (route === 'GET /api/chat/decorations/directory') {
-      if (!chat.decorationsOn) return send(res, 404, { error: 'Not found', code: 'decorations_unavailable' });
-      const wears = ['phenix', 'mythique', 'phenix', 'mythique'];
-      return send(res, 200, { version: 'mock1', entries: chat.people.map((p, i) => ({ userId: p.id, address: p.username === 'camille' ? 'camille@example.net' : `${p.username}@example.org`, decoration: wears[i % wears.length] })) });
-    }
-    const decoration = /^GET \/api\/chat\/decorations\/images\/([a-z]+)(-small)?\.webp$/.exec(route);
-    if (decoration) {
-      decorationFetches.push(`${decoration[1]}${decoration[2] ?? ''}`);
-      // Real images, only when a folder of them sits beside the mock on a dev machine (never in the repository: licence).
-      const real = `${process.env.DECO_DIR ?? `${process.env.HOME}/plimail-rooms/tmp-deco`}/${decoration[1]}${decoration[2] ?? ''}.webp`;
-      if (/^[a-z]+$/.test(decoration[1]) && existsSync(real)) {
-        res.writeHead(200, { 'Content-Type': 'image/webp', 'Cache-Control': 'private, max-age=86400' });
-        return res.end(readFileSync(real));
-      }
-      const colours = { diamant: [90, 200, 250], or: [245, 190, 40], phenix: [240, 100, 40], cosmos: [140, 90, 230] };
-      const [r, g, b] = colours[decoration[1]] ?? [200, 200, 200];
-      const size = decoration[2] ? 128 : 480;
-      const mid = size / 2;
-      const image = png(size, size, (x, y) => {
-        const d = Math.hypot(x + 0.5 - mid, y + 0.5 - mid) / size;
-        // The hole is 0.41 of the width (the default of ChatDecorations), the ring 0.09 thick, then a few rays.
-        const ring = d >= 0.205 && d <= 0.295;
-        const ray = d > 0.295 && d <= 0.5 && Math.abs(Math.sin(Math.atan2(y - mid, x - mid) * 6)) > 0.93;
-        return ring || ray ? [r, g, b, 255] : [0, 0, 0, 0];
-      }, true);
-      res.writeHead(200, { 'Content-Type': 'image/webp', 'Cache-Control': 'private, max-age=86400' });
-      return res.end(image);
     }
     if (route === 'GET /api/chat/members') return send(res, 200, { members: chatMembers() });
     if (route === 'GET /api/chat/bots') {

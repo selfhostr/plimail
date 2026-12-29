@@ -37,9 +37,8 @@ describe('the profile menu', () => {
     const menu = within(dialog).getByRole('menu');
     for (const name of ['Réglages', 'Se déconnecter'])
       expect(within(menu).getByRole('menuitem', { name })).toBeTruthy();
-    // The contacts have their own icon on the rail; the photo and the decoration are behind one button.
+    // The contacts have their own icon on the rail; the photo is behind one button.
     expect(within(menu).queryByRole('menuitem', { name: 'Contacts' })).toBeNull();
-    expect(within(menu).queryByRole('menuitem', { name: /Décoration/ })).toBeNull();
     // The rest of the menu is text: one avatar only, in the head.
     expect(dialog.querySelectorAll('[class*="_avatar_"]')).toHaveLength(1);
     await user.keyboard('{Escape}');
@@ -79,14 +78,14 @@ describe('the profile menu', () => {
     expect(screen.queryByRole('dialog', { name: /Profil et réglages/ })).toBeTruthy();
   });
 
-  it('opens « Mon profil » with the photo and the decoration together', async () => {
+  it('opens « Mon profil » with the photo, and no choice of decoration', async () => {
     setMyChatPhoto();
     const { user, dialog } = await open();
     await user.click(within(dialog).getByRole('menuitem', { name: 'Modifier mon profil' }));
     const mine = await screen.findByRole('dialog', { name: 'Mon profil' });
     expect(within(mine).getByRole('img', { name: 'Aperçu' })).toBeTruthy();
     expect(await within(mine).findByRole('button', { name: 'Retirer' })).toBeTruthy();
-    expect(await within(mine).findByRole('radiogroup', { name: 'Décoration' })).toBeTruthy();
+    expect(within(mine).queryByRole('radiogroup')).toBeNull();
     await user.click(within(mine).getByRole('button', { name: 'Changer la photo' }));
     expect(await screen.findByRole('dialog', { name: 'Photo de profil' })).toBeTruthy();
   });

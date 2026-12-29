@@ -1,16 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- French copy of the push notifications (vouvoiement). -->
-<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="fr">
-    <string name="push_mark_read">Marquer comme lu</string>
-    <string name="push_archive">Archiver</string>
-    <string name="push_new_message">Nouveau message</string>
-    <!-- Two or more: one message is push_new_message. -->
+<resources>
+    <string name="push_mark_read">Mark as read</string>
+    <string name="push_archive">Archive</string>
+    <string name="push_new_message">New message</string>
     <plurals name="push_new_messages">
-        <item quantity="one">%d nouveau message</item>
-        <item quantity="many">%d nouveaux messages</item>
-        <item quantity="other">%d nouveaux messages</item>
+        <item quantity="one">%d new message</item>
+        <item quantity="other">%d new messages</item>
     </plurals>
-    <string name="push_reminder_untitled">Rendez-vous</string>
-    <string name="push_reminder_all_day">Toute la journée</string>
-    <string name="push_reminder_public">Rappel d\'agenda</string>
+    <string name="push_reminder_untitled">Appointment</string>
+    <string name="push_reminder_all_day">All day</string>
+    <string name="push_reminder_public">Calendar reminder</string>
 </resources>

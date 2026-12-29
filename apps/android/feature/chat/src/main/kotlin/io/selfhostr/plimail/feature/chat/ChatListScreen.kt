@@ -315,7 +315,6 @@ private fun ConversationRowView(row: ConversationRow, state: ChatListUiState, ac
         }
     }
     val unreadText = if (unread) pluralStringResource(R.plurals.chat_unread_description, c.unread, c.unread) else null
-    // No ground of its own: it would cover the decoration of the row above.
     Row(
         Modifier.fillMaxWidth()
             .combinedClickable(onLongClickLabel = stringResource(R.string.chat_row_menu), onLongClick = { menu = true }) { actions.open(c) }
@@ -376,8 +375,7 @@ private fun ListHeader() {
         ProfileButton(chatPhoto = true)
         Text(
             stringResource(R.string.chat_title),
-            // The user's decoration goes beyond the button: the title starts after it.
-            modifier = Modifier.weight(1f).padding(start = if (hasProfile) Space.s3 else 0.dp).heightIn(min = Size.touch).wrapContentHeight(Alignment.CenterVertically).semantics { heading() },
+            modifier = Modifier.weight(1f).heightIn(min = Size.touch).wrapContentHeight(Alignment.CenterVertically).semantics { heading() },
             style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.SemiBold),
             color = colors.ink,
             maxLines = 1,

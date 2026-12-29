@@ -1,6 +1,5 @@
 import PlimailKit
 import PlimailWidgetData
-import QuickLook
 import SwiftUI
 
 /// the mobile mockup Read: the subject, the sender with their address always visible, the banner of
@@ -39,7 +38,6 @@ struct ReadView: View {
     @State private var preview: SharedFile?
     /// The copy the preview shows, to remove once it closes.
     @State private var previewed: URL?
-    @State private var shared: SharedFile?
     @State private var downloading: String?
     /// The OpenPGP reading of a signed or encrypted message.
     @State private var pgp: PGPReader?
@@ -127,9 +125,8 @@ struct ReadView: View {
         }
         // The copy goes with its preview. A shared one stays until the next launch: another app may still be reading it.
         .sheet(item: $preview, onDismiss: { previewed.map(AttachmentFile.remove); previewed = nil }) { file in
-            QuickLookSheet(url: file.url).ignoresSafeArea()
+            FilePreview(url: file.url, onShare: { previewed = nil })
         }
-        .sheet(item: $shared) { file in ActivitySheet(url: file.url).presentationDetents([.medium, .large]) }
         .sheet(isPresented: $labelling) {
             LabelPickerSheet(current: [detail?.labels ?? current.labels ?? []]) { add, remove in
                 Task { await applyLabels(add: add, remove: remove) }
@@ -195,14 +192,7 @@ struct ReadView: View {
         signalsLine
         // An encrypted message's parts on the server are its ciphertext: the decrypted files show instead.
         if pgp?.isEncrypted != true, let attachments = content?.attachments, !attachments.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                ForEach(attachments) { attachment in
-                    AttachmentRow(
-                        attachment: attachment, downloading: downloading == attachment.part,
-                        action: { Task { await open(attachment) } },
-                        share: { Task { await share(attachment) } })
-                }
-            }
+            AttachmentCards(attachments: attachments, downloading: downloading) { attachment in Task { await open(attachment) } }
         }
         if let pgp {
             PGPBanner(reader: pgp) {
@@ -308,17 +298,8 @@ struct ReadView: View {
     private var header: some View {
         let name = openDetail?.from?.label ?? current.sender
         return HStack(spacing: 0) {
-            Button { dismiss() } label: {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 19, weight: .semibold))
-                    .foregroundStyle(Color.ink)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .padding(.leading, 4)
-            .accessibilityLabel("Retour")
-            .accessibilityIdentifier("backButton")
+            BackButton { dismiss() }
+                .padding(.leading, 4)
             HStack(spacing: 10) {
                 SenderAvatar(
                     initial: current.senderInitial, background: Color.selected, domain: current.faviconDomain,
@@ -923,17 +904,13 @@ struct ReadView: View {
         preview = file.map(SharedFile.init)
     }
 
-    private func share(_ attachment: Attachment) async {
-        shared = await download(attachment).map(SharedFile.init)
-    }
-
     /// The attachment as a file in the temporary folder, named with its extension; nil in the previews or when the
     /// download failed (the failure is always shown: a tap must never end in silence). One download at a time, so a
     /// second tap cannot present a second sheet over the first.
     private func download(_ attachment: Attachment) async -> URL? {
         let store = self.store
         let model = self.model
-        guard store.sample == nil, downloading == nil, preview == nil, shared == nil else { return nil }
+        guard store.sample == nil, downloading == nil, preview == nil else { return nil }
         downloading = attachment.part
         store.whileWaitingBegan()
         defer {
@@ -967,49 +944,6 @@ struct ReadView: View {
     }
 }
 
-/// QuickLook on a downloaded file, in a sheet with its own Done button.
-struct QuickLookSheet: UIViewControllerRepresentable {
-    let url: URL
-    @Environment(\.dismiss) private var dismiss
-
-    func makeCoordinator() -> Coordinator { Coordinator(url: url) }
-
-    func makeUIViewController(context: Context) -> UINavigationController {
-        let controller = QLPreviewController()
-        controller.dataSource = context.coordinator
-        controller.navigationItem.leftBarButtonItem = UIBarButtonItem(
-            systemItem: .done, primaryAction: UIAction { _ in dismiss() })
-        return UINavigationController(rootViewController: controller)
-    }
-
-    func updateUIViewController(_ controller: UINavigationController, context: Context) {}
-
-    final class Coordinator: NSObject, QLPreviewControllerDataSource {
-        let item: URL
-        init(url: URL) { item = url }
-        func numberOfPreviewItems(in controller: QLPreviewController) -> Int { 1 }
-        func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> any QLPreviewItem {
-            item as NSURL
-        }
-    }
-}
-
-/// The system share sheet for a downloaded file.
-private struct ActivitySheet: UIViewControllerRepresentable {
-    let url: URL
-
-    func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: [url], applicationActivities: nil)
-    }
-
-    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
-}
-
-struct SharedFile: Identifiable {
-    let url: URL
-    var id: URL { url }
-}
-
 /// An icon alone, in the action bar; the title is its accessibility label.
 private struct ActionLabel: View {
     let symbol: String
@@ -1025,20 +959,6 @@ private struct ActionLabel: View {
     }
 }
 
-/// Lets the edge swipe pop the reader: the system bar that carries the gesture is hidden.
-private struct PopGestureEnabler: UIViewControllerRepresentable {
-    func makeUIViewController(context: Context) -> UIViewController { Probe() }
-    func updateUIViewController(_ controller: UIViewController, context: Context) {}
-
-    private final class Probe: UIViewController {
-        override func viewDidAppear(_ animated: Bool) {
-            super.viewDidAppear(animated)
-            navigationController?.interactivePopGestureRecognizer?.delegate = nil
-            navigationController?.interactivePopGestureRecognizer?.isEnabled = true
-        }
-    }
-}
-
 private struct ActionButton: View {
     let symbol: String
     let title: String
@@ -1050,31 +970,29 @@ private struct ActionButton: View {
     }
 }
 
-struct AttachmentRow: View {
-    let attachment: Attachment
-    let downloading: Bool
-    let action: () -> Void
-    var share: (() -> Void)?
+/// The files of a mail: one takes the whole width, more go two on a line (one on a line at the accessibility text sizes).
+struct AttachmentCards: View {
+    let attachments: [Attachment]
+    var downloading: String?
+    let open: (Attachment) -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(spacing: 4) {
-            open
-            if let share {
-                Button(action: share) {
-                    Image(systemName: "square.and.arrow.up").plimailFont(17)
-                        .foregroundStyle(Color.ink2)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .disabled(downloading)
-                .accessibilityLabel("Partager \(attachment.filename)")
-                .accessibilityIdentifier("shareAttachment")
+        let perLine = attachments.count > 1 && !typeSize.isAccessibilitySize ? 2 : 1
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: perLine), spacing: 8) {
+            ForEach(attachments) { attachment in
+                AttachmentCard(attachment: attachment, downloading: downloading == attachment.part) { open(attachment) }
             }
         }
     }
+}
 
-    private var open: some View {
+struct AttachmentCard: View {
+    let attachment: Attachment
+    let downloading: Bool
+    let action: () -> Void
+
+    var body: some View {
         Button(action: action) {
             HStack(spacing: 10) {
                 Text(attachment.badge)
@@ -1083,6 +1001,7 @@ struct AttachmentRow: View {
                     .frame(width: 28, height: 32)
                     .background(isPDF ? Color.warning.opacity(0.12) : Color.lineStrong, in: RoundedRectangle(cornerRadius: 4))
                 VStack(alignment: .leading, spacing: 0) {
+                    // Cut in its middle: the extension stays.
                     Text(attachment.filename.isEmpty ? String(localized: "Pièce jointe") : attachment.filename)
                         .plimailFont(13)
                         .foregroundStyle(Color.ink)
@@ -1091,11 +1010,14 @@ struct AttachmentRow: View {
                     Text(Int64(attachment.size).formatted(.byteCount(style: .file)))
                         .plimailFont(12)
                         .foregroundStyle(Color.ink2)
+                        .lineLimit(1)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 if downloading { ProgressView().controlSize(.small) }
             }
             .padding(.horizontal, 12)
-            .frame(height: 52)
+            .padding(.vertical, 6)
+            .frame(minHeight: 52)
             .background(Color.surface2, in: RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.line, lineWidth: 1))
             .contentShape(Rectangle())
@@ -1228,7 +1150,7 @@ struct MoveSheet: View {
 }
 
 #Preview("Pièce jointe") {
-    AttachmentRow(attachment: SampleData.preview.body.attachments[0], downloading: false) {}
+    AttachmentCards(attachments: SampleData.preview.body.attachments) { _ in }
         .padding()
         .background(Color.canvas)
 }

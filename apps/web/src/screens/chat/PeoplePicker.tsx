@@ -104,7 +104,7 @@ export function PeoplePicker(
             if (!m) return null;
             return (
               <span key={id} className={s.chip} title={locked.has(id) ? tb.adminStays : `@${m.username}`}>
-                <Avatar name={nameOf(m)} userId={m.id} plain small noDecoration />
+                <Avatar name={nameOf(m)} userId={m.id} plain small />
                 <span className={s.chipName}>
                   {nameOf(m)}
                   {id === selfId ? ` (${tc.you})` : ''}
@@ -183,7 +183,6 @@ export function PeoplePicker(
               tabIndex={-1}
               aria-selected={i === active}
               className={cx(s.suggestRow, i === active && s.suggestActive)}
-              data-decoration-zone=""
               onMouseEnter={() => setActive(i)}
               onMouseDown={(e) => {
                 e.preventDefault();

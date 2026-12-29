@@ -184,7 +184,7 @@ private fun PickRow(member: ChatMember, picked: Boolean, last: Boolean, photo: S
         horizontalArrangement = Arrangement.spacedBy(AvatarRow.gap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ChatAvatar(initialOf(member.label), size = AvatarRow.avatar.value.toInt(), photoPath = photo, status = status, userId = member.id)
+        ChatAvatar(initialOf(member.label), size = AvatarRow.avatar.value.toInt(), photoPath = photo, status = status)
         Box(Modifier.weight(1f).heightIn(min = 60.dp), contentAlignment = Alignment.CenterStart) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
                 Column(Modifier.weight(1f)) {

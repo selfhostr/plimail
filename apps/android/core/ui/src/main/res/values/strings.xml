@@ -1,35 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="fr">
-    <string name="toast_undo">Annuler</string>
-    <string name="toast_close">Fermer</string>
-    <!-- A toast about one mail told later: its subject, then what happened. -->
-    <string name="toast_about">« %1$s »</string>
-    <string name="toast_slow">Le serveur n\'a pas encore répondu.</string>
-    <string name="toast_missed_many">Pendant votre absence, %1$d actions n\'ont pas abouti.</string>
-    <string name="offline_banner">Hors ligne</string>
-    <!-- The kind of a notification, shown next to the app's name; the same words as the web. -->
+<resources>
+    <string name="toast_undo">Undo</string>
+    <string name="toast_close">Close</string>
+    <string name="toast_about">“%1$s”</string>
+    <string name="toast_slow">The server has not answered yet.</string>
+    <string name="toast_missed_many">While you were away, %1$d actions did not go through.</string>
+    <string name="offline_banner">Offline</string>
     <string name="notice_kind_mail">Mail</string>
-    <string name="notice_kind_chat">Discussion</string>
-    <string name="notice_kind_calendar">Agenda</string>
-    <string name="notice_channel_mail">Nouveaux messages</string>
-    <string name="notice_channel_mail_description">Un nouveau message arrive dans un compte qui vous notifie.</string>
-    <string name="notice_channel_chat">Messagerie</string>
-    <string name="notice_channel_chat_description">Un message de la messagerie de votre organisation.</string>
-    <string name="notice_channel_calendar">Rappels d\'agenda</string>
-    <string name="notice_channel_calendar_description">Les rappels des événements de l\'agenda.</string>
-    <!-- In the confirmation of a sign-out: the shares from other apps not sent yet. -->
+    <string name="notice_kind_chat">Chat</string>
+    <string name="notice_kind_calendar">Calendar</string>
+    <string name="notice_channel_mail">New messages</string>
+    <string name="notice_channel_mail_description">A new message arrives in an account that notifies you.</string>
+    <string name="notice_channel_chat">Chat</string>
+    <string name="notice_channel_chat_description">A message from your organisation’s chat.</string>
+    <string name="notice_channel_calendar">Calendar reminders</string>
+    <string name="notice_channel_calendar_description">Reminders for calendar events.</string>
     <plurals name="shares_erased">
-        <item quantity="one">%d envoi en attente sera supprimé.</item>
-        <item quantity="many">%d envois en attente seront supprimés.</item>
-        <item quantity="other">%d envois en attente seront supprimés.</item>
+        <item quantity="one">%d pending item will be deleted.</item>
+        <item quantity="other">%d pending items will be deleted.</item>
     </plurals>
-    <string name="move_under_way">« %1$s » est en cours de déplacement et n’est pas encore enregistré.</string>
-    <string name="move_at_stake">« %1$s » est en cours de déplacement et n’est pas encore enregistré. Si vous vous déconnectez maintenant, il sera perdu.</string>
+    <string name="move_under_way">“%1$s” is being moved and is not saved yet.</string>
+    <string name="move_at_stake">“%1$s” is being moved and is not saved yet. If you sign out now, it will be lost.</string>
     <plurals name="moves_at_stake">
-        <item quantity="one">%d élément est en cours de déplacement et n’est pas encore enregistré. Si vous vous déconnectez maintenant, il sera perdu.</item>
-        <item quantity="many">%d éléments sont en cours de déplacement et ne sont pas encore enregistrés. Si vous vous déconnectez maintenant, ils seront perdus.</item>
-        <item quantity="other">%d éléments sont en cours de déplacement et ne sont pas encore enregistrés. Si vous vous déconnectez maintenant, ils seront perdus.</item>
+        <item quantity="one">%d item is being moved and is not saved yet. If you sign out now, it will be lost.</item>
+        <item quantity="other">%d items are being moved and are not saved yet. If you sign out now, they will be lost.</item>
     </plurals>
-    <string name="move_try_again">Réessayer</string>
-    <string name="move_sign_out_anyway">Se déconnecter quand même</string>
+    <string name="move_try_again">Try again</string>
+    <string name="move_sign_out_anyway">Sign out anyway</string>
 </resources>

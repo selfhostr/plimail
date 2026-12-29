@@ -35,12 +35,6 @@ public enum EmojiOnly {
         return total > 0 ? total : nil
     }
 
-    /// The emojis one by one, in order, for a text `count` accepted (the animated emoji go one by one); empty otherwise.
-    public static func glyphs(_ text: String) -> [String] {
-        guard count(text) != nil else { return [] }
-        return text.filter { !$0.isWhitespace }.map { String($0) }
-    }
-
     /// Is the grapheme an emoji (and nothing else)?
     static func isEmoji(_ character: Character) -> Bool {
         let scalars = Array(character.unicodeScalars)
@@ -78,24 +72,4 @@ public enum EmojiOnly {
 
 extension Unicode.Scalar {
     fileprivate var isRegionalIndicator: Bool { (0x1F1E6...0x1F1FF).contains(value) }
-}
-
-/// The messages that arrived through the live connection, for a few seconds: the chat animates an emoji-only
-/// message once, and only for these (never for the history a scroll brings in).
-public struct LiveArrivals: Sendable {
-    public var window: TimeInterval
-    private var arrivals: [String: Date] = [:]
-
-    public init(window: TimeInterval = 8) { self.window = window }
-
-    public mutating func note(_ id: String, at now: Date = Date()) {
-        arrivals = arrivals.filter { now.timeIntervalSince($0.value) <= window }
-        arrivals[id] = now
-    }
-
-    /// True once for a message noted less than `window` seconds ago.
-    public mutating func take(_ id: String, at now: Date = Date()) -> Bool {
-        guard let noted = arrivals.removeValue(forKey: id) else { return false }
-        return now.timeIntervalSince(noted) <= window
-    }
 }

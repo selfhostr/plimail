@@ -1,28 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- French copy of the lock screen, wording of the mobile mockup Lock (vouvoiement). -->
-<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="fr">
-    <string name="lock_title">Plimail est verrouillé</string>
-    <string name="lock_prompt">Saisissez votre code PIN</string>
-    <!-- A finger or a face was added on the phone, or an update of Android forgot them: which is not known. -->
-    <string name="lock_prompt_biometric">Saisissez votre code PIN une fois : les empreintes ou visages de ce téléphone ont peut-être changé.</string>
-    <!-- Tries were used before this screen: before the app was killed, or before a fingerprint that proves less. -->
-    <string name="lock_prompt_left">Saisissez votre code PIN. Encore %d essais avant que Plimail vous déconnecte et efface les mails de ce téléphone.</string>
-    <string name="lock_prompt_last">Saisissez votre code PIN. Dernier essai avant que Plimail vous déconnecte et efface les mails de ce téléphone.</string>
-    <string name="lock_dots">%1$d chiffres sur %2$d saisis</string>
-    <string name="lock_dots_open">%d chiffres saisis</string>
-    <string name="lock_biometric">Empreinte ou visage</string>
-    <string name="lock_delete">Effacer</string>
-    <string name="lock_submit">Déverrouiller</string>
-    <string name="lock_sign_out">Se déconnecter</string>
-    <string name="lock_sign_out_title">Se déconnecter ?</string>
-    <string name="lock_sign_out_body">Cet appareil quitte votre compte. Vous devrez vous reconnecter pour lire vos mails.</string>
-    <string name="lock_cancel">Annuler</string>
-    <string name="lock_error_wrong">Code PIN incorrect. Après 5 erreurs, Plimail vous déconnecte.</string>
-    <string name="lock_error_network">Le serveur ne répond pas, et ce téléphone ne peut pas vérifier votre code PIN sans lui. Vérifiez votre connexion.</string>
-    <!-- From 4 down to 2; the last one has its own sentence. -->
-    <string name="lock_error_wrong_left">Code PIN incorrect. Encore %d essais avant que Plimail vous déconnecte et efface les mails de ce téléphone.</string>
-    <string name="lock_error_wrong_last">Code PIN incorrect. Dernier essai avant que Plimail vous déconnecte et efface les mails de ce téléphone.</string>
-    <string name="lock_error_failed">Le déverrouillage a échoué. Réessayez.</string>
-    <string name="lock_biometric_title">Déverrouiller Plimail</string>
-    <string name="lock_biometric_negative">Utiliser le code PIN</string>
+<resources>
+    <string name="lock_title">Plimail is locked</string>
+    <string name="lock_prompt">Enter your PIN code</string>
+    <string name="lock_prompt_biometric">Enter your PIN once: the fingerprints or faces on this phone may have changed.</string>
+    <string name="lock_prompt_left">Enter your PIN. %d attempts left before Plimail signs you out and erases the mail on this phone.</string>
+    <string name="lock_prompt_last">Enter your PIN. Last attempt before Plimail signs you out and erases the mail on this phone.</string>
+    <string name="lock_dots">%1$d of %2$d digits entered</string>
+    <string name="lock_dots_open">%d digits entered</string>
+    <string name="lock_biometric">Fingerprint or face</string>
+    <string name="lock_delete">Delete</string>
+    <string name="lock_submit">Unlock</string>
+    <string name="lock_sign_out">Sign out</string>
+    <string name="lock_sign_out_title">Sign out?</string>
+    <string name="lock_sign_out_body">This device leaves your account. You will have to sign in again to read your mail.</string>
+    <string name="lock_cancel">Cancel</string>
+    <string name="lock_error_wrong">Wrong PIN. After 5 errors, Plimail signs you out.</string>
+    <string name="lock_error_network">The server is not responding, and this phone cannot check your PIN without it. Check your connection.</string>
+    <string name="lock_error_wrong_left">Wrong PIN. %d attempts left before Plimail signs you out and erases the mail on this phone.</string>
+    <string name="lock_error_wrong_last">Wrong PIN. Last attempt before Plimail signs you out and erases the mail on this phone.</string>
+    <string name="lock_error_failed">Unlocking failed. Try again.</string>
+    <string name="lock_biometric_title">Unlock Plimail</string>
+    <string name="lock_biometric_negative">Use the PIN</string>
 </resources>

@@ -1,4 +1,4 @@
-// The left column's own order of folders and favorites (dragging, Alt + arrows, "Monter" / "Descendre"), the
+// The left column's own order of folders and favorites (dragging and its preview, Alt + arrows), the
 // nesting drawn by the name only, and the setting that drops the account colours from the column.
 import { route } from '@plimail/client';
 import { act, createEvent, fireEvent, screen, waitFor, within } from '@testing-library/react';
@@ -41,6 +41,7 @@ const row = (path: string, accountId = asso) => {
   return el;
 };
 /** The order in which the column shows the folders named, by the start of their link's text. */
+const previews = () => [...nav().querySelectorAll<HTMLElement>('[data-drop-preview]')];
 const linkNames = (names: string[]) =>
   within(nav())
     .getAllByRole('link')
@@ -54,6 +55,8 @@ function dragAt(type: 'dragOver' | 'drop', el: HTMLElement, y: number) {
   const ev = createEvent[type](el, {
     dataTransfer: { types: [FOLDER_DRAG], dropEffect: 'none', getData: () => '' },
   });
+  // jsdom has no DragEvent: the pointer's place is added by hand.
+  Object.defineProperty(ev, 'clientX', { value: 0 });
   Object.defineProperty(ev, 'clientY', { value: y });
   fireEvent(el, ev);
 }
@@ -136,18 +139,12 @@ describe('folder order in the left column', () => {
     expect(moves).toEqual([]);
   });
 
-  it('has "Monter" and "Descendre" in the folder menu, off where the folder cannot go further', async () => {
-    const user = userEvent.setup();
+  it('has no "Monter" nor "Descendre" in the folder menu', async () => {
     await renderApp(`/mail/${asso}/INBOX`);
-    const copro = await within(nav()).findByRole('link', { name: /^Copropriété/ });
-    fireEvent.contextMenu(copro);
-    expect((await screen.findByRole('menuitem', { name: 'Monter' })).getAttribute('aria-disabled')).toBe(
-      'true',
-    );
-    await user.click(screen.getByRole('menuitem', { name: 'Descendre' }));
-    await waitFor(() =>
-      expect(lastPatch('folderOrder')).toEqual({ [asso]: ['Projets/Rénovation', 'Projets/Copropriété'] }),
-    );
+    fireEvent.contextMenu(await within(nav()).findByRole('link', { name: /^Copropriété/ }));
+    await screen.findByRole('menu');
+    expect(screen.queryByRole('menuitem', { name: 'Monter' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: 'Descendre' })).toBeNull();
   });
 
   it('shows the order saved in the preferences', async () => {
@@ -210,7 +207,7 @@ describe('favorites', () => {
     );
   });
 
-  it('moves a favorite with "Descendre" in its menu', async () => {
+  it('moves a favorite with Alt + arrow down, says where, and its menu has no "Descendre"', async () => {
     withFavorites();
     const user = userEvent.setup();
     await renderApp('/mail');
@@ -220,8 +217,82 @@ describe('favorites', () => {
       return found[0] as HTMLElement;
     });
     fireEvent.contextMenu(first);
-    await user.click(await screen.findByRole('menuitem', { name: 'Descendre' }));
+    await screen.findByRole('menu');
+    expect(screen.queryByRole('menuitem', { name: 'Descendre' })).toBeNull();
+    await user.keyboard('{Escape}');
+    first.focus();
+    await user.keyboard('{Alt>}{ArrowDown}{/Alt}');
     await waitFor(() => expect(lastPatch('favoriteFolders')).toEqual([`${asso}:INBOX`, `${perso}:INBOX`]));
+    expect(await within(section()).findByText('« Réception » en position 2 sur 2.')).toBeTruthy();
+  });
+
+  it('opens a row where a favorite held over another would land', async () => {
+    withFavorites();
+    await renderApp('/mail');
+    const rows = await waitFor(() => {
+      const found = within(section()).getAllByRole('link', { name: /^Réception/ });
+      if (found.length < 2) throw new Error('not loaded');
+      return found;
+    });
+    drag(perso, persoFolders, 'Archive');
+    dragAt('dragOver', rows[1]?.closest('[draggable]') as HTMLElement, 3);
+    const shown = previews();
+    expect(shown).toHaveLength(1);
+    expect(shown[0]?.textContent).toContain('Archives');
+    expect(shown[0]?.nextElementSibling).toBe(rows[1]?.closest('[draggable]'));
+    act(() => endFolderDrag());
+    expect(previews()).toHaveLength(0);
+  });
+});
+
+describe('the preview of a dragged folder', () => {
+  const copro = 'Projets/Copropriété';
+  const reno = 'Projets/Rénovation';
+  const start = async () => {
+    await renderApp(`/mail/${asso}/INBOX`);
+    await within(nav()).findByRole('link', { name: /^Rénovation/ });
+    drag(asso, assoFolders, reno);
+  };
+
+  it('opens above the row in its top third, at the level of its siblings, and lights nothing', async () => {
+    await start();
+    dragAt('dragOver', row(copro), 3);
+    const [shown] = previews();
+    expect(previews()).toHaveLength(1);
+    expect(shown?.textContent).toBe('Rénovation');
+    expect(shown?.getAttribute('data-indent')).toBe('1');
+    expect(shown?.nextElementSibling).toBe(row(copro));
+    expect(nav().querySelectorAll('[data-drop-zone="into"]')).toHaveLength(0);
+    expect(row(reno).className).toMatch(/dragSource/);
+  });
+
+  it('opens one level deeper, under the folder that would take it', async () => {
+    await start();
+    dragAt('dragOver', row(copro), 15);
+    const [shown] = previews();
+    expect(shown?.getAttribute('data-indent')).toBe('2');
+    expect(shown?.previousElementSibling).toBe(row(copro));
+    expect(row(copro).getAttribute('data-drop-zone')).toBe('into');
+  });
+
+  it('does not change place under a pointer that did not move', async () => {
+    await start();
+    dragAt('dragOver', row(copro), 15);
+    // The same point, another row come under it: what is shown stays, and the drop does what is shown.
+    dragAt('dragOver', row('INBOX'), 15);
+    expect(previews()[0]?.previousElementSibling).toBe(row(copro));
+  });
+
+  it('closes on a place that takes nothing, and when the pointer leaves the column', async () => {
+    await start();
+    dragAt('dragOver', row(copro), 15);
+    dragAt('dragOver', row(reno), 3);
+    expect(previews()).toHaveLength(0);
+    dragAt('dragOver', row(copro), 25);
+    dragAt('dragOver', row(copro), 15);
+    expect(previews()).toHaveLength(1);
+    fireEvent.dragLeave(nav(), { relatedTarget: document.body });
+    expect(previews()).toHaveLength(0);
   });
 });
 

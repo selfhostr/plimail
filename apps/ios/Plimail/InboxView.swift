@@ -79,9 +79,9 @@ enum Removal: Equatable {
     case notSpam
 }
 
-/// ios-mockups/Main.png: the burger, the title, the assistant and the search on the top line, the account chips,
-/// the messages in one list, "Nouveau message". The top line and the chips hide while the list is read downward
-/// (`ShellPage`). Search is its own screen (`searchScreen`). Swipe right: read or unread; left: archive, and all the way:
+/// ios-mockups/Main.png: the burger, the title, the assistant and the search on the top line, where the list is (over
+/// every mailbox, with the account chips), the messages in one list, "Nouveau message". All that is above the list hides
+/// while it is read downward (`ShellPage`). Search is its own screen (`searchScreen`). Swipe right: read or unread; left: archive, and all the way:
 /// trash, both with "Annuler" in the toast. Pull down: sync. The list reads page after page as it scrolls; the
 /// search asks the server (the loaded list filters at once while it answers). A draft opens in the composer.
 /// Offline, the list is the one this phone kept (`MailCache`), under a "Hors ligne" line, and is read again once
@@ -111,6 +111,8 @@ struct InboxView: View {
     @State private var searchPlace: SearchPlace?
     @State private var recents = UserDefaults.standard.stringArray(forKey: AccountTraces.recentSearches) ?? []
     @FocusState private var searchFocused: Bool
+    /// The search was just asked for: its keyboard comes with it.
+    @State private var wantsSearchKeyboard = false
     @State private var assistant = AIAvailability.shared
     @Environment(ShellPage.self) private var page: ShellPage?
     @State private var opening: String?
@@ -215,12 +217,14 @@ struct InboxView: View {
             }
             .overlay(alignment: .bottomTrailing) {
                 if selection == nil, !searching {
-                    FloatingButton(symbol: "plus", title: String(localized: "Nouveau message"), label: String(localized: "Nouveau message")) {
+                    FloatingButton(label: String(localized: "Nouveau message")) {
                         store.write()
                     }
                     .accessibilityIdentifier("composeButton")
                 }
             }
+            // Left to the field, the keyboard opens by itself when the results come back from under the mail.
+            .onChange(of: path.isEmpty) { _, isEmpty in if !isEmpty { searchFocused = false } }
             .coversShellBar(!path.isEmpty || searching || selection != nil || showingContacts || showingNewsletters)
             // No button sets it for now. A sheet: pushed here, the conversation sometimes made the stack lay itself out without end.
             .sheet(isPresented: $showingAI) { AssistantSheet() }
@@ -379,17 +383,12 @@ struct InboxView: View {
                 // shown goes below, small. Pulling the list down syncs, so no sync button.
                 SearchCapsule(
                     prompt: String(localized: "Rechercher dans les mails"), text: $query, active: false,
-                    focus: $searchFocused, onMenu: { showingMailboxes = true }, onOpen: { searching = true },
+                    focus: $searchFocused, onMenu: { showingMailboxes = true }, onOpen: { searching = true; wantsSearchKeyboard = true },
                     onBack: {},
                     trailing: .init(
                         symbol: "person.2", label: String(localized: "Contacts"), identifier: "contactsButton",
                         action: { showingContacts = true }))
-                Text(title)
-                    .plimailFont(13, weight: .medium)
-                    .foregroundStyle(Color.ink2)
-                    .lineLimit(1)
-                    .padding(.horizontal, 20)
-                    .accessibilityIdentifier("listTitle")
+                placeLine
             }
             Group {
                 if store.isOffline && store.sample == nil {
@@ -402,9 +401,53 @@ struct InboxView: View {
                 }
             }
             .padding(.horizontal, 16)
-            chips
+            // One mailbox or one folder open: `placeLine` says which, there is nothing left to filter.
+            if scope == .all { chips }
         }
         .padding(.bottom, 8)
+    }
+
+    /// Under the search, where the list is: the mailbox's colour, then « Boîte de réception » and the mailbox's name, or the
+    /// folder's name. A list over every mailbox has no colour.
+    private var placeLine: some View {
+        let account = scopeAccountId.flatMap { store.account($0) }
+        let inbox = showsInbox
+        let name = inbox ? String(localized: "Boîte de réception") : title
+        // The colour says the mailbox of a folder: said in words to who does not see it.
+        let failing = account?.hasError == true
+        let spoken = [name, account?.name, failing ? String(localized: "Erreur de connexion") : nil]
+            .compactMap(\.self).joined(separator: ", ")
+        return HStack(spacing: 7) {
+            if let account {
+                Circle().fill(Color(accountHex: account.color) ?? Color.info).frame(width: 9, height: 9)
+            }
+            Text(name)
+                .plimailFont(13, weight: account == nil ? .medium : .semibold)
+                .foregroundStyle(account == nil ? Color.ink2 : Color.ink)
+                .layoutPriority(1)
+            if inbox, let account {
+                Text(account.name).plimailFont(13).foregroundStyle(Color.ink2)
+            }
+            // What the mailbox's chip says with a dot.
+            if failing {
+                Image(systemName: "exclamationmark.triangle.fill").plimailFont(11).foregroundStyle(Color.warning)
+            }
+        }
+        .lineLimit(1)
+        .padding(.horizontal, 20)
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isStaticText)
+        .accessibilityLabel(spoken)
+        .accessibilityIdentifier("listTitle")
+    }
+
+    /// The inbox of one mailbox, by the mailbox itself or by its folder.
+    private var showsInbox: Bool {
+        switch scope {
+        case .account: true
+        case .mailbox(let mailbox): mailbox.role == .inbox
+        case .all, .label: false
+        }
     }
 
     private var chips: some View {
@@ -500,7 +543,11 @@ struct InboxView: View {
             .environment(\.defaultMinListRowHeight, 0)
         }
         .background(Color.canvas.ignoresSafeArea())
-        .onAppear { searchFocused = true }
+        // It appears again each time a mail opened from the results is closed.
+        .onAppear {
+            if wantsSearchKeyboard { searchFocused = true }
+            wantsSearchKeyboard = false
+        }
     }
 
     private var searchChips: some View {

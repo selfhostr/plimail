@@ -4,8 +4,9 @@ import PackageDescription
 let package = Package(
     name: "PlimailKit",
     // French is the language of the texts in the code; each library target that has texts holds a String Catalog in its
-    // Resources/ (read with `bundle: .module`).
-    defaultLocalization: "fr",
+    // Resources/ (read with `bundle: .module`). The default is English all the same: it is what the resource bundles say a
+    // phone in none of the four languages reads (a French one reads the catalogs' `fr`).
+    defaultLocalization: "en",
     platforms: [.iOS(.v17), .macOS(.v14)],
     products: [
         .library(name: "PlimailKit", targets: ["PlimailKit"]),

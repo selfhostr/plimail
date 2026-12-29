@@ -29,9 +29,9 @@ android {
             }
         }
     }
-    // The libraries bring their texts in 85 languages: the four of Plimail stay. The app's own are in French, without a
-    // language of their own (`values`): no filter touches them.
-    // Android 13 offers the four in the app's language setting; `values` is the French one (res/resources.properties).
+    // The libraries bring their texts in 85 languages: the four of Plimail stay. The app's English ones are the default
+    // (`values`, what a phone in any other language reads): no filter touches them.
+    // Android 13 offers the four in the app's language setting; `values` is the English one (res/resources.properties).
     androidResources {
         localeFilters += listOf("fr", "en", "de", "it")
         generateLocaleConfig = true

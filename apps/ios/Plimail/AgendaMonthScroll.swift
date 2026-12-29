@@ -204,6 +204,8 @@ private struct MonthWeekRow: View, Equatable {
         return Button { open(day.date) } label: {
             VStack(spacing: 2) {
                 AgendaDayNumber(date: day.date, filled: day.today, size: 13, diameter: 26, color: day.outside ? Color.ink2 : Color.ink)
+                    // Seven on a line, as in the week strip.
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 ForEach(Array(zip(items.prefix(shown), day.colors)), id: \.0.id) { event, hex in
                     chip(event, tint: EventTint.cached(hex: hex))
                 }

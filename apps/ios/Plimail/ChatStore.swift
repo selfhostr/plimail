@@ -11,6 +11,9 @@ struct ChatDraftFile: Identifiable {
     var data: Data
     var thumbnail: UIImage?
 
+    /// What the server takes for one file.
+    static let maxBytes = 25 << 20
+
     var isImage: Bool { contentType.hasPrefix("image/") }
 
     /// An image the server shows in the thread (PNG, JPEG, GIF, WebP) goes as it is, with its own bytes (a GIF stays
@@ -148,8 +151,6 @@ final class ChatStore {
         isSample = sample
         // The pictures of the chat are fetched with this session; those of another account must not show.
         ChatMedia.shared.use(sample ? nil : client)
-        EmojiAnimationCenter.shared.use(sample ? nil : client)
-        DecorationStore.shared.use(sample ? nil : client)
         if sample { seedSample() }
     }
 
@@ -213,7 +214,6 @@ final class ChatStore {
             await loadMembers()
             await refreshRooms()
             await refreshBots()
-            await DecorationStore.shared.reload(enabled: features.decorations)
         } catch is CancellationError {
             return
         } catch {
@@ -328,8 +328,6 @@ final class ChatStore {
         guard let client, !isSample else { return }
         guard let me = try? await client.chatMe() else { return }
         self.me = me
-        // The decorations of the mail list's senders need the directory before the Messagerie tab is ever opened.
-        await DecorationStore.shared.reload(enabled: me.features.decorations)
     }
 
     /// What the chat knows of a person: the member list's entry, else the peer of a direct message.
@@ -375,35 +373,6 @@ final class ChatStore {
         update(member: id) { $0.photoUrl = nil }
     }
 
-    // MARK: Decoration (specs/api/chat-decorations.md)
-
-    /// The decorations the user may choose among: empty (no entry in the profile) without the feature, or when the server
-    /// has none of its images.
-    var decorationChoices: [String] { features.decorations ? features.decorationIds : [] }
-
-    /// The decoration the user wears now, from the directory.
-    var myDecoration: String? { userId.flatMap { DecorationStore.shared.directory.byUser[$0] } }
-
-    /// Wears a decoration, or none (nil). The directory is read again whatever happens: after a 409 the one worn is kept
-    /// and the list shows who has the other; the `profile` event then keeps an open picker up to date.
-    func wearDecoration(_ id: String?) async -> DecorationPicker.Outcome {
-        guard let client, !isSample else { return .failed }
-        var outcome = DecorationPicker.Outcome.failed
-        do {
-            let worn = try await client.chatWearDecoration(id)
-            outcome = .worn(worn)
-        } catch {
-            outcome = DecorationPicker.outcome(of: error)
-        }
-        // Another account signed in meanwhile: the directory is no longer this one's.
-        guard DecorationStore.shared.isUsed(by: client) else { return outcome }
-        if let userId, outcome == .worn(id) { DecorationStore.shared.wore(id, userId: userId) }
-        // The server lost this image, or all of them: `chat.me` says which are left.
-        if outcome == .unavailable { await refreshBadge() }
-        await DecorationStore.shared.reload(enabled: features.decorations)
-        return outcome
-    }
-
     /// What the server says of the user's profile, in the member list (and so in the headers and rows).
     private func apply(_ profile: ChatProfile) {
         update(member: profile.userId) {
@@ -446,9 +415,9 @@ final class ChatStore {
         }
     }
 
-    /// What the home list shows: groups and rooms in the user's order, what is hidden apart, then the people.
+    /// What the home list shows: the people, the groups and rooms in the user's order, the bots, and what is hidden apart.
     var home: ChatHomeList {
-        ChatHomeList(conversations: conversations, rooms: rooms, members: members, me: me?.userId, order: order)
+        ChatHomeList(conversations: conversations, rooms: rooms, members: members, me: me?.userId, order: order, bots: bots)
     }
 
     // MARK: Mute and hide
@@ -962,6 +931,24 @@ final class ChatStore {
         Task { try? await client.chatMarkRead(conversationId: id, seq: last) }
     }
 
+    /// « Marquer comme lu » of the list: up to the last message the list knows, whether its thread was read or not. False when
+    /// the server refused it: the list is then read again.
+    func markAllRead(_ id: String) async -> Bool {
+        guard let index = conversations.firstIndex(where: { $0.id == id }) else { return false }
+        let last = conversations[index].lastMessage?.seq ?? "0"
+        if !isSample { PushCenter.shared.clearChat(id) }
+        conversations[index].countRead()
+        if ChatThread.isAfter(last, conversations[index].lastReadSeq) { conversations[index].lastReadSeq = last }
+        guard let client, !isSample else { return true }
+        do {
+            try await client.chatMarkRead(conversationId: id, seq: last)
+            return true
+        } catch {
+            await refresh()
+            return false
+        }
+    }
+
     private func readMark(_ conversation: ChatConversation) -> ChatReadMark {
         let id: String = conversation.id
         return ChatReadMark(
@@ -1098,21 +1085,10 @@ final class ChatStore {
 
     // MARK: Live
 
-    /// The messages that arrived live in the last seconds (the emoji-only ones animate once, never from the history).
-    @ObservationIgnored private var liveArrivals = LiveArrivals()
-
-    private func noteLiveArrival(_ message: ChatMessage) {
-        let known = threads[message.conversationId]?.contains { $0.id == message.id } ?? false
-        if !known { liveArrivals.note(message.id) }
-    }
-
-    func takeLiveArrival(_ id: String) -> Bool { liveArrivals.take(id) }
-
     func handle(_ event: ChatEvent) {
         switch event {
         case .message(let message):
             messageEndsTyping(message)
-            noteLiveArrival(message)
             received(message)
             postsLive(message)
         case .read(let id, let seq):

@@ -124,6 +124,14 @@ class AgendaViewModelTest {
     }
 
     @Test
+    fun `another month asked for before the first answer does not lose the calendars`() = runTest {
+        vm.showMonth(LocalDate.of(2027, 2, 1))
+        val s = loaded()
+        assertEquals(3, s.calendars.size)
+        assertEquals("2027-01-31T23:00:00Z", sent("GET", "/api/calendar/events").first.requestUrl!!.queryParameter("from"))
+    }
+
+    @Test
     fun `a tapped reminder shows its day, then the occurrence it was for`() = runTest {
         val requests = AgendaOpenRequests()
         val vm = AgendaViewModel(mock.api<CalendarApi>(), Fixtures.clock, store, scheduler, hours, requests)

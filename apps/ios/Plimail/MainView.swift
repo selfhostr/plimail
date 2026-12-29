@@ -35,24 +35,24 @@ struct MainView: View {
     /// The tabs with the bars over them. Apart from `body`, whose chain of modifiers was too long for the compiler to
     /// type-check (« unable to type-check this expression in reasonable time ») once the share hooks joined it.
     private var tabs: some View {
-        ZStack {
-            page(.mail) { InboxView(opening: store.opening) }
-            page(.agenda) { AgendaView() }
-            page(.chat) { ChatView() }
-        }
-        .background(Color.canvas.ignoresSafeArea())
-        // The call on every screen of the app: where it is, the microphone, the way back and the way out.
-        .safeAreaInset(edge: .top, spacing: 0) {
-            VStack(spacing: 0) {
-                CallBar()
-                // What was shared from another app and is on its way, or could not go.
-                ShareBar()
-                // A mail that may have left, to open again.
-                DoubtBar()
-                // An event being moved that is in no calendar, or did not move.
-                MovesBar()
+        // One under the other, not a safe area inset over the tabs: a navigation stack does not follow an inset that comes once it
+        // is there (a call that starts), and its header, the back button of a mail with it, stayed under the call's bar.
+        VStack(spacing: 0) {
+            // The call on every screen of the app: where it is, the microphone, the way back and the way out.
+            CallBar()
+            // What was shared from another app and is on its way, or could not go.
+            ShareBar()
+            // A mail that may have left, to open again.
+            DoubtBar()
+            // An event being moved that is in no calendar, or did not move.
+            MovesBar()
+            ZStack {
+                page(.mail) { InboxView(opening: store.opening) }
+                page(.agenda) { AgendaView() }
+                page(.chat) { ChatView() }
             }
         }
+        .background(Color.canvas.ignoresSafeArea())
         // Over the tabs, at the bottom of the screen whatever the keyboard does (it would lift the bar, then drop it).
         .overlay {
             VStack(spacing: 0) {
@@ -108,6 +108,8 @@ struct MainView: View {
         .onChange(of: tab) { before, next in
             UserDefaults.standard.set(next.rawValue, forKey: "startTab")
             visited.insert(next)
+            // The tab that leaves is kept alive with its field: the keyboard would stay over the next one, where nothing closes it.
+            Keyboard.close()
             chrome.page(before).scrolledDown = false
             chrome.page(next).scrolledDown = false
         }
@@ -255,6 +257,8 @@ struct MainView: View {
             content()
                 .environment(chrome.page(which))
                 .environment(\.shellTabActive, tab == which)
+                // Never wider than the screen: the tabs lie one over the other, and the widest would push the others off it.
+                .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
                 .opacity(tab == which ? 1 : 0)
                 .allowsHitTesting(tab == which)
                 .accessibilityHidden(tab != which)

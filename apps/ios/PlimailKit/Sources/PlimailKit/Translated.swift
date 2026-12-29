@@ -17,14 +17,14 @@ public struct Translated: Sendable, Hashable {
     }
 
     /// In the app's language.
-    public var text: String { text(in: Bundle.main.preferredLocalizations.first ?? "fr") }
+    public var text: String { text(in: Bundle.main.preferredLocalizations.first ?? "en") }
 
     public func text(in language: String) -> String {
         switch language.prefix(2).lowercased() {
-        case "en": en
+        case "fr": fr
         case "de": de
         case "it": it
-        default: fr
+        default: en
         }
     }
 }
@@ -59,13 +59,19 @@ public enum MailWarning {
         fr: "Message chiffré", en: "Encrypted message", de: "Verschlüsselte Nachricht", it: "Messaggio cifrato")
 }
 
-/// The language the app really shows, as the web's `currentLanguage()`: fr, en, de or it, and fr for any other.
+/// The language the app really shows, as the web's `currentLanguage()`: fr, en, de or it, and en for any other.
 public enum AppLanguage {
-    public static var current: String { code(of: Bundle.main.preferredLocalizations.first ?? "fr") }
+    public static var current: String { code(of: Bundle.main.preferredLocalizations.first ?? "en") }
 
-    /// `de-CH` is `de`; a language the app has no words for is `fr`.
+    /// `de-CH` is `de`; a language the app has no words for is `en`.
     public static func code(of language: String) -> String {
         let short = language.prefix(2).lowercased()
-        return ["en", "de", "it"].contains(short) ? short : "fr"
+        return ["fr", "de", "it"].contains(short) ? short : "en"
+    }
+
+    /// The `Accept-Language` of the app's requests when the phone speaks none of the four: the app reads English, and so
+    /// are the mails and pages the server writes itself. Nil otherwise: the system's own header stands.
+    public static func requestHeader(preferred: [String] = Locale.preferredLanguages) -> String? {
+        preferred.contains { ["fr", "en", "de", "it"].contains($0.prefix(2).lowercased()) } ? nil : "en"
     }
 }

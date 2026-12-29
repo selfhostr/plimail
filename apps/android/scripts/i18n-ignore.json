@@ -5,7 +5,8 @@
     "core/ui/AppLocale.kt"
   ],
   "lines": [
-    "text = \"\\n\\n${lines"
+    "text = \"\\n\\n${lines",
+    "in setOf(\"fr\", \"en\", \"de\", \"it\")"
   ],
   "texts": [
     "GIF",

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="chat_preview_remove">Retirer l’aperçu</string>
-    <string name="chat_error_preview">L’aperçu n’a pas pu être retiré.</string>
+    <string name="chat_preview_remove">Remove preview</string>
+    <string name="chat_error_preview">The preview could not be removed.</string>
 </resources>

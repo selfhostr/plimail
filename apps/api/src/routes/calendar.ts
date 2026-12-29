@@ -74,6 +74,7 @@ import {
   idFirst,
   MAX_WINDOW_MS,
   messages,
+  otherAccount,
   RID_RE,
   zoneName,
 } from '../calendar/validation.ts';
@@ -990,7 +991,7 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
         if (!target) return c.json({ error: 'Calendar not found' }, 404);
         if (target.read_only) return fail(c, readOnly());
         if (target.account_id !== event.account_id) {
-          return bad(c, 'An event cannot move to a calendar on another account');
+          return c.json(otherAccount, 400);
         }
       }
       if (input.color && !(await colorAllowed(userId, target?.id ?? event.calendar_id, input.color))) {

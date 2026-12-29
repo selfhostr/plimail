@@ -1123,7 +1123,11 @@ describe('editing and deleting events', () => {
     const far = await kit.call('PATCH', `/api/calendar/events/${eventId}`, {
       calendarId: otherAccount.calendarId,
     });
-    expect(await json(far)).toEqual({ error: 'An event cannot move to a calendar on another account' });
+    expect(far.status).toBe(400);
+    expect(await json(far)).toEqual({
+      error: 'An event cannot move to a calendar on another account',
+      code: 'other_account',
+    });
     const ro = await kit.seedCalendar({ name: 'RO', accountId: cal.accountId, readOnly: true });
     expect(
       (await kit.call('PATCH', `/api/calendar/events/${eventId}`, { calendarId: ro.calendarId })).status,

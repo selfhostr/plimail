@@ -284,6 +284,7 @@ export const UpdateEventBody = z.object({
   /** `this`, `following` or `all` (absent); anything else is refused with 400 `scope_unsupported`. */
   scope: z.string().optional(),
   recurrenceId: z.string().nullish(),
+  /** Another calendar of the same account; one of another account is refused with 400 `other_account`. */
   calendarId: Uuid.optional(),
 });
 

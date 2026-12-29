@@ -70,5 +70,9 @@
     <string name="contacts_error_deleted">Dieser Kontakt wurde bei einem früheren Versuch hinzugefügt und dann gelöscht. Speichern Sie erneut, um ihn neu zu erstellen.</string>
     <string name="contacts_error_removed">Der Kontakt wurde aus seinem ersten Adressbuch entfernt und steht noch nicht im gewählten Adressbuch. Speichern Sie ihn erneut.</string>
     <string name="contacts_error_removed_unsure">Der Kontakt wurde aus seinem ersten Adressbuch entfernt, und der Server hat das Hinzufügen zum gewählten Adressbuch nicht bestätigt. Prüfen Sie dieses Adressbuch, bevor Sie ihn erneut speichern.</string>
+    <string name="contacts_notice_removed">Der Kontakt „%1$s“ wurde aus seinem ersten Adressbuch entfernt und steht noch nicht im gewählten Adressbuch. Erstellen Sie ihn erneut.</string>
+    <string name="contacts_notice_removed_unsure">Der Kontakt „%1$s“ wurde aus seinem ersten Adressbuch entfernt, und der Server hat das Hinzufügen zum gewählten Adressbuch nicht bestätigt. Prüfen Sie dieses Adressbuch, bevor Sie ihn erneut erstellen.</string>
+    <string name="contacts_notice_save_unsure">Das Speichern von „%1$s“ wurde nach dem Schließen des Formulars nicht abgeschlossen. Möglicherweise ist es ganz oder teilweise erfolgt: Prüfen Sie Ihre Kontakte, bevor Sie es erneut versuchen.</string>
+    <string name="contacts_notice_close">Schließen</string>
     <string name="contacts_error_delete">Der Kontakt konnte nicht gelöscht werden.</string>
 </resources>

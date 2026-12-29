@@ -8,6 +8,9 @@ import io.selfhostr.plimail.api.endpoints.ContactsApi
 import io.selfhostr.plimail.core.network.CreateTimes
 import io.selfhostr.plimail.core.network.NetworkModule
 import io.selfhostr.plimail.core.network.Removed
+import io.selfhostr.plimail.core.network.UnfinishedMoves
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import io.selfhostr.plimail.core.testing.MainDispatcherExtension
 import io.selfhostr.plimail.core.testing.MockServer
 import kotlinx.coroutines.runBlocking
@@ -184,9 +187,11 @@ class LostAnswerTest {
     }
 
     private val screens = ViewModelStore()
+    private val moves by lazy { UnfinishedMoves() }
+    private val notices = ContactNotices()
 
     private fun form(source: String = "local") = ContactEditViewModel(
-        SavedStateHandle(mapOf("source" to source)), repository, NetworkModule.createKeys(mock.api<AuthApi>()), CreateTimes(0, listOf(0, 0)),
+        SavedStateHandle(mapOf("source" to source)), repository, NetworkModule.createKeys(mock.api<AuthApi>()), CreateTimes(0, listOf(0, 0)), moves, notices,
     ).also { vm ->
         screens.put("form", vm)
         vm.edit { it.copy(firstName = "Lina", lastName = "Morel", phones = listOf("+41 79 555 01 02"), note = "Rencontrée au salon") }
@@ -483,5 +488,99 @@ class LostAnswerTest {
             assertNotNull(vm.save(Way.Answers).saved)
             assertEquals(0 to 1, local.size to book.size)
         }
+    }
+
+    // ---- The form left in between -------------------------------------------------------------------------
+
+    private fun eventually(check: () -> Boolean) {
+        val end = System.currentTimeMillis() + 5_000
+        while (!check()) {
+            check(System.currentTimeMillis() < end) { "never: $calls ${notices.all.value}" }
+            Thread.sleep(10)
+        }
+    }
+
+    /** The form is left while the server is at the delete of its contact; the creation in the book then goes [after]. */
+    private fun leaveDuringDelete(before: () -> Unit = {}, after: () -> Unit) {
+        val vm = arrivedThenChanged("local")
+        vm.onTarget(ContactSource.Book("b1"))
+        val there = CountDownLatch(1)
+        val left = CountDownLatch(1)
+        meanwhile = deleting to {
+            there.countDown()
+            left.await(5, TimeUnit.SECONDS)
+            meanwhile = { call: String -> call.startsWith("POST ") } to after
+        }
+        way = Way.Answers
+        vm.save()
+        assertTrue(there.await(5, TimeUnit.SECONDS))
+        screens.clear()
+        before()
+        left.countDown()
+    }
+
+    @Test
+    fun `the form left between the delete and the creation, the contact is created`() {
+        leaveDuringDelete { }
+        eventually { book.size == 1 }
+        assertTrue(local.isEmpty())
+        assertTrue(notices.all.value.isEmpty())
+    }
+
+    @Test
+    fun `left before a failure of the creation, the list says it until it is dismissed, and reads again`() {
+        for ((answer, kind) in listOf(Way.Refuses to ContactNotice.Kind.Removed, Way.ActsInSilence to ContactNotice.Kind.RemovedUnsure)) {
+            local.clear()
+            book.clear()
+            val list = ContactsListViewModel(repository, notices)
+            val reads = java.util.concurrent.atomic.AtomicInteger(Int.MAX_VALUE)
+            leaveDuringDelete {
+                way = answer
+                reads.set(count("GET /api/contacts"))
+            }
+            eventually { list.notices.value == listOf(ContactNotice(kind, "Lina Morel-Roy")) }
+            eventually { count("GET /api/contacts") > reads.get() }
+            list.dismissNotice(list.notices.value.single())
+            assertTrue(list.notices.value.isEmpty())
+        }
+    }
+
+    @Test
+    fun `an ordinary creation ends with the form`() {
+        takesKeys = true
+        val vm = form()
+        val there = CountDownLatch(1)
+        val left = CountDownLatch(1)
+        meanwhile = { call: String -> call.startsWith("POST ") } to {
+            there.countDown()
+            left.await(5, TimeUnit.SECONDS)
+            silent.set(1)
+        }
+        way = Way.Answers
+        vm.save()
+        assertTrue(there.await(5, TimeUnit.SECONDS))
+        screens.clear()
+        left.countDown()
+        Thread.sleep(300)
+        assertEquals(1, keys.size)
+    }
+
+    @Test
+    fun `after a sign-out nothing more is sent, nor said`() {
+        leaveDuringDelete(before = moves::forget) { }
+        Thread.sleep(300)
+        assertTrue(book.isEmpty())
+        assertTrue(notices.all.value.isEmpty())
+    }
+
+    @Test
+    fun `someone else's delete of the contact made anew is the only thing said`() {
+        val vm = arrivedThenChanged("local")
+        vm.onTarget(ContactSource.Book("b1"))
+        meanwhile = deleting to { silent.set(3) }
+        assertEquals(Removed.Unsure, vm.save(Way.Answers).removed)
+        book.clear()
+        val state = vm.save(Way.Answers)
+        assertEquals(ContactError.Deleted to null, state.error to state.removed)
     }
 }

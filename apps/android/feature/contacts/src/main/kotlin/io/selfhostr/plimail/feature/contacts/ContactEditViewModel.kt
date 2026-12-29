@@ -7,6 +7,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import io.selfhostr.plimail.core.network.CreateKeys
 import io.selfhostr.plimail.core.network.CreateTimes
 import io.selfhostr.plimail.core.network.Removed
+import io.selfhostr.plimail.core.network.UnfinishedMoves
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -45,12 +46,14 @@ class ContactEditViewModel @Inject constructor(
     private val repository: ContactsRepository,
     createKeys: CreateKeys = CreateKeys { false },
     createTimes: CreateTimes = CreateTimes(),
+    moves: UnfinishedMoves = UnfinishedMoves(),
+    private val notices: ContactNotices = ContactNotices(),
 ) : ViewModel() {
     // The fields of [ContactEditDestination], read by name (see ContactDetailViewModel).
     private val id: String? = handle["id"]
     private var original: ContactCard? = null
 
-    private val creation = ContactCreation(repository, createKeys, createTimes)
+    private val creation = ContactCreation(repository, createKeys, createTimes, moves)
 
     private val _state = MutableStateFlow(
         ContactEditUiState(isNew = id == null, target = ContactSource.of(handle.get<String>("source") ?: ContactSource.LOCAL_KEY)),
@@ -116,7 +119,7 @@ class ContactEditViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 val prior = original
-                val card = if (prior == null) creation.save(s.target, d) else repository.update(prior, d)
+                val card = if (prior == null) creation.save(s.target, d) { left(it, d) } else repository.update(prior, d)
                 _state.update { it.copy(saving = false, saved = card) }
             } catch (e: CancellationException) {
                 throw e
@@ -124,6 +127,20 @@ class ContactEditViewModel @Inject constructor(
                 _state.update { it.copy(saving = false, error = e.toContactError(ContactError.Save), removed = creation.removed) }
             }
         }
+    }
+
+    /** The end of a save that went on after its form was left: a failure is said over the list, which reads its contacts again. */
+    private fun left(failure: Exception?, draft: ContactDraft) {
+        if (failure != null) {
+            val kind = when (creation.removed) {
+                Removed.NotMade -> ContactNotice.Kind.Removed
+                Removed.Unsure -> ContactNotice.Kind.RemovedUnsure
+                null -> ContactNotice.Kind.SaveUnsure
+            }
+            val name = listOf(draft.fullName, draft.organization) + draft.cleanEmails + draft.cleanPhones
+            notices.say(ContactNotice(kind, name.first { it.isNotBlank() }.trim()))
+        }
+        repository.changed()
     }
 
     /** Left without an answer: a contact that may have arrived shows in the list, rather than being typed again. */

@@ -21,6 +21,7 @@ import io.selfhostr.plimail.core.network.CreatedThenDeletedException
 import io.selfhostr.plimail.core.network.Patch
 import io.selfhostr.plimail.core.network.Removed
 import io.selfhostr.plimail.core.network.SentWithoutAnswer
+import io.selfhostr.plimail.core.network.UnfinishedMoves
 import io.selfhostr.plimail.core.network.bodyOrThrow
 import io.selfhostr.plimail.core.network.leavesDoubt
 import io.selfhostr.plimail.core.network.look
@@ -46,6 +47,7 @@ internal class EventCreation(
     private val zone: ZoneId,
     keys: CreateKeys,
     times: CreateTimes,
+    private val moves: UnfinishedMoves,
     private val calendar: (String) -> Calendar?,
 ) {
     /**
@@ -84,24 +86,56 @@ internal class EventCreation(
 
     suspend fun prepare() = tries.prepare()
 
-    suspend fun save(wanted: WantedEvent) {
-        made?.let {
-            if (finish(it, wanted)) return
-            takenAway = true
+    /**
+     * [left]: how a save that deleted the event to make it on another account ended (null: well), when its screen was left
+     * meanwhile. Any other save ends with its screen.
+     */
+    suspend fun save(wanted: WantedEvent, left: (Exception?) -> Unit = {}) {
+        val event = made
+        if (event != null) {
+            when (finish(event, wanted)) {
+                End.Done -> return
+                End.Elsewhere -> return moves.toTheEnd(left) {
+                    takeAway(event, wanted.event)
+                    createAnew(wanted, left)
+                }
+                End.TakenAway -> takenAway = true
+            }
         }
+        if (takenAway) moves.toTheEnd(left) { createAnew(wanted, left) } else use(create(wanted) { tries.create(it) }, wanted, left)
+    }
+
+    private suspend fun createAnew(wanted: WantedEvent, left: (Exception?) -> Unit) {
+        takenAway = true
+        val created = try {
+            create(wanted) { tries.createAnew(it) }
+        } catch (e: CreatedThenDeletedException) {
+            // Somebody else's delete, no longer ours.
+            takenAway = false
+            throw e
+        } catch (e: CannotTellException) {
+            takenAway = false
+            throw e
+        }
+        takenAway = false
+        use(created, wanted, left)
+    }
+
+    private suspend fun <R> create(wanted: WantedEvent, how: suspend (WantedEvent) -> R): R {
         made = null
         shown = null
-        val created = if (takenAway) tries.createAnew(wanted) else tries.create(wanted)
-        takenAway = false
-        when (created) {
-            is Created.Now -> {
-                created.value.run { invited(invitesSent, inviteError, inviteErrorCode) }
-                finish(wanted.madeAs(created.value.eventId).also { made = it }, wanted)
-            }
-            is Created.Before -> {
-                made = created.asked.madeAs(created.id, created.exact, created.tried)
-                save(wanted)
-            }
+        return how(wanted)
+    }
+
+    private suspend fun use(created: Created<WantedEvent, CalendarCreateEvent200Response>, wanted: WantedEvent, left: (Exception?) -> Unit) = when (created) {
+        is Created.Now -> {
+            created.value.run { invited(invitesSent, inviteError, inviteErrorCode) }
+            made = wanted.madeAs(created.value.eventId)
+            save(wanted, left)
+        }
+        is Created.Before -> {
+            made = created.asked.madeAs(created.id, created.exact, created.tried)
+            save(wanted, left)
         }
     }
 
@@ -112,42 +146,55 @@ internal class EventCreation(
         guests = tried.any { !it.event.attendees.isNullOrEmpty() },
     )
 
-    /** Brings [event] to what the form says; false when it was taken away from another account and is to be created. */
-    private suspend fun finish(event: Made, wanted: WantedEvent): Boolean {
+    private enum class End {
+        Done,
+
+        /** It is on another account than the calendar wanted: to be deleted, and made there. */
+        Elsewhere,
+
+        /** Our own delete did it, whatever was heard of it. */
+        TakenAway,
+    }
+
+    /** Brings [event] to what the form says, where the server can. */
+    private suspend fun finish(event: Made, wanted: WantedEvent): End = when (onEvent(event) { bring(event, wanted) }) {
+        true -> End.Done
+        false -> End.Elsewhere
+        null -> {
+            made = null
+            if (!event.leaving) throw CreatedThenDeletedException()
+            End.TakenAway
+        }
+    }
+
+    /** Null: it is deleted. */
+    private suspend fun <R : Any> onEvent(event: Made, act: suspend () -> R): R? {
         val moved = { id: String ->
             event.id = id
             event.has = null
             event.reminders = null
         }
-        var elsewhere = false
-        val done = try {
-            tries.onMade(event.id, moved) {
-                elsewhere = !bring(event, wanted)
-                if (elsewhere) takeAway(event, wanted.event)
-            }
+        return try {
+            tries.onMade(event.id, moved) { act() }
         } catch (e: CannotTellException) {
             made = null
             throw e
         }
-        if (done == null) {
-            made = null
-            // Our own delete did it, whatever was heard of it.
-            if (!elsewhere && !event.leaving) throw CreatedThenDeletedException()
-            return false
-        }
-        return !elsewhere
     }
 
     private suspend fun takeAway(event: Made, form: CreateEventBody) {
         val gone = try {
-            api.calendarDeleteEvent(event.id, CalendarDeleteEventRequest(lang = form.lang, timezone = zone.id), scope = EditScope.All.wire).bodyOrThrow()
+            onEvent(event) {
+                api.calendarDeleteEvent(event.id, CalendarDeleteEventRequest(lang = form.lang, timezone = zone.id), scope = EditScope.All.wire).bodyOrThrow()
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             if (e.leavesDoubt()) event.leaving = true
             throw e
         }
-        cancellation = mailFailure(gone.inviteError, gone.inviteErrorCode)
+        // Nothing to say of the mail of a delete that is not ours, or whose answer was lost.
+        if (gone != null) cancellation = mailFailure(gone.inviteError, gone.inviteErrorCode)
     }
 
     /**

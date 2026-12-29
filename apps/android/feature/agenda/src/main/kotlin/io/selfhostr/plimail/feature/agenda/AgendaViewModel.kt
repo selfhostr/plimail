@@ -35,6 +35,7 @@ import io.selfhostr.plimail.core.network.CreatedThenDeletedException
 import io.selfhostr.plimail.core.network.LookFailedException
 import io.selfhostr.plimail.core.network.Removed
 import io.selfhostr.plimail.core.network.StillNoAnswerException
+import io.selfhostr.plimail.core.network.UnfinishedMoves
 import io.selfhostr.plimail.core.network.bodyOrThrow
 import io.selfhostr.plimail.core.network.knowWhoWasTold
 import io.selfhostr.plimail.core.network.leavesDoubt
@@ -46,6 +47,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapNotNull
@@ -79,6 +81,8 @@ class AgendaViewModel @Inject constructor(
     private val openRequests: AgendaOpenRequests = AgendaOpenRequests(),
     private val createKeys: CreateKeys = CreateKeys { false },
     private val createTimes: CreateTimes = CreateTimes(),
+    private val moves: UnfinishedMoves = UnfinishedMoves(),
+    private val notices: AgendaNotices = AgendaNotices(),
 ) : ViewModel() {
     private val _state = MutableStateFlow(
         clock.now().let {
@@ -114,6 +118,8 @@ class AgendaViewModel @Inject constructor(
                 // The default (8 to 18) stays: only the tint of the grid differs.
             }
         }
+        viewModelScope.launch { notices.all.collect { all -> _state.update { it.copy(notices = all) } } }
+        viewModelScope.launch { notices.changes.drop(1).collect { loadEvents() } }
         viewModelScope.launch { openRequests.pending.filterNotNull().collect { openRequested(it) } }
     }
 
@@ -345,13 +351,11 @@ class AgendaViewModel @Inject constructor(
 
     fun dismissError() = _state.update { it.copy(error = null) }
 
-    fun dismissNotice(notice: AgendaNotice) = _state.update { it.copy(notices = it.notices - notice) }
+    fun dismissNotice(notice: AgendaNotice) = notices.dismiss(notice)
 
     /** Says [kind] of an event in the banner of the agenda, which stays whatever is read or opened next. */
     private fun tell(kind: AgendaNotice.Kind?, event: String) {
-        if (kind == null) return
-        val notice = AgendaNotice(kind, event.trim())
-        _state.update { it.copy(notices = it.notices - notice + notice) }
+        if (kind != null) notices.say(AgendaNotice(kind, event.trim()))
     }
 
     // ---- Invitations (the bell) ---------------------------------------------------------------------------
@@ -702,7 +706,7 @@ class AgendaViewModel @Inject constructor(
         val calendar = s.writableCalendars.firstOrNull { it.visible } ?: s.writableCalendars.firstOrNull()
         val editor = EditorState(calendarId = calendar?.id.orEmpty(), start = start, end = start.plusHours(1), key = ++editorsOpened)
         initialEditor = editor
-        val new = EventCreation(api, s.zone, createKeys, createTimes) { id -> _state.value.calendar(id) }
+        val new = EventCreation(api, s.zone, createKeys, createTimes, moves) { id -> _state.value.calendar(id) }
         creation = new
         viewModelScope.launch { new.prepare() }
         _state.update { it.copy(editor = editor) }
@@ -850,7 +854,7 @@ class AgendaViewModel @Inject constructor(
             val occurrence = e.occurrence
             var part = false
             try {
-                if (occurrence == null) made?.save(e.toWanted()) else update(occurrence, e, initial, written = { part = true })
+                if (occurrence == null) made?.save(e.toWanted()) { left(made, it, e.title) } else update(occurrence, e, initial, written = { part = true })
             } catch (ex: CancellationException) {
                 throw ex
             } catch (ex: Exception) {
@@ -860,13 +864,7 @@ class AgendaViewModel @Inject constructor(
                     _state.update { s -> s.copy(editor = s.editor?.copy(saving = false, error = writeError(ex), removed = removed)) }
                 } else {
                     tell(made?.mailFailure, e.title)
-                    val kind = when {
-                        removed == Removed.NotMade -> AgendaNotice.Kind.Removed
-                        removed == Removed.Unsure -> AgendaNotice.Kind.RemovedUnsure
-                        unsure -> AgendaNotice.Kind.SaveUnsure
-                        else -> AgendaNotice.Kind.SaveFailed
-                    }
-                    tell(kind, e.title)
+                    tell(lateFailure(removed, unsure || ex is CreatedThenDeletedException), e.title)
                 }
                 if (ex is ApiException && ex.status == 409 || !open() && (unsure || removed != null)) loadEvents()
                 return@launch
@@ -882,6 +880,21 @@ class AgendaViewModel @Inject constructor(
             reminders.reschedule()
             loadEvents()
         }
+    }
+
+    private fun lateFailure(removed: Removed?, unsure: Boolean): AgendaNotice.Kind = when {
+        removed == Removed.NotMade -> AgendaNotice.Kind.Removed
+        removed == Removed.Unsure -> AgendaNotice.Kind.RemovedUnsure
+        unsure -> AgendaNotice.Kind.SaveUnsure
+        else -> AgendaNotice.Kind.SaveFailed
+    }
+
+    /** The end of a save that went on after the whole agenda was left: said in the next one, which reads its events again. */
+    private fun left(made: EventCreation, failure: Exception?, title: String) {
+        tell(made.mailFailure, title)
+        // It had deleted the event, or asked for it: never "nothing changed".
+        if (failure == null) reminders.reschedule() else tell(lateFailure(made.removed, unsure = true), title)
+        notices.changed()
     }
 
     private fun wireDates(e: EditorState): Pair<String, String> {

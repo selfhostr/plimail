@@ -6,6 +6,8 @@ import io.selfhostr.plimail.api.models.CreateEventBody
 import io.selfhostr.plimail.core.network.CreateTimes
 import io.selfhostr.plimail.core.network.NetworkModule
 import io.selfhostr.plimail.core.network.Removed
+import io.selfhostr.plimail.core.network.UnfinishedMoves
+import androidx.lifecycle.ViewModelStore
 import io.selfhostr.plimail.core.testing.MainDispatcherExtension
 import io.selfhostr.plimail.core.testing.MockServer
 import kotlinx.coroutines.Dispatchers
@@ -269,12 +271,17 @@ class LostAnswerTest {
         }
     }
 
-    private val vm by lazy {
+    private val moves by lazy { UnfinishedMoves() }
+    private val notices = AgendaNotices()
+    private val screens = ViewModelStore()
+    private val vm by lazy { agenda().also { screens.put("agenda", it) } }
+
+    private fun agenda(): AgendaViewModel {
         val clock = AgendaClock { Fixtures.now.withZoneSameInstant(zone) }
         val auth = mock.api<AuthApi>()
-        AgendaViewModel(
+        return AgendaViewModel(
             sometimesOffline, clock, InMemoryAgendaViewStore(), { rescheduled++ }, ServerWorkingHoursRepository(auth),
-            createKeys = NetworkModule.createKeys(auth), createTimes = CreateTimes(0, listOf(0, 0)),
+            createKeys = NetworkModule.createKeys(auth), createTimes = CreateTimes(0, listOf(0, 0)), moves = moves, notices = notices,
         ).also { it.undoWindowMs = Long.MAX_VALUE }
     }
 
@@ -1037,6 +1044,100 @@ class LostAnswerTest {
         events.clear()
         vm.updateEditor { it.copy(title = "Autre") }
         assertEquals(AgendaError.EventDeleted, save(Way.Answers))
+    }
+
+    // ---- The agenda left in between -----------------------------------------------------------------------
+
+    /** The whole agenda is left while the server is at the next request of [method], which then goes on with [after]. */
+    private fun leaveDuring(method: String, after: () -> Unit = {}) {
+        val there = CountDownLatch(1)
+        val left = CountDownLatch(1)
+        meanwhile = method to {
+            there.countDown()
+            left.await(5, TimeUnit.SECONDS)
+            after()
+        }
+        way = Way.Answers
+        vm.save()
+        assertTrue(there.await(5, TimeUnit.SECONDS))
+        screens.clear()
+        left.countDown()
+    }
+
+    @Test
+    fun `the agenda left between the delete and the creation, the event is created`() {
+        arrivedThenChanged { it.copy(calendarId = "c-home", reminders = listOf(EventReminder.Before(10), EventReminder.Before(60))) }
+        leaveDuring("DELETE") { offline.set(1) }
+        eventually { sent("PUT", "/api/calendar/events/new-0/reminders").isNotEmpty() }
+        assertEquals("c-home", events.values.single().text("calendarId"))
+        eventually { rescheduled == 1 }
+        assertTrue(notices.all.value.isEmpty())
+    }
+
+    @Test
+    fun `left before a failure of the creation, the next agenda says it until it is dismissed, and reads again`() {
+        arrivedThenChanged { it.copy(calendarId = "c-home") }
+        val next = agenda()
+        runBlocking { withContext(Dispatchers.Default) { withTimeout(5_000) { next.state.first { it.loaded != null && !it.loading } } } }
+        val before = calls.count { it.first == "GET" && it.second == "/api/calendar/events" }
+        leaveDuring("DELETE") { offline.set(3) }
+        eventually { next.state.value.notices == listOf(AgendaNotice(AgendaNotice.Kind.Removed, "Point projet")) }
+        eventually { calls.count { it.first == "GET" && it.second == "/api/calendar/events" } > before }
+        next.dismissNotice(next.state.value.notices.single())
+        eventually { next.state.value.notices.isEmpty() }
+    }
+
+    @Test
+    fun `left before a creation without an answer, that is said`() {
+        arrivedThenChanged { it.copy(calendarId = "c-home") }
+        leaveDuring("DELETE") { silent.set(3) }
+        eventually { notices.all.value.map { it.kind } == listOf(AgendaNotice.Kind.RemovedUnsure) }
+    }
+
+    @Test
+    fun `left before a delete without an answer, that is said`() {
+        arrivedThenChanged { it.copy(calendarId = "c-home") }
+        leaveDuring("DELETE") { way = Way.Loses }
+        eventually { notices.all.value.map { it.kind } == listOf(AgendaNotice.Kind.SaveUnsure) }
+    }
+
+    @Test
+    fun `an ordinary creation ends with the agenda`() {
+        takesKeys = true
+        form()
+        leaveDuring("POST") { silent.set(1) }
+        Thread.sleep(300)
+        assertEquals(1, keys.size)
+    }
+
+    @Test
+    fun `after a sign-out nothing more is sent, nor said`() {
+        arrivedThenChanged { it.copy(calendarId = "c-home") }
+        leaveDuring("DELETE") { moves.forget() }
+        Thread.sleep(300)
+        assertTrue(events.isEmpty())
+        assertTrue(notices.all.value.isEmpty())
+    }
+
+    @Test
+    fun `someone else's delete of the event made anew is the only thing said`() {
+        arrivedThenChanged { it.copy(calendarId = "c-home") }
+        meanwhile = "DELETE" to { silent.set(3) }
+        assertEquals(AgendaError.EventNoAnswer, save(Way.Answers))
+        events.clear()
+        assertEquals(AgendaError.EventDeleted, save(Way.Answers))
+        assertNull(vm.state.value.editor!!.removed)
+    }
+
+    @Test
+    fun `a server that cannot tell of the event made anew is the only thing said`() {
+        arrivedThenChanged { it.copy(calendarId = "c-home") }
+        calendars = calendars.replace("\"visible\":true", "\"visible\":false")
+        meanwhile = "DELETE" to { silent.set(3) }
+        assertEquals(AgendaError.EventNoAnswer, save(Way.Answers))
+        takesKeys = false
+        assertEquals(AgendaError.EventCannotTell, save(Way.Answers))
+        assertNull(vm.state.value.editor!!.removed)
     }
 
     private companion object {

@@ -231,6 +231,9 @@ struct MainView: View {
                 .opacity(tab == which ? 1 : 0)
                 .allowsHitTesting(tab == which)
                 .accessibilityHidden(tab != which)
+                // In front of the others: on iOS 26 VoiceOver still finds the lists of a hidden tab, and touched them in
+                // place of the screen under them.
+                .zIndex(tab == which ? 1 : 0)
         }
     }
 

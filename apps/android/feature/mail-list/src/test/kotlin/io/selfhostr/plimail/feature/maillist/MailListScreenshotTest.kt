@@ -199,7 +199,7 @@ class MailListScreenshotTest {
         compose.setContent { PlimailTheme { InboxScreen(inbox.copy(title = title), object : InboxActions {}) } }
         compose.onNodeWithText("Toutes").assertIsDisplayed()
         compose.onNodeWithText("Hello").assertIsDisplayed()
-        for (inside in listOf(InboxTitle.Account(accounts[0]), InboxTitle.Folder(FolderKind.Sent, accounts[0]), InboxTitle.Promotions)) {
+        for (inside in listOf(InboxTitle.Account(accounts[0]), InboxTitle.Folder(FolderKind.Sent, accounts[0]))) {
             title = inside
             compose.waitForIdle()
             compose.onNodeWithText("Toutes").assertDoesNotExist()

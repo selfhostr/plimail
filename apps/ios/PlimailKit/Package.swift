@@ -20,6 +20,9 @@ let package = Package(
         // What is shared to Plimail from another app: the jobs in the App Group's container, their rules and their sending.
         // No dependency, for the share extension; it reads the shared session and never writes it.
         .library(name: "PlimailShare", targets: ["PlimailShare"]),
+        // The contacts shown in the phone's Contacts: the copy in the App Group's container and what changed in it. No
+        // dependency, for the contact provider extension.
+        .library(name: "PlimailPhoneContacts", targets: ["PlimailPhoneContacts"]),
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-openapi-generator", from: "1.14.4"),
@@ -36,6 +39,7 @@ let package = Package(
                 .product(name: "HTTPTypes", package: "swift-http-types"),
                 "PlimailWidgetData",
                 "PlimailShare",
+                "PlimailPhoneContacts",
             ],
             resources: [.process("Resources")],
             plugins: [.plugin(name: "OpenAPIGenerator", package: "swift-openapi-generator")]
@@ -51,6 +55,8 @@ let package = Package(
         .target(name: "PlimailPush", resources: [.process("Resources")]),
         .target(name: "PlimailWidgetData"),
         .target(name: "PlimailShare", resources: [.process("Resources")]),
+        .target(name: "PlimailPhoneContacts"),
+        .testTarget(name: "PlimailPhoneContactsTests", dependencies: ["PlimailPhoneContacts"]),
         .testTarget(name: "PlimailShareTests", dependencies: ["PlimailShare"]),
         .testTarget(name: "PlimailWidgetDataTests", dependencies: ["PlimailWidgetData"]),
         .testTarget(name: "PlimailPushTests", dependencies: ["PlimailPush"]),
@@ -61,6 +67,7 @@ let package = Package(
                 "PlimailKitTesting",
                 "PlimailWidgetData",
                 "PlimailShare",
+                "PlimailPhoneContacts",
                 .product(name: "OpenAPIRuntime", package: "swift-openapi-runtime"),
                 .product(name: "HTTPTypes", package: "swift-http-types"),
             ]

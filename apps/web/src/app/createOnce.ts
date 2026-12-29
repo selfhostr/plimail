@@ -48,13 +48,16 @@ type Io<C, T> = {
 
 /** After this failure the server may have done what was asked, or be doing it: the same request can be sent again. */
 export function leavesDoubt(err: unknown): boolean {
-  if (err instanceof NetworkError || err instanceof ResponseMismatchError) return true;
+  if (err instanceof NetworkError) return !err.neverSent;
+  if (err instanceof ResponseMismatchError) return true;
   if (!(err instanceof ApiError)) return false;
   if (err.status === 409) return err.code === 'busy';
   // A 503 with a code is a function switched off, said before anything is written.
   if (err.status === 503 && err.code !== undefined) return err.code === 'server_busy';
   return err.status === 408 || err.status >= 500;
 }
+
+const neverSent = (err: unknown) => err instanceof NetworkError && err.neverSent;
 
 const takesKeys = async () => (await api.call(route('auth.me'), {})).user.createKeys === true;
 /** The `code` of a 409. */
@@ -69,6 +72,8 @@ export class CreateOnce<C, T> {
   #made: Made<C> | null = null;
   /** The thing was asked to be deleted, to be made anew elsewhere. */
   #replacing = false;
+  /** A try without a key had no answer: nothing can tell what became of it. */
+  #lostUnkeyed = false;
   #stopped = false;
 
   constructor(io: Io<C, T>) {
@@ -85,8 +90,16 @@ export class CreateOnce<C, T> {
     this.#stopped = false;
   }
 
-  /** The thing is there, or may be, in whole or in part. */
+  /**
+   * The thing is there, or may be, in whole or in part. False: nothing that was sent can have made it, whatever the last
+   * failure is (the question before the first try, or a browser offline).
+   */
   get mayBeThere() {
+    return this.#lostUnkeyed || this.#begun;
+  }
+
+  /** An earlier try with the key made it, or may have. */
+  get #begun() {
     return this.#made !== null || this.#tried.length > 0;
   }
 
@@ -100,7 +113,7 @@ export class CreateOnce<C, T> {
         // What is there already is changed by its id: no key is needed.
         if (!this.#made) keyed = await takesKeys();
       } catch (err) {
-        if (!this.#tried.length || !leavesDoubt(err)) throw err;
+        if (!this.#begun || !(leavesDoubt(err) || neverSent(err))) throw err;
         failure = err;
         continue;
       }
@@ -108,12 +121,18 @@ export class CreateOnce<C, T> {
       if (!keyed) {
         // Never a second try by itself on such a server.
         if (failure) throw failure;
-        return this.#io.create(content, undefined);
+        try {
+          return await this.#io.create(content, undefined);
+        } catch (err) {
+          if (leavesDoubt(err)) this.#lostUnkeyed = true;
+          throw err;
+        }
       }
       try {
         return await (this.#made ? this.#finish(this.#made, content) : this.#send(content));
       } catch (err) {
-        if (!leavesDoubt(err)) throw err;
+        // Offline, this try changes nothing to the doubt an earlier one left.
+        if (!leavesDoubt(err) && !(neverSent(err) && this.#begun)) throw err;
         failure = err;
       }
     }

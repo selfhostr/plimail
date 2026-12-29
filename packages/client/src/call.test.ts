@@ -142,6 +142,25 @@ describe('call', () => {
     await expect(c.call(route('accounts.list'))).rejects.toBeInstanceOf(NetworkError);
   });
 
+  it('knows that nothing left when the browser was offline before the request', async () => {
+    let online = false;
+    vi.stubGlobal('navigator', {
+      get onLine() {
+        return online;
+      },
+    });
+    const c = createClient({
+      fetch: vi.fn<typeof fetch>(async () => {
+        // What it becomes afterwards says nothing of the request.
+        online = !online;
+        throw new TypeError('fetch failed');
+      }),
+    });
+    await expect(c.call(route('accounts.list'))).rejects.toMatchObject({ neverSent: true });
+    await expect(c.call(route('accounts.list'))).rejects.toMatchObject({ neverSent: false });
+    vi.unstubAllGlobals();
+  });
+
   it('takes an answer cut on its way for no answer: NetworkError, not a bare parse error', async () => {
     const cut = createClient({ fetch: fakeFetch(() => respond(200, '{"id":"7f1c')) });
     await expect(cut.call(route('accounts.list'))).rejects.toBeInstanceOf(NetworkError);

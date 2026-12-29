@@ -332,6 +332,114 @@ describe('a form closed while it saves', () => {
     expect(slow.sent()).toBe(1);
   });
 
+  it.each([
+    [
+      'was not told',
+      { inviteError: 'SMTP down' },
+      "« Un » : l'agenda est à jour, mais l'e-mail aux participants n'est pas parti : SMTP down",
+    ],
+    [
+      'may not have been told',
+      { inviteError: 'x', inviteErrorCode: 'check_sent' },
+      "« Un » : l'agenda est à jour, mais l'e-mail aux participants n'est peut-être pas parti. Vérifiez le dossier Envoyés ou demandez aux participants.",
+    ],
+  ])('says on the page the person went to that a guest %s, until dismissed', async (_name, extra, text) => {
+    const user = userEvent.setup();
+    const slow = slowFirst();
+    const { router } = await renderApp(week);
+    await save(user, await newForm(user, 'Un'));
+    await waitFor(() => expect(slow.sent()).toBe(1));
+    router.history.push('/contacts');
+    await screen.findByRole('heading', { name: 'Contacts', level: 1 });
+    slow.end(HttpResponse.json({ ok: true, eventId: fx.id(8001), ...extra }));
+    const notice = (await screen.findByText(text)).closest('[role="alert"]') as HTMLElement;
+    await user.click(within(notice).getByRole('button', { name: 'Fermer ce message' }));
+    expect(screen.queryByText(text)).toBeNull();
+  });
+
+  it('says it once while the page is there', async () => {
+    const user = userEvent.setup();
+    agendaServer({ extra: { inviteError: 'SMTP down' } });
+    await renderApp(week);
+    await save(user, await newForm(user, 'Un'));
+    await screen.findByText(/SMTP down/);
+    expect(screen.getAllByText(/SMTP down/)).toHaveLength(1);
+  });
+
+  it('says that nothing was changed when the server could not be asked before the first try', async () => {
+    const user = userEvent.setup();
+    let end = () => {};
+    const { keys } = agendaServer();
+    const { router } = await renderApp(week);
+    const form = await newForm(user, 'Un');
+    let asked = 0;
+    server.use(
+      http.get(at('auth.me'), () => {
+        asked++;
+        return new Promise<Response>((resolve) => {
+          end = () => resolve(HttpResponse.error());
+        }) as never;
+      }),
+    );
+    await save(user, form);
+    await waitFor(() => expect(asked).toBe(1));
+    router.history.push('/contacts');
+    await screen.findByRole('heading', { name: 'Contacts', level: 1 });
+    end();
+    await screen.findByText(failed('Un'));
+    expect(keys).toHaveLength(0);
+  });
+
+  /** Opens the menu of « Dentiste » and picks `item`. */
+  async function menu(user: ReturnType<typeof userEvent.setup>, item: string) {
+    await user.pointer({
+      keys: '[MouseRight]',
+      target: await screen.findByRole('button', { name: /Dentiste/ }),
+    });
+    await user.click(await screen.findByRole('menuitem', { name: item }));
+  }
+  const UNTOLD =
+    "« Dentiste » : l'agenda est à jour, mais l'e-mail aux participants n'est pas parti : SMTP down";
+  const lateWords = {
+    copy: "La copie de « Dentiste » n'a pas abouti. Elle a peut-être été faite : vérifiez dans l'agenda avant de recommencer.",
+    delete:
+      "La suppression de « Dentiste » n'a pas abouti. Elle a peut-être été faite, en tout ou en partie : vérifiez dans l'agenda avant de recommencer.",
+  };
+
+  it.each([
+    ['copy', 'post', 'calendar.createEvent', 'untold', UNTOLD],
+    ['copy', 'post', 'calendar.createEvent', 'lost', lateWords.copy],
+    ['delete', 'delete', 'calendar.deleteEvent', 'untold', UNTOLD],
+    ['delete', 'delete', 'calendar.deleteEvent', 'lost', lateWords.delete],
+  ] as const)('says it of a %s asked without a form (%s %s, %s)', async (what, method, id, how, text) => {
+    const user = userEvent.setup();
+    let end: (r: Response) => void = () => {};
+    let count = 0;
+    server.use(
+      http[method](at(id), () => {
+        if (count++) return HttpResponse.error();
+        return new Promise<Response>((resolve) => {
+          end = resolve;
+        }) as never;
+      }),
+    );
+    const { router } = await renderApp(week);
+    await menu(user, what === 'copy' ? 'Dupliquer' : 'Supprimer');
+    if (what === 'delete') {
+      const ask = await screen.findByRole('alertdialog');
+      await user.click(within(ask).getByRole('button', { name: 'Supprimer' }));
+    }
+    await waitFor(() => expect(count).toBe(1));
+    router.history.push('/contacts');
+    await screen.findByRole('heading', { name: 'Contacts', level: 1 });
+    end(
+      how === 'lost'
+        ? HttpResponse.error()
+        : HttpResponse.json({ ok: true, eventId: fx.id(8001), inviteError: 'SMTP down' }),
+    );
+    await screen.findByText(text);
+  });
+
   /** Opens the form of « Dentiste »; `end` answers the request it then makes. */
   async function editing(user: ReturnType<typeof userEvent.setup>, method: 'patch' | 'delete') {
     let end: (r: Response) => void = () => {};

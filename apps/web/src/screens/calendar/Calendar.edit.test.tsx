@@ -8,12 +8,16 @@ import { server } from '../../mocks/server.ts';
 import { emitCommand } from '../../palette/bus.ts';
 import { dayOf } from '../../test/pickDay.ts';
 import { renderApp } from '../../test/renderApp.tsx';
+import { resetToasts } from '../../toast/store.ts';
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-12-01T14:20:00+01:00'));
 });
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  resetToasts();
+});
 
 const week = '/calendar?week=2026-11-30';
 const at = (id: Parameters<typeof route>[0]) => `*${route(id).path}`;
@@ -582,6 +586,48 @@ describe('agenda, moving and resizing with the mouse', () => {
       end: '2026-12-03T15:30:00.000Z',
     });
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it.each([
+    [
+      'its mail did not leave',
+      () => HttpResponse.json({ ok: true, inviteError: 'SMTP down' }),
+      "« Dentiste » : l'agenda est à jour, mais l'e-mail aux participants n'est pas parti : SMTP down",
+    ],
+    [
+      'it had no answer',
+      () => HttpResponse.error(),
+      "La modification de « Dentiste » n'a pas abouti. Elle a peut-être été faite, en tout ou en partie : vérifiez dans l'agenda avant de recommencer.",
+    ],
+    [
+      'it was refused',
+      () => HttpResponse.json({ error: 'x' }, { status: 409 }),
+      "La modification de « Dentiste » a échoué. Rien n'a été modifié dans l'agenda.",
+    ],
+  ])('says of a move, on the page the person went to, that %s', async (_name, answer, text) => {
+    const user = userEvent.setup();
+    let end: (r: Response) => void = () => {};
+    let sent = 0;
+    server.use(
+      http.patch(`*${route('calendar.updateEvent').path}`, () => {
+        sent++;
+        return new Promise<Response>((resolve) => {
+          end = resolve;
+        }) as never;
+      }),
+    );
+    const { router } = await renderApp(week);
+    const event = await grab(/Dentiste/);
+    await user.pointer([
+      { keys: '[MouseLeft>]', target: event, coords: { clientX: 100, clientY: 500 } },
+      { target: event, coords: { clientX: 100, clientY: 562 } },
+      { keys: '[/MouseLeft]', target: event, coords: { clientX: 100, clientY: 562 } },
+    ]);
+    await waitFor(() => expect(sent).toBe(1));
+    router.history.push('/contacts');
+    await screen.findByRole('heading', { name: 'Contacts', level: 1 });
+    end(answer());
+    await screen.findByText(text);
   });
 
   it('resizes from the bottom edge', async () => {

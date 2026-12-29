@@ -109,9 +109,12 @@ export class LockedError extends ApiError {
 export class NetworkError extends Error {
   override name = 'NetworkError';
   readonly routeId: string;
-  constructor(routeId: string, cause: unknown) {
+  /** The browser was offline before the request: nothing left. Otherwise it is not known (a refused connection looks the same). */
+  readonly neverSent: boolean;
+  constructor(routeId: string, cause: unknown, neverSent = false) {
     super(`network error on ${routeId}`, { cause });
     this.routeId = routeId;
+    this.neverSent = neverSent;
   }
 }
 
@@ -197,6 +200,7 @@ export function createClient(options: ClientOptions = {}): Client {
     if (route.method !== 'GET') headers['X-Requested-With'] = 'Plimail';
     if (body !== undefined) headers['Content-Type'] = 'application/json';
 
+    const offline = (globalThis as { navigator?: { onLine?: boolean } }).navigator?.onLine === false;
     let res: Response;
     try {
       res = await doFetch(url, {
@@ -208,7 +212,7 @@ export function createClient(options: ClientOptions = {}): Client {
       });
     } catch (err) {
       if ((err as { name?: string })?.name === 'AbortError') throw err;
-      throw new NetworkError(route.id, err);
+      throw new NetworkError(route.id, err, offline);
     }
 
     const schema = route.responses[res.status];

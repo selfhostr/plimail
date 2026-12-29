@@ -20,16 +20,37 @@ export function answerError(err: unknown): string {
     : writeError(err);
 }
 
+/** Said on any page, until dismissed. */
+const sayAnywhere = (text: (title: string) => string, title: string) =>
+  showToast({
+    text: text(title.trim() || t.agenda.untitled),
+    tone: 'error',
+    close: { label: t.agenda.errors.dismiss },
+  });
+
 /**
- * A save or a delete that failed once its form was closed, said outside of it until dismissed, on any page. `mayBeThere`:
- * a part of it is done, or may be, whatever this last failure says.
+ * A write that failed once its form was closed, or its page left. `mayBeThere`: a part of it is done, or may be; without it,
+ * the failure says it. A creation knows better than its last failure.
  */
-export function sayLate(what: 'save' | 'delete', title: string, err: unknown, mayBeThere = false) {
+export function sayLate(
+  what: 'save' | 'delete' | 'change' | 'copy',
+  title: string,
+  err: unknown,
+  mayBeThere = leavesDoubt(err),
+) {
   const e = t.agenda.errors;
-  const unsure = mayBeThere || leavesDoubt(err) || err instanceof NoAnswerError;
-  const text =
-    what === 'save' ? (unsure ? e.lateUnsure : e.lateFailed) : unsure ? e.deleteUnsure : e.deleteFailed;
-  showToast({ text: text(title.trim() || t.agenda.untitled), tone: 'error', close: { label: e.dismiss } });
+  const [failed, unsure] = {
+    save: [e.lateFailed, e.lateUnsure] as const,
+    delete: [e.deleteFailed, e.deleteUnsure] as const,
+    change: [tc.late.changeFailed, tc.late.changeUnsure] as const,
+    copy: [tc.late.copyFailed, tc.late.copyUnsure] as const,
+  }[what];
+  sayAnywhere(mayBeThere ? unsure : failed, title);
+}
+
+/** The write is done, the page left, and its mail to the guests did not leave; `why` null: perhaps. */
+export function sayUntoldLate(title: string, why: string | null) {
+  sayAnywhere((name) => (why === null ? tc.late.untoldUnsure(name) : tc.late.untold(name, why)), title);
 }
 
 /** What to tell the user about a failed write, in words: a conflict is never shown as a generic failure. */

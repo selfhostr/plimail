@@ -35,7 +35,7 @@ import {
   updateBody,
 } from './draft.ts';
 import { EventForm } from './EventForm.tsx';
-import { answerError, sayLate, writeError } from './errors.ts';
+import { answerError, sayLate, sayUntoldLate, writeError } from './errors.ts';
 import { Next, Prev, Printer } from './icons.tsx';
 import { useAgendaKeys } from './keys.ts';
 import { ListView } from './ListView.tsx';
@@ -175,6 +175,14 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
     },
     [],
   );
+  /** False once the page is left: a notice on it would be read by nobody. */
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
   const isOpen = (id: number) => onScreen.current?.id === id;
   const [pending, setPending] = useState<Pending | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -312,12 +320,26 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
     setForm({ ...form, draft: mark(form.draft), initial: form.initial ? mark(form.initial) : null });
   }, [fullRule.isSuccess, fullRule.isError, rulePending]);
 
-  const finishWrite = (result: {
-    inviteError?: string | undefined;
-    inviteErrorCode?: string | undefined;
-  }) => {
-    if (result.inviteErrorCode === 'check_sent') setNotice(t.agenda.errors.inviteUnsure);
-    else if (result.inviteError) setNotice(t.agenda.errors.inviteFailed(result.inviteError));
+  const finishWrite = (
+    title: string,
+    result: { inviteError?: string | undefined; inviteErrorCode?: string | undefined },
+  ) => {
+    const unsure = result.inviteErrorCode === 'check_sent';
+    if (!unsure && !result.inviteError) return;
+    const why = unsure ? null : (result.inviteError ?? null);
+    if (!here.current) sayUntoldLate(title, why);
+    else setNotice(why === null ? t.agenda.errors.inviteUnsure : t.agenda.errors.inviteFailed(why));
+  };
+
+  /** The failure of a write made without a form: on the page, or outside of it once it is left. */
+  const failWrite = (
+    what: 'change' | 'copy' | 'delete',
+    title: string,
+    err: unknown,
+    say: { text?: string; mayBeThere?: boolean } = {},
+  ) => {
+    if (here.current) setNotice(say.text ?? writeError(err));
+    else sayLate(what, title, err, say.mayBeThere);
   };
 
   async function save(scope: Scope) {
@@ -334,7 +356,7 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
         const made = await create.mutateAsync({ creation, body });
         rememberCalendar(draft.calendarId);
         eventId = made.eventId;
-        finishWrite(made);
+        finishWrite(draft.summary, made);
       } else {
         if (!draft.eventId || !initial) return;
         const body = updateBody(draft, initial, zone, scope);
@@ -344,7 +366,7 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
         const nothing = scope === 'all' && Object.keys(body).every((k) => k === 'lang' || k === 'scope');
         if (!nothing) {
           const done = await update.mutateAsync({ eventId: draft.eventId, body });
-          finishWrite(done);
+          finishWrite(draft.summary, done);
           // "This and the following" split the series: the edited occurrences are the new one's, all of it.
           if (scope === 'following') {
             eventId = done.eventId ?? eventId;
@@ -406,9 +428,10 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
 
   async function doMove(o: Occurrence, start: Date, end: Date) {
     try {
-      finishWrite(await moveEvent.mutateAsync({ eventId: o.eventId, body: moveBody(o, start, end, zone) }));
+      const body = moveBody(o, start, end, zone);
+      finishWrite(o.summary, await moveEvent.mutateAsync({ eventId: o.eventId, body }));
     } catch (err) {
-      setNotice(writeError(err));
+      failWrite('change', o.summary, err);
     }
   }
 
@@ -416,9 +439,9 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
     const body = shiftBody(o, move, grow, zone);
     if (!body) return;
     try {
-      finishWrite(await moveEvent.mutateAsync({ eventId: o.eventId, body }));
+      finishWrite(o.summary, await moveEvent.mutateAsync({ eventId: o.eventId, body }));
     } catch (err) {
-      setNotice(writeError(err));
+      failWrite('change', o.summary, err);
     }
   }
 
@@ -426,13 +449,14 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
     if (fromForm !== null) patchForm(fromForm, { busy: true, error: null });
     try {
       finishWrite(
+        target.title,
         await remove.mutateAsync({ eventId: target.eventId, scope, recurrenceId: target.recurrenceId }),
       );
       if (fromForm !== null) closeForm(fromForm);
     } catch (err) {
       if (fromForm !== null && !isOpen(fromForm)) sayLate('delete', target.title, err);
       else if (fromForm !== null) patchForm(fromForm, { busy: false, error: writeError(err) });
-      else setNotice(writeError(err));
+      else failWrite('delete', target.title, err);
     }
   }
 
@@ -473,19 +497,20 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
       create.mutateAsync({ creation, body }).then(
         (made) => {
           rememberCalendar(body.calendarId);
-          finishWrite(made);
+          finishWrite(o.summary, made);
         },
         (err) => {
           if (err instanceof NoAnswerError) copies.current.set(o.id, creation);
-          setNotice(writeError(err));
+          failWrite('copy', o.summary, err, { mayBeThere: creation.mayBeThere });
         },
       );
     },
     changeCalendar: (o, calendarId) => {
       setNotice(null);
-      update
-        .mutateAsync({ eventId: o.eventId, body: calendarBody(calendarId) })
-        .then(finishWrite, (err) => setNotice(writeError(err)));
+      update.mutateAsync({ eventId: o.eventId, body: calendarBody(calendarId) }).then(
+        (done) => finishWrite(o.summary, done),
+        (err) => failWrite('change', o.summary, err),
+      );
     },
     remove: (o) => setPending({ kind: 'delete', target: targetOf(o), fromForm: null }),
     move: (o, start, end) => {
@@ -500,9 +525,10 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
       setNotice(null);
       setReplying(o.id);
       try {
-        finishWrite(await replyEvent.mutateAsync({ eventId: o.eventId, status: answer, zone }));
+        const done = await replyEvent.mutateAsync({ eventId: o.eventId, status: answer, zone });
+        finishWrite(o.summary, done);
       } catch (err) {
-        setNotice(answerError(err));
+        failWrite('change', o.summary, err, { text: answerError(err) });
       } finally {
         setReplying(null);
       }

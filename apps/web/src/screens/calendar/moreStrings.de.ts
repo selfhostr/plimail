@@ -44,6 +44,20 @@ export const tc: Shape<typeof fc> = {
   originalTime: (when: string, zone: string) => `Ursprüngliche Zeit: ${when} (${zone})`,
   shortcuts: 'Tastenkürzel: t heute, j nächster, k vorheriger, w Woche, m Monat, l Liste',
   guestsUntold: 'Gäste aus einer importierten Datei werden nicht benachrichtigt.',
+  late: {
+    changeFailed: (title: string) =>
+      `Das Ändern von „${title}“ ist fehlgeschlagen. Im Kalender wurde nichts geändert.`,
+    changeUnsure: (title: string) =>
+      `Das Ändern von „${title}“ wurde nicht abgeschlossen. Möglicherweise ist es ganz oder teilweise erfolgt: Prüfen Sie den Kalender, bevor Sie es erneut versuchen.`,
+    copyFailed: (title: string) =>
+      `Das Kopieren von „${title}“ ist fehlgeschlagen. Im Kalender wurde nichts geändert.`,
+    copyUnsure: (title: string) =>
+      `Das Kopieren von „${title}“ wurde nicht abgeschlossen. Möglicherweise ist es erfolgt: Prüfen Sie den Kalender, bevor Sie es erneut versuchen.`,
+    untold: (title: string, why: string) =>
+      `„${title}“: Der Kalender ist aktuell, aber die E-Mail an die Gäste wurde nicht gesendet: ${why}`,
+    untoldUnsure: (title: string) =>
+      `„${title}“: Der Kalender ist aktuell, aber die E-Mail an die Gäste wurde vielleicht nicht gesendet. Prüfen Sie den Ordner Gesendet oder fragen Sie die Gäste.`,
+  },
   /** An earlier answer to the same invitation has not ended. */
   answerBusy: 'Ihre Antwort wird bereits gesendet. Sehen Sie gleich noch einmal nach.',
   invite: {

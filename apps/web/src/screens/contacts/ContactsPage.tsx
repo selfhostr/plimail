@@ -120,7 +120,7 @@ export function ContactsPage({ search }: { search: ContactsSearch }) {
       return null;
     } catch (err) {
       // Closed meanwhile: there is no form to try again from, and its key ended with it.
-      const unsure = form.creation.mayBeThere || leavesDoubt(err);
+      const unsure = edited ? leavesDoubt(err) : form.creation.mayBeThere;
       const name = write.formattedName?.trim() || (edited && displayName(edited)) || c.unnamed;
       const text = form.isOpen ? saveMessage(err) : unsure ? c.lateUnsure(name) : c.lateFailed(name);
       toasts.push({ text, error: true });

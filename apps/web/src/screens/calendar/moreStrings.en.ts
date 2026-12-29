@@ -44,6 +44,18 @@ export const tc: Shape<typeof fc> = {
   originalTime: (when: string, zone: string) => `Original time: ${when} (${zone})`,
   shortcuts: 'Shortcuts: t today, j next, k previous, w week, m month, l list',
   guestsUntold: 'Guests that came with an imported file will not be told.',
+  late: {
+    changeFailed: (title: string) => `Changing “${title}” failed. Nothing was changed in the calendar.`,
+    changeUnsure: (title: string) =>
+      `Changing “${title}” did not complete. It may have been done, fully or in part: check the calendar before trying again.`,
+    copyFailed: (title: string) => `Copying “${title}” failed. Nothing was changed in the calendar.`,
+    copyUnsure: (title: string) =>
+      `Copying “${title}” did not complete. It may have been done: check the calendar before trying again.`,
+    untold: (title: string, why: string) =>
+      `“${title}”: the calendar is up to date, but the email to the guests was not sent: ${why}`,
+    untoldUnsure: (title: string) =>
+      `“${title}”: the calendar is up to date, but the email to the guests may not have been sent. Check the Sent folder or ask the guests.`,
+  },
   /** An earlier answer to the same invitation has not ended. */
   answerBusy: 'Your reply is already being sent. Check again in a moment.',
   invite: {

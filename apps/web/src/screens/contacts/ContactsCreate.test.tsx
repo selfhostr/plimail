@@ -1,9 +1,10 @@
 // A new contact whose answer is lost is made once, in the app or in an address book, and the end of a save only touches
 // the form that started it.
+import { route } from '@plimail/client';
 import { screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPauses } from '../../app/createOnce.ts';
 import * as cx from '../../mocks/contactsFixtures.ts';
 import { createOnceFor, forgetCreated } from '../../mocks/createKeys.ts';
@@ -17,6 +18,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   createPauses.ms = pauses;
+  vi.restoreAllMocks();
   resetToasts();
 });
 
@@ -251,7 +253,33 @@ describe('a form closed while it saves', () => {
     await screen.findByText(failed('Paul'));
   });
 
-  it('says it of an edit', async () => {
+  it('says that nothing was changed when the server could not be asked before the first try', async () => {
+    const user = userEvent.setup();
+    const slow = slowFirst();
+    const { form, router } = await newForm(user, 'Paul');
+    let asked = 0;
+    let end = () => {};
+    server.use(
+      http.get(`*${route('auth.me').path}`, () => {
+        asked++;
+        return new Promise<Response>((resolve) => {
+          end = () => resolve(HttpResponse.error());
+        }) as never;
+      }),
+    );
+    await save(user, form);
+    await waitFor(() => expect(asked).toBe(1));
+    router.history.push('/calendar');
+    await closed();
+    end();
+    await screen.findByText(failed('Paul'));
+    expect(slow.sent()).toBe(0);
+  });
+
+  it.each([
+    ['without an answer', true, unsure],
+    ['that never left the browser', false, failed],
+  ])('says it of an edit %s', async (_name, online, text) => {
     const user = userEvent.setup();
     let end: (r: Response) => void = () => {};
     let sent = 0;
@@ -266,11 +294,12 @@ describe('a form closed while it saves', () => {
     await renderApp(`/contacts?c=${cards('Léa Dubois')[0]?.id}`);
     await user.click(await screen.findByRole('button', { name: 'Modifier' }));
     const form = await screen.findByRole('dialog', { name: 'Modifier le contact' });
+    if (!online) vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
     await user.click(within(form).getByRole('button', { name: 'Enregistrer' }));
     await waitFor(() => expect(sent).toBe(1));
     await user.click(within(form).getByRole('button', { name: 'Annuler' }));
     await closed();
     end(HttpResponse.error());
-    await screen.findByText(unsure('Léa Dubois'));
+    await screen.findByText(text('Léa Dubois'));
   });
 });

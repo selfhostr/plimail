@@ -1,4 +1,5 @@
-import { type ComponentProps, lazy, Suspense } from 'react';
+import { type ComponentProps, Suspense } from 'react';
+import { lazy } from '../../../app/lazyFile.tsx';
 import type { LabelFormDialog as Dialog } from '../../../settings/labels/LabelFormDialog.tsx';
 
 const Form = lazy(() =>

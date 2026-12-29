@@ -1,8 +1,9 @@
 import { IconSearch, NavItem } from '@plimail/ui';
-import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef } from 'react';
+import { Suspense, useCallback, useEffect, useId, useMemo, useRef } from 'react';
 import { type AdminSectionId, adminSectionGroups, adminSectionIds, mayOpen } from '../admin/sections.ts';
 import { useMe } from '../app/api.ts';
 import { CallDock } from '../app/lazy.ts';
+import { lazy } from '../app/lazyFile.tsx';
 import { useActiveCall } from '../rooms/callStore.ts';
 import { useChatMe } from '../screens/chat/me.ts';
 import { t } from '../strings.ts';

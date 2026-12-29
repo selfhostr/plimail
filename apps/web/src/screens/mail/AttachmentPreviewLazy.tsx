@@ -1,4 +1,5 @@
-import { lazy, Suspense, useState } from 'react';
+import { Suspense, useState } from 'react';
+import { lazy } from '../../app/lazyFile.tsx';
 import type { FileSource } from './AttachmentPreview.tsx';
 import type { Attachment } from './attachmentFiles.ts';
 

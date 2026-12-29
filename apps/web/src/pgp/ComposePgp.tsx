@@ -1,7 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 import type { PrivateKey } from 'openpgp';
-import { lazy, type ReactNode, Suspense, useCallback, useMemo, useRef, useState } from 'react';
+import { type ReactNode, Suspense, useCallback, useMemo, useRef, useState } from 'react';
 import type { Account } from '../app/api.ts';
+import { lazy } from '../app/lazyFile.tsx';
 import type { ComposeDraft, SendBody } from '../screens/compose/draft.ts';
 import { senderOf } from '../screens/compose/draft.ts';
 import type { KeyRequest } from './GenerateKeyDialog.tsx';

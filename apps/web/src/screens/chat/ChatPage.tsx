@@ -9,7 +9,6 @@ import { Button, cx, EmptyState, IconButton, IconChevronLeft, IconSettings } fro
 import { Navigate, useNavigate, useRouterState, useSearch } from '@tanstack/react-router';
 import {
   type KeyboardEvent,
-  lazy,
   memo,
   Suspense,
   useEffect,
@@ -21,6 +20,7 @@ import {
 } from 'react';
 import { Heading } from 'react-aria-components';
 import { setActiveConversation } from '../../app/activeConversation.ts';
+import { lazy } from '../../app/lazyFile.tsx';
 import { registerLongList } from '../../app/longLists.ts';
 import { useLookedAt } from '../../app/lookedAt.ts';
 import { BigEmoji, isFresh } from '../../emoji/BigEmoji.tsx';

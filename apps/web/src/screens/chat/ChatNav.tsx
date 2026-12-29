@@ -2,8 +2,9 @@
 // unread counters, the voice rooms, then the people: the bots, and those the user has a conversation with.
 import { Button, cx, IconPlus, IconSearch, NavItem } from '@plimail/ui';
 import { useNavigate, useSearch } from '@tanstack/react-router';
-import { lazy, type ReactNode, Suspense, useState } from 'react';
+import { type ReactNode, Suspense, useState } from 'react';
 import { Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
+import { lazy } from '../../app/lazyFile.tsx';
 import { showToast } from '../../toast/store.ts';
 import { type MenuPoint, menuOn } from '../calendar/ContextMenu.tsx';
 import p from '../mail/Popover.module.css';

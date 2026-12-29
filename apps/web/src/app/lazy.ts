@@ -1,133 +1,94 @@
 // The code the first screen does not need, each in its own chunk: the screens other than mail, their left
-// columns, and the parts of mail that only some messages or the first run show. `lazyRouteComponent` renders
-// at once a component already loaded, and otherwise suspends until it is. The routes load what they show
-// before rendering (`loader`), and `preloadLazy` fetches all of it once the app is idle, so that no screen
-// waits on its code after the first seconds.
-import { lazyRouteComponent } from '@tanstack/react-router';
+// columns, and the parts of mail that only some messages or the first run show. Each renders at once when already
+// loaded, and otherwise suspends until it is; one lost with the network never takes the app down (lazyFile.tsx).
+// The routes load what they show before rendering (`loader`), and `preloadLazy` fetches all of it once the app is
+// idle, so that no screen waits on its code after the first seconds.
+import { lazyPart, lazyScreen } from './lazyFile.tsx';
 import { PlainLeaveDialog, PlainSignOutWaiting } from './SignOutPlain.tsx';
 import { surely } from './surely.tsx';
 
 // The sign-in pages: a signed-in user's first load does not need them.
-export const LoginPage = lazyRouteComponent(() => import('../screens/auth/LoginPage.tsx'), 'LoginPage');
-export const RegisterPage = lazyRouteComponent(
-  () => import('../screens/auth/RegisterPage.tsx'),
-  'RegisterPage',
-);
-export const ForgotPage = lazyRouteComponent(() => import('../screens/auth/RecoveryPages.tsx'), 'ForgotPage');
-export const ResetPage = lazyRouteComponent(() => import('../screens/auth/RecoveryPages.tsx'), 'ResetPage');
+export const LoginPage = lazyScreen(() => import('../screens/auth/LoginPage.tsx'), 'LoginPage');
+export const RegisterPage = lazyScreen(() => import('../screens/auth/RegisterPage.tsx'), 'RegisterPage');
+export const ForgotPage = lazyScreen(() => import('../screens/auth/RecoveryPages.tsx'), 'ForgotPage');
+export const ResetPage = lazyScreen(() => import('../screens/auth/RecoveryPages.tsx'), 'ResetPage');
 /** Never missing, whatever becomes of their files (surely.tsx). */
 export const SignOutWaiting = surely(
   () => import('../screens/auth/SignOutWaiting.tsx').then((m) => m.SignOutWaiting),
   PlainSignOutWaiting,
 );
-export const RestoreScreen = lazyRouteComponent(() => import('../admin/RestoreScreen.tsx'), 'RestoreScreen');
-export const LockScreen = lazyRouteComponent(() => import('../screens/auth/LockScreen.tsx'), 'LockScreen');
+export const RestoreScreen = lazyScreen(() => import('../admin/RestoreScreen.tsx'), 'RestoreScreen');
+export const LockScreen = lazyScreen(() => import('../screens/auth/LockScreen.tsx'), 'LockScreen');
 export const LeaveDialog = surely(
   () => import('../screens/auth/LeaveDialog.tsx').then((m) => m.LeaveDialog),
   PlainLeaveDialog,
 );
-export const CalendarScreen = lazyRouteComponent(
-  () => import('../screens/calendar/Calendar.tsx'),
-  'CalendarScreen',
-);
-export const CalendarNav = lazyRouteComponent(
-  () => import('../screens/calendar/CalendarNav.tsx'),
-  'CalendarNav',
-);
+export const CalendarScreen = lazyScreen(() => import('../screens/calendar/Calendar.tsx'), 'CalendarScreen');
+export const CalendarNav = lazyPart(() => import('../screens/calendar/CalendarNav.tsx'), 'CalendarNav');
 // The open mail's pane: with the list's frame at first (ReadingPaneShell), its code the moment the page is idle.
-export const ReadingPane = lazyRouteComponent(() => import('../screens/mail/ReadingPane.tsx'), 'ReadingPane');
-export const ContactsPage = lazyRouteComponent(
-  () => import('../screens/contacts/ContactsPage.tsx'),
-  'ContactsPage',
-);
-export const ContactsNav = lazyRouteComponent(
-  () => import('../screens/contacts/ContactsNav.tsx'),
-  'ContactsNav',
-);
-export const ChatPage = lazyRouteComponent(() => import('../screens/chat/ChatPage.tsx'), 'ChatPage');
-export const CallDock = lazyRouteComponent(() => import('../rooms/CallDock.tsx'), 'CallDock');
-export const ChatNav = lazyRouteComponent(() => import('../screens/chat/ChatNav.tsx'), 'ChatNav');
-export const SettingsPage = lazyRouteComponent(() => import('../settings/SettingsPage.tsx'), 'SettingsPage');
-export const AdminPage = lazyRouteComponent(() => import('../admin/AdminPage.tsx'), 'AdminPage');
-export const StatusPage = lazyRouteComponent(() => import('../syncstatus/StatusPage.tsx'), 'StatusPage');
-export const HelpPage = lazyRouteComponent(() => import('../pages/HelpPage.tsx'), 'HelpPage');
-export const NewslettersScreen = lazyRouteComponent(
+export const ReadingPane = lazyPart(() => import('../screens/mail/ReadingPane.tsx'), 'ReadingPane');
+export const ContactsPage = lazyScreen(() => import('../screens/contacts/ContactsPage.tsx'), 'ContactsPage');
+export const ContactsNav = lazyPart(() => import('../screens/contacts/ContactsNav.tsx'), 'ContactsNav');
+export const ChatPage = lazyScreen(() => import('../screens/chat/ChatPage.tsx'), 'ChatPage');
+export const CallDock = lazyPart(() => import('../rooms/CallDock.tsx'), 'CallDock');
+export const ChatNav = lazyPart(() => import('../screens/chat/ChatNav.tsx'), 'ChatNav');
+export const SettingsPage = lazyScreen(() => import('../settings/SettingsPage.tsx'), 'SettingsPage');
+export const AdminPage = lazyScreen(() => import('../admin/AdminPage.tsx'), 'AdminPage');
+export const StatusPage = lazyScreen(() => import('../syncstatus/StatusPage.tsx'), 'StatusPage');
+export const HelpPage = lazyScreen(() => import('../pages/HelpPage.tsx'), 'HelpPage');
+export const NewslettersScreen = lazyScreen(
   () => import('../screens/newsletters/NewslettersScreen.tsx'),
   'NewslettersScreen',
 );
-export const ScheduledScreen = lazyRouteComponent(
+export const ScheduledScreen = lazyScreen(
   () => import('../screens/mail/ScheduledScreen.tsx'),
   'ScheduledScreen',
 );
-export const AttachmentsScreen = lazyRouteComponent(
+export const AttachmentsScreen = lazyScreen(
   () => import('../screens/mail/actions/AttachmentsScreen.tsx'),
   'AttachmentsScreen',
 );
 // The one offer of the Promotions folder, above the inbox once the list is drawn.
-export const PromotionsOffer = lazyRouteComponent(
-  () => import('../screens/promotions/Offer.tsx'),
-  'PromotionsOffer',
-);
-export const InvitationCard = lazyRouteComponent(
+export const PromotionsOffer = lazyPart(() => import('../screens/promotions/Offer.tsx'), 'PromotionsOffer');
+export const InvitationCard = lazyPart(
   () => import('../screens/calendar/InvitationCard.tsx'),
   'InvitationCard',
 );
-export const OAuthResultNotice = lazyRouteComponent(
+export const OAuthResultNotice = lazyPart(
   () => import('../settings/accounts/oauth.tsx'),
   'OAuthResultNotice',
 );
-export const PgpHost = lazyRouteComponent(() => import('../pgp/PgpReader.tsx'), 'PgpHost');
-export const AssistantDock = lazyRouteComponent(
-  () => import('../screens/ai/AssistantDock.tsx'),
-  'AssistantDock',
-);
-export const ReadAssistantHost = lazyRouteComponent(
+export const PgpHost = lazyPart(() => import('../pgp/PgpReader.tsx'), 'PgpHost');
+export const AssistantDock = lazyPart(() => import('../screens/ai/AssistantDock.tsx'), 'AssistantDock');
+export const ReadAssistantHost = lazyPart(
   () => import('../screens/ai/ReadAssistant.tsx'),
   'ReadAssistantHost',
 );
 // The files at the foot of a mail and the seal of their analysis: only a mail with files shows them.
-export const AttachmentBlock = lazyRouteComponent(
+export const AttachmentBlock = lazyPart(
   () => import('../screens/mail/attachments/AttachmentBlock.tsx'),
   'AttachmentBlock',
 );
-export const ScanBadge = lazyRouteComponent(
-  () => import('../screens/mail/safety/ScanBadge.tsx'),
-  'ScanBadge',
-);
-export const IcsAttachmentButton = lazyRouteComponent(
+export const ScanBadge = lazyPart(() => import('../screens/mail/safety/ScanBadge.tsx'), 'ScanBadge');
+export const IcsAttachmentButton = lazyPart(
   () => import('../screens/calendar/IcsAttachment.tsx'),
   'IcsAttachmentButton',
 );
 // Opened from a mail, never with the first screen: the Ctrl F bar and the raw headers.
-export const FindBar = lazyRouteComponent(() => import('../screens/mail/FindBar.tsx'), 'FindBar');
-export const OriginalDialog = lazyRouteComponent(
-  () => import('../screens/mail/Original.tsx'),
-  'OriginalDialog',
-);
-export const AddAccountFlow = lazyRouteComponent(
-  () => import('../onboarding/AddAccountFlow.tsx'),
-  'AddAccountFlow',
-);
+export const FindBar = lazyPart(() => import('../screens/mail/FindBar.tsx'), 'FindBar');
+export const OriginalDialog = lazyPart(() => import('../screens/mail/Original.tsx'), 'OriginalDialog');
+export const AddAccountFlow = lazyScreen(() => import('../onboarding/AddAccountFlow.tsx'), 'AddAccountFlow');
 
-export const CommandPalette = lazyRouteComponent(
-  () => import('../palette/CommandPalette.tsx'),
-  'CommandPalette',
-);
-export const ShortcutsHelp = lazyRouteComponent(() => import('../help/ShortcutsHelp.tsx'), 'ShortcutsHelp');
+export const CommandPalette = lazyPart(() => import('../palette/CommandPalette.tsx'), 'CommandPalette');
+export const ShortcutsHelp = lazyPart(() => import('../help/ShortcutsHelp.tsx'), 'ShortcutsHelp');
 
-export const TasksProposal = lazyRouteComponent(() => import('../screens/ai/Proposals.tsx'), 'TasksProposal');
-export const EventProposal = lazyRouteComponent(() => import('../screens/ai/Proposals.tsx'), 'EventProposal');
+export const TasksProposal = lazyPart(() => import('../screens/ai/Proposals.tsx'), 'TasksProposal');
+export const EventProposal = lazyPart(() => import('../screens/ai/Proposals.tsx'), 'EventProposal');
 
 // Écrire is in the preload too: a tab opened before a deploy then still has it, though the server no longer
 // serves the chunk its build names. A chunk that is gone when first needed reloads the page once.
-export const ComposeWindow = lazyRouteComponent(
-  () => import('../screens/compose/ComposeWindow.tsx'),
-  'ComposeWindow',
-);
-export const ComposePopup = lazyRouteComponent(
-  () => import('../screens/compose/ComposePopup.tsx'),
-  'ComposePopup',
-);
+export const ComposeWindow = lazyPart(() => import('../screens/compose/ComposeWindow.tsx'), 'ComposeWindow');
+export const ComposePopup = lazyScreen(() => import('../screens/compose/ComposePopup.tsx'), 'ComposePopup');
 
 // A module the first screen reaches only on an event: the agenda's reminder notification.
 export const reminderNotify = () => import('../screens/calendar/reminderNotify.ts');
@@ -136,42 +97,33 @@ export const leavePush = () => import('../settings/notifications/leavePush.ts');
 /** The notifications of a browser whose Web Push does not work, and what looks after its subscription. */
 export const desktopPush = () => import('./desktopPush.ts');
 
-export const ReminderToasts = lazyRouteComponent(
+export const ReminderToasts = lazyPart(
   () => import('../screens/calendar/ReminderToasts.tsx'),
   'ReminderToasts',
 );
 
 // The dialogs and print sheets of the extra mail actions share one chunk. A plain `React.lazy` there crashed the
 // screen with "Failed to fetch dynamically imported module" in a tab opened before a deploy: these reload once.
-export const RuleDialog = lazyRouteComponent(
-  () => import('../screens/mail/actions/ExtraDialogs.tsx'),
-  'RuleDialog',
-);
-export const SourceDialog = lazyRouteComponent(
+export const RuleDialog = lazyPart(() => import('../screens/mail/actions/ExtraDialogs.tsx'), 'RuleDialog');
+export const SourceDialog = lazyPart(
   () => import('../screens/mail/actions/ExtraDialogs.tsx'),
   'SourceDialog',
 );
-export const ThreadPrintSheet = lazyRouteComponent(
+export const ThreadPrintSheet = lazyPart(
   () => import('../screens/mail/actions/ExtraDialogs.tsx'),
   'ThreadPrintSheet',
 );
-export const PrintSheet = lazyRouteComponent(
-  () => import('../screens/mail/actions/ExtraDialogs.tsx'),
-  'PrintSheet',
-);
+export const PrintSheet = lazyPart(() => import('../screens/mail/actions/ExtraDialogs.tsx'), 'PrintSheet');
 
 // The windows and menus of the mail list that an action opens (screens/mail/later.tsx): one chunk.
 const windows = () => import('../screens/mail/windows.ts');
-export const ConfirmDialog = lazyRouteComponent(windows, 'ConfirmDialog');
-export const NameDialog = lazyRouteComponent(windows, 'NameDialog');
-export const MovePopover = lazyRouteComponent(windows, 'MovePopover');
-export const FolderMovePopover = lazyRouteComponent(windows, 'FolderMovePopover');
-export const LabelPopover = lazyRouteComponent(windows, 'LabelPopover');
-export const ContextMenu = lazyRouteComponent(windows, 'ContextMenu');
-export const WhatsNewWindow = lazyRouteComponent(
-  () => import('../pages/WhatsNewWindow.tsx'),
-  'WhatsNewWindow',
-);
+export const ConfirmDialog = lazyPart(windows, 'ConfirmDialog');
+export const NameDialog = lazyPart(windows, 'NameDialog');
+export const MovePopover = lazyPart(windows, 'MovePopover');
+export const FolderMovePopover = lazyPart(windows, 'FolderMovePopover');
+export const LabelPopover = lazyPart(windows, 'LabelPopover');
+export const ContextMenu = lazyPart(windows, 'ContextMenu');
+export const WhatsNewWindow = lazyPart(() => import('../pages/WhatsNewWindow.tsx'), 'WhatsNewWindow');
 
 /**
  * They come with the reading pane, all of them: one file, but each has to be told, and one that is not yet leaves whoever

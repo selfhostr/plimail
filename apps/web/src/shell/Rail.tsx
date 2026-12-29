@@ -1,6 +1,7 @@
 import { IconCalendar, IconContacts, IconMail, NavItem } from '@plimail/ui';
-import { lazy, Suspense, useState } from 'react';
+import { Suspense, useState } from 'react';
 import { useMe, useUnreadCounts } from '../app/api.ts';
+import { lazy } from '../app/lazyFile.tsx';
 import { ProfileMenu } from '../pages/ProfileMenu.tsx';
 import { useChatEnabled, useChatUnread, useDecorationsFeature } from '../screens/chat/me.ts';
 import { IconChat } from '../screens/chat/navIcon.tsx';

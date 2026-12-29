@@ -57,9 +57,9 @@ function seed(): Record<string, Accounts> {
         mailAccount({}),
         mailAccount({
           name: 'Association',
-          email_address: 'claire@asso-riviere.ch',
+          email_address: 'claire@asso-riviere.example',
           color: '#f59e0b',
-          imap_host: 'mail.asso-riviere.ch',
+          imap_host: 'mail.asso-riviere.example',
           smtp_own_password: true,
           sync_error_code: 'auth_failed',
           sync_status: {

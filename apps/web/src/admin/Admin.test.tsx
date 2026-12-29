@@ -318,7 +318,7 @@ describe('admin: sign-up', () => {
   it('splits pending invites from used or expired ones', async () => {
     const { user } = await open('signup', 'Inscriptions');
     const pending = await screen.findByRole('list', { name: 'Invitations en attente' });
-    expect(within(pending).getByText('lea.dubois@gmail.com')).toBeTruthy();
+    expect(within(pending).getByText('lea.dubois@exemple.ch')).toBeTruthy();
     expect(within(pending).queryByText('sam@example.org')).toBeNull();
     // The past is folded: it is looked up, not read.
     expect(screen.queryByText('sam@example.org')).toBeNull();
@@ -344,12 +344,12 @@ describe('admin: sign-up', () => {
   it('revokes a pending invite after a confirmation', async () => {
     const { user } = await open('signup', 'Inscriptions');
     const pending = await screen.findByRole('list', { name: 'Invitations en attente' });
-    await user.click(within(pending).getByRole('button', { name: "Plus d'actions : lea.dubois@gmail.com" }));
+    await user.click(within(pending).getByRole('button', { name: "Plus d'actions : lea.dubois@exemple.ch" }));
     await user.click(await screen.findByRole('menuitem', { name: 'Révoquer' }));
     await user.click(
       within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Révoquer' }),
     );
-    await waitFor(() => expect(screen.queryByText('lea.dubois@gmail.com')).toBeNull());
+    await waitFor(() => expect(screen.queryByText('lea.dubois@exemple.ch')).toBeNull());
   });
 });
 

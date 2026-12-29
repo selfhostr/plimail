@@ -7,10 +7,10 @@ import java.net.UnknownHostException
 
 /**
  * After this failure of a write, the server may still have carried it out: the answer was lost, or something on the way
- * spoke in its place. Not after a refusal (4xx, a function switched off), nor when no connection was ever made.
+ * spoke in its place. A 408 too: whoever gave up waiting may have passed the request on. Not after a refusal (another 4xx, a function switched off), nor when no connection was ever made.
  */
 fun Throwable.leavesDoubt(): Boolean = when (this) {
-    is ApiException -> status >= 500 && !(isSwitchedOff && payload?.code != null)
+    is ApiException -> status == 408 || status >= 500 && !(isSwitchedOff && payload?.code != null)
     is UnknownHostException, is ConnectException -> false
     else -> meansNoServer()
 }

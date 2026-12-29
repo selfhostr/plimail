@@ -16,6 +16,19 @@ fun interface CreateKeys {
     suspend fun taken(): Boolean
 }
 
+/**
+ * Whether an answer to an invitation that went without one itself may simply be sent again: such a server knows whether the
+ * organizer was told, and answers `unchanged`, or mails what never left. On an older one it would be mailed twice: it is
+ * looked for first. [LookFailedException] when the server cannot be asked.
+ */
+suspend fun CreateKeys.knowWhoWasTold(): Boolean = try {
+    taken()
+} catch (e: CancellationException) {
+    throw e
+} catch (e: Exception) {
+    throw LookFailedException(e)
+}
+
 /** The waits of a creation; tests shorten them. */
 class CreateTimes(
     /** How long after it was sent a try may still appear on a server that takes no key. */

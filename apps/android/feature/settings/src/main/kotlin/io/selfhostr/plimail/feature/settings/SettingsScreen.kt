@@ -38,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -60,7 +61,7 @@ import io.selfhostr.plimail.core.designsystem.Symbols
  * The rows of Réglages that open something. [ScanQr]: the QR scan of the sign-in module, to approve a browser
  * that shows a sign-in code (flow B).
  */
-enum class SettingsEntry { Signatures, Rules, Labels, AutoReply, Agenda, Notifications, Appearance, Lock, Recovery, ScanQr, Devices, Pgp, About, Promotions }
+enum class SettingsEntry { Signatures, Rules, Labels, AutoReply, Agenda, Notifications, Appearance, Lock, Recovery, ScanQr, Devices, Pgp, About, Promotions, PhoneBooks }
 
 interface SettingsActions {
     fun back() {}
@@ -69,6 +70,8 @@ interface SettingsActions {
     fun addAccount() {}
     fun signOut() {}
     fun groupConversations(on: Boolean) {}
+    fun phoneContacts(on: Boolean) {}
+    fun openPhoneSettings() {}
 }
 
 @Composable
@@ -79,13 +82,18 @@ fun SettingsRoute(
     onAddAccount: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel(),
     promotions: PromotionsSettingsViewModel = hiltViewModel(),
+    phoneContacts: PhoneContactsViewModel = hiltViewModel(),
 ) {
+    val phone by phoneContacts.state.collectAsStateWithLifecycle()
+    val phoneSwitch = rememberPhoneContactsSwitch(phoneContacts)
+    val context = LocalContext.current
     val promo by promotions.state.collectAsStateWithLifecycle()
     val state by viewModel.state.collectAsStateWithLifecycle()
     // Back from a sub-screen: the accounts and the devices may have changed.
     LifecycleResumeEffect(Unit) {
         viewModel.refresh()
         promotions.refresh()
+        phoneContacts.refresh()
         onPauseOrDispose {}
     }
     SettingsScreen(
@@ -97,9 +105,12 @@ fun SettingsRoute(
             override fun addAccount() = onAddAccount()
             override fun signOut() = viewModel.signOut()
             override fun groupConversations(on: Boolean) = viewModel.setGroupConversations(on)
+            override fun phoneContacts(on: Boolean) = phoneSwitch(on)
+            override fun openPhoneSettings() = openAppSettings(context)
         },
         // An older server has no such setting: no row.
         promotions = promo.accounts.isNotEmpty(),
+        phone = phone,
     )
 }
 
@@ -109,7 +120,7 @@ fun SettingsRoute(
  * row opens its form; adding one is [SettingsUiState.canAddAccount].
  */
 @Composable
-fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, promotions: Boolean = false) {
+fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, promotions: Boolean = false, phone: PhoneContactsUiState = PhoneContactsUiState()) {
     val colors = PlimailTheme.colors
     var confirm by rememberSaveable { mutableStateOf(false) }
     Surface(modifier = Modifier.fillMaxSize(), color = colors.canvas) {
@@ -160,6 +171,7 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, promotions:
                         onChange = actions::groupConversations,
                     )
                 }
+                RowGroup(stringResource(R.string.settings_group_contacts)) { PhoneContactsRows(phone, actions) }
                 RowGroup(stringResource(R.string.settings_group_agenda)) {
                     SettingsLinkRow(Symbols.CalendarMonth, stringResource(R.string.settings_default_reminder), Modifier.testTag("agendaRow")) {
                         actions.open(SettingsEntry.Agenda)

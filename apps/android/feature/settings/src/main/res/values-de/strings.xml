@@ -446,4 +446,10 @@
     <string name="promo_returning">Zurück in den Posteingang…</string>
     <string name="promo_file_failed">Manche Werbe-E-Mails wurden nicht abgelegt.</string>
     <string name="promo_back_failed">Manche E-Mails wurden nicht in den Posteingang zurückgelegt.</string>
+    <string name="settings_group_contacts">Kontakte</string>
+    <string name="settings_phone_contacts">Meine Kontakte im Telefon anzeigen</string>
+    <string name="settings_phone_contacts_refused">Der Zugriff auf Kontakte ist verweigert. Android-Einstellungen öffnen</string>
+    <string name="settings_phone_contacts_failed">Die Kontakte konnten dem Telefon nicht hinzugefügt werden.</string>
+    <string name="settings_phone_books">Angezeigte Adressbücher</string>
+    <string name="settings_phone_books_own">Plimail-Kontakte</string>
 </resources>

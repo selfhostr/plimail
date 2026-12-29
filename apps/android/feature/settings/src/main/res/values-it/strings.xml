@@ -449,4 +449,10 @@
     <string name="promo_returning">Ritorno nella posta in arrivo…</string>
     <string name="promo_file_failed">Alcune promozioni non sono state smistate.</string>
     <string name="promo_back_failed">Alcune email non sono state rimesse nella posta in arrivo.</string>
+    <string name="settings_group_contacts">Contatti</string>
+    <string name="settings_phone_contacts">Mostra i miei contatti nel telefono</string>
+    <string name="settings_phone_contacts_refused">L’accesso ai contatti è negato. Apri le impostazioni di Android</string>
+    <string name="settings_phone_contacts_failed">Non è stato possibile aggiungere i contatti al telefono.</string>
+    <string name="settings_phone_books">Rubriche mostrate</string>
+    <string name="settings_phone_books_own">Contatti di Plimail</string>
 </resources>

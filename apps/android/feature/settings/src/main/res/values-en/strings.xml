@@ -446,4 +446,10 @@
     <string name="promo_returning">Moving back to the Inbox…</string>
     <string name="promo_file_failed">Some promotions were not filed.</string>
     <string name="promo_back_failed">Some emails were not moved back to the Inbox.</string>
+    <string name="settings_group_contacts">Contacts</string>
+    <string name="settings_phone_contacts">Show my contacts in the phone</string>
+    <string name="settings_phone_contacts_refused">Access to contacts is denied. Open Android settings</string>
+    <string name="settings_phone_contacts_failed">The contacts could not be added to the phone.</string>
+    <string name="settings_phone_books">Address books shown</string>
+    <string name="settings_phone_books_own">Plimail contacts</string>
 </resources>

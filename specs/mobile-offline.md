@@ -108,6 +108,9 @@ lose it.
   stay. On the lock screen nothing is sent, and the question names no event.
 - **Session refused by the server**: the record stays, shown to nobody. The same person on the same server finds it;
   the sign-in of anybody else, or on another server, erases it unread.
+- Android differs in this: the person is known by the server and the username; the notices show in the Agenda and Contacts
+  tabs; the notice of an original still there also opens the form again, and a save from it is a new decision of the person;
+  an answered delete is a proof that the original is gone.
 
 ## Must be tested
 

@@ -104,6 +104,7 @@ class AppLock @Inject constructor(
     private val uptime: Uptime = Uptime { 0L },
     private val biometricKeys: BiometricKeys = InMemoryBiometricKeys(),
     private val pins: PinVault = PinVault.inMemory(),
+    private val moves: KeptMoves = KeptMoves(),
 ) {
     /** Hashes and tries outlive the screen that asked for them, and stay off the main thread. */
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -257,6 +258,7 @@ class AppLock @Inject constructor(
     fun finishInterrupted() {
         val device = sessions.session?.deviceId
         val asked = prefs.signingOut && !leaving
+        if (asked) moves.clear()
         if (asked || (device != null && !trying && pins.spent(device))) signedOut()
     }
 
@@ -630,7 +632,12 @@ class AppLock @Inject constructor(
                 }
                 last()
             } finally {
+                // Before the session: killed in between, the sign-out is finished at the next start. A session the server
+                // refuses, or wrong PINs, leave them to the same person.
+                moves.clear()
                 signedOut()
+                // And what was written in between.
+                moves.clear()
                 sessions.endedByUser()
             }
         }.await()

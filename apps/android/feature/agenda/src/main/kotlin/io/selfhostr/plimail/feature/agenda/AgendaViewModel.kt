@@ -35,6 +35,7 @@ import io.selfhostr.plimail.core.network.CreatedThenDeletedException
 import io.selfhostr.plimail.core.network.LookFailedException
 import io.selfhostr.plimail.core.network.StillNoAnswerException
 import io.selfhostr.plimail.core.network.bodyOrThrow
+import io.selfhostr.plimail.core.network.knowWhoWasTold
 import io.selfhostr.plimail.core.network.leavesDoubt
 import io.selfhostr.plimail.core.network.look
 import kotlinx.coroutines.CancellationException
@@ -411,11 +412,12 @@ class AgendaViewModel @Inject constructor(
     }
 
     /**
-     * Sends an answer, unless the same one went before without an answer, or while the server was busy with one, and the
-     * server has it ([recorded]): the organizer would get a second mail. Another answer than that one always goes.
+     * Sends an answer. When the same one went before without an answer, to a server that does not know whether the organizer
+     * was told, only if the server does not have it ([recorded]): there would be a second mail. Another answer always goes,
+     * and one refused as busy too: the mail under way may fail, and only the server can tell.
      */
     private suspend fun answerOnce(key: String, answer: Answer, recorded: suspend () -> Boolean, send: suspend () -> Unit) {
-        if (doubtfulAnswers[key] == answer && look { recorded() } == true) {
+        if (doubtfulAnswers[key] == answer && !createKeys.knowWhoWasTold() && look { recorded() } == true) {
             doubtfulAnswers -= key
             return
         }
@@ -425,7 +427,7 @@ class AgendaViewModel @Inject constructor(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (e.leavesDoubt() || e.isBusy) doubtfulAnswers[key] = answer
+            if (e.leavesDoubt()) doubtfulAnswers[key] = answer
             throw e
         }
     }
@@ -614,22 +616,20 @@ class AgendaViewModel @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 // The screen showed the change as done: put it back as the server has it, then say what failed.
+                var failure = e
                 try {
                     fetchEvents()
                     if (change is PendingChange.Reply && arrived(change)) {
                         reminders.reschedule()
-                        // Busy: written, but its mail is still on its way and may fail.
-                        if (!e.isBusy) {
-                            doubtfulAnswers -= change.event.eventId
-                            return@launch
-                        }
+                        // Written, but the organizer may not have been told: asked again at once, where the server knows it.
+                        failure = sendAgain(change) ?: return@launch
                     }
                 } catch (reload: CancellationException) {
                     throw reload
                 } catch (_: Exception) {
                     _state.update { it.copy(loading = false) }
                 }
-                _state.update { it.copy(error = if (change is PendingChange.Reply) answerError(e) else writeError(e)) }
+                _state.update { it.copy(error = if (change is PendingChange.Reply) answerError(failure) else writeError(failure)) }
             }
         }
     }
@@ -638,6 +638,16 @@ class AgendaViewModel @Inject constructor(
     private fun arrived(change: PendingChange.Reply): Boolean = _state.value.let { s ->
         doubtfulAnswers[change.event.eventId] == change.answer && s.pending == null &&
             s.events.any { it.eventId == change.event.eventId && it.myStatus == change.answer.wire }
+    }
+
+    /** Null when it went, or needed not to; else why not. */
+    private suspend fun sendAgain(change: PendingChange.Reply): Exception? = try {
+        sendReply(change)
+        null
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        e
     }
 
     private suspend fun sendReply(change: PendingChange.Reply) {

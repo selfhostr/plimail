@@ -92,7 +92,7 @@ class SentWithoutAnswerTest {
     @Test
     fun `what leaves a doubt and what does not`() {
         val error = ErrorPayload(error = "x")
-        listOf(SocketTimeoutException(), IOException(), ApiException(502, null), ApiException(504, null), ApiException(500, error), ApiException(503, null))
+        listOf(SocketTimeoutException(), IOException(), ApiException(502, null), ApiException(504, null), ApiException(500, error), ApiException(503, null), ApiException(408, null), ApiException(408, error))
             .forEach { assertTrue(it.leavesDoubt(), "$it") }
         listOf(
             UnknownHostException(), ConnectException(), ApiException(400, error), ApiException(409, error), ApiException(413, null),

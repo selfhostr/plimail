@@ -74,6 +74,13 @@ class LostAnswerTest {
     /** So many creations have no answer, whatever the [way]. */
     private val silent = AtomicInteger()
     private val keys = CopyOnWriteArrayList<String?>()
+
+    /** So many answers to an event are written and have no answer. */
+    private val lostReplies = AtomicInteger()
+
+    /** `auth.me` cannot be read. */
+    @Volatile
+    private var meFails = false
     private val byKey = ConcurrentHashMap<String, Pair<String, JsonObject>>()
     private var unsureOfMail = false
 
@@ -91,6 +98,7 @@ class LostAnswerTest {
                 val body = request.body.readUtf8().takeIf { it.isNotEmpty() }?.let { Json.parseToJsonElement(it).jsonObject }
                 val method = request.method!!
                 calls += Triple(method, path, body)
+                if (path == "/api/auth/me" && meFails) return json("""{"error":"x"}""", 500)
                 if (method == "GET") return if (reads) json(read(request)) else silence()
                 val now = way
                 if (now == Way.Refuses) return json("""{"error":"Invalid dates"}""", 400)
@@ -100,6 +108,7 @@ class LostAnswerTest {
                 val key = request.getHeader("X-Idempotency-Key")
                 if (creates) keys += key
                 val answer = if (creates && takesKeys && key != null) once(key, body!!) else act(method, path, body)
+                if (path.endsWith("/e-jeudi/reply") && lostReplies.getAndUpdate { maxOf(0, it - 1) } > 0) return silence()
                 val silent = creates && silent.getAndUpdate { maxOf(0, it - 1) } > 0
                 return if (silent || now == Way.ActsInSilence) silence() else answer
             }
@@ -641,19 +650,63 @@ class LostAnswerTest {
     }
 
     @Test
-    fun `an answer to an event met by one still being sent is said, then looked for before it goes again`() {
+    fun `an answer to an event met by one still being sent is said, and goes again, whatever the calendar says`() {
         invited()
-        // The first one is written, and its mail on its way.
+        // The first one is written, and its mail on its way: it may still fail.
         events["e-jeudi"] = JsonObject(events["e-jeudi"]!! + ("myStatus" to JsonPrimitive("ACCEPTED")))
         val before = eventReads()
         answerEvent(Answer.Accepted, Way.Busy)
         assertEquals("ACCEPTED", until { it.error == AgendaError.AnswerBusy }.events.single().myStatus)
         assertTrue(eventReads() > before)
-        val planned = rescheduled
         answerEvent(Answer.Accepted, Way.Answers)
-        eventually { rescheduled > planned }
-        assertEquals(1, replies(reply).size)
+        eventually { replies(reply).size == 2 }
         assertNull(vm.state.value.error)
+    }
+
+    @Test
+    fun `an answer to an event without one goes again at once where the server knows who was told`() {
+        takesKeys = true
+        invited()
+        lostReplies.set(1)
+        mail = NOT_SENT
+        answerEvent(Answer.Accepted, Way.Answers)
+        // The calendar has it, which does not say that the organizer was told.
+        eventually { replies(reply).size == 2 }
+        assertEquals(1, until { it.notices.isNotEmpty() }.notices.size)
+        assertNull(vm.state.value.error)
+        answerEvent(Answer.Accepted, Way.ActsInSilence)
+        assertEquals(AgendaError.Network, until { it.error != null }.error)
+        assertEquals(4, replies(reply).size)
+        answerEvent(Answer.Accepted, Way.Answers)
+        eventually { replies(reply).size == 5 }
+    }
+
+    @Test
+    fun `an answer without one is not sent again when the server cannot be asked what it is`() {
+        takesKeys = true
+        invited()
+        meFails = true
+        answerEvent(Answer.Accepted, Way.ActsInSilence)
+        assertEquals(AgendaError.AnswerUnchecked, until { it.error != null }.error)
+        answerEvent(Answer.Accepted, Way.Answers)
+        assertEquals(AgendaError.AnswerUnchecked, until { it.error != null }.error)
+        assertEquals(1, replies(reply).size)
+        meFails = false
+        answerEvent(Answer.Accepted, Way.Answers)
+        eventually { replies(reply).size == 2 }
+    }
+
+    @Test
+    fun `an answer from the bell without one goes again where the server knows who was told`() {
+        takesKeys = true
+        until { it.invitations.size == 2 && !it.loading && it.loaded != null }
+        assertEquals(AgendaError.Network, answerBell(Answer.Accepted, Way.ActsInSilence).error)
+        meFails = true
+        assertEquals(AgendaError.AnswerUnchecked, answerBell(Answer.Accepted, Way.Answers).error)
+        assertEquals(1, replies("/api/calendar/invitations/reply").size)
+        meFails = false
+        assertNull(answerBell(Answer.Accepted, Way.Answers).error)
+        assertEquals(2, replies("/api/calendar/invitations/reply").size)
     }
 
     @Test
@@ -675,10 +728,10 @@ class LostAnswerTest {
         assertEquals(AgendaError.AnswerBusy, s.error)
         assertEquals(before + 1, reads(bell))
         assertEquals(2, s.invitations.size)
-        // It got there meanwhile.
+        // It got there meanwhile, which does not say that the organizer was told.
         answered += "uid-2" to "ACCEPTED"
         assertEquals(listOf("uid-1"), answerBell(Answer.Accepted, Way.Answers).invitations.map { it.uid })
-        assertEquals(1, replies("$bell/reply").size)
+        assertEquals(2, replies("$bell/reply").size)
     }
 
     private companion object {

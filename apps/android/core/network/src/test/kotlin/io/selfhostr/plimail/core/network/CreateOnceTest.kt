@@ -60,7 +60,7 @@ class CreateOnceTest {
 
     @Test
     fun `with a key, an answer that was lost is asked for again, a little later, and nothing is made twice`() = runTest {
-        for (failure in listOf(lost, ApiException(502, null), ApiException(500, ErrorPayload("Failed")))) {
+        for (failure in listOf(lost, ApiException(408, null), ApiException(502, null), ApiException(500, ErrorPayload("Failed")))) {
             made.clear()
             sent.clear()
             after += failure

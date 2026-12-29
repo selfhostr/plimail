@@ -42,9 +42,11 @@ import io.selfhostr.plimail.api.models.CalendarReplyInvitationRequest
 import io.selfhostr.plimail.core.designsystem.FontSize
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.network.ApiException
+import io.selfhostr.plimail.core.network.CreateKeys
 import io.selfhostr.plimail.core.network.LookFailedException
 import io.selfhostr.plimail.core.network.bodyOrThrow
 import io.selfhostr.plimail.core.network.isBusy
+import io.selfhostr.plimail.core.network.knowWhoWasTold
 import io.selfhostr.plimail.core.network.leavesDoubt
 import io.selfhostr.plimail.core.network.look
 import kotlinx.coroutines.CancellationException
@@ -84,12 +86,15 @@ data class InvitationCardState(
  * An older server, or a failed read, shows no card.
  */
 @HiltViewModel
-class InvitationCardViewModel @Inject constructor(private val calendar: CalendarApi) : ViewModel() {
+class InvitationCardViewModel @Inject constructor(
+    private val calendar: CalendarApi,
+    private val createKeys: CreateKeys = CreateKeys { false },
+) : ViewModel() {
     private val _state = MutableStateFlow(InvitationCardState())
     val state: StateFlow<InvitationCardState> = _state.asStateFlow()
     private var messageId: String? = null
 
-    /** The last answer sent that had none itself, or met one still being sent. */
+    /** The last answer sent that had none itself. */
     private var doubtful: CalendarReplyInvitationRequest.Status? = null
 
     fun load(id: String) {
@@ -118,8 +123,9 @@ class InvitationCardViewModel @Inject constructor(private val calendar: Calendar
         _state.update { it.copy(busy = true, failed = false, unchecked = false, gone = false, noCalendar = false, untold = false, sending = false) }
         viewModelScope.launch {
             try {
-                // Sent once already: the organizer would get a second mail. Another answer than that one always goes.
-                if (doubtful == status) {
+                // Sent once already, to a server that does not know whether the organizer was told: there would be a second
+                // mail. Another answer always goes, and one refused as busy too.
+                if (doubtful == status && !createKeys.knowWhoWasTold()) {
                     val now = look { calendar.calendarGetMessageInvitation(id).bodyOrThrow().invitation }
                     if (now?.status?.value == status.value) {
                         doubtful = null
@@ -152,7 +158,7 @@ class InvitationCardViewModel @Inject constructor(private val calendar: Calendar
             } catch (_: LookFailedException) {
                 _state.update { it.copy(busy = false, unchecked = true) }
             } catch (e: Exception) {
-                if (e.leavesDoubt() || e.isBusy) doubtful = status
+                if (e.leavesDoubt()) doubtful = status
                 val gone = e is ApiException && e.payload?.code == "gone"
                 _state.update { it.copy(busy = false, failed = !gone && !e.isBusy, gone = gone, sending = e.isBusy) }
                 if (e.isBusy) read(id)

@@ -2,6 +2,7 @@ package io.selfhostr.plimail.feature.mailread
 
 import io.selfhostr.plimail.api.endpoints.CalendarApi
 import io.selfhostr.plimail.api.models.CalendarReplyInvitationRequest
+import io.selfhostr.plimail.core.network.CreateKeys
 import io.selfhostr.plimail.core.testing.MainDispatcherExtension
 import io.selfhostr.plimail.core.testing.MockServer
 import kotlinx.coroutines.Dispatchers
@@ -33,10 +34,10 @@ class InvitationCardViewModelTest {
     @AfterEach
     fun close() = mock.close()
 
-    private fun vm(reply: () -> okhttp3.mockwebserver.MockResponse): InvitationCardViewModel {
+    private fun vm(keys: CreateKeys = CreateKeys { false }, reply: () -> okhttp3.mockwebserver.MockResponse): InvitationCardViewModel {
         routes["GET /api/calendar/invitations/by-message/$MESSAGE"] = json(200, INVITATION)
         routes.routes["POST /api/calendar/invitations/reply"] = reply
-        return InvitationCardViewModel(mock.api<CalendarApi>()).also { it.load(MESSAGE) }
+        return InvitationCardViewModel(mock.api<CalendarApi>(), keys).also { it.load(MESSAGE) }
     }
 
     private fun InvitationCardViewModel.settled(done: (InvitationCardState) -> Boolean) = runBlocking {
@@ -118,7 +119,7 @@ class InvitationCardViewModelTest {
     }
 
     @Test
-    fun `an answer met by one still being sent says so, reads again, and is looked for before the next`() {
+    fun `an answer met by one still being sent says so, reads again, and goes the next time whatever the calendar says`() {
         val vm = vm { json(409, """{"error":"An answer is being sent","code":"busy"}""") }
         vm.settled { it.invitation != null }
         val s = vm.send(CalendarReplyInvitationRequest.Status.ACCEPTED)
@@ -128,12 +129,24 @@ class InvitationCardViewModelTest {
         while (routes.calls("GET /api/calendar/invitations/by-message/$MESSAGE").size < 2 && System.nanoTime() < end) Thread.sleep(5)
         assertEquals(2, routes.calls("GET /api/calendar/invitations/by-message/$MESSAGE").size)
         routes["GET /api/calendar/invitations/by-message/$MESSAGE"] = json(200, INVITATION.replace("NEEDS-ACTION", "ACCEPTED"))
+        // Written, but the mail under way may have failed: only the server can tell.
+        routes.routes[reply] = { json(200, """{"ok":true,"unchanged":true}""") }
         val done = vm.send(CalendarReplyInvitationRequest.Status.ACCEPTED)
         assertFalse(done.sending || done.failed)
-        assertEquals("ACCEPTED", done.invitation!!.status.value)
+        assertEquals(2, routes.calls(reply).size)
+    }
+
+    @Test
+    fun `an answer without one goes again where the server knows who was told, and not when it cannot be asked`() {
+        var me: () -> Boolean = { throw java.io.IOException() }
+        val vm = vm(keys = { me() }) { silence }
+        vm.settled { it.invitation != null }
+        vm.send(CalendarReplyInvitationRequest.Status.ACCEPTED)
+        routes["GET /api/calendar/invitations/by-message/$MESSAGE"] = json(200, INVITATION.replace("NEEDS-ACTION", "ACCEPTED"))
+        assertTrue(vm.send(CalendarReplyInvitationRequest.Status.ACCEPTED).unchecked)
         assertEquals(1, routes.calls(reply).size)
-        // Another answer than the one met goes at once.
-        vm.send(CalendarReplyInvitationRequest.Status.DECLINED)
+        me = { true }
+        vm.send(CalendarReplyInvitationRequest.Status.ACCEPTED)
         assertEquals(2, routes.calls(reply).size)
     }
 

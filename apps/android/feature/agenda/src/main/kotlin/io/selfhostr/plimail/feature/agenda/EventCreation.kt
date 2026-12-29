@@ -64,6 +64,9 @@ internal class EventCreation(
             api.calendarCreateEvent(body, key).bodyOrThrow()
         }
 
+    /** The event, once the server has it. */
+    val eventId: String? get() = made?.id
+
     /** The server has the event, or may have it. */
     val mayBeThere: Boolean get() = made != null || tries.mayBeThere
 

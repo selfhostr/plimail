@@ -159,6 +159,7 @@ class AgendaViewModelTest {
 
     @Test
     fun `moving inside the loaded range does not reload, leaving it does`() = runTest {
+        vm.readsAhead = false
         loaded()
         val before = requests.count { it.first.requestUrl!!.encodedPath == "/api/calendar/events" }
         vm.shift(forward = true)
@@ -170,7 +171,7 @@ class AgendaViewModelTest {
         vm.setView(AgendaView.Month)
         vm.shift(forward = true)
         assertEquals(LocalDate.of(2027, 1, 1), vm.state.value.visibleMonth)
-        until { !it.loading && it.loaded?.start == LocalDate.of(2026, 12, 28) }
+        until { !it.loading && it.loaded == DayRange(LocalDate.of(2026, 11, 30), LocalDate.of(2027, 2, 7)) }
         assertEquals(before + 1, requests.count { it.first.requestUrl!!.encodedPath == "/api/calendar/events" })
         vm.today()
         assertEquals(LocalDate.of(2026, 12, 3), vm.state.value.selected)
@@ -662,5 +663,60 @@ class AgendaViewModelTest {
         }
         val windows = requests.drop(asked).map { it.first.requestUrl!! }.filter { it.encodedPath == "/api/calendar/events" }.map { it.queryParameter("from") }
         assertEquals(listOf("2026-11-29T23:00:00Z", "2026-12-01T23:00:00Z"), windows)
+    }
+
+    private fun eventRequests() = requests.count { it.first.requestUrl!!.encodedPath == "/api/calendar/events" }
+
+    /** Waits, in real time: the reading ahead does not say when it ends. */
+    private suspend fun eventually(what: String, check: () -> Boolean) = withContext(Dispatchers.IO) {
+        val deadline = System.currentTimeMillis() + 5_000
+        while (!check() && System.currentTimeMillis() < deadline) Thread.sleep(10)
+        assertTrue(check(), what)
+    }
+
+    @Test
+    fun `the year before and the year after are read ahead, and scrolling away and back asks for nothing`() = runTest {
+        loaded()
+        eventually("a year on both sides") { vm.state.value.loaded!!.run { start.isBefore(LocalDate.of(2025, 12, 3)) && end.isAfter(LocalDate.of(2027, 12, 3)) } }
+        val before = eventRequests()
+        assertEquals(3, before)
+        vm.setView(AgendaView.Month)
+        repeat(3) { vm.shift(forward = false) }
+        assertEquals(LocalDate.of(2026, 9, 1), vm.state.value.visibleMonth)
+        assertFalse(vm.state.value.loading)
+        assertTrue(vm.state.value.days[LocalDate.of(2026, 12, 3)]!!.size == 3, "the first month never leaves")
+        repeat(3) { vm.shift(forward = true) }
+        assertFalse(vm.state.value.loading)
+        assertEquals(before, eventRequests())
+    }
+
+    @Test
+    fun `days read a while ago are shown at once and read again behind`() = runTest {
+        var now = 0L
+        vm.elapsed = { now }
+        loaded()
+        eventually("read ahead") { eventRequests() == 3 && vm.state.value.loaded!!.start.isBefore(LocalDate.of(2026, 1, 1)) }
+        routes["GET /api/calendar/events"] = 200 to """{"events":[]}"""
+        now = 120_000
+        vm.shownAgain()
+        assertFalse(vm.state.value.loading)
+        assertTrue(vm.state.value.events.isNotEmpty())
+        // Deleted on the server meanwhile.
+        eventually("the deleted events go") { vm.state.value.events.isEmpty() }
+    }
+
+    @Test
+    fun `an edited event is on its new day before the server gives it back`() = runTest {
+        vm.readsAhead = false
+        loaded()
+        vm.open(Fixtures.event("e-sport"))
+        vm.edit(EditScope.All)
+        vm.setStart(LocalDate.of(2026, 12, 5).atTime(18, 0))
+        // Nothing can be read any more.
+        routes["GET /api/calendar/events"] = 500 to """{"error":"boom"}"""
+        vm.save()
+        val s = until { it.editor == null && it.error != null }
+        assertEquals(listOf("Sport"), s.days[LocalDate.of(2026, 12, 5)].orEmpty().map { it.summary })
+        assertTrue(s.days[LocalDate.of(2026, 12, 3)]!!.none { it.eventId == "e-sport" })
     }
 }

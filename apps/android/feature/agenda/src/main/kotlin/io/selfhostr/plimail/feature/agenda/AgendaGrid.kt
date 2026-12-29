@@ -192,7 +192,7 @@ internal fun DayGrid(state: AgendaUiState, actions: AgendaActions, days: Int, ta
 /** The all-day events of the days on screen as pills, then "+n"; no row when none of them has one. */
 @Composable
 private fun AllDayRow(state: AgendaUiState, actions: AgendaActions, days: List<LocalDate>, metrics: GridMetrics) {
-    val perDay = days.map { state.events.allDayOn(it, state.zone) }
+    val perDay = days.map { state.days[it].orEmpty().allDayOn(it, state.zone) }
     val most = perDay.maxOfOrNull { it.size } ?: 0
     if (most == 0) return
     val colors = PlimailTheme.colors
@@ -296,7 +296,7 @@ private fun HourLabels(state: AgendaUiState, metrics: GridMetrics, todayShown: B
 @Composable
 private fun DayColumn(state: AgendaUiState, actions: AgendaActions, day: LocalDate, metrics: GridMetrics, hourPx: Float, modifier: Modifier) {
     val colors = PlimailTheme.colors
-    val blocks = state.events.blocksOn(day, state.zone, metrics.minimumMinutes)
+    val blocks = state.days[day].orEmpty().blocksOn(day, state.zone, metrics.minimumMinutes)
     val today = day == state.today
     val wash = if (today && metrics.days > 1) colors.ink.copy(alpha = 0.03f) else Color.Transparent
     val line = colors.line

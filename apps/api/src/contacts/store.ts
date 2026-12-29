@@ -4,6 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { generateVCard } from '@plimail/calendar';
 import type { Database } from '@plimail/core';
 import { sql } from 'kysely';
+import { forgetCreated } from '../create/keys.ts';
 
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -292,9 +293,10 @@ export async function deleteContact(db: Database, userId: string, id: string): P
     .deleteFrom('contacts')
     .where('id', '=', id)
     .where('user_id', '=', userId)
-    .returning('address_book_id')
+    .returning(['address_book_id', 'uid'])
     .executeTakeFirst();
   if (!row) return false;
+  await forgetCreated(db, userId, row.uid);
   await bumpSyncToken(db, row.address_book_id);
   return true;
 }

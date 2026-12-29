@@ -91,7 +91,13 @@ export interface CalendarSyncStore {
   dueAccounts(): Promise<string[]>;
 }
 
-export type SyncResult = { ok: true } | { ok: false; error: string; busy?: boolean };
+/** The server gave the whole calendar, with events in it that cannot be used (broken, or too large). */
+class UnreadableEventsError extends Error {}
+
+/** `unread`: the calendars (ids) this run could not bring up to date, or all of them. */
+export type SyncResult =
+  | { ok: true }
+  | { ok: false; error: string; busy?: boolean; unread: 'all' | string[] };
 
 export type CaldavSyncDeps = {
   store: CalendarSyncStore;
@@ -278,7 +284,9 @@ export class CaldavSync {
       }
     }
     await this.#write(calendar, ready, startedAt);
-    if (unreadable) throw new Error(`${unreadable} event(s) in "${remote.name}" could not be read`);
+    if (unreadable) {
+      throw new UnreadableEventsError(`${unreadable} event(s) in "${remote.name}" could not be read`);
+    }
     await store.setCtag(calendar.id, remote.ctag);
   }
 
@@ -291,6 +299,7 @@ export class CaldavSync {
     listedKeys: Set<string>,
     creds: CaldavCredentials,
     errors: string[],
+    unread: string[],
   ): Promise<void> {
     const goneIds: string[] = [];
     for (const row of existing) {
@@ -304,6 +313,7 @@ export class CaldavSync {
       }
       if (answer === true) goneIds.push(row.id);
       else {
+        unread.push(row.id);
         const why = answer instanceof Error ? ` (${answer.message})` : '';
         errors.push(
           `${row.display_name || row.name}: no longer listed by the server, but ${row.url} did not answer that it is gone${why}; it is kept`,
@@ -322,7 +332,7 @@ export class CaldavSync {
     { discover = false }: { discover?: boolean } = {},
   ): Promise<SyncResult> {
     if (this.#syncing.has(accountId))
-      return { ok: false, error: 'A sync is already in progress', busy: true };
+      return { ok: false, error: 'A sync is already in progress', busy: true, unread: 'all' };
     this.#syncing.add(accountId);
     try {
       const { gate } = this.#deps;
@@ -336,9 +346,10 @@ export class CaldavSync {
   async #syncNow(accountId: string, discover: boolean): Promise<SyncResult> {
     const { store, log } = this.#deps;
     const account = await store.account(accountId);
-    if (!account) return { ok: false, error: 'Account not found' };
+    if (!account) return { ok: false, error: 'Account not found', unread: 'all' };
     const startedAt = await store.now();
     const errors: string[] = [];
+    let unread: 'all' | string[] = [];
     try {
       const creds = await this.credentialsFor(account);
       const listed = await this.#remoteCalendars(account, creds, discover);
@@ -362,6 +373,7 @@ export class CaldavSync {
           if (is401(err)) throw err;
           if (gone(err)) this.forgetDiscovery(account.id);
           errors.push(`${remote.name}: ${messageOf(err)}`);
+          if (!(err instanceof UnreadableEventsError)) unread.push(calendar.id);
         }
       }
       await this.#dropGoneCalendars(
@@ -370,14 +382,16 @@ export class CaldavSync {
         new Set(remotes.map((c) => hrefKey(c.url))),
         creds,
         errors,
+        unread,
       );
     } catch (err) {
       errors.push(messageOf(err));
+      unread = 'all';
     }
     const error = errors.join('; ') || null;
     await store.finishSync(account.id, error);
     if (error) log?.warn({ accountId }, `calendar: sync failed: ${scrubLogText(error)}`);
-    return error ? { ok: false, error } : { ok: true };
+    return error ? { ok: false, error, unread } : { ok: true };
   }
 
   /** One scheduler tick: every due account, SYNC_CONCURRENCY at a time. Never throws. */

@@ -178,6 +178,10 @@ export class NewEvent {
     const synced = await rt.sync.syncAccount(calendar.account_id);
     // The run in progress may have read the server before the event was there.
     if (!synced.ok && synced.busy) throw new CreateBusyError('A sync is in progress');
-    return this.#find(uid, null);
+    const found = await this.#find(uid, null);
+    if (found || synced.ok) return found;
+    // Not read, so not known to be missing: another event of the same calendar that is broken says nothing of this one.
+    if (synced.unread === 'all' || synced.unread.includes(calendar.id)) throw new CaldavError(synced.error);
+    return null;
   }
 }

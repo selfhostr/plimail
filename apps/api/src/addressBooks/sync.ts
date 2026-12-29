@@ -81,7 +81,8 @@ export type AddressBookSyncDeps = {
   limits?: typeof SYNC_LIMITS;
 };
 
-export type SyncOutcome = { ok: true } | { ok: false; error: string };
+/** `unread`: the books (ids) this run could not bring up to date, or all of them. */
+export type SyncOutcome = { ok: true } | { ok: false; error: string; unread: 'all' | string[] };
 
 export class AddressBookSync {
   readonly #deps: AddressBookSyncDeps;
@@ -133,6 +134,7 @@ export class AddressBookSync {
       const { books } = await client.listAddressBooks(home, creds);
       const kept: string[] = [];
       const failed: string[] = [];
+      const unread: string[] = [];
       for (const book of books) {
         let bookId: string | null = null;
         try {
@@ -165,6 +167,7 @@ export class AddressBookSync {
           log.warn({ err, accountId: account.id, bookId }, 'address books: book sync failed');
           failed.push(`${withoutNul(book.name).slice(0, 200)}: ${error}`);
           if (bookId) {
+            unread.push(bookId);
             await tables(db)
               .updateTable('carddav_books')
               .set({ last_error: error })
@@ -182,11 +185,12 @@ export class AddressBookSync {
         outcome = {
           ok: false,
           error: withoutNul(`${head} not synced: ${failed.join('; ')}`).slice(0, ERROR_MAX),
+          unread,
         };
       }
     } catch (err) {
       log.warn({ err, accountId: account.id }, 'address books: sync failed');
-      outcome = { ok: false, error: syncErrorText(err) };
+      outcome = { ok: false, error: syncErrorText(err), unread: 'all' };
     }
     await tables(db)
       .updateTable('carddav_accounts')

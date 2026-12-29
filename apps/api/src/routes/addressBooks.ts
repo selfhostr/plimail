@@ -422,8 +422,13 @@ export const registerAddressBookRoutes: RouteModule = (api: Api) => {
     }
     // A run in progress may have read the server before the card was there.
     if (rt.sync.isSyncing(account.id)) await rt.sync.syncAccount(account);
-    await rt.sync.syncAccount(account);
-    return findCreatedCard(db, userId, uid, null);
+    const synced = await rt.sync.syncAccount(account);
+    const found = await findCreatedCard(db, userId, uid, null);
+    // A book that was not read does not say that the card is missing.
+    if (!found && !synced.ok && (synced.unread === 'all' || synced.unread.includes(book.id))) {
+      throw new CarddavError(synced.error);
+    }
+    return found;
   }
 
   davRouted(R['addressBooks.createContact'], async (c, { params, body }) => {

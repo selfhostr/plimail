@@ -7,6 +7,7 @@ import type { Database } from '@plimail/core';
 import type { Context } from 'hono';
 import { Hono } from 'hono';
 import { bumpSyncToken, isUidConflict, isUniqueViolation, md5, UUID_RE } from '../contacts/store.ts';
+import { forgetCreated } from '../create/keys.ts';
 import type { AppEnv } from '../env.ts';
 import { runForUser } from '../guards.ts';
 import { authenticate } from './auth.ts';
@@ -410,6 +411,7 @@ export function mountDav(app: Hono<AppEnv>): void {
         if (!row) return 404;
         if (Array.isArray(ifMatch) && !ifMatch.includes(row.etag)) return 412;
         await trx.deleteFrom('contacts').where('id', '=', row.id).execute();
+        await forgetCreated(trx, userId, uid);
         await bumpSyncToken(trx, book.id);
         return 204;
       });

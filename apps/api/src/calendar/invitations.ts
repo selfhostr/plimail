@@ -36,7 +36,7 @@ const MAX_CONFLICT_CHECKS = 30;
 export class InvitationService {
   readonly #deps: AppDeps;
   readonly #writes: EventWrites;
-  /** One answer per invitation at a time: a second click while the first is out is refused. */
+  /** One answer per meeting at a time: a second click while the first is out is refused. */
   readonly #answering = new Set<string>();
 
   constructor(deps: AppDeps, writes: EventWrites) {
@@ -54,12 +54,15 @@ export class InvitationService {
     userId: string,
     body: { uid: string; recurrenceId?: string | null; messageId?: string },
   ): Promise<Invitation | undefined> {
-    const sources = await this.#sources(userId, body.messageId);
+    const sources = await this.#sources(userId, body.messageId, body.uid);
     return invitationOf(sources, body.uid, body.recurrenceId ?? null, body.messageId);
   }
 
-  /** `named`: a mail of the user to read as well, when it is too old for the list. */
-  async #sources(userId: string, named?: string): Promise<InvitationSources> {
+  /**
+   * `named`: a mail of the user to read as well, when it is too old for the list. `asked`: a meeting whose calendar copy
+   * is read although it is answered, when its organizer may not have been told.
+   */
+  async #sources(userId: string, named?: string, asked?: string): Promise<InvitationSources> {
     const { db } = this.#deps;
     const rt = calendarRuntime(this.#deps);
     const mail = await rt.mailInvites.invitationMail(userId, named);
@@ -67,6 +70,7 @@ export class InvitationService {
     const mailUids = [
       ...new Set(mail.map((r) => (r as { uid?: string | null }).uid).filter((u): u is string => !!u)),
     ];
+    const again = asked && (await this.#writes.untold(userId, asked, null)) ? asked : null;
     const calendar = await db
       .selectFrom('calendar_events as e')
       .innerJoin('calendars as c', 'c.id', 'e.calendar_id')
@@ -78,6 +82,7 @@ export class InvitationService {
         eb.or([
           ...(mailUids.length ? [eb('e.uid', 'in', mailUids)] : []),
           eb('e.ical', 'like', '%NEEDS-ACTION%'),
+          ...(again ? [eb('e.uid', '=', again)] : []),
         ]),
       )
       .execute();
@@ -559,6 +564,8 @@ export class InvitationService {
         })),
       )
       .execute();
+    // The copy in the calendar holds another answer until it is written: should that fail, that answer is one to say again.
+    const note = inv.eventId ? await this.#writes.noteUntold(userId, inv.uid, inv.recurrenceId) : null;
     try {
       const written = await this.writeInvite(
         userId,
@@ -567,6 +574,7 @@ export class InvitationService {
         await rt.invites.knownAddresses(userId),
         calendarId,
       );
+      if (note && written.eventId) await this.#writes.noteTold(userId, inv.uid, inv.recurrenceId, note);
       return { invitesSent: sent.sent, ...written };
     } catch (err) {
       this.#deps.log.warn({ err }, 'calendar: an answered invitation could not be written to the calendar');
@@ -578,9 +586,12 @@ export class InvitationService {
     }
   }
 
-  /** Takes the one-answer-at-a-time lock; null when the invitation is already being answered. */
-  lock(userId: string, uid: string, recurrenceId: string | null): (() => void) | null {
-    const key = `${userId}\n${uid}\n${recurrenceId || ''}`;
+  /**
+   * Takes the one-answer-at-a-time lock; null when the meeting is already being answered. The series and its occurrences
+   * share it: they are one object in the calendar. In memory, so that nothing is left of a process that died.
+   */
+  lock(userId: string, uid: string): (() => void) | null {
+    const key = `${userId}\n${uid}`;
     if (this.#answering.has(key)) return null;
     this.#answering.add(key);
     return () => this.#answering.delete(key);

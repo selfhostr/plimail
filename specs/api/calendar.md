@@ -197,8 +197,11 @@ Rules:
 - A refusal (4xx) of the calendar or contact server frees the key, unless an earlier try had no answer.
 - A key is remembered 30 days after its first use; the old ones of a user go with each new one, and all with the user. A
   key used again later: the server still has the item, and what it said is no longer known, so `create_changed`.
-- Limits: on a server that names the files itself, a lost answer followed by a sync that fails can still make a second
-  item. An item stored without an answer, then deleted by another program than Plimail before the retry, is made again.
+- The item is looked for on the server before it is said to be missing. A calendar or book that could not be read does not
+  say so: `busy` while a sync of the account runs, else 502 with the error, and the key is kept. Only the calendar or book
+  of the first try counts: another one of the account that fails, or a broken event beside it, holds nothing up.
+- Limits: an item moved by another program to a calendar or book that cannot be read counts as missing. An item stored
+  without an answer, then deleted by another program than Plimail before the retry, is made again.
 
 ### CardDAV
 
@@ -891,10 +894,18 @@ invited to this event`.
 Writes PARTSTAT (and removes RSVP) on every VEVENT that invites one of the user's addresses, PUTs it, stores it,
 then mails a `REPLY` to the organizer (mode mail only). Response 200 `{ "ok": true, ...mail result }`.
 
+One answer per meeting at a time: while another one is under way (this call, `calendar.replyInvitation` or
+`calendar.addInvitation`, to the series or to an occurrence), 409 `{ error, code: "busy" }` and nothing is done. An app that
+gave up waiting for a slow mail gets it when it tries again too soon; later it gets `unchanged`. The lock is in the memory
+of the process: one that dies leaves none, and two processes do not share it.
+
 The answer the event holds already, on every VEVENT that invites the user: 200 `{ "ok": true, "unchanged": true }`,
 nothing written and no mail (as `calendar.replyInvitation`). Except when the organizer may not know it: an answer is
-noted in `calendar_untold_replies` (migration 0111) before it is written and struck off once its mail left, so one whose
-mail failed, or that the server never got to mail, goes again when it is given again. Errors as
+noted in `calendar_untold_replies` (migrations 0111 and 0113) before it is written and struck off once its mail left (or
+once written, on a server that sends the answers itself), so one whose mail failed, or that the server never got to mail,
+goes again when it is given again. Each note has the token of its answer, for the series or an occurrence: the end of an
+answer strikes off its own note only. A mail that nobody took (the organizer's address refused, or set aside as no single
+address) did not leave: `inviteError` is `The organizer address was refused`, and the note stays. Errors as
 `calendar.updateEvent` (`read_only`, `conflict`, 404, 502, 503 `caldav_read_only`). Source: `routes/calendar.js` 770-787 and 752-768
 (`answerEvent`).
 
@@ -1030,10 +1041,12 @@ Body: `uid` (string, 1..1000), `recurrenceId` (string max 40 or null, default nu
 
 Behaviour:
 
-- One answer per invitation at a time (in-memory lock per user, uid and occurrence): a second concurrent call
+- One answer per meeting at a time (in-memory lock per user and uid, shared with `calendar.replyEvent` and
+  `calendar.addInvitation`; the series and its occurrences are one): a second concurrent call
   gets 409 `{ error, code: "busy" }`.
 - The invitation is looked up again server-side; absent: 404 `{ error: "This invitation is no longer open",
-  code: "gone" }`. Already holding this very answer: 200 `{ "ok": true, "unchanged": true }` and nothing sent.
+  code: "gone" }`. Already holding this very answer: 200 `{ "ok": true, "unchanged": true }` and nothing sent,
+  except an answer of the calendar's copy that is still noted as untold (`calendar.replyEvent`): it goes again.
 - `messageId` matters for a mail that would change a known meeting while nothing vouches for its sender: named, that
   mail is what is answered, and an accepted one is written over the calendar copy of the same organizer. The answer always
   goes to the organizer the card shows: the card and the answer come from one function (`invitationOf`). A forwarded copy
@@ -1051,7 +1064,8 @@ Behaviour:
   revision asks again), then the event is written into a calendar: over the existing copy brought up to the
   mailed revision, else a new event in `calendarId`, else the first writable calendar (preferring the account
   whose login or calendar addresses match the invited address, then visible, then oldest). A DECLINED invitation
-  with no copy is not added. Calendar failure leaves the mailed answer standing.
+  with no copy is not added. Calendar failure leaves the mailed answer standing; a copy left with another
+  answer is noted as untold, so that giving that one from the calendar mails it.
 
 Response 200 `{ "ok": true, "invitesSent"?: number, "eventId"?: uuid, "calendarId"?: uuid,
 "noCalendar"?: true, "calendarError"?: string, "unchanged"?: true, "inviteError"?: string }`.

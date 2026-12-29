@@ -67,6 +67,7 @@ describe('AddressBookSync limits', () => {
     expect(outcome).toEqual({
       ok: false,
       error: '1 address book not synced: Big: This address book has 4 cards; Plimail keeps at most 3',
+      unread: [expect.any(String)],
     });
     expect(await stored()).toEqual([]);
     expect(await book()).toMatchObject({
@@ -92,6 +93,7 @@ describe('AddressBookSync limits', () => {
     expect(outcome).toEqual({
       ok: false,
       error: '1 address book not synced: Friends: 1 card larger than 0 MB left out',
+      unread: [],
     });
     const rows = await stored();
     expect(rows.map((r) => [r.vcard === '', r.summary.invalid ?? false])).toEqual([

@@ -324,7 +324,7 @@ export class EventWrites {
     if (
       !recurrenceId &&
       hasReplied(event.ical, plan.myEmails, partstat) &&
-      !(await this.#untold(userId, event.uid))
+      !(await this.untold(userId, event.uid, null))
     ) {
       return { unchanged: true };
     }
@@ -332,7 +332,7 @@ export class EventWrites {
       ? setInviteReply(event.ical, plan.myEmails, partstat, recurrenceId)
       : setReply(event.ical, plan.myEmails, partstat);
     const etag = await this.versionOf(event, creds);
-    await this.#noteUntold(userId, event.uid);
+    const note = await this.noteUntold(userId, event.uid, recurrenceId);
     await this.#rt.client.putEvent(event.href, ical, creds, { etag });
     await this.storeFromServer(event.calendar_id, event.user_id, event.href, ical, creds);
     const mailed = await this.mailAfterWrite(
@@ -350,34 +350,64 @@ export class EventWrites {
       ],
       opts,
     );
-    if (!mailed.inviteError) await this.#noteTold(userId, event.uid);
+    // Left to us and gone to nobody: the organizer's address was refused, or set aside.
+    if (plan.mode === 'mail' && !mailed.invitesSent) {
+      return { inviteError: 'The organizer address was refused', ...mailed };
+    }
+    await this.noteTold(userId, event.uid, recurrenceId, note);
     return mailed;
   }
 
-  // The answers whose organizer may not have been told (`calendar_untold_replies`), noted before the write.
-  async #untold(userId: string, uid: string | null): Promise<boolean> {
+  // The answers whose organizer may not have been told (`calendar_untold_replies`), noted before the write. One row per
+  // event; `answers` holds the token of the answer noted for each occurrence, '' for the series.
+
+  /** Whether the answer the event holds may be unknown to its organizer. For the series, any occurrence counts. */
+  async untold(userId: string, uid: string | null, recurrenceId: string | null): Promise<boolean> {
     const { rows } = await sql`
-      SELECT 1 FROM calendar_untold_replies WHERE user_id = ${userId}::uuid AND uid = ${uid}`.execute(
+      SELECT 1 FROM calendar_untold_replies
+       WHERE user_id = ${userId}::uuid AND uid = ${uid}
+         AND (${recurrenceId}::text IS NULL OR answers ?| ARRAY['', ${recurrenceId}::text])`.execute(
       this.#deps.db,
     );
     return rows.length > 0;
   }
 
-  async #noteUntold(userId: string, uid: string | null): Promise<void> {
-    if (!uid) return;
+  /** Notes an answer, and gives its token. One to the series says every occurrence again: it takes over their notes. */
+  async noteUntold(userId: string, uid: string | null, recurrenceId: string | null): Promise<string> {
+    const token = randomUUID();
+    if (!uid) return token;
+    const answers = JSON.stringify({ [recurrenceId ?? '']: token });
     await sql`
-      INSERT INTO calendar_untold_replies (user_id, uid) VALUES (${userId}::uuid, ${uid})
-      ON CONFLICT (user_id, uid) DO UPDATE SET at = now()`.execute(this.#deps.db);
+      INSERT INTO calendar_untold_replies AS n (user_id, uid, answers)
+      VALUES (${userId}::uuid, ${uid}, ${answers}::jsonb)
+      ON CONFLICT (user_id, uid) DO UPDATE
+        SET at = now(),
+            answers = CASE WHEN ${recurrenceId}::text IS NULL THEN EXCLUDED.answers
+                           ELSE n.answers || EXCLUDED.answers END`.execute(this.#deps.db);
     await sql`
       DELETE FROM calendar_untold_replies
        WHERE user_id = ${userId}::uuid AND at < now() - interval '30 days'`.execute(this.#deps.db);
+    return token;
   }
 
-  async #noteTold(userId: string, uid: string | null): Promise<void> {
-    await sql`
-      DELETE FROM calendar_untold_replies WHERE user_id = ${userId}::uuid AND uid = ${uid}`.execute(
-      this.#deps.db,
-    );
+  /** Strikes off the note of this very answer: one given since keeps its own. */
+  async noteTold(
+    userId: string,
+    uid: string | null,
+    recurrenceId: string | null,
+    token: string,
+  ): Promise<void> {
+    if (!uid) return;
+    const key = recurrenceId ?? '';
+    const mine = sql`user_id = ${userId}::uuid AND uid = ${uid} AND answers ->> ${key}::text = ${token}`;
+    await this.#deps.db.transaction().execute(async (trx) => {
+      await sql`UPDATE calendar_untold_replies SET answers = answers - ${key}::text WHERE ${mine}`.execute(
+        trx,
+      );
+      await sql`
+        DELETE FROM calendar_untold_replies
+         WHERE user_id = ${userId}::uuid AND uid = ${uid} AND answers = '{}'::jsonb`.execute(trx);
+    });
   }
 
   /** Loads an event of the user by id (null for a malformed or foreign id). */

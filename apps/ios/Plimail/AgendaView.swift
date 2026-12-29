@@ -204,6 +204,8 @@ struct AgendaView: View {
                 case .month: weekdayLetters
                 case .threeDays: threeDayHeads
                 case .day: AgendaWeekStrip(day: $selected)
+                    // Seven days side by side: with a larger text they were wider than the screen, and took every tab with them.
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 case .list: EmptyView()
                 }
             }

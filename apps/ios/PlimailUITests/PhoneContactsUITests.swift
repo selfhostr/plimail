@@ -90,18 +90,28 @@ final class PhoneContactsUITests: XCTestCase {
         }
         XCTAssertTrue(waitForValue("1", of: toggle))
         let contacts = XCUIApplication(bundleIdentifier: "com.apple.MobileAddressBook")
+        /// Reads the list from its top to its end: only what is near the screen exists.
+        func listed(_ name: String) -> Bool {
+            contacts.terminate()
+            contacts.launch()
+            _ = contacts.staticTexts["John Appleseed"].firstMatch.waitForExistence(timeout: 15)
+            for _ in 0..<4 {
+                if contacts.staticTexts[name].firstMatch.exists { return true }
+                contacts.swipeUp()
+            }
+            return false
+        }
         func shows(_ name: String, _ shown: Bool) -> Bool {
-            for _ in 0..<12 {
-                contacts.terminate()
-                contacts.launch()
-                let cell = contacts.staticTexts[name].firstMatch
-                if cell.waitForExistence(timeout: 5) == shown { return true }
+            for _ in 0..<8 {
+                if listed(name) == shown { return true }
+                sleep(3)
             }
             screenshot("contacts-\(name)")
             return false
         }
         XCTAssertTrue(shows("Nadia Keller", true))
-        XCTAssertTrue(contacts.staticTexts["Garage du Pont"].firstMatch.exists)
+        XCTAssertTrue(listed("Garage du Pont"))
+        XCTAssertTrue(listed("Camille Durand"))
         XCTAssertEqual(contacts.staticTexts.matching(identifier: "Camille Durand").count, 1, "in two books, shown once")
         screenshot("contacts-iphone")
 
@@ -117,11 +127,13 @@ final class PhoneContactsUITests: XCTestCase {
         app.activate()
         tapWhenReady(clients)
         XCTAssertTrue(shows("Nadia Morand", true), "a changed one")
-        XCTAssertFalse(contacts.staticTexts["Nadia Keller"].firstMatch.exists)
+        XCTAssertFalse(listed("Nadia Keller"))
 
         app.activate()
         toggle.tap()
         XCTAssertTrue(waitForValue("0", of: toggle))
         XCTAssertTrue(shows("Zoé Blanc", false), "turned off: gone")
+        XCTAssertFalse(listed("Camille Durand"))
+        XCTAssertTrue(listed("John Appleseed"), "the phone's own contacts stay")
     }
 }

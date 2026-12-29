@@ -87,6 +87,23 @@ final class AgendaCacheUITests: XCTestCase {
         XCTAssertTrue(kept.waitForExistence(timeout: 20))
         XCTAssertTrue((kept.value as? String ?? "").contains("Rendez-vous"), "there as the month appears")
         XCTAssertGreaterThan(daysWithEvents(in: again), 10)
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+        again.terminate()
+
+        // Without a network: the same, and a line that says it may be old.
+        let offline = XCUIApplication()
+        offline.launchArguments = french + ["-offline", "YES"]
+        offline.launch()
+        XCTAssertTrue(agenda.waitForExistence(timeout: 30))
+        agenda.tap()
+        XCTAssertTrue(kept.waitForExistence(timeout: 20))
+        XCTAssertTrue((kept.value as? String ?? "").contains("Rendez-vous"))
+        XCTAssertTrue(offline.descendants(matching: .any)["agendaOffline"].waitForExistence(timeout: 5))
+        let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        picture.name = "agenda-hors-ligne"
+        picture.lifetime = .keepAlways
+        add(picture)
     }
 
     @MainActor

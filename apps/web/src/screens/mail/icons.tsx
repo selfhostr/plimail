@@ -151,8 +151,8 @@ export function IconMailOpen() {
 export function IconPromotions() {
   return (
     <Svg>
-      <path d="M3 11V4a1 1 0 0 1 1-1h7l10 10-8 8z" />
-      <path d="M7.5 7.5h.01" />
+      <path d="m3 11 18-5v12L3 14v-3z" />
+      <path d="M11.6 16.8a3 3 0 1 1-5.8-1.6" />
     </Svg>
   );
 }

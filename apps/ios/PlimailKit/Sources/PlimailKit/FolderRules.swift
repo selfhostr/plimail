@@ -7,6 +7,22 @@ public enum FolderRules {
     /// A folder that is not INBOX or special: the only ones that can be renamed, moved or deleted.
     public static func isOwn(_ mailbox: Mailbox) -> Bool { mailbox.role == .other }
 
+    /// A folder of advertising, sorted by Plimail or by the mail provider: named Promotions (any case) at the top of
+    /// the account, under INBOX on some servers.
+    public static func isPromotions(_ mailbox: Mailbox) -> Bool {
+        guard mailbox.role == .other else { return false }
+        var path = mailbox.path.lowercased()
+        if let delimiter = mailbox.delimiter, path.hasPrefix("inbox" + delimiter) { path.removeFirst(5 + delimiter.count) }
+        return path == "promotions"
+    }
+
+    /// Where a folder comes in the list: the special ones in the order of the mockup, then Promotions, then the others.
+    public static func displayRank(_ mailbox: Mailbox) -> Int {
+        if isPromotions(mailbox) { return 6 }
+        let order: [Mailbox.Role] = [.inbox, .drafts, .sent, .archive, .junk, .trash]
+        return order.firstIndex(of: mailbox.role) ?? 7
+    }
+
     /// Whether a mail in the folder `path` is in Junk: by the folder's role, else by its name, as the server tells them
     /// (`SPAM_RULE`). Nil when nothing says: the account's folders are not known yet. Nothing that vouches for a sender is
     /// drawn for a mail in Junk, so nil counts as Junk there.
@@ -33,7 +49,7 @@ public enum FolderRules {
     }
 
     /// INBOX and its delimiter when every other folder sits under INBOX (Courier), else nothing, as the server.
-    private static func rootPrefix(_ list: [Mailbox], delimiter: String) -> String {
+    static func rootPrefix(_ list: [Mailbox], delimiter: String) -> String {
         guard let inbox = list.first(where: { $0.path.uppercased() == "INBOX" }) else { return "" }
         let others = list.filter { $0.id != inbox.id }
         guard !others.isEmpty else { return "" }

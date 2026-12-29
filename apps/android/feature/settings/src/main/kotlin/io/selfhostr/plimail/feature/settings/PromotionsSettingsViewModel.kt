@@ -26,6 +26,7 @@ data class PromoRow(
     val reason: String? = null,
     val trial: Boolean = false,
     val folderMissing: Boolean = false,
+    val byProvider: Boolean = false,
     /** Why the last change was refused. */
     val failure: PromoFailure? = null,
     val busy: Boolean = false,
@@ -89,6 +90,7 @@ class PromotionsSettingsViewModel @Inject constructor(
                     reason = p.reason,
                     trial = p.mode == "trial",
                     folderMissing = p.on && p.folderMissing,
+                    byProvider = p.sortedByProvider,
                     failure = l.failures[a.id],
                     busy = l.busy == a.id,
                 )

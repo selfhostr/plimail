@@ -81,6 +81,12 @@ final class MailStore {
     let cache: MailCache?
     /// The messages being written, or whose send is not over, as this phone keeps them; nil in the previews.
     let drafts: LocalDraftStore?
+    /// The events being moved from one account to another; nil in the previews.
+    let moves: KeptMoves?
+    /// The form of one of them, opened again from its notice.
+    var reopenedMove: ReopenedMove?
+    /// Moves when an event was made without the agenda, or a calendar account changed: it reads its events again.
+    private(set) var agendaRevision = 0
     @ObservationIgnored private var broughtBack = false
     /// The last write to the cache: each one waits for the one before, so that the newest list is the one kept.
     @ObservationIgnored private var saving: Task<Void, Never>?
@@ -93,6 +99,7 @@ final class MailStore {
         chat.activity = activity
         cache = sample == nil ? MailCache(root: MailCache.root, serverURL: client.serverURL, userId: user.id) : nil
         drafts = sample == nil ? LocalDraftStore(root: LocalDraftStore.root, serverURL: client.serverURL, userId: user.id) : nil
+        moves = sample == nil ? KeptMoves(root: KeptMoves.root, client: client, userId: user.id) : nil
         if let sample {
             accounts = sample.accounts
             preferencesLoaded = true
@@ -234,6 +241,8 @@ final class MailStore {
 
     /// The folders of each account as last read, to tell the mail that sits in Junk.
     private(set) var folders: [String: [Mailbox]] = [:]
+    /// What is open in the folder menu, for as long as the app runs.
+    var folderExpansion = FolderExpansion()
 
     /// Reads the folders of the accounts of `ids` that are not known yet.
     func learnFolders(of ids: some Sequence<String>) async {
@@ -353,8 +362,6 @@ final class MailStore {
     /// rows at once. `flagsRevision` moves with each batch.
     private(set) var liveFlags: [LiveEvent.FlagChange] = []
     private(set) var flagsRevision = 0
-    /// Moves when the server says that a calendar account changed: the agenda reads again.
-    private(set) var agendaRevision = 0
 
     /// Follows the server's live updates while it runs (the screen is on): flags are applied to the rows, anything
     /// else makes the lists read again, after a short wait so that a burst makes one read. The first connection
@@ -443,6 +450,32 @@ final class MailStore {
     func finishPending(within limit: Duration = .seconds(3)) async {
         guard let pending = toasts.leave()?.commit else { return }
         await Bounded.finish(within: limit, pending)
+    }
+
+    // MARK: Events being moved
+
+    struct ReopenedMove: Identifiable {
+        let move: KeptMove
+        /// Those that can take it.
+        let calendars: [CalendarInfo]
+        var id: UUID { move.id }
+    }
+
+    func agendaChanged() { agendaRevision += 1 }
+
+    func sayOfMove(_ said: KeptMoves.Said) {
+        switch said {
+        case .waiting(let move): show(move.underWayText)
+        case .made(let title, let mail, let remindersSaved):
+            agendaChanged()
+            let reminders: String? = remindersSaved ? nil : String(localized: "Événement enregistré, mais pas ses rappels.")
+            let parts: [String] = [mail.text(event: title), reminders].compactMap { $0 }
+            if parts.isEmpty {
+                show(String(localized: "Événement ajouté"))
+            } else {
+                show(parts.joined(separator: " "), isError: true, stays: true)
+            }
+        }
     }
 
     /// Follows a held send once its time of « Annuler » is over, while the app runs: says when the mail server takes its time,
@@ -753,6 +786,13 @@ extension LocalDraftStore {
     /// Application Support/LocalDrafts: one folder per user and server.
     static var root: URL {
         URL.applicationSupportDirectory.appending(path: "LocalDrafts", directoryHint: .isDirectory)
+    }
+}
+
+extension KeptMoves {
+    /// Application Support/KeptMoves: one folder per user and server.
+    static var root: URL {
+        URL.applicationSupportDirectory.appending(path: "KeptMoves", directoryHint: .isDirectory)
     }
 }
 

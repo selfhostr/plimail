@@ -52,7 +52,9 @@ async function look(qc: QueryClient) {
     const state = await qc.fetchQuery(promotionsQuery());
     // Someone who already turned it on, or is trying it, knows about it.
     if (state.accounts.some((a) => a.mode !== 'off')) return;
-    const accountIds = state.accounts.filter((a) => a.available).map((a) => a.accountId);
+    const accountIds = state.accounts
+      .filter((a) => a.available && !(a.folder && a.total > 0))
+      .map((a) => a.accountId);
     let count = 0;
     for (const accountId of accountIds) {
       count += (await api.call(route('promotions.recent'), { params: { accountId } })).count;

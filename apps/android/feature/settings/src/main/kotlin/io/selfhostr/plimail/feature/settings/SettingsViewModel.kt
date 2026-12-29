@@ -10,6 +10,7 @@ import io.selfhostr.plimail.core.auth.AppLock
 import io.selfhostr.plimail.core.auth.AuthState
 import io.selfhostr.plimail.core.auth.ConversationGrouping
 import io.selfhostr.plimail.core.auth.LockSettings
+import io.selfhostr.plimail.core.auth.MoveResumer
 import io.selfhostr.plimail.core.auth.SessionRepository
 import io.selfhostr.plimail.core.auth.shareOwner
 import io.selfhostr.plimail.core.ui.share.ShareStore
@@ -34,6 +35,8 @@ data class SettingsUiState(
     val signingOut: Boolean = false,
     /** What other apps shared and is not sent yet: the confirmation says a sign-out deletes it. */
     val waitingShares: Int = 0,
+    /** The titles of what is being moved and would be lost: asked before a sign-out that could not end them. */
+    val movesAtStake: List<String> = emptyList(),
     /** « Regrouper les mails par conversation »: off by default, as on the web. */
     val groupConversations: Boolean = false,
     /** The row « Ajouter un compte ». */
@@ -54,6 +57,7 @@ class SettingsViewModel @Inject constructor(
     private val grouping: ConversationGrouping,
     private val shares: ShareStore? = null,
     private val changed: AccountsChanged? = null,
+    private val moves: MoveResumer? = null,
 ) : ViewModel() {
     private val _state = MutableStateFlow(SettingsUiState())
     val state: StateFlow<SettingsUiState> = _state.asStateFlow()
@@ -93,10 +97,26 @@ class SettingsViewModel @Inject constructor(
     /**
      * `auth.logout` with the device token revokes it on the server (it leaves Appareils connectés); the local
      * copy is dropped either way, so a phone offline still signs out. The app then shows the sign-in.
+     *
+     * What was deleted in one place and is not made in the other yet is ended first, within a few seconds; else the person
+     * decides ([SettingsUiState.movesAtStake]), and [anyway] loses it.
      */
-    fun signOut() {
+    fun signOut(anyway: Boolean = false) {
         if (_state.value.signingOut) return
-        _state.update { it.copy(signingOut = true) }
+        // « Réessayer ».
+        val again = _state.value.movesAtStake.isNotEmpty()
+        _state.update { it.copy(signingOut = true, movesAtStake = emptyList()) }
+        if (moves == null || anyway) return leave()
+        viewModelScope.launch {
+            val left = moves.finish(retry = again)
+            if (left.isEmpty()) leave() else _state.update { s -> s.copy(signingOut = false, movesAtStake = left.map { it.title }) }
+        }
+    }
+
+    /** « Annuler »: still signed in, and what is being moved goes on. */
+    fun stay() = _state.update { it.copy(movesAtStake = emptyList()) }
+
+    private fun leave() {
         // First: whatever ends the session during the call, the user asked for a sign-out.
         val owner = sessions.state.value.shareOwner
         shares?.erase(owner)

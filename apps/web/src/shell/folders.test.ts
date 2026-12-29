@@ -6,6 +6,7 @@ import {
   folderLabel,
   folderRole,
   folderTree,
+  isPromotionsFolder,
   sidebarFolders,
 } from './folders.ts';
 
@@ -57,6 +58,14 @@ describe('folders', () => {
       'Old Sent',
       'Zeta',
     ]);
+  });
+
+  it('puts a Promotions folder, in any case and also under INBOX, right after the special ones', () => {
+    const list = [f('Alpha', null), f('Trash', '\\Trash'), f('promotions', null), f('INBOX', null)];
+    expect(sidebarFolders(list).map((x) => x.path)).toEqual(['INBOX', 'Trash', 'promotions', 'Alpha']);
+    expect(isPromotionsFolder(f('INBOX.Promotions', null))).toBe(true);
+    expect(isPromotionsFolder(f('Work/Promotions', null))).toBe(false);
+    expect(isPromotionsFolder(f('Promotions', '\\Junk'))).toBe(false);
   });
 
   it('counts unread mail on inbox-like folders only', () => {

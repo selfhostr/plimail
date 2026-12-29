@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -25,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -37,17 +37,19 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import io.selfhostr.plimail.core.designsystem.AVATAR_TEXT
 import io.selfhostr.plimail.core.designsystem.DecorationFrame
 import io.selfhostr.plimail.core.designsystem.OnAccent
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.designsystem.Size
 import io.selfhostr.plimail.core.designsystem.Space
-import io.selfhostr.plimail.core.designsystem.decoratedPhoto
+import io.selfhostr.plimail.core.designsystem.channelColor
 import io.selfhostr.plimail.core.designsystem.rememberAvatarDecoration
 import io.selfhostr.plimail.feature.rooms.pollWhileDown
 import kotlinx.coroutines.flow.Flow
@@ -69,8 +71,8 @@ internal fun PollWhileStarted(intervalMs: Long, connected: Flow<Boolean>, tick: 
 }
 
 /**
- * The round avatar of a person or a team (a `#` for a team): their chat photo when they have one, else the initial on
- * the greys of the contacts list, and over its corner the dot of their [status] (none for a team).
+ * The round avatar of a person: their chat photo when they have one, else the initial on the greys of the contacts list, and
+ * over its corner the dot of their [status]. A channel has [ChannelDisc].
  */
 @Composable
 internal fun ChatAvatar(
@@ -89,7 +91,7 @@ internal fun ChatAvatar(
     val statusText = status?.let { stringResource(it.label) }
     val decoration = rememberAvatarDecoration(size, userId = userId)
     Box(Modifier.size(size.dp).semantics { if (statusText != null) stateDescription = statusText }) {
-        Box(Modifier.matchParentSize().decoratedPhoto(decoration).clip(CircleShape).background(background), contentAlignment = Alignment.Center) {
+        Box(Modifier.matchParentSize().clip(CircleShape).background(background).testTag("avatarHead"), contentAlignment = Alignment.Center) {
             if (glyph != null) {
                 Icon(glyph, contentDescription = null, tint = colors.ink2, modifier = Modifier.size((size * 0.58f).dp))
             } else {
@@ -102,10 +104,29 @@ internal fun ChatAvatar(
         if (status != null && status.showsDot) {
             val dot = (size * 0.3f).coerceAtLeast(10f)
             Box(
-                Modifier.align(Alignment.BottomEnd).offset(-(decoration?.inset ?: 0.dp), -(decoration?.inset ?: 0.dp)).size(dot.dp).border(2.dp, colors.canvas, CircleShape).padding(2.dp)
+                Modifier.align(Alignment.BottomEnd).size(dot.dp).border(2.dp, colors.canvas, CircleShape).padding(2.dp)
                     .background(status.color(colors), CircleShape).testTag("status-${status.wire}"),
             )
         }
+    }
+}
+
+/** The disc of a conversation: the person's photo with their status, a channel's colour, or the robot of the bot channel. */
+@Composable
+internal fun ConversationAvatar(c: ChatConversation, size: Dp, photos: Map<String, String>, presence: Map<String, ChatStatus>, botOnline: Boolean = false) {
+    val peerId = c.peer?.id
+    when {
+        c.bots -> ChatAvatar("", size.value.toInt(), glyph = BotIcons.Bot, status = ChatStatus.Online.takeIf { botOnline })
+        c.isTeam -> ChannelDisc(c.id, size, muted = c.muted)
+        else -> ChatAvatar(initialOf(c.name), size.value.toInt(), photoPath = peerId?.let { photos[it] }, status = peerId?.let { presence[it] }, userId = peerId)
+    }
+}
+
+/** A channel: « # » on the colour of its id ([channelColor]), the same in the list and in its bar; faded once muted. */
+@Composable
+internal fun ChannelDisc(id: String, size: Dp, muted: Boolean = false) {
+    Box(Modifier.size(size).alpha(if (muted) 0.45f else 1f).background(channelColor(id), CircleShape), contentAlignment = Alignment.Center) {
+        Text("#", style = TextStyle(fontSize = (size.value * 0.46f).sp, fontWeight = FontWeight.SemiBold), color = AVATAR_TEXT)
     }
 }
 

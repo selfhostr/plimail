@@ -19,4 +19,12 @@
         <item quantity="one">%d pending item will be deleted.</item>
         <item quantity="other">%d pending items will be deleted.</item>
     </plurals>
+    <string name="move_under_way">“%1$s” is being moved and is not saved yet.</string>
+    <string name="move_at_stake">“%1$s” is being moved and is not saved yet. If you sign out now, it will be lost.</string>
+    <plurals name="moves_at_stake">
+        <item quantity="one">%d item is being moved and is not saved yet. If you sign out now, it will be lost.</item>
+        <item quantity="other">%d items are being moved and are not saved yet. If you sign out now, they will be lost.</item>
+    </plurals>
+    <string name="move_try_again">Try again</string>
+    <string name="move_sign_out_anyway">Sign out anyway</string>
 </resources>

@@ -1,5 +1,6 @@
 package io.selfhostr.plimail.feature.chat
 
+import io.selfhostr.plimail.core.designsystem.AvatarRow
 import io.selfhostr.plimail.core.ui.decimalMark
 import io.selfhostr.plimail.core.ui.oneDecimal
 import io.selfhostr.plimail.core.ui.byteUnits
@@ -249,11 +250,11 @@ private fun FileRow(file: SharedFile, tooLarge: Boolean, onRemove: () -> Unit) {
 private fun MailRow(onClick: () -> Unit) {
     val colors = PlimailTheme.colors
     Row(
-        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 60.dp).padding(horizontal = 16.dp).testTag("shareMail"),
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 60.dp).padding(horizontal = AvatarRow.start).testTag("shareMail"),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Space.s6),
+        horizontalArrangement = Arrangement.spacedBy(AvatarRow.gap),
     ) {
-        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { Icon(Symbols.Mail, contentDescription = null, tint = colors.ink, modifier = Modifier.size(24.dp)) }
+        Box(Modifier.size(AvatarRow.avatar), contentAlignment = Alignment.Center) { Icon(Symbols.Mail, contentDescription = null, tint = colors.ink, modifier = Modifier.size(24.dp)) }
         Text(stringResource(R.string.share_mail), style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Medium), color = colors.ink, modifier = Modifier.weight(1f))
         Icon(Symbols.ChevronRight, contentDescription = null, tint = colors.ink3, modifier = Modifier.size(20.dp))
     }
@@ -264,11 +265,13 @@ private fun TargetRow(target: ShareTarget, selected: Boolean, onClick: () -> Uni
     val colors = PlimailTheme.colors
     Row(
         Modifier.fillMaxWidth().selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
-            .background(if (selected) colors.selected else colors.canvas).heightIn(min = 60.dp).padding(horizontal = 16.dp).testTag("target-${target.key}"),
+            .then(if (selected) Modifier.background(colors.selected) else Modifier).heightIn(min = 60.dp).padding(horizontal = AvatarRow.start).testTag("target-${target.key}"),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Space.s6),
+        horizontalArrangement = Arrangement.spacedBy(AvatarRow.gap),
     ) {
-        ChatAvatar(if (target.isTeam) "#" else initialOf(target.name), size = 40, photoPath = target.photo, userId = target.peerId)
+        val channel = target.conversationId?.takeIf { target.isTeam }
+        if (channel != null) ChannelDisc(channel, AvatarRow.avatar)
+        else ChatAvatar(initialOf(target.name), size = AvatarRow.avatar.value.toInt(), photoPath = target.photo, userId = target.peerId)
         Text(target.name, style = TextStyle(fontSize = 15.sp), color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         if (selected) Icon(Symbols.Check, contentDescription = null, tint = colors.info, modifier = Modifier.size(22.dp))
     }

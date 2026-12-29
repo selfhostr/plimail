@@ -3,6 +3,7 @@ package io.selfhostr.plimail.feature.contacts
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import io.selfhostr.plimail.core.auth.MoveResumer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -34,6 +35,7 @@ data class ContactsListUiState(
 class ContactsListViewModel @Inject constructor(
     private val repository: ContactsRepository,
     private val told: ContactNotices = ContactNotices(),
+    private val resumer: MoveResumer? = null,
 ) : ViewModel() {
     val notices: StateFlow<List<ContactNotice>> = told.all
 
@@ -68,6 +70,14 @@ class ContactsListViewModel @Inject constructor(
     }
 
     fun dismissNotice(notice: ContactNotice) = told.dismiss(notice)
+
+    /** « Abandonner », confirmed; or the end of a notice that nothing was moved. */
+    fun discard(notice: ContactNotice) {
+        val id = notice.move ?: return
+        viewModelScope.launch {
+            resumer?.discard(id)
+        }
+    }
 
     fun retry() = reload(debounce = false)
 

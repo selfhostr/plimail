@@ -6,7 +6,7 @@ public import PlimailWidgetData
 // reminder, so each one is a local notification.
 
 /// One reminder of an event: some minutes before its start, or at an instant.
-public enum EventReminder: Sendable, Hashable {
+public enum EventReminder: Sendable, Hashable, Codable {
     /// Before the start; for an all-day event, before its local midnight ("la veille à 9:00" is 900).
     case before(minutes: Int)
     case at(Date)

@@ -53,9 +53,9 @@ class AttachmentOpenerTest {
     }
 
     @Test
-    fun `a PDF opens through the chooser, as a read-only content URI with its type`() {
+    fun `from its preview a PDF opens through the chooser, as a read-only content URI with its type`() {
         installViewer(PDF_MIME)
-        val outcome = app.openAttachment(file, "application/octet-stream", share = false) { uri }
+        val outcome = app.openAttachment(file, "application/octet-stream", elsewhere = true) { uri }
         assertEquals(OpenOutcome.Chooser, outcome)
 
         val chooser = shadowOf(app).nextStartedActivity
@@ -72,9 +72,10 @@ class AttachmentOpenerTest {
     }
 
     @Test
-    fun `a PDF no app reads is shown in Plimail, nothing is started`() {
-        val outcome = app.openAttachment(file, PDF_MIME, share = false) { uri }
-        assertEquals(OpenOutcome.PdfPreview, outcome)
+    fun `a PDF or a picture is shown in Plimail, nothing is started`() {
+        installViewer(PDF_MIME)
+        assertEquals(OpenOutcome.Preview(PreviewKind.Pdf), app.openAttachment(file, PDF_MIME) { uri })
+        assertEquals(OpenOutcome.Preview(PreviewKind.Picture), app.openAttachment(File(file.parentFile, "Lac.JPG"), "application/octet-stream") { uri })
         assertNull(shadowOf(app).nextStartedActivity)
     }
 
@@ -82,7 +83,7 @@ class AttachmentOpenerTest {
     fun `another file no app opens is offered to be saved`() {
         installViewer(PDF_MIME)
         val doc = File(file.parentFile, "Notes.xyz").apply { writeText("x") }
-        val outcome = app.openAttachment(doc, "application/octet-stream", share = false) { Uri.parse("content://a/b/Notes.xyz") }
+        val outcome = app.openAttachment(doc, "application/octet-stream") { Uri.parse("content://a/b/Notes.xyz") }
         assertEquals(OpenOutcome.OfferSave, outcome)
         assertNull(shadowOf(app).nextStartedActivity)
     }

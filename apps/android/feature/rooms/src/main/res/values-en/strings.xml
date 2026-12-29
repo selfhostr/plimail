@@ -131,4 +131,5 @@
     <string name="rooms_your_camera">Your camera</string>
     <string name="rooms_share_gone">The screen share has ended.</string>
     <string name="rooms_empty">Nobody in the room yet.</string>
+    <string name="rooms_nobody">Nobody right now</string>
 </resources>

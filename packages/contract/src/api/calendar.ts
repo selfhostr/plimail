@@ -15,6 +15,8 @@ import { defineRoutes } from '../route.ts';
 const SPEC = 'specs/api/calendar.md';
 
 const Uuid = z.string();
+/** A message id the server looks up in a uuid column: refused here rather than by Postgres. */
+const MessageId = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
 const IsoInstant = z.string();
 const Partstat = z.enum(['ACCEPTED', 'DECLINED', 'TENTATIVE']);
 
@@ -791,7 +793,7 @@ export const calendarRoutes = defineRoutes([
       uid: z.string().min(1).max(1000),
       recurrenceId: z.string().max(40).nullable().optional(),
       /** The mail whose card the answer is given from (`calendar.getMessageInvitation`), when it is one. */
-      messageId: Uuid.optional(),
+      messageId: MessageId.optional(),
       calendarId: Uuid.optional(),
     }),
     responses: {
@@ -816,7 +818,7 @@ export const calendarRoutes = defineRoutes([
       recurrenceId: z.string().max(40).nullable().optional(),
       status: Partstat,
       /** The mail whose card the answer is given from (`calendar.getMessageInvitation`), when it is one. */
-      messageId: Uuid.optional(),
+      messageId: MessageId.optional(),
       calendarId: Uuid.optional(),
       ...MailOptions,
     }),

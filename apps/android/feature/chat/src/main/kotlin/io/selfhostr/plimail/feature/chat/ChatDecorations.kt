@@ -131,8 +131,12 @@ internal class ChatDecorations @Inject constructor(
         synchronized(images) { images.clear(); failedAt.clear() }
     }
 
+    private fun keyOf(id: String, big: Boolean, version: String) = "$version/${decorationFile(id, big)}"
+
+    override fun imageNow(id: String, big: Boolean, version: String): ImageBitmap? = synchronized(images) { images[keyOf(id, big, version)] }
+
     override suspend fun image(id: String, big: Boolean, version: String): ImageBitmap? {
-        val key = "$version/${decorationFile(id, big)}"
+        val key = keyOf(id, big, version)
         synchronized(images) {
             images[key]?.let { return it }
             failedAt[key]?.let { if (System.currentTimeMillis() - it < RETRY_IMAGE_MS) return null }

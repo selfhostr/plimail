@@ -25,8 +25,4 @@ unknown-git = "deny"
 
 [advisories]
 version = 2
-ignore = [
-    # crypto-bigint 0.5, through p256 0.13: secret-dependent timing. The relay only verifies signatures with public
-    # keys (VAPID); its own tokens are signed by aws-lc-rs.
-    { id = "RUSTSEC-2026-0387", reason = "p256 only verifies public signatures here" },
-]
+ignore = []

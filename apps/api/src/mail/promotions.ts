@@ -27,6 +27,9 @@ export const BATCH = 200;
 /** Mails a preview names; its count is of all of them. */
 export const PREVIEW = 100;
 const FOLDER_NAME = 'Promotions';
+/** A folder (alias `f`) of that name at the top of the account, under INBOX on some servers. */
+const NAMED = sql`(lower(f.name) = lower(${FOLDER_NAME}) AND f.no_select IS NOT TRUE AND f.special_use IS NULL
+  AND (f.path = f.name OR upper(f.path) = ('INBOX' || f.delimiter || upper(f.name))))`;
 
 export type Refusal = {
   status: 404 | 409 | 502;
@@ -66,10 +69,24 @@ export type PromotionsAccountState = {
   trial: number;
 };
 
+/**
+ * The folder advertising is in while Plimail does not sort the account: the one it filed in before, or one the mail
+ * provider fills itself. Null when there is none, or it is left out of the sync.
+ */
+async function unsortedFolder(ctx: MailContext, accountId: string): Promise<string | null> {
+  const { rows } = await sql<{ path: string }>`
+    SELECT f.path FROM folders f LEFT JOIN account_promotions own ON own.account_id = f.account_id
+    WHERE f.account_id = ${accountId} AND f.no_select IS NOT TRUE AND (f.path = own.folder OR ${NAMED})
+      AND NOT EXISTS (SELECT 1 FROM folder_sync_exclusions x WHERE x.account_id = f.account_id AND x.path = f.path)
+    ORDER BY (f.path IS NOT DISTINCT FROM own.folder) DESC, f.path LIMIT 1`.execute(ctx.db);
+  return rows[0]?.path ?? null;
+}
+
 async function stateOf(ctx: MailContext, s: PromotionsAccount): Promise<PromotionsAccountState> {
+  const folder = s.mode === 'on' ? s.folder : ((await unsortedFolder(ctx, s.accountId)) ?? s.folder);
   const { rows } = await sql<{ unread: number; total: number; filed: number; trial: number }>`
-    SELECT coalesce((SELECT f.unread_count FROM folders f WHERE f.account_id = ${s.accountId} AND f.path = ${s.folder}), 0)::int AS unread,
-      coalesce((SELECT f.total_count FROM folders f WHERE f.account_id = ${s.accountId} AND f.path = ${s.folder}), 0)::int AS total,
+    SELECT coalesce((SELECT f.unread_count FROM folders f WHERE f.account_id = ${s.accountId} AND f.path = ${folder}), 0)::int AS unread,
+      coalesce((SELECT f.total_count FROM folders f WHERE f.account_id = ${s.accountId} AND f.path = ${folder}), 0)::int AS total,
       (SELECT count(*) FROM promotion_moves p JOIN messages m ON m.account_id = p.account_id AND m.message_id = p.message_id
         WHERE p.account_id = ${s.accountId} AND ${FILED_HERE} AND m.folder = ${s.folder} AND m.is_deleted = false)::int AS filed,
       (SELECT count(*) FROM promotion_moves p JOIN messages m ON m.account_id = p.account_id AND m.message_id = p.message_id
@@ -80,7 +97,7 @@ async function stateOf(ctx: MailContext, s: PromotionsAccount): Promise<Promotio
     mode: s.mode,
     available: s.unavailable === null,
     reason: s.unavailable,
-    folder: s.folder,
+    folder,
     folderMissing: s.mode === 'on' && !s.folderReady,
     unread: Math.max(0, n.unread),
     total: Math.max(0, n.total),
@@ -117,9 +134,7 @@ export async function promotionsState(ctx: MailContext, userId: string) {
 async function folderFor(ctx: MailContext, s: PromotionsAccount): Promise<string> {
   if (s.folder && s.folderReady) return s.folder;
   const { rows } = await sql<{ path: string }>`
-    SELECT f.path FROM folders f WHERE f.account_id = ${s.accountId} AND lower(f.name) = lower(${FOLDER_NAME})
-      AND f.no_select IS NOT TRUE AND f.special_use IS NULL
-      AND (f.path = f.name OR upper(f.path) = ('INBOX' || f.delimiter || upper(f.name)))
+    SELECT f.path FROM folders f WHERE f.account_id = ${s.accountId} AND ${NAMED}
     ORDER BY (f.path = ${s.folder ?? ''}) DESC, f.path LIMIT 1`.execute(ctx.db);
   const path = rows[0]?.path ?? (await createFolder(ctx, s.accountId, FOLDER_NAME, null));
   // A folder left out of the sync would hide what is filed in it.
@@ -327,7 +342,10 @@ export type CorrectionResult = {
   sender: { address: string; place: SenderPlace | null } | null;
 };
 
-/** « Ce n'est pas une promotion »: back to the inbox, and the sender stays there. */
+/**
+ * « Ce n'est pas une promotion »: back to the inbox. The sender stays there when Plimail sorts; else there is nothing to
+ * promise about its next mails, the mail provider sorts them.
+ */
 export async function notPromotion(
   ctx: MailContext,
   userId: string,
@@ -336,7 +354,7 @@ export async function notPromotion(
   const row = await ownedMessage(ctx.db, userId, id);
   if (!row) return { status: 404, error: 'Message not found' };
   const s = await promotionsAccount(ctx.db, row.account_id, readOnly());
-  const here = s?.folder !== null && s?.folder === row.folder;
+  const here = s?.folder === row.folder || (await unsortedFolder(ctx, row.account_id)) === row.folder;
   if (!here && row.folder !== 'INBOX')
     return { status: 409, code: 'not_filed', error: 'This message is not in the Promotions folder' };
   let newId: string | null = row.id;
@@ -346,7 +364,8 @@ export async function notPromotion(
     if (!done) return UNREACHABLE;
     if (done.newUid === null) newId = null;
   }
-  const address = senderAddress(row);
+  // In the inbox (trial mode), only the sender is kept.
+  const address = !here || s?.mode === 'on' ? senderAddress(row) : null;
   if (address) await setSenderPlace(ctx.db, userId, [address], 'inbox');
   return { id: newId, folder: 'INBOX', moved: here, sender: address ? { address, place: 'inbox' } : null };
 }
@@ -360,7 +379,9 @@ export async function undoNotPromotion(
 ): Promise<CorrectionResult | Refusal> {
   const row = await ownedMessage(ctx.db, userId, id);
   if (!row) return { status: 404, error: 'Message not found' };
-  const address = senderAddress(row);
+  const s = await promotionsAccount(ctx.db, row.account_id, readOnly());
+  // A mail moved back to its folder while Plimail does not sort never changed anything about its sender.
+  const address = !refile || s?.mode === 'on' ? senderAddress(row) : null;
   let place: SenderPlace | null = null;
   if (address) {
     place = await ctx.db.transaction().execute(async (trx) => {
@@ -389,10 +410,13 @@ export async function undoNotPromotion(
     });
   }
   const sender = address ? { address, place } : null;
-  const s = await promotionsAccount(ctx.db, row.account_id, readOnly());
-  if (!refile || row.folder !== 'INBOX' || s?.mode !== 'on' || !s.folder || !s.folderReady)
-    return { id: row.id, folder: row.folder, moved: false, sender };
-  const [done] = await moveOwned(ctx, userId, [row], s.folder, true);
+  let folder: string | null = null;
+  if (refile && row.folder === 'INBOX') {
+    if (s?.mode === 'on') folder = s.folderReady ? s.folder : null;
+    else folder = await unsortedFolder(ctx, row.account_id);
+  }
+  if (!folder) return { id: row.id, folder: row.folder, moved: false, sender };
+  const [done] = await moveOwned(ctx, userId, [row], folder, true);
   if (!done) return UNREACHABLE;
   // Filed again as it was; the line keeps saying whether Plimail or the person had put it there.
   if (row.message_id)
@@ -402,7 +426,7 @@ export async function undoNotPromotion(
       .where('account_id', '=', row.account_id)
       .where('message_id', '=', row.message_id)
       .execute();
-  return { id: done.newUid === null ? null : row.id, folder: s.folder, moved: true, sender };
+  return { id: done.newUid === null ? null : row.id, folder, moved: true, sender };
 }
 
 export async function promotionSenders(ctx: MailContext, userId: string) {

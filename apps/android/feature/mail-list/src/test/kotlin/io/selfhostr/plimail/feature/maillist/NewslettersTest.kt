@@ -1,15 +1,19 @@
 package io.selfhostr.plimail.feature.maillist
 
+import io.selfhostr.plimail.api.models.MailFolder
+import io.selfhostr.plimail.core.network.PlimailHttp
 import io.selfhostr.plimail.core.testing.MainDispatcherExtension
 import io.selfhostr.plimail.core.testing.MemoryMailCache
 import io.selfhostr.plimail.core.testing.MockServer
 import io.selfhostr.plimail.core.testing.TestNetwork
 import io.selfhostr.plimail.core.ui.UndoCenter
+import io.selfhostr.plimail.feature.maillist.data.FolderKind
 import io.selfhostr.plimail.feature.maillist.data.MailRepository
-import io.selfhostr.plimail.feature.maillist.data.Mailbox
 import io.selfhostr.plimail.feature.maillist.data.NewsSender
 import io.selfhostr.plimail.feature.maillist.data.NewslettersRepository
 import io.selfhostr.plimail.feature.maillist.data.PromotionsRepository
+import io.selfhostr.plimail.feature.maillist.data.kind
+import io.selfhostr.plimail.feature.maillist.data.sortedForDisplay
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -74,30 +78,25 @@ class NewslettersTest {
         val s = boxes.state.await { !it.loading && it.sections.none { a -> a.loading } }
         // Both routes answered 404: waited for before saying that nothing shows.
         withTimeout(5_000) { news.missing.first { it } }
-        assertNull(s.promotions)
         assertEquals(false, s.newsletters)
     }
 
     @Test
-    fun `the two entries, the promotions with their own unread`() = runBlocking<Unit> {
+    fun `newsletters have their entry, a promotions folder has the megaphone after the special folders`() = runBlocking<Unit> {
         accounts()
-        routes.on("GET /api/promotions", 200, promoState("on"))
         routes.on("GET /api/mail/newsletters", 200, newsletters(sender("Lumen")))
         val boxes = MailboxesViewModel(repo, promotions, news)
-        val s = boxes.state.await { it.promotions != null && it.newsletters }
-        assertEquals(2, s.promotions)
-        boxes.showPromotions()
-        assertEquals(Mailbox.Promotions, repo.current.value)
+        assertTrue(boxes.state.await { it.newsletters }.newsletters)
     }
 
     @Test
-    fun `the promotions list is asked by its folder name, without an account`() = runBlocking<Unit> {
-        accounts()
-        routes.on("GET /api/mail/messages", 200, """{"messages":[],"total":0,"nextCursor":null}""")
-        runCatching { repo.loadFirst(Mailbox.Promotions) }
-        val url = routes.take("GET /api/mail/messages").requestUrl!!
-        assertEquals("Promotions", url.queryParameter("folder"))
-        assertNull(url.queryParameter("accountId"))
+    fun `a promotions folder is told from the others by its name, in any case and under INBOX`() {
+        fun of(path: String, delimiter: String = "/") =
+            PlimailHttp.json.decodeFromString(MailFolder.serializer(), folder(ACCOUNT_A, path, path)).copy(delimiter = delimiter)
+        assertEquals(FolderKind.Other("promotions", promotions = true), of("promotions").kind())
+        assertEquals(FolderKind.Other("INBOX.Promotions", promotions = true), of("INBOX.Promotions", ".").kind())
+        assertEquals(FolderKind.Other("Work/Promotions"), of("Work/Promotions").kind())
+        assertEquals(listOf("INBOX", "Promotions", "Alpha"), listOf(of("Alpha"), of("Promotions"), of("INBOX")).sortedForDisplay().map { it.path })
     }
 
     @Test

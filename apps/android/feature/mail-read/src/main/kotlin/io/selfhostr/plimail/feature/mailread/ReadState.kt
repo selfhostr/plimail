@@ -120,7 +120,7 @@ enum class ReadError { NotFound, Network, ServerBusy, Unknown }
  */
 enum class ReadNotice { ActionFailed, DownloadFailed, NotKept, NoApp, Offline, Unsubscribed, UnsubscribeMail, UnsubscribeNone, LabelsFailed, Saved, SaveFailed, PromoFailed }
 
-data class FolderChoice(val path: String, val name: String)
+data class FolderChoice(val path: String, val name: String, val delimiter: String? = "/", val special: Boolean = false)
 
 /** The folders of another account of the user, where the message can be moved too. */
 data class AccountFolders(val accountId: String, val label: String, val folders: List<FolderChoice>)
@@ -181,7 +181,7 @@ sealed interface ReadEvent {
 
     /** The mail that asks the sender to stop, to write from the address that received theirs. */
     data class PrepareMail(val mailto: String, val accountId: String, val recipients: List<String>) : ReadEvent
-    data class OpenFile(val file: File, val type: String, val share: Boolean = false) : ReadEvent
+    data class OpenFile(val file: File, val type: String) : ReadEvent
 }
 
 private fun List<MailAddress>?.addresses() = orEmpty().map { Address(it.name, it.email) }
@@ -227,7 +227,16 @@ internal fun MessageBody.toReader(remoteImagesRequested: Boolean) = ReaderBody(
  * The mail [shownId] the person took out of Promotions: [id] is what the server calls it now, null when it did not say
  * (then nothing can be taken back). [moved]: it left the folder.
  */
-data class PromoCorrection(val shownId: String, val id: String?, val moved: Boolean, val busy: Boolean = false)
+data class PromoCorrection(
+    val shownId: String,
+    val id: String?,
+    val moved: Boolean,
+    val busy: Boolean = false,
+    /** The sender's next mails stay in the inbox. */
+    val stays: Boolean = true,
+    /** The folder the mail was taken from. */
+    val from: String = "",
+)
 
 /** What `mail.unsubscribe` did: nothing to do (one click), a page to open, a mail to send, or nothing to go on. */
 internal sealed interface UnsubscribeOutcome {

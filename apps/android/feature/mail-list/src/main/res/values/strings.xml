@@ -182,7 +182,6 @@
     <string name="mail_title">Courrier</string>
 
     <!-- Promotions and Newsletters -->
-    <string name="promo_title">Promotions</string>
     <string name="news_title">Newsletters</string>
     <string name="news_back">Retour</string>
     <string name="news_search">Rechercher un expéditeur</string>
@@ -242,4 +241,9 @@
     <string name="news_offline_empty">La liste a besoin du réseau.</string>
     <string name="news_truncated">Seuls %1$d expéditeurs sont montrés.</string>
     <string name="news_account">Boîte %1$s</string>
+    <string name="folder_tree_expanded">Ouvert</string>
+    <string name="folder_tree_collapsed">Fermé</string>
+    <string name="folder_tree_level">Niveau %1$d</string>
+    <string name="folder_tree_open">Ouvrir %1$s</string>
+    <string name="folder_tree_close">Fermer %1$s</string>
 </resources>

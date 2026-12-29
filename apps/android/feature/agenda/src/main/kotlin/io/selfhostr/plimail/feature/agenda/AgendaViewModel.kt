@@ -25,7 +25,10 @@ import io.selfhostr.plimail.api.models.ReminderRelative
 import io.selfhostr.plimail.api.models.SharedWithMe
 import io.selfhostr.plimail.api.models.UpdateEventBody
 import io.selfhostr.plimail.api.models.UpdateEventBodyRecurrence
+import io.selfhostr.plimail.core.auth.KeptMoves
+import io.selfhostr.plimail.core.auth.MoveResumer
 import io.selfhostr.plimail.core.network.AnswerTooLargeException
+import io.selfhostr.plimail.core.network.PlimailHttp
 import io.selfhostr.plimail.core.network.ApiException
 import io.selfhostr.plimail.core.network.isBusy
 import io.selfhostr.plimail.core.network.isSwitchedOff
@@ -45,6 +48,7 @@ import io.selfhostr.plimail.core.network.look
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -96,6 +100,8 @@ class AgendaViewModel @Inject constructor(
     private val createTimes: CreateTimes = CreateTimes(),
     private val moves: UnfinishedMoves = UnfinishedMoves(),
     private val notices: AgendaNotices = AgendaNotices(),
+    private val kept: KeptMoves = KeptMoves(),
+    private val resumer: MoveResumer? = null,
 ) : ViewModel() {
     private val _state = MutableStateFlow(
         clock.now().let {
@@ -107,6 +113,10 @@ class AgendaViewModel @Inject constructor(
     /** The editor as it opened, to send only what changed. */
     private var initialEditor: EditorState? = null
     private var editorsOpened = 0
+    private var cleared = false
+
+    /** What the form opened again said ([reopen]). */
+    private var reopened: WantedEvent? = null
 
     /** The new event of the editor that is open. */
     private var creation: EventCreation? = null
@@ -479,6 +489,51 @@ class AgendaViewModel @Inject constructor(
         showNotices()
     }
 
+    /**
+     * « Rouvrir » on the notice of a move that did not end: its event in the form, as it was to be made. The record stays until
+     * it is saved, and its key goes with the save.
+     */
+    fun reopen(notice: AgendaNotice) {
+        val id = notice.move ?: return
+        // To its end: held, the record must have its form, or be let go.
+        viewModelScope.launch(NonCancellable) {
+            val move = resumer?.open(id)
+            if (move == null) {
+                // Ended meanwhile, unless another form has it.
+                if (kept.read(id) == null) notices.over(id)
+                return@launch
+            }
+            if (cleared || _state.value.editor != null) return@launch kept.release(id)
+            val s = _state.value
+            val content: WantedEvent
+            val new: EventCreation
+            val editor: EditorState
+            try {
+                content = PlimailHttp.json.decodeFromJsonElement(WantedEvent.serializer(), move.content)
+                new = EventCreation(api, s.zone, createKeys, createTimes, moves, kept, move) { _state.value.calendar(it) }
+                editor = content.toEditor(s.zone).copy(key = ++editorsOpened, removed = new.removed)
+            } catch (_: Exception) {
+                // Not what this version writes: the notice stays, to give it up.
+                return@launch kept.release(id, tell = false)
+            }
+            // Said again if the form is closed without its end.
+            notices.over(id)
+            initialEditor = editor
+            creation = new
+            reopened = content
+            viewModelScope.launch { new.prepare() }
+            _state.update { it.copy(editor = editor, detail = null, prompt = null) }
+        }
+    }
+
+    /** « Abandonner », confirmed; or the end of a notice that nothing was moved. */
+    fun discard(notice: AgendaNotice) {
+        val id = notice.move ?: return
+        viewModelScope.launch {
+            resumer?.discard(id)
+        }
+    }
+
     private fun showNotices() = _state.update { it.copy(notices = notices.all.value) }
 
     /** Says [kind] of an event in the banner of the agenda, which stays whatever is read or opened next. */
@@ -840,8 +895,9 @@ class AgendaViewModel @Inject constructor(
         val calendar = s.writableCalendars.firstOrNull { it.visible } ?: s.writableCalendars.firstOrNull()
         val editor = EditorState(calendarId = calendar?.id.orEmpty(), start = start, end = start.plusHours(1), key = ++editorsOpened)
         initialEditor = editor
-        val new = EventCreation(api, s.zone, createKeys, createTimes, moves) { id -> _state.value.calendar(id) }
+        val new = EventCreation(api, s.zone, createKeys, createTimes, moves, kept) { id -> _state.value.calendar(id) }
         creation = new
+        reopened = null
         viewModelScope.launch { new.prepare() }
         _state.update { it.copy(editor = editor) }
     }
@@ -930,6 +986,7 @@ class AgendaViewModel @Inject constructor(
         _state.value.editor?.takeIf { !it.saving }?.let { tell(creation?.mailFailure, it.title) }
         // An event that may have arrived shows in the agenda, rather than being typed again.
         val read = creation?.run { mayBeThere || removed != null } == true
+        creation?.close()
         creation = null
         _state.update { it.copy(editor = null) }
         if (read) loadEvents()
@@ -989,7 +1046,7 @@ class AgendaViewModel @Inject constructor(
             val occurrence = e.occurrence
             var part = false
             try {
-                if (occurrence == null) made?.save(e.toWanted()) { left(made, it, e.title) } else update(occurrence, e, initial, written = { part = true })
+                if (occurrence == null) made?.save(e.toWanted().asTyped(reopened)) { left(made, it, e.title) } else update(occurrence, e, initial, written = { part = true })
             } catch (ex: CancellationException) {
                 throw ex
             } catch (ex: Exception) {
@@ -999,7 +1056,8 @@ class AgendaViewModel @Inject constructor(
                     _state.update { s -> s.copy(editor = s.editor?.copy(saving = false, error = writeError(ex), removed = removed)) }
                 } else {
                     tell(made?.mailFailure, e.title, person)
-                    tell(lateFailure(removed, unsure || ex is CreatedThenDeletedException), e.title, person)
+                    // What is kept goes on by itself, and says how it ends: not to be made again meanwhile.
+                    if (made?.move == null) tell(lateFailure(removed, unsure || ex is CreatedThenDeletedException), e.title, person)
                 }
                 if (ex is ApiException && ex.status == 409 || !open() && (unsure || removed != null)) loadEvents()
                 return@launch
@@ -1062,7 +1120,7 @@ class AgendaViewModel @Inject constructor(
     private fun left(made: EventCreation, failure: Exception?, title: String) {
         tell(made.mailFailure, title)
         // It had deleted the event, or asked for it: never "nothing changed".
-        if (failure == null) reminders.reschedule() else tell(lateFailure(made.removed, unsure = true), title)
+        if (failure == null) reminders.reschedule() else if (made.move == null) tell(lateFailure(made.removed, unsure = true), title)
         notices.changed()
     }
 
@@ -1159,13 +1217,14 @@ class AgendaViewModel @Inject constructor(
         }
     }
 
-    private fun Reminder.toEditor(): EventReminder = when (this) {
-        is Reminder.RelativeWrapper -> EventReminder.Before(value.minutes)
-        is Reminder.AbsoluteWrapper -> EventReminder.At(value.at)
-    }
-
     private fun Repeat.toUpdateWire(): UpdateEventBodyRecurrence? =
         if (this == Repeat.None) null else UpdateEventBodyRecurrence(freq = UpdateEventBodyRecurrence.Freq.valueOf(name.uppercase()))
+
+    /** The agenda is left with its form open: what it was saving ends by itself, and what it left goes on. */
+    override fun onCleared() {
+        cleared = true
+        creation?.close()
+    }
 
     // ---- Errors -----------------------------------------------------------------------------------------
 
@@ -1194,4 +1253,35 @@ class AgendaViewModel @Inject constructor(
         e.status == 400 && e.payload?.code == "color_unavailable" -> AgendaError.ColorUnavailable
         else -> AgendaError.Save
     }
+}
+
+private fun Reminder.toEditor(): EventReminder = when (this) {
+    is Reminder.RelativeWrapper -> EventReminder.Before(value.minutes)
+    is Reminder.AbsoluteWrapper -> EventReminder.At(value.at)
+}
+
+/** At the same times as [first], it is in the zone [first] was typed in: a series keeps its hours there. */
+internal fun WantedEvent.asTyped(first: WantedEvent?): WantedEvent =
+    if (first == null || event.allDay != first.event.allDay || event.start != first.event.start || event.end != first.event.end) this
+    else copy(event = event.copy(timezone = first.event.timezone))
+
+/** The form that says this, in the zone the phone is in now. */
+internal fun WantedEvent.toEditor(zone: ZoneId): EditorState {
+    val allDay = event.allDay == true
+    fun time(at: String?): LocalDateTime = if (allDay) LocalDate.parse(at.orEmpty().take(10)).atStartOfDay() else Instant.parse(at).atZone(zone).toLocalDateTime()
+    val start = time(event.start)
+    return EditorState(
+        calendarId = event.calendarId,
+        title = event.summary.orEmpty(),
+        allDay = allDay,
+        start = start,
+        // The day after the last one, on the wire.
+        end = if (allDay) time(event.end).minusDays(1) else time(event.end),
+        repeat = event.recurrence?.let { r -> Repeat.valueOf(r.freq.name.lowercase().replaceFirstChar { it.uppercase() }) } ?: Repeat.None,
+        reminders = reminders.map { it.toEditor() },
+        location = event.location.orEmpty(),
+        notes = event.description.orEmpty(),
+        attendees = event.attendees.orEmpty().map { it.email },
+        color = event.color,
+    )
 }

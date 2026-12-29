@@ -5,6 +5,7 @@ export const pm: Shape<typeof fr> = {
   filedHere: 'Als Werbung hier abgelegt.',
   notPromotion: 'Das ist keine Werbung',
   back: (who) => `Zurück im Posteingang. ${who} bleibt dort.`,
+  moved: 'Zurück im Posteingang.',
   stays: (who) => `${who} bleibt im Posteingang.`,
   setting: 'Werbung getrennt ablegen',
   intro:
@@ -35,6 +36,7 @@ export const pm: Shape<typeof fr> = {
     unreachable: 'Mailserver nicht erreichbar: nichts wurde verschoben.',
     other: 'Gerade nicht möglich. Versuchen Sie es erneut.',
   },
+  byProvider: 'Ihr Mailanbieter legt sie schon in Werbung ab.',
   folderMissing: 'Ordner nicht gefunden: nichts wird abgelegt.',
   recreate: 'Ordner neu anlegen',
   tryIt: 'Testen, ohne etwas zu verschieben',

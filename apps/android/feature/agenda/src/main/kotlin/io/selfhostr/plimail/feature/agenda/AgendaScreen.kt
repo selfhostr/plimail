@@ -1,8 +1,8 @@
 package io.selfhostr.plimail.feature.agenda
 
+import io.selfhostr.plimail.core.designsystem.HeaderButton
 import io.selfhostr.plimail.core.network.Removed
 import io.selfhostr.plimail.core.ui.dateFormat
-import io.selfhostr.plimail.core.ui.uses24Hour
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -128,6 +128,8 @@ interface AgendaActions {
     fun retry() {}
     fun dismissError() {}
     fun dismissNotice(notice: AgendaNotice) {}
+    fun reopen(notice: AgendaNotice) {}
+    fun discard(notice: AgendaNotice) {}
     fun showCalendars(show: Boolean) {}
     fun toggleCalendar(id: String) {}
     fun setWorkingHours(hours: WorkingHours) {}
@@ -183,6 +185,8 @@ fun AgendaRoute(onTab: (MainTab) -> Unit = {}, viewModel: AgendaViewModel = hilt
             override fun retry() = viewModel.refresh()
             override fun dismissError() = viewModel.dismissError()
             override fun dismissNotice(notice: AgendaNotice) = viewModel.dismissNotice(notice)
+            override fun reopen(notice: AgendaNotice) = viewModel.reopen(notice)
+            override fun discard(notice: AgendaNotice) = viewModel.discard(notice)
             override fun showCalendars(show: Boolean) = viewModel.showCalendars(show)
             override fun toggleCalendar(id: String) = viewModel.toggleCalendar(id)
             override fun setWorkingHours(hours: WorkingHours) = viewModel.setWorkingHours(hours)
@@ -268,7 +272,7 @@ fun AgendaHome(state: AgendaUiState, actions: AgendaActions, onTab: (MainTab) ->
             Column(Modifier.weight(1f).fillMaxWidth()) {
                 Column(Modifier.statusBarsPadding().background(colors.canvas)) {
                     Header(state, actions)
-                    state.notices.forEach { Banner(noticeText(it)) { CloseButton { actions.dismissNotice(it) } } }
+                    state.notices.forEach { NoticeBanner(it, actions) }
                     state.error?.let { ErrorBanner(it, actions) }
                 }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -435,7 +439,7 @@ private fun Header(state: AgendaUiState, actions: AgendaActions) {
                 enter = scaleIn(initialScale = 0.5f) + fadeIn(),
                 exit = scaleOut(targetScale = 0.5f) + fadeOut(),
             ) { BellButton(state.bellCount) { actions.showInvitations(true) } }
-            HeaderIcon(AgendaIcons.Calendars, stringResource(R.string.agenda_calendars)) { actions.showCalendars(true) }
+            HeaderButton(AgendaIcons.Calendars, stringResource(R.string.agenda_calendars), { actions.showCalendars(true) })
         }
         when (state.view) {
             AgendaView.Day -> WeekStrip(state, actions)
@@ -443,14 +447,6 @@ private fun Header(state: AgendaUiState, actions: AgendaActions) {
             AgendaView.Month -> WeekdayLetters()
             AgendaView.Year, AgendaView.List -> Unit
         }
-    }
-}
-
-@Composable
-private fun HeaderIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
-    IconButton(onClick = onClick, modifier = Modifier.size(Size.touch)) {
-        // In ink, as iOS's IconButton.
-        Icon(icon, contentDescription = label, tint = PlimailTheme.colors.ink, modifier = Modifier.size(20.dp))
     }
 }
 
@@ -491,11 +487,8 @@ private fun TodayButton(today: LocalDate, onClick: () -> Unit) {
 private fun BellButton(count: Int, onClick: () -> Unit) {
     val colors = PlimailTheme.colors
     val label = if (count == 0) stringResource(R.string.invitations_bell) else pluralStringResource(R.plurals.invitations_bell_count, count, count)
-    Box(
-        Modifier.size(Size.touch).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = label },
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(AgendaIcons.Bell, contentDescription = null, tint = colors.ink, modifier = Modifier.size(20.dp))
+    HeaderButton(label, onClick) {
+        Icon(AgendaIcons.Bell, contentDescription = null, tint = colors.ink, modifier = Modifier.size(22.dp))
         // iOS 0.1.17: the count on an info capsule ringed with the canvas, "99+" past 99.
         if (count > 0) {
             Box(
@@ -620,7 +613,6 @@ private fun NewEventButton(actions: AgendaActions, enabled: Boolean, modifier: M
     val label = stringResource(R.string.agenda_new_event)
     FloatingButton(
         AgendaIcons.Plus,
-        title = label,
         label = label,
         onClick = { if (enabled) actions.newEvent() },
         modifier = modifier.alpha(if (enabled) 1f else 0.4f).semantics { if (!enabled) disabled() },
@@ -670,15 +662,45 @@ internal fun editorErrorText(editor: EditorState): String? {
 @Composable
 internal fun noticeText(notice: AgendaNotice): String = stringResource(
     when (notice.kind) {
+        AgendaNotice.Kind.Untouched -> R.string.agenda_notice_move_untouched
+        AgendaNotice.Kind.UnderWay -> io.selfhostr.plimail.core.ui.R.string.move_under_way
         AgendaNotice.Kind.GuestsUntold -> R.string.agenda_notice_guests_untold
         AgendaNotice.Kind.GuestsUnsure -> R.string.agenda_notice_guests_unsure
         AgendaNotice.Kind.SaveFailed -> R.string.agenda_notice_save_failed
         AgendaNotice.Kind.SaveUnsure -> R.string.agenda_notice_save_unsure
-        AgendaNotice.Kind.Removed -> R.string.agenda_notice_removed
-        AgendaNotice.Kind.RemovedUnsure -> R.string.agenda_notice_removed_unsure
+        // It can be opened: never asked to be typed again.
+        AgendaNotice.Kind.Removed -> if (notice.lost) R.string.agenda_notice_move_removed else R.string.agenda_notice_removed
+        AgendaNotice.Kind.RemovedUnsure -> if (notice.lost) R.string.agenda_notice_move_unsure else R.string.agenda_notice_removed_unsure
     },
     notice.event.ifEmpty { stringResource(R.string.event_untitled) },
 )
+
+/** What was moved and did not get there can be opened again; it is only thrown away once that is confirmed. */
+@Composable
+private fun NoticeBanner(notice: AgendaNotice, actions: AgendaActions) {
+    var discard by remember(notice) { mutableStateOf(false) }
+    val untouched = notice.kind == AgendaNotice.Kind.Untouched
+    Banner(
+        noticeText(notice),
+        under = if (!notice.lost && !untouched) null else {
+            {
+                if (notice.lost) TextButton(onClick = { discard = true }) { Text(stringResource(R.string.agenda_move_discard)) }
+                TextButton(onClick = { actions.reopen(notice) }) { Text(stringResource(R.string.agenda_move_reopen)) }
+            }
+        },
+    ) {
+        if (!notice.lost) CloseButton { if (untouched) actions.discard(notice) else actions.dismissNotice(notice) }
+    }
+    if (discard) {
+        ThemedConfirmation(
+            title = stringResource(R.string.agenda_move_discard_title, notice.event.ifEmpty { stringResource(R.string.event_untitled) }),
+            message = stringResource(R.string.agenda_move_discard_body),
+            actions = listOf(MenuAction(stringResource(R.string.agenda_move_discard), destructive = true) { actions.discard(notice) }),
+            cancel = stringResource(R.string.event_cancel),
+            onDismiss = { discard = false },
+        )
+    }
+}
 
 @Composable
 private fun ErrorBanner(error: AgendaError, actions: AgendaActions) = Banner(errorText(error)) {
@@ -690,18 +712,20 @@ private fun ErrorBanner(error: AgendaError, actions: AgendaActions) = Banner(err
 }
 
 @Composable
-private fun Banner(text: String, button: @Composable () -> Unit) {
+private fun Banner(text: String, under: (@Composable () -> Unit)? = null, button: @Composable () -> Unit) {
     val colors = PlimailTheme.colors
-    Row(
-        modifier = Modifier
+    Column(
+        Modifier
             .padding(horizontal = Space.s8, vertical = Space.s2)
             .fillMaxWidth()
             .background(colors.surface2, RoundedCornerShape(12.dp))
             .padding(start = Space.s6),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text, modifier = Modifier.weight(1f).padding(vertical = Space.s5), fontSize = FontSize.md, color = colors.warningInk)
-        button()
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(text, modifier = Modifier.weight(1f).padding(vertical = Space.s5), fontSize = FontSize.md, color = colors.warningInk)
+            button()
+        }
+        if (under != null) FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { under() }
     }
 }
 

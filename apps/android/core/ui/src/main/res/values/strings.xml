@@ -23,4 +23,13 @@
         <item quantity="many">%d envois en attente seront supprimés.</item>
         <item quantity="other">%d envois en attente seront supprimés.</item>
     </plurals>
+    <string name="move_under_way">« %1$s » est en cours de déplacement et n’est pas encore enregistré.</string>
+    <string name="move_at_stake">« %1$s » est en cours de déplacement et n’est pas encore enregistré. Si vous vous déconnectez maintenant, il sera perdu.</string>
+    <plurals name="moves_at_stake">
+        <item quantity="one">%d élément est en cours de déplacement et n’est pas encore enregistré. Si vous vous déconnectez maintenant, il sera perdu.</item>
+        <item quantity="many">%d éléments sont en cours de déplacement et ne sont pas encore enregistrés. Si vous vous déconnectez maintenant, ils seront perdus.</item>
+        <item quantity="other">%d éléments sont en cours de déplacement et ne sont pas encore enregistrés. Si vous vous déconnectez maintenant, ils seront perdus.</item>
+    </plurals>
+    <string name="move_try_again">Réessayer</string>
+    <string name="move_sign_out_anyway">Se déconnecter quand même</string>
 </resources>

@@ -18,7 +18,9 @@ type Mail = {
 export function PromotionBanner({ mail, onLeave }: { mail: Mail; onLeave: () => void }) {
   const qc = useQueryClient();
   const state = usePromotions().data;
-  if (!inPromotions(state, mail.account_id, mail.folder)) return null;
+  // Where nothing can be moved (read-only), there is no way back to offer.
+  const movable = state?.accounts.find((a) => a.accountId === mail.account_id)?.available;
+  if (!movable || !inPromotions(state, mail.account_id, mail.folder)) return null;
   return (
     <section className={s.banner} aria-label={pm.filedHere}>
       <IconPromotions />

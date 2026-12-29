@@ -175,6 +175,7 @@ contact as it is now), and creates and mails nothing. Otherwise 409, with a `cod
   wrote last. When the event is now wanted on another account and the update says `other_account`, and only then, the app
   deletes it and creates it there with a new key. Until that creation is known to be done, the app remembers that the
   event was deleted: it creates it at the next save, and says that it is in neither calendar yet.
+  The phone apps keep it past their end ([an event being moved](../mobile-offline.md#an-event-being-moved)).
 - `create_gone`: the item was made, then deleted. The app says so; a new key creates it again.
 
 Rules:
@@ -1022,7 +1023,7 @@ Errors: 401, 404, and 500 `Could not load the invitation` when reading fails.
 calendar" without answering.
 
 Body: `uid` (1..1000), `recurrenceId` (optional, max 40, null for the series), `messageId` (optional, as in
-`calendar.replyInvitation`), `calendarId` (optional, a writable calendar of the user). `CALDAV_READ_ONLY`: 503 `caldav_read_only` first. Shares the one-at-a-time
+`calendar.replyInvitation`; not a UUID: 400 `Invalid request`), `calendarId` (optional, a writable calendar of the user). `CALDAV_READ_ONLY`: 503 `caldav_read_only` first. Shares the one-at-a-time
 lock of `calendar.replyInvitation` (409 `busy`).
 
 The invitation must be open (as `calendar.replyInvitation` finds it), else 404 `{ code: "gone" }`. One that
@@ -1042,7 +1043,7 @@ came from a mail or from a calendar.
 
 Body: `uid` (string, 1..1000), `recurrenceId` (string max 40 or null, default null), `status`
 (`ACCEPTED`|`DECLINED`|`TENTATIVE`), `calendarId` (uuid, optional: where to put a mail-only invitation),
-`messageId` (uuid, optional: the mail whose card the answer is given from), `timezone`, `lang`, `mailLabels`. Errors 400: `Invalid invitation`, `Invalid occurrence`, `Invalid answer`,
+`messageId` (uuid, optional: the mail whose card the answer is given from; not a UUID: 400 `Invalid request`), `timezone`, `lang`, `mailLabels`. Errors 400: `Invalid invitation`, `Invalid occurrence`, `Invalid answer`,
 `Invalid calendar`, `Invalid time zone`.
 
 Behaviour:

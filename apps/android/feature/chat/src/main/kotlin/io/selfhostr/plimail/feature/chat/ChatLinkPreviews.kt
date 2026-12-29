@@ -50,6 +50,9 @@ internal object ChatLinkPreviewRules {
         return (scheme == "http" || scheme == "https") && !uri.host.isNullOrEmpty()
     }
 
+    /** Whether [text] is a link and nothing else. */
+    fun isOnlyLink(text: String): Boolean = text.trim().let { t -> t.none { it.isWhitespace() } && opens(t) }
+
     /** A path on this instance: one slash at the start, no host, no scheme. */
     fun isOwnPath(path: String): Boolean =
         path.startsWith("/") && !path.startsWith("//") && !path.contains("://") && !path.contains('\\')

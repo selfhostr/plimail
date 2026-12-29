@@ -169,4 +169,11 @@
     <string name="working_hours_end_earlier">Finish one hour earlier</string>
     <string name="working_hours_end_later">Finish one hour later</string>
     <string name="agenda_error_working_hours">These working hours were not accepted: the start must come before the end, in whole hours from 0 to 24.</string>
+    <string name="agenda_notice_move_removed">The event “%1$s” was removed from its first calendar and is not in the chosen one yet. Save it again.</string>
+    <string name="agenda_notice_move_unsure">The event “%1$s” was removed from its first calendar, and the server did not confirm that it was added to the chosen one. Check that calendar before saving it again.</string>
+    <string name="agenda_notice_move_untouched">“%1$s” was not moved: the event is still in its first calendar.</string>
+    <string name="agenda_move_reopen">Open again</string>
+    <string name="agenda_move_discard">Discard</string>
+    <string name="agenda_move_discard_title">Discard “%1$s”?</string>
+    <string name="agenda_move_discard_body">The copy kept on this phone will be erased.</string>
 </resources>

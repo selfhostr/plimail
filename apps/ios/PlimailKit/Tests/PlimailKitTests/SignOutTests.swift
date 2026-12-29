@@ -209,6 +209,22 @@ import Testing
         #expect(!(try body("AppModel.swift", "private func signedIn(_ user: User) async {")).contains("forgetWaiting"))
     }
 
+    @Test func aMoveOutlivesARefusedSessionOnly() throws {
+        for kept in ["func sessionEnded() {", "private func leave(forgetShares: Bool) {", "nonisolated static func forgetLocalMail() {", "private func start() {"] {
+            #expect(!(try body("AppModel.swift", kept)).contains("KeptMoves."), Comment(rawValue: kept))
+        }
+        let out = try body("AppModel.swift", "func signOut() async {")
+        let asked = try #require(out.range(of: "guard await movesLetGo() else { return }"))
+        let erased = try #require(out.range(of: "KeptMoves.purge("))
+        let told = try #require(out.range(of: "logout()"))
+        #expect(asked.lowerBound < erased.lowerBound && erased.lowerBound < told.lowerBound)
+        // Somebody else's go before anything of theirs is shown.
+        let signedIn = try body("AppModel.swift", "private func signedIn(_ user: User) async {")
+        let others = try #require(signedIn.range(of: "KeptMoves.keepOnly("))
+        let shown = try #require(signedIn.range(of: "screen = .mail(user)"))
+        #expect(others.lowerBound < shown.lowerBound)
+    }
+
     @Test func whatWaitsForItsToastIsSentBeforeTheSessionEnds() throws {
         let text = try body("AppModel.swift", "func signOut() async {")
         let sent = try #require(text.range(of: "finishPending?()"))

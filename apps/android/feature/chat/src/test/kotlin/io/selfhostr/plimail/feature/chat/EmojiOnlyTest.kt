@@ -58,4 +58,15 @@ class EmojiOnlyTest {
         assertEquals(EmojiSize.Ordinary, emojiSizeOf("😀".repeat(11)))
         assertEquals(EmojiSize.Ordinary, emojiSizeOf("ok"))
     }
+
+    @Test fun `the glyphs of a message that is only emoji`() {
+        assertEquals(listOf("👍", "🎉"), emojiGlyphs(" 👍  🎉\n"))
+        assertEquals(emptyList<String>(), emojiGlyphs("salut 👍"))
+    }
+
+    @Test fun `the boxes are the web's`() {
+        assertEquals(EmojiBox(56, 48), EmojiSize.VeryLarge.box())
+        assertEquals(EmojiBox(40, 32), EmojiSize.Large.box())
+        assertEquals(null, EmojiSize.Ordinary.box())
+    }
 }

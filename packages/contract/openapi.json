@@ -24990,7 +24990,8 @@
                     "maxLength": 40
                   },
                   "messageId": {
-                    "type": "string"
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
                   },
                   "calendarId": {
                     "type": "string"
@@ -25158,7 +25159,8 @@
                     ]
                   },
                   "messageId": {
-                    "type": "string"
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
                   },
                   "calendarId": {
                     "type": "string"

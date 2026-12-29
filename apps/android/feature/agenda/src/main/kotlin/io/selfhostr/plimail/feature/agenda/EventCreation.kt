@@ -11,6 +11,11 @@ import io.selfhostr.plimail.api.models.Occurrence
 import io.selfhostr.plimail.api.models.Reminder
 import io.selfhostr.plimail.api.models.UpdateEventBody
 import io.selfhostr.plimail.api.models.UpdateEventBodyRecurrence
+import io.selfhostr.plimail.core.auth.HeldMove
+import io.selfhostr.plimail.core.auth.KeptMove
+import io.selfhostr.plimail.core.auth.KeptMoves
+import io.selfhostr.plimail.core.auth.MoveEnd
+import io.selfhostr.plimail.core.auth.MoveKind
 import io.selfhostr.plimail.core.network.ApiException
 import io.selfhostr.plimail.core.network.CannotTellException
 import io.selfhostr.plimail.core.network.CreateKeys
@@ -26,21 +31,29 @@ import io.selfhostr.plimail.core.network.bodyOrThrow
 import io.selfhostr.plimail.core.network.leavesDoubt
 import io.selfhostr.plimail.core.network.look
 import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.Serializable
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 
 /** What the form says, as it is sent: [event] without its reminders, and the [reminders] apart. */
+@Serializable
 internal data class WantedEvent(val event: CreateEventBody, val reminders: List<Reminder>, val minutes: Int?) {
     /** `reminderMinutes` can say them alone; else the whole list goes by `calendar.setEventReminders`. */
     val inOneCall: Boolean get() = reminders.isEmpty() || (reminders.size == 1 && minutes != null)
+
+    /** The one call, without what it cannot say. */
+    val body: CreateEventBody get() = event.copy(reminderMinutes = if (inOneCall) minutes else null)
 }
 
 /**
  * The creation of one event, from the first "save" of its form until the server has it as the form says. A creation whose
  * answer was lost never makes a second event, which would invite its guests a second time ([CreateOnce]). One that arrived
  * with what the form said then is brought to what it says now.
+ *
+ * What it deletes to make it elsewhere is first written on the phone ([HeldMove]); [from]: such a record of before, opened
+ * again.
  */
 internal class EventCreation(
     private val api: CalendarApi,
@@ -48,6 +61,8 @@ internal class EventCreation(
     keys: CreateKeys,
     times: CreateTimes,
     private val moves: UnfinishedMoves,
+    kept: KeptMoves,
+    from: KeptMove? = null,
     private val calendar: (String) -> Calendar?,
 ) {
     /**
@@ -58,10 +73,10 @@ internal class EventCreation(
 
     private var made: Made? = null
     private var shown: Map<String, Boolean>? = null
+    private val record = HeldMove(kept, MoveKind.Event, WantedEvent.serializer(), from) { it.event.summary.orEmpty() }
     private val tries: CreateOnce<WantedEvent, CalendarCreateEvent200Response> =
-        CreateOnce(keys, times, SentWithoutAnswer(times.settleMs) { there(it.event) }, idOf = { it.eventId }) { wanted, key ->
-            val body = wanted.event.copy(reminderMinutes = if (wanted.inOneCall) wanted.minutes else null)
-            api.calendarCreateEvent(body, key).bodyOrThrow()
+        CreateOnce(keys, times, SentWithoutAnswer(times.settleMs) { there(it.event) }, idOf = { it.eventId }, sending = record::sending) { wanted, key ->
+            api.calendarCreateEvent(wanted.body, key).bodyOrThrow()
         }
 
     /** The event, once the server has it. */
@@ -72,8 +87,31 @@ internal class EventCreation(
 
     private var takenAway = false
 
+    /** Nobody could tell what became of the event of [KeptMove]. */
+    private var unsure = false
+
     /** The event was deleted from its first account, and is not known to be on the other one yet. */
-    val removed: Removed? get() = if (!takenAway) null else if (tries.mayBeThere) Removed.Unsure else Removed.NotMade
+    val removed: Removed? get() = if (!takenAway) null else if (tries.mayBeThere || unsure) Removed.Unsure else Removed.NotMade
+
+    /** The record of the event it deleted, while there is one. */
+    val move: String? get() = record.id
+
+    init {
+        if (from != null) {
+            val earlier = record.earlier(from)
+            tries.resume(earlier)
+            if (from.end == MoveEnd.Untouched) {
+                val guests = earlier.made?.let { !it.second.event.attendees.isNullOrEmpty() } ?: true
+                made = Made(from.original.id, has = null, reminders = null, guests = guests)
+            } else {
+                takenAway = true
+                unsure = from.end == MoveEnd.Unsure
+            }
+        }
+    }
+
+    /** The form is closed; what it deleted and did not make goes on without it. */
+    fun close() = record.close()
 
     private var cancellation: AgendaNotice.Kind? = null
     private var invitation: AgendaNotice.Kind? = null
@@ -93,31 +131,42 @@ internal class EventCreation(
      * [left]: how a save that deleted the event to make it on another account ended (null: well), when its screen was left
      * meanwhile. Any other save ends with its screen.
      */
-    suspend fun save(wanted: WantedEvent, left: (Exception?) -> Unit = {}) {
+    suspend fun save(wanted: WantedEvent, left: (Exception?) -> Unit = {}) = record.during { saveNow(wanted, left) }
+
+    private suspend fun saveNow(wanted: WantedEvent, left: (Exception?) -> Unit) {
         val event = made
         if (event != null) {
             when (finish(event, wanted)) {
-                End.Done -> return
+                End.Done -> return record.erase()
                 End.Elsewhere -> return moves.toTheEnd(left) {
-                    takeAway(event, wanted.event)
-                    createAnew(wanted, left)
+                    record.during {
+                        takeAway(event, wanted)
+                        createAnew(wanted, left)
+                    }
                 }
                 End.TakenAway -> takenAway = true
             }
         }
-        if (takenAway) moves.toTheEnd(left) { createAnew(wanted, left) } else use(create(wanted) { tries.create(it) }, wanted, left)
+        if (takenAway) moves.toTheEnd(left) { record.during { createAnew(wanted, left) } } else use(create(wanted) { tries.create(it) }, wanted, left)
     }
 
     private suspend fun createAnew(wanted: WantedEvent, left: (Exception?) -> Unit) {
         takenAway = true
+        unsure = false
         val created = try {
             create(wanted) { tries.createAnew(it) }
         } catch (e: CreatedThenDeletedException) {
             // Somebody else's delete, no longer ours.
             takenAway = false
+            record.gone()
             throw e
         } catch (e: CannotTellException) {
             takenAway = false
+            throw e
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!tries.mayBeThere) record.nothingSent()
             throw e
         }
         takenAway = false
@@ -165,7 +214,10 @@ internal class EventCreation(
         false -> End.Elsewhere
         null -> {
             made = null
-            if (!event.leaving) throw CreatedThenDeletedException()
+            if (!event.leaving) {
+                record.gone()
+                throw CreatedThenDeletedException()
+            }
             End.TakenAway
         }
     }
@@ -185,7 +237,10 @@ internal class EventCreation(
         }
     }
 
-    private suspend fun takeAway(event: Made, form: CreateEventBody) {
+    private suspend fun takeAway(event: Made, wanted: WantedEvent) {
+        val form = wanted.event
+        // On the disk before the delete leaves.
+        record.begin(event.id, place = null, tries.madeBy, wanted, tries.nextKey())
         val gone = try {
             onEvent(event) {
                 api.calendarDeleteEvent(event.id, CalendarDeleteEventRequest(lang = form.lang, timezone = zone.id), scope = EditScope.All.wire).bodyOrThrow()
@@ -194,8 +249,10 @@ internal class EventCreation(
             throw e
         } catch (e: Exception) {
             if (e.leavesDoubt()) event.leaving = true
+            if (!event.leaving) record.refused(e)
             throw e
         }
+        record.deleted()
         // Nothing to say of the mail of a delete that is not ours, or whose answer was lost.
         if (gone != null) cancellation = mailFailure(gone.inviteError, gone.inviteErrorCode)
     }

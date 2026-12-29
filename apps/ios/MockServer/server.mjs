@@ -938,6 +938,21 @@ function freshNews() {
   };
 }
 
+function addFolderTree() {
+  const paths = [
+    ['Clients', 0], ['Clients/Atelier Durand', 0], ['Clients/Atelier Durand/Contrats', 0], ['Clients/Atelier Durand/Factures', 0],
+    ['Clients/Atelier Durand/Factures/2025', 0], ['Clients/Atelier Durand/Factures/2026', 1],
+    ['Clients/Atelier Durand/Factures/2026/Fournisseurs de la région lémanique', 2], ['Clients/Boulangerie Rey', 3],
+    ['Comptabilité', 0], ['Projets', 0], ['Projets/Site web', 0], ['Vieux/Photos', 0],
+  ];
+  const base = folders[NEWS_A][0];
+  const added = paths.map(([path, unread], index) => ({
+    ...base, id: `f0000000-0000-4000-8000-0000000000${String(index + 10)}`, path, name: path.split('/').pop(),
+    special_use: null, total_count: unread, unread_count: unread, cached_total_count: unread, cached_unread_count: unread,
+  }));
+  folders[NEWS_A] = [...folders[NEWS_A], ...added];
+}
+
 // The bodies the composer posted, oldest first: `GET /__mock/compose`.
 const composed = { sent: [], drafts: [], scheduled: [] };
 // The scheduled mails (`mailSend.listScheduled`), one of each kind the screen shows; `/__mock/compose` tells what was asked of them.
@@ -1176,6 +1191,12 @@ const mockServer = createServer(async (req, res) => {
   if (route === 'GET /__mock/news') {
     if (url.searchParams.get('on') === '1') news = freshNews();
     return send(res, 200, { calls: news?.calls ?? [] });
+  }
+  // Folders inside folders in the first account, five levels deep, one level that is no folder (« Vieux ») and unread
+  // mail at the bottom: what the folder menu draws as a tree.
+  if (route === 'GET /__mock/folders') {
+    if (url.searchParams.get('tree') === '1') addFolderTree();
+    return send(res, 200, { paths: folders[NEWS_A].map((f) => f.path) });
   }
   if (route === 'GET /__mock/state') {
     const inbox = messages['3f6c2a1e-8b4d-4c2a-9e71-5d0b6a7c8e11/INBOX'].messages.map((m) => m.id);

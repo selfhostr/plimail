@@ -5,7 +5,7 @@
     <string name="chat_new_group">Nuovo gruppo</string>
     <string name="chat_refresh">Aggiorna</string>
     <string name="chat_retry">Riprova</string>
-    <string name="chat_teams">Team</string>
+    <string name="chat_teams">Canali</string>
     <string name="chat_directs">Persone</string>
     <string name="chat_error_settings">Impossibile salvare questa impostazione.</string>
     <string name="chat_notifications">Notifiche</string>
@@ -23,7 +23,7 @@
     <string name="chat_show_name">Mostra %1$s</string>
     <string name="chat_you">Tu</string>
     <string name="chat_no_message">Ancora nessun messaggio.</string>
-    <string name="chat_empty">Ancora nessuna conversazione. Scrivi a qualcuno con il pulsante in alto a destra.</string>
+    <string name="chat_empty">Ancora nessuna conversazione. Scrivi a qualcuno con il pulsante +.</string>
     <string name="chat_no_org_title">Ancora nessuna organizzazione</string>
     <string name="chat_no_org_body">La chat riunisce le persone di una stessa organizzazione. Non fai parte di nessuna: chiedi all’amministratore della tua istanza di aggiungerti.</string>
     <plurals name="chat_unread_description">
@@ -284,4 +284,11 @@
     <string name="voice_summary_disabled">Attiva l’assistente IA nelle impostazioni per riassumere.</string>
     <string name="voice_summary_quota">Limite dell’assistente raggiunto, riprova più tardi.</string>
     <string name="voice_summary_failed">Impossibile creare il riassunto.</string>
+    <string name="chat_search">Cerca una persona o un canale</string>
+    <string name="chat_bots_section">Bot</string>
+    <string name="chat_row_menu">Azioni della conversazione</string>
+    <string name="chat_mark_read">Segna come letto</string>
+    <string name="chat_manage">Gestisci</string>
+    <string name="chat_members">Membri</string>
+    <string name="chat_open_profile">Apri il profilo</string>
 </resources>

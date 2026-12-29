@@ -1,5 +1,10 @@
 package io.selfhostr.plimail.feature.contacts
 
+import androidx.compose.runtime.remember
+import io.selfhostr.plimail.core.designsystem.MenuAction
+import io.selfhostr.plimail.core.designsystem.ThemedConfirmation
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.FlowRow
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -72,12 +77,15 @@ interface ContactsListActions {
     fun retry() {}
     fun refresh() {}
     fun dismissNotice(notice: ContactNotice) {}
+    fun reopen(notice: ContactNotice) {}
+    fun discard(notice: ContactNotice) {}
 }
 
 @Composable
 fun ContactsListRoute(
     onOpen: (ContactSummary) -> Unit,
     onCreate: (ContactSource) -> Unit,
+    onReopen: (String) -> Unit = {},
     onTab: (MainTab) -> Unit = {},
     viewModel: ContactsListViewModel = hiltViewModel(),
 ) {
@@ -97,6 +105,10 @@ fun ContactsListRoute(
             override fun retry() = viewModel.retry()
             override fun refresh() = viewModel.refresh()
             override fun dismissNotice(notice: ContactNotice) = viewModel.dismissNotice(notice)
+            override fun reopen(notice: ContactNotice) {
+                notice.move?.let(onReopen)
+            }
+            override fun discard(notice: ContactNotice) = viewModel.discard(notice)
         },
         onTab,
         notices,
@@ -134,7 +146,7 @@ fun ContactsListScreen(state: ContactsListUiState, actions: ContactsListActions,
                 )
                 if (searching) FilterChips(state, actions)
             }
-            notices.forEach { NoticeBanner(it) { actions.dismissNotice(it) } }
+            notices.forEach { NoticeBanner(it, actions) }
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 val refreshLabel = stringResource(R.string.contacts_refresh)
                 PullToRefreshBox(
@@ -171,7 +183,6 @@ fun ContactsListScreen(state: ContactsListUiState, actions: ContactsListActions,
                 val newLabel = stringResource(R.string.contacts_new)
                 FloatingButton(
                     icon = Symbols.Add,
-                    title = newLabel,
                     label = newLabel,
                     onClick = actions::create,
                     modifier = Modifier.align(Alignment.BottomEnd).padding(end = Space.s8, bottom = Space.s8),
@@ -182,19 +193,39 @@ fun ContactsListScreen(state: ContactsListUiState, actions: ContactsListActions,
     }
 }
 
-/** As the banners of the agenda: it stays until it is closed. */
+/** As the banners of the agenda: it stays until it is closed, or what it tells about is opened again or thrown away. */
 @Composable
-private fun NoticeBanner(notice: ContactNotice, onClose: () -> Unit) {
+private fun NoticeBanner(notice: ContactNotice, actions: ContactsListActions) {
     val colors = PlimailTheme.colors
-    Row(
-        modifier = Modifier.padding(horizontal = Space.s8, vertical = Space.s2).fillMaxWidth()
+    var discard by remember(notice) { mutableStateOf(false) }
+    val untouched = notice.kind == ContactNotice.Kind.Untouched
+    Column(
+        Modifier.padding(horizontal = Space.s8, vertical = Space.s2).fillMaxWidth()
             .background(colors.surface2, RoundedCornerShape(12.dp)).padding(start = Space.s6),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(stringResource(notice.kind.message, notice.name), modifier = Modifier.weight(1f).padding(vertical = Space.s5), fontSize = 14.sp, color = colors.warningInk)
-        IconButton(onClick = onClose, modifier = Modifier.size(Size.touch)) {
-            Icon(Symbols.Close, contentDescription = stringResource(R.string.contacts_notice_close), tint = colors.ink2, modifier = Modifier.size(18.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(notice.message, notice.name), modifier = Modifier.weight(1f).padding(vertical = Space.s5), fontSize = 14.sp, color = colors.warningInk)
+            if (!notice.lost) {
+                IconButton(onClick = { if (untouched) actions.discard(notice) else actions.dismissNotice(notice) }, modifier = Modifier.size(Size.touch)) {
+                    Icon(Symbols.Close, contentDescription = stringResource(R.string.contacts_notice_close), tint = colors.ink2, modifier = Modifier.size(18.dp))
+                }
+            }
         }
+        if (notice.lost || untouched) {
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                if (notice.lost) TextButton(onClick = { discard = true }) { Text(stringResource(R.string.contacts_move_discard)) }
+                TextButton(onClick = { actions.reopen(notice) }) { Text(stringResource(R.string.contacts_move_reopen)) }
+            }
+        }
+    }
+    if (discard) {
+        ThemedConfirmation(
+            title = stringResource(R.string.contacts_move_discard_title, notice.name),
+            message = stringResource(R.string.contacts_move_discard_body),
+            actions = listOf(MenuAction(stringResource(R.string.contacts_move_discard), destructive = true) { actions.discard(notice) }),
+            cancel = stringResource(R.string.contacts_cancel),
+            onDismiss = { discard = false },
+        )
     }
 }
 

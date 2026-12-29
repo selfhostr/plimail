@@ -30,7 +30,7 @@ jobs:
     container: swift:6.4.3
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - run: swift test
         working-directory: apps/ios/PlimailKit
 
@@ -42,8 +42,8 @@ jobs:
       run:
         working-directory: apps/ios/PGPCore
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-go@v6
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: apps/ios/PGPCore/go.mod
           cache-dependency-path: apps/ios/PGPCore/go.sum
@@ -60,7 +60,7 @@ jobs:
       run:
         working-directory: apps/ios
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       # The newest Xcode of the image: the default one can be older than the Swift tools the packages need.
       - name: Select the newest Xcode
         run: |
@@ -89,7 +89,7 @@ jobs:
       - if: failure()
         run: xcrun xcresulttool get test-results summary --path build/kit.xcresult --compact | head -c 20000
       - if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ios-kit-results
           path: apps/ios/build/kit.xcresult
@@ -104,7 +104,7 @@ jobs:
       run:
         working-directory: apps/ios
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       # The newest Xcode of the image: the default one can be older than the Swift tools the packages need.
       - name: Select the newest Xcode
         run: |
@@ -112,14 +112,14 @@ jobs:
           xcode=$(ls -d /Applications/Xcode_*.app | grep -v -i beta | sort -V | tail -1)
           sudo xcode-select -s "$xcode"
           xcodebuild -version && swift --version && node --version
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: apps/ios/PGPCore/go.mod
           cache-dependency-path: apps/ios/PGPCore/go.sum
       # The framework only changes with PGPCore (its code, go.mod, go.sum) and the build script.
       - name: Cache the OpenPGP framework
         id: pgpcore
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: apps/ios/Vendor/Pgpcore.xcframework
           key: pgpcore-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/ios/PGPCore/**', 'apps/ios/scripts/build-pgpcore.sh') }}
@@ -187,13 +187,13 @@ jobs:
           EOF
           ls build/screenshots
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ios-screenshots
           path: apps/ios/build/screenshots
           if-no-files-found: ignore
       - if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ios-results
           path: |

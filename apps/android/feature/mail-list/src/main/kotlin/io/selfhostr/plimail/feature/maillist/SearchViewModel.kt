@@ -106,7 +106,7 @@ enum class SearchIn { Folder, Account, All }
  */
 fun searchOptions(mailbox: Mailbox, accounts: List<String>): List<SearchIn> = when (mailbox) {
     is Mailbox.Folder -> listOf(SearchIn.Folder, SearchIn.Account, SearchIn.All)
-    Mailbox.Unified, Mailbox.Promotions, is Mailbox.Label -> if (accounts.size == 1) listOf(SearchIn.Account, SearchIn.All) else listOf(SearchIn.All)
+    Mailbox.Unified, is Mailbox.Label -> if (accounts.size == 1) listOf(SearchIn.Account, SearchIn.All) else listOf(SearchIn.All)
 }
 
 /** The account and folder the server searches (`search.messages`); a choice that does not apply searches everything. */

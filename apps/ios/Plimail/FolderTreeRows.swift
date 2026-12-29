@@ -137,8 +137,15 @@ struct FolderPickerRows: View {
     @State private var width: CGFloat = 390
     @State private var revealed = false
 
+    /// What cannot receive stays out, unless folders under it may: greyed then, to open it.
+    private var rows: [FolderTree.Row] {
+        tree.rows(open: expansion.openFolders(accountId)).filter { row in
+            row.hasChildren || row.node.mailbox.map(choosable) == true
+        }
+    }
+
     var body: some View {
-        ForEach(tree.rows(open: expansion.openFolders(accountId))) { row in
+        ForEach(rows) { row in
             FolderTreeRow(
                 row: row, title: row.node.mailbox.map { $0.role == .other ? row.node.name : $0.title } ?? row.node.name,
                 symbol: row.node.mailbox.map { MailboxesSheet.symbol($0.role) } ?? "folder",

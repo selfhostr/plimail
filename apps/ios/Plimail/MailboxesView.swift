@@ -690,7 +690,9 @@ private struct MoveFolderSheet: View {
         self.list = list
         self.email = email
         self.onPick = onPick
-        tree = FolderTree(list.filter { !$0.isHidden })
+        // Without the folder that moves and what is under it: it cannot go there.
+        let targets = list.filter { !$0.isHidden && !FolderRules.isUnder($0.path, of: folder.path, delimiter: folder.delimiter) }
+        tree = FolderTree(targets)
         accepted = Set(list.filter { FolderRules.check(list, folder, to: $0.path) == .ok }.map(\.path))
     }
 

@@ -166,6 +166,38 @@ final class StabilityUITests: XCTestCase {
         shot("apres-le-geste")
     }
 
+    /// During a call its bar pushes the screens down, whatever tab they are in and however they were opened: under it, a mail
+    /// had no way back.
+    @MainActor
+    func testTheCallBarHidesNoButton() throws {
+        XCTAssertTrue(MockServerControl.enableRooms())
+        let app = launchSignedIn(extra: ["-callFakeMedia", "-uiTestMail", "c1a20003-3b4c-4d5e-9f6a-7b8c9d0e1f2a"])
+        let bar = any(app, "callBar")
+        let back = app.buttons["backButton"]
+        func check(_ element: XCUIElement, _ why: String, line: UInt = #line) {
+            XCTAssertTrue(element.waitForExistence(timeout: 20), why, line: line)
+            for _ in 0..<12 where element.frame.minY < bar.frame.maxY - 1 { usleep(250_000) }
+            if element.frame.minY < bar.frame.maxY - 1 { shot("sous-la-barre") }
+            XCTAssertGreaterThanOrEqual(element.frame.minY, bar.frame.maxY - 1, why, line: line)
+        }
+        press(app.buttons["tab-chat"])
+        press(any(app, "room-Café"))
+        press(app.buttons["callMinimize"])
+        XCTAssertTrue(bar.waitForExistence(timeout: 10))
+        check(app.staticTexts["chatTitle"], "the list of the chat")
+        press(app.buttons["tab-mail"])
+        check(app.staticTexts["mailTitle"], "the list of the mail")
+        openMail(app, "Photos de la randonnée")
+        check(back, "a mail")
+        press(back)
+        press(any(app, "callBarOpen"))
+        XCTAssertTrue(app.buttons["callMinimize"].waitForExistence(timeout: 10))
+        openLink("mail")
+        sleep(2)
+        press(app.buttons["callMinimize"])
+        check(back, "a mail opened under the call's screen")
+    }
+
     /// An email laid out from the height of its window: the window follows the email, which must not then follow the window.
     @MainActor
     func testAMailAsTallAsItsWindowStopsGrowing() throws {

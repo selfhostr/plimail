@@ -33,22 +33,22 @@ struct MainView: View {
     /// The tabs with the bars over them. Apart from `body`, whose chain of modifiers was too long for the compiler to
     /// type-check (« unable to type-check this expression in reasonable time ») once the share hooks joined it.
     private var tabs: some View {
-        ZStack {
-            page(.mail) { InboxView() }
-            page(.agenda) { AgendaView() }
-            page(.chat) { ChatView() }
-        }
-        .background(Color.canvas.ignoresSafeArea())
-        // The call on every screen of the app: where it is, the microphone, the way back and the way out.
-        .safeAreaInset(edge: .top, spacing: 0) {
-            VStack(spacing: 0) {
-                CallBar()
-                // What was shared from another app and is on its way, or could not go.
-                ShareBar()
-                // A mail that may have left, to open again.
-                DoubtBar()
+        // One under the other, not a safe area inset over the tabs: a navigation stack does not follow an inset that comes once it
+        // is there (a call that starts), and its header, the back button of a mail with it, stayed under the call's bar.
+        VStack(spacing: 0) {
+            // The call on every screen of the app: where it is, the microphone, the way back and the way out.
+            CallBar()
+            // What was shared from another app and is on its way, or could not go.
+            ShareBar()
+            // A mail that may have left, to open again.
+            DoubtBar()
+            ZStack {
+                page(.mail) { InboxView() }
+                page(.agenda) { AgendaView() }
+                page(.chat) { ChatView() }
             }
         }
+        .background(Color.canvas.ignoresSafeArea())
         // Over the tabs, at the bottom of the screen whatever the keyboard does (it would lift the bar, then drop it).
         .overlay {
             VStack(spacing: 0) {

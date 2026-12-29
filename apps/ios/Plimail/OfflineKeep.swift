@@ -53,13 +53,16 @@ enum OfflineKeep {
 
     /// Called once, before the app finishes launching.
     static func register() {
-        BGTaskScheduler.shared.register(forTaskWithIdentifier: taskIdentifier, using: nil) { task in
+        // On the main queue: this closure is the main actor's, and Swift stops the app when it runs anywhere else. Without a
+        // queue iOS calls it on one of its own.
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: taskIdentifier, using: .main) { task in
             guard let task = task as? BGAppRefreshTask else { return }
             let work = Task { @MainActor in
                 await runInBackground()
                 task.setTaskCompleted(success: true)
             }
-            task.expirationHandler = { work.cancel() }
+            // iOS does not say where it calls this one: `@Sendable`, it is nobody's.
+            task.expirationHandler = { @Sendable in work.cancel() }
             Task { @MainActor in schedule() }
         }
     }

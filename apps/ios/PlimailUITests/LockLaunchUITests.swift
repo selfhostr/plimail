@@ -144,7 +144,7 @@ final class LockLaunchUITests: XCTestCase {
             let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Parcours-Moléson")).firstMatch
             XCTAssertTrue(row.waitForExistence(timeout: 40))
             row.tap()
-            let done = app.buttons["Terminé"].exists ? app.buttons["Terminé"] : app.buttons["OK"]
+            let done = app.buttons["previewClose"]
             XCTAssertTrue(done.waitForExistence(timeout: 20), "the preview is open")
             return done
         }

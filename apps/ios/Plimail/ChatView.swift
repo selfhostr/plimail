@@ -1069,7 +1069,7 @@ struct ChatThreadView: View {
             .environment(store)
         }
         .fullScreenCover(item: $viewing) { image in ChatImageViewer(path: image.path, title: image.title) }
-        .sheet(item: $openedFile, onDismiss: { shownCopy.map(AttachmentFile.remove); shownCopy = nil }) { file in QuickLookSheet(url: file.url).ignoresSafeArea() }
+        .sheet(item: $openedFile, onDismiss: { shownCopy.map(AttachmentFile.remove); shownCopy = nil }) { file in FilePreview(url: file.url, onShare: { shownCopy = nil }) }
         .photosPicker(isPresented: $pickingPhoto, selection: $photoItems, maxSelectionCount: 10, matching: .images)
         .onChange(of: photoItems) { _, items in Task { await addPhotos(items) } }
         .fileImporter(isPresented: $pickingFile, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in

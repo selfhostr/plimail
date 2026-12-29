@@ -228,19 +228,23 @@ struct PresenceDot: View {
     }
 }
 
-/// A picture in full screen, on a dark ground, pinched to zoom; the close button is always there.
+/// A picture in full screen, on a dark ground, pinched to zoom, under the bar of every preview.
 struct ChatImageViewer: View {
     let path: String
     let title: String
     @Environment(\.dismiss) private var dismiss
     @State private var scale: CGFloat = 1
     @State private var base: CGFloat = 1
+    @State private var shared: SharedFile?
+    @State private var preparing = false
 
     var body: some View {
-        ZStack(alignment: .topTrailing) {
-            Color.black.ignoresSafeArea()
+        VStack(spacing: 0) {
+            PreviewHeader(title: title, closeIdentifier: "chatImageClose", preparing: preparing, close: { dismiss() }) {
+                Task { await share() }
+            }
             ChatImage(path: path, contentMode: .fit, animated: true, large: true)
-                .background(Color.clear)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .scaleEffect(scale)
                 .gesture(
                     MagnifyGesture()
@@ -253,16 +257,21 @@ struct ChatImageViewer: View {
                 .onTapGesture(count: 2) { withAnimation { scale = scale > 1 ? 1 : 2.5; base = scale } }
                 .accessibilityLabel(title)
                 .accessibilityIdentifier("chatImageViewer")
-            Button { dismiss() } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 44, height: 44)
-                    .background(.black.opacity(0.5), in: Circle())
-            }
-            .padding(16)
-            .accessibilityLabel("Fermer")
-            .accessibilityIdentifier("chatImageClose")
+                // Zoomed, it stays under the bar.
+                .clipped()
         }
+        .background(Color.black.ignoresSafeArea())
+        .sheet(item: $shared) { file in ActivitySheet(url: file.url).presentationDetents([.medium, .large]) }
+    }
+
+    /// The file itself, not the picture drawn from it. The copy stays until the next launch: another app may still be reading it.
+    private func share() async {
+        guard !preparing else { return }
+        preparing = true
+        defer { preparing = false }
+        guard let data = try? await ChatMedia.shared.data(path) else { return }
+        shared = (try? AttachmentFile.write(
+            data, for: Attachment(part: "image", filename: title, type: "", size: data.count), messageId: "chat",
+            in: FileManager.default.temporaryDirectory)).map(SharedFile.init)
     }
 }

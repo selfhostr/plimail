@@ -190,11 +190,15 @@ struct IconButton: View {
     let label: String
     var size: CGFloat = 20
     var color = Color.ink
+    /// On a round ground, as the editors' cross: what must be seen over anything.
+    var filled = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol).plimailFont(size)
+            Image(systemName: symbol).plimailFont(size, weight: filled ? .semibold : .regular)
+                .frame(width: 36, height: 36)
+                .background(filled ? Color.surface2 : Color.clear, in: Circle())
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }

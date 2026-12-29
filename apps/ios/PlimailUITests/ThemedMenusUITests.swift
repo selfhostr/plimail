@@ -74,6 +74,7 @@ final class ThemedMenusUITests: XCTestCase {
         // A folder open: the folder too, under the mailboxes.
         app.buttons["mailboxesButton"].tap()
         let drafts = app.buttons["mailbox-Personnel-Drafts"]
+        if !drafts.waitForExistence(timeout: 3) { app.buttons["account-Personnel"].tap() }
         XCTAssertTrue(drafts.waitForExistence(timeout: 10))
         // A long press offers the folder's actions in the theme; a tap still opens it.
         drafts.press(forDuration: 0.8)

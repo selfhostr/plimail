@@ -46,6 +46,9 @@ enum MockServerControl {
         return call("agenda?" + query.joined(separator: "&"))
     }
 
+    /// Folders inside folders in the first account (until the next `reset`).
+    static func addFolderTree() -> Bool { call("folders?tree=1") }
+
     /// Takes the user out of the chat's organisation (until the next `reset`).
     static func leaveChatOrganisation() -> Bool { call("chat?org=none") }
 

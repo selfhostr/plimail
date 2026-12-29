@@ -52,15 +52,15 @@
   bottom: calc(50% * (1 - var(--p)) - 2px);
 }
 
-/* In the lists and headers the head of who wears a decoration has the size and the place of any other: the photo keeps
-   the whole box and the ring lies over its edge, so the frame is a little larger than around a shrunk photo. */
-.decorated.whole {
-  --p: 0.85;
-}
-
+/* In the lists and headers the head of who wears a decoration has the size and the place of any other: the frame keeps
+   its size (rows apart, nothing cut by the column) and goes behind the photo, showing around it. */
 .whole .disc {
   background: var(--c-line-strong);
   transform: none;
+}
+
+.whole .decoration {
+  z-index: -1;
 }
 
 /* Around an avatar of the rest of the app (the rail, the mails, the contacts...): same box, the avatar shrunk. */

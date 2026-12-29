@@ -33,6 +33,7 @@ import io.selfhostr.plimail.core.network.CreateKeys
 import io.selfhostr.plimail.core.network.CreateTimes
 import io.selfhostr.plimail.core.network.CreatedThenDeletedException
 import io.selfhostr.plimail.core.network.LookFailedException
+import io.selfhostr.plimail.core.network.Removed
 import io.selfhostr.plimail.core.network.StillNoAnswerException
 import io.selfhostr.plimail.core.network.bodyOrThrow
 import io.selfhostr.plimail.core.network.knowWhoWasTold
@@ -790,10 +791,10 @@ class AgendaViewModel @Inject constructor(
         // Of a save that then failed; one still running says it itself.
         _state.value.editor?.takeIf { !it.saving }?.let { tell(creation?.mailFailure, it.title) }
         // An event that may have arrived shows in the agenda, rather than being typed again.
-        val mayBeThere = creation?.mayBeThere == true
+        val read = creation?.run { mayBeThere || removed != null } == true
         creation = null
         _state.update { it.copy(editor = null) }
-        if (mayBeThere) loadEvents()
+        if (read) loadEvents()
     }
 
     fun updateEditor(change: (EditorState) -> EditorState) =
@@ -854,13 +855,20 @@ class AgendaViewModel @Inject constructor(
                 throw ex
             } catch (ex: Exception) {
                 val unsure = if (occurrence == null) made?.mayBeThere == true else part || ex.leavesDoubt()
+                val removed = if (occurrence == null) made?.removed else null
                 if (open()) {
-                    _state.update { s -> s.copy(editor = s.editor?.copy(saving = false, error = writeError(ex))) }
+                    _state.update { s -> s.copy(editor = s.editor?.copy(saving = false, error = writeError(ex), removed = removed)) }
                 } else {
                     tell(made?.mailFailure, e.title)
-                    tell(if (unsure) AgendaNotice.Kind.SaveUnsure else AgendaNotice.Kind.SaveFailed, e.title)
+                    val kind = when {
+                        removed == Removed.NotMade -> AgendaNotice.Kind.Removed
+                        removed == Removed.Unsure -> AgendaNotice.Kind.RemovedUnsure
+                        unsure -> AgendaNotice.Kind.SaveUnsure
+                        else -> AgendaNotice.Kind.SaveFailed
+                    }
+                    tell(kind, e.title)
                 }
-                if (ex is ApiException && ex.status == 409 || !open() && unsure) loadEvents()
+                if (ex is ApiException && ex.status == 409 || !open() && (unsure || removed != null)) loadEvents()
                 return@launch
             }
             tell(made?.mailFailure, e.title)

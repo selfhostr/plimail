@@ -7,6 +7,7 @@ import io.selfhostr.plimail.api.endpoints.AuthApi
 import io.selfhostr.plimail.api.endpoints.ContactsApi
 import io.selfhostr.plimail.core.network.CreateTimes
 import io.selfhostr.plimail.core.network.NetworkModule
+import io.selfhostr.plimail.core.network.Removed
 import io.selfhostr.plimail.core.testing.MainDispatcherExtension
 import io.selfhostr.plimail.core.testing.MockServer
 import kotlinx.coroutines.runBlocking
@@ -439,6 +440,47 @@ class LostAnswerTest {
             meanwhile = at to { renamed(local) }
             assertNotNull(vm.save(Way.Answers).saved)
             assertNull(meanwhile)
+            assertEquals(0 to 1, local.size to book.size)
+        }
+    }
+
+    @Test
+    fun `back where it was after a delete without an answer, the contact is created again`() {
+        for (arrives in listOf(true, false)) {
+            local.clear()
+            book.clear()
+            val vm = arrivedThenChanged("local")
+            vm.onTarget(ContactSource.Book("b1"))
+            meanwhile = deleting to { way = if (arrives) Way.ActsInSilence else Way.Loses }
+            assertEquals(ContactError.Network, vm.save(Way.Answers).error)
+            vm.onTarget(ContactSource.Local)
+            assertEquals("Lina Morel-Roy", vm.save(Way.Answers).saved?.name, "$arrives")
+            assertEquals(1 to 0, local.size to book.size)
+        }
+    }
+
+    @Test
+    fun `after a delete without an answer, the contact is created where it is wanted`() {
+        val vm = arrivedThenChanged("local")
+        vm.onTarget(ContactSource.Book("b1"))
+        meanwhile = deleting to { way = Way.ActsInSilence }
+        assertEquals(ContactError.Network, vm.save(Way.Answers).error)
+        assertNotNull(vm.save(Way.Answers).saved)
+        assertEquals(0 to 1, local.size to book.size)
+    }
+
+    @Test
+    fun `deleted and not created again is said, and the next save creates`() {
+        for ((answer, removed) in listOf(Way.Refuses to Removed.NotMade, Way.ActsInSilence to Removed.Unsure)) {
+            local.clear()
+            book.clear()
+            val vm = arrivedThenChanged("local")
+            vm.onTarget(ContactSource.Book("b1"))
+            // The delete is answered; what follows goes the other way.
+            meanwhile = deleting to { meanwhile = { call: String -> call.startsWith("POST ") } to { way = answer } }
+            assertEquals(removed, vm.save(Way.Answers).removed)
+            assertTrue(local.isEmpty())
+            assertNotNull(vm.save(Way.Answers).saved)
             assertEquals(0 to 1, local.size to book.size)
         }
     }

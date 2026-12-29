@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.selfhostr.plimail.core.network.CreateKeys
 import io.selfhostr.plimail.core.network.CreateTimes
+import io.selfhostr.plimail.core.network.Removed
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -23,6 +24,8 @@ data class ContactEditUiState(
     val loading: Boolean = false,
     val saving: Boolean = false,
     val error: ContactError? = null,
+    /** The contact was deleted from where it was, and is not known to be where it is wanted ([error] says why). */
+    val removed: Removed? = null,
     /** Set once saved: the screen closes. */
     val saved: ContactCard? = null,
 ) {
@@ -118,7 +121,7 @@ class ContactEditViewModel @Inject constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.update { it.copy(saving = false, error = e.toContactError(ContactError.Save)) }
+                _state.update { it.copy(saving = false, error = e.toContactError(ContactError.Save), removed = creation.removed) }
             }
         }
     }

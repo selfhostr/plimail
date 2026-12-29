@@ -11,6 +11,7 @@ import io.selfhostr.plimail.api.models.Occurrence
 import io.selfhostr.plimail.api.models.Reminder
 import io.selfhostr.plimail.api.models.UpdateEventBody
 import io.selfhostr.plimail.api.models.UpdateEventBodyRecurrence
+import io.selfhostr.plimail.core.network.ApiException
 import io.selfhostr.plimail.core.network.CannotTellException
 import io.selfhostr.plimail.core.network.CreateKeys
 import io.selfhostr.plimail.core.network.CreateOnce
@@ -18,9 +19,12 @@ import io.selfhostr.plimail.core.network.CreateTimes
 import io.selfhostr.plimail.core.network.Created
 import io.selfhostr.plimail.core.network.CreatedThenDeletedException
 import io.selfhostr.plimail.core.network.Patch
+import io.selfhostr.plimail.core.network.Removed
 import io.selfhostr.plimail.core.network.SentWithoutAnswer
 import io.selfhostr.plimail.core.network.bodyOrThrow
+import io.selfhostr.plimail.core.network.leavesDoubt
 import io.selfhostr.plimail.core.network.look
+import kotlinx.coroutines.CancellationException
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -45,10 +49,10 @@ internal class EventCreation(
     private val calendar: (String) -> Calendar?,
 ) {
     /**
-     * On the server. [has]: what it is there, null when that is not known. [calendars]: the one it is in, or those it may
-     * be in. [guests]: it may have some.
+     * On the server. [has]: what it is there, null when that is not known. [guests]: it may have some. [leaving]: its
+     * deletion was asked, to make it on another account, and had no answer.
      */
-    private class Made(var id: String, var calendars: Set<String>, var has: CreateEventBody?, var reminders: List<Reminder>?, var guests: Boolean)
+    private class Made(var id: String, var has: CreateEventBody?, var reminders: List<Reminder>?, var guests: Boolean, var leaving: Boolean = false)
 
     private var made: Made? = null
     private var shown: Map<String, Boolean>? = null
@@ -60,6 +64,11 @@ internal class EventCreation(
 
     /** The server has the event, or may have it. */
     val mayBeThere: Boolean get() = made != null || tries.mayBeThere
+
+    private var takenAway = false
+
+    /** The event was deleted from its first account, and is not known to be on the other one yet. */
+    val removed: Removed? get() = if (!takenAway) null else if (tries.mayBeThere) Removed.Unsure else Removed.NotMade
 
     private var cancellation: AgendaNotice.Kind? = null
     private var invitation: AgendaNotice.Kind? = null
@@ -76,10 +85,15 @@ internal class EventCreation(
     suspend fun prepare() = tries.prepare()
 
     suspend fun save(wanted: WantedEvent) {
-        made?.let { if (finish(it, wanted)) return }
+        made?.let {
+            if (finish(it, wanted)) return
+            takenAway = true
+        }
         made = null
         shown = null
-        when (val created = tries.create(wanted)) {
+        val created = if (takenAway) tries.createAnew(wanted) else tries.create(wanted)
+        takenAway = false
+        when (created) {
             is Created.Now -> {
                 created.value.run { invited(invitesSent, inviteError, inviteErrorCode) }
                 finish(wanted.madeAs(created.value.eventId).also { made = it }, wanted)
@@ -93,7 +107,6 @@ internal class EventCreation(
 
     private fun WantedEvent.madeAs(id: String, exact: Boolean = true, tried: List<WantedEvent> = listOf(this)) = Made(
         id,
-        calendars = tried.map { it.event.calendarId }.toSet(),
         has = event.takeIf { exact },
         reminders = reminders.takeIf { exact && inOneCall },
         guests = tried.any { !it.event.attendees.isNullOrEmpty() },
@@ -101,50 +114,67 @@ internal class EventCreation(
 
     /** Brings [event] to what the form says; false when it was taken away from another account and is to be created. */
     private suspend fun finish(event: Made, wanted: WantedEvent): Boolean {
-        val elsewhere = event.calendars.any { inAnotherAccount(it, wanted.event.calendarId) }
         val moved = { id: String ->
             event.id = id
             event.has = null
             event.reminders = null
         }
+        var elsewhere = false
         val done = try {
-            tries.onMade(event.id, moved) { id -> if (elsewhere) takeAway(id, wanted.event) else bring(event, wanted) }
+            tries.onMade(event.id, moved) {
+                elsewhere = !bring(event, wanted)
+                if (elsewhere) takeAway(event, wanted.event)
+            }
         } catch (e: CannotTellException) {
             made = null
             throw e
         }
-        if (done == null && !elsewhere) {
+        if (done == null) {
             made = null
-            throw CreatedThenDeletedException()
+            // Our own delete did it, whatever was heard of it.
+            if (!elsewhere && !event.leaving) throw CreatedThenDeletedException()
+            return false
         }
         return !elsewhere
     }
 
-    /** The server moves no event from one account to another. A calendar no longer known says nothing: nothing is deleted for it. */
-    private fun inAnotherAccount(one: String, other: String): Boolean {
-        val accounts = listOf(one, other).map { calendar(it)?.accountId ?: return false }
-        return accounts[0] != accounts[1]
-    }
-
-    private suspend fun takeAway(id: String, form: CreateEventBody) {
-        val gone = api.calendarDeleteEvent(id, CalendarDeleteEventRequest(lang = form.lang, timezone = zone.id), scope = EditScope.All.wire).bodyOrThrow()
+    private suspend fun takeAway(event: Made, form: CreateEventBody) {
+        val gone = try {
+            api.calendarDeleteEvent(event.id, CalendarDeleteEventRequest(lang = form.lang, timezone = zone.id), scope = EditScope.All.wire).bodyOrThrow()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (e.leavesDoubt()) event.leaving = true
+            throw e
+        }
         cancellation = mailFailure(gone.inviteError, gone.inviteErrorCode)
     }
 
-    private suspend fun bring(event: Made, wanted: WantedEvent) {
+    /**
+     * False when the event is on another account than the calendar wanted, which only the server knows: one of the calendars
+     * tried may be there without the event ever having been. An older server gives no code, and its refusal stays one: the
+     * event is deleted on this code alone.
+     */
+    private suspend fun bring(event: Made, wanted: WantedEvent): Boolean {
         val form = wanted.event
         if (event.has != form) {
             event.has = null
             event.guests = event.guests || !form.attendees.isNullOrEmpty()
-            val done = api.calendarUpdateEvent(event.id, form.asUpdate(event.guests)).bodyOrThrow()
+            val done = try {
+                api.calendarUpdateEvent(event.id, form.asUpdate(event.guests)).bodyOrThrow()
+            } catch (e: ApiException) {
+                if (e.status == 400 && e.payload?.code == "other_account") return false
+                throw e
+            }
+            event.leaving = false
             invited(done.invitesSent, done.inviteError, done.inviteErrorCode)
             event.has = form
-            event.calendars = setOf(form.calendarId)
         }
         if (event.reminders != wanted.reminders) {
             api.calendarSetEventReminders(event.id, CalendarSetEventRemindersRequest(reminders = wanted.reminders)).bodyOrThrow()
             event.reminders = wanted.reminders
         }
+        return true
     }
 
     /** Every field: what the server has of the event may not be known. Guests only if it ever had some. */

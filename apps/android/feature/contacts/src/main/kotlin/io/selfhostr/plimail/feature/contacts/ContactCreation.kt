@@ -8,7 +8,9 @@ import io.selfhostr.plimail.core.network.CreateTimes
 import io.selfhostr.plimail.core.network.Created
 import io.selfhostr.plimail.core.network.CreatedThenDeletedException
 import io.selfhostr.plimail.core.network.LookFailedException
+import io.selfhostr.plimail.core.network.Removed
 import io.selfhostr.plimail.core.network.SentWithoutAnswer
+import io.selfhostr.plimail.core.network.leavesDoubt
 import io.selfhostr.plimail.core.network.meansNoServer
 import kotlinx.coroutines.CancellationException
 
@@ -25,8 +27,11 @@ internal class ContactCreation(
     keys: CreateKeys,
     times: CreateTimes,
 ) {
-    /** On the server. [has]: what it is there, null when that is not known. [source]: where, or another address book. */
-    private class Made(var id: String, val source: ContactSource, var has: ContactDraft?)
+    /**
+     * On the server. [has]: what it is there, null when that is not known. [source]: where, or another address book.
+     * [leaving]: its deletion was asked, to make it elsewhere, and had no answer.
+     */
+    private class Made(var id: String, val source: ContactSource, var has: ContactDraft?, var leaving: Boolean = false)
 
     private var made: Made? = null
     private val tries: CreateOnce<WantedContact, ContactCard> =
@@ -37,12 +42,23 @@ internal class ContactCreation(
     /** The server has the contact, or may have it. */
     val mayBeThere: Boolean get() = made != null || tries.mayBeThere
 
+    private var takenAway = false
+
+    /** The contact was deleted from where it was, and is not known to be where it is wanted yet. */
+    val removed: Removed? get() = if (!takenAway) null else if (tries.mayBeThere) Removed.Unsure else Removed.NotMade
+
     suspend fun prepare() = tries.prepare()
 
     suspend fun save(target: ContactSource, draft: ContactDraft): ContactCard {
-        made?.let { there -> finish(there, target, draft)?.let { return it } }
+        made?.let { there ->
+            finish(there, target, draft)?.let { return it }
+            takenAway = true
+        }
         made = null
-        return when (val created = tries.create(WantedContact(target, draft))) {
+        val wanted = WantedContact(target, draft)
+        val created = if (takenAway) tries.createAnew(wanted) else tries.create(wanted)
+        takenAway = false
+        return when (created) {
             is Created.Now -> created.value
             is Created.Before -> {
                 made = Made(created.id, created.asked.target, created.asked.draft.takeIf { created.exact })
@@ -63,15 +79,28 @@ internal class ContactCreation(
                 val card = read(there)
                 elsewhere = card.source != target
                 // No route moves a contact.
-                if (elsewhere) card.also { repository.delete(it) } else bring(there, card, draft)
+                if (elsewhere) card.also { takeAway(there, it) } else bring(there, card, draft)
             }
         } catch (e: CannotTellException) {
             made = null
             throw e
         }
         if (elsewhere) return null
-        if (done == null) made = null
-        return done ?: throw CreatedThenDeletedException()
+        if (done == null) {
+            made = null
+            // Our own delete did it, whatever was heard of it.
+            if (!there.leaving) throw CreatedThenDeletedException()
+        }
+        return done
+    }
+
+    private suspend fun takeAway(there: Made, card: ContactCard) = try {
+        repository.delete(card)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        if (e.leavesDoubt()) there.leaving = true
+        throw e
     }
 
     /** Read again each time: an address book only takes a change of the version it has. */
@@ -84,6 +113,8 @@ internal class ContactCreation(
     }
 
     private suspend fun bring(there: Made, card: ContactCard, draft: ContactDraft): ContactCard {
+        // It is there, and stays.
+        there.leaving = false
         if (there.has == draft || ContactDraft.from(card).trimmed() == draft.trimmed()) {
             repository.changed()
             return card

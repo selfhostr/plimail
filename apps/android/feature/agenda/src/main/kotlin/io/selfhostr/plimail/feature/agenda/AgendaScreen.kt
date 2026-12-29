@@ -1,5 +1,6 @@
 package io.selfhostr.plimail.feature.agenda
 
+import io.selfhostr.plimail.core.network.Removed
 import io.selfhostr.plimail.core.ui.dateFormat
 import io.selfhostr.plimail.core.ui.uses24Hour
 import androidx.activity.compose.BackHandler
@@ -652,6 +653,19 @@ internal fun errorText(error: AgendaError): String = stringResource(
     },
 )
 
+/** Why the save failed, then what became of the event when it is no longer where it was. */
+@Composable
+internal fun editorErrorText(editor: EditorState): String? {
+    val removed = when (editor.removed) {
+        Removed.NotMade -> stringResource(R.string.agenda_error_event_removed)
+        Removed.Unsure -> stringResource(R.string.agenda_error_event_removed_unsure)
+        null -> null
+    }
+    // It says there was no answer by itself, and what to do then.
+    val reason = editor.error?.takeUnless { removed != null && it == AgendaError.EventNoAnswer }?.let { errorText(it) }
+    return listOfNotNull(reason, removed).joinToString(" ").ifEmpty { null }
+}
+
 @Composable
 internal fun noticeText(notice: AgendaNotice): String = stringResource(
     when (notice.kind) {
@@ -659,6 +673,8 @@ internal fun noticeText(notice: AgendaNotice): String = stringResource(
         AgendaNotice.Kind.GuestsUnsure -> R.string.agenda_notice_guests_unsure
         AgendaNotice.Kind.SaveFailed -> R.string.agenda_notice_save_failed
         AgendaNotice.Kind.SaveUnsure -> R.string.agenda_notice_save_unsure
+        AgendaNotice.Kind.Removed -> R.string.agenda_notice_removed
+        AgendaNotice.Kind.RemovedUnsure -> R.string.agenda_notice_removed_unsure
     },
     notice.event.ifEmpty { stringResource(R.string.event_untitled) },
 )

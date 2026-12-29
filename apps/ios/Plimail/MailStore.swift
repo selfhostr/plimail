@@ -85,7 +85,8 @@ final class MailStore {
     let moves: KeptMoves?
     /// The form of one of them, opened again from its notice.
     var reopenedMove: ReopenedMove?
-    /// Moves when an event was made without the agenda: it reads its events again.
+    /// Moves when an event was made without the agenda, or when the server says that a calendar account changed: the
+    /// agenda reads its events again.
     private(set) var agendaRevision = 0
     @ObservationIgnored private var broughtBack = false
     /// The last write to the cache: each one waits for the one before, so that the newest list is the one kept.
@@ -388,6 +389,8 @@ final class MailStore {
                 flagsRevision += 1
             case .newMessages, .mailboxChanged:
                 scheduleRead()
+            case .agendaChanged:
+                agendaRevision += 1
             case .chat(let event):
                 chat.handle(event)
             case .typing(let event):

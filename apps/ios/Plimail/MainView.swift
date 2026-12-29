@@ -134,7 +134,7 @@ struct MainView: View {
             await model.resumeMoves()
         }
         .sheet(item: $store.reopenedMove) { reopened in
-            NewEventSheet(calendars: reopened.calendars, day: reopened.move.content.start, kept: reopened.move) { store.agendaChanged() }
+            NewEventSheet(calendars: reopened.calendars, day: reopened.move.content.start, kept: reopened.move) { _ in store.agendaChanged() }
                 .environment(store)
                 .environment(\.timeFormat, store.preferences.timeFormat)
         }

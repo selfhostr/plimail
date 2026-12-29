@@ -74,19 +74,17 @@ func indexGivesEachDayWhatOccursGives(zone: String) {
     #expect(index.events(on: date(cal, 2026, 10, 27)).isEmpty)
 }
 
-@Test func daysAreFiledOnceUntilTheEventsOrTheZoneChange() {
-    let zurich = calendar("Europe/Zurich")
-    var events = [event("a", date(zurich, 2026, 5, 1, 23, 30), date(zurich, 2026, 5, 1, 23, 45))]
-    let cache = AgendaDayCache()
-    _ = cache.index(for: events, calendar: zurich)
-    _ = cache.index(for: events, calendar: zurich)
-    #expect(cache.builds == 1)
-    let auckland = calendar("Pacific/Auckland")
-    #expect(cache.index(for: events, calendar: auckland).events(on: date(auckland, 2026, 5, 2)).map(\.id) == ["a"])
-    #expect(cache.builds == 2)
-    events[0].awaitsAnswer = true
-    #expect(cache.index(for: events, calendar: auckland).events(on: date(auckland, 2026, 5, 2))[0].awaitsAnswer)
-    #expect(cache.builds == 3)
+@Test func indexGivesASpanEachEventOnce() {
+    let cal = calendar("Europe/Zurich")
+    let events = [
+        event("before", date(cal, 2026, 4, 30, 9), date(cal, 2026, 4, 30, 10)),
+        event("across", date(cal, 2026, 4, 30, 23), date(cal, 2026, 5, 3, 1)),
+        event("trip", date(cal, 2026, 5, 2), date(cal, 2026, 5, 4), allDay: true),
+        event("years", date(cal, 2024, 1, 1, 9), date(cal, 2028, 1, 1, 9)),
+        event("after", date(cal, 2026, 5, 8), date(cal, 2026, 5, 8, 1)),
+    ]
+    let index = AgendaDayIndex(events, calendar: cal)
+    #expect(index.events(from: date(cal, 2026, 5, 1), to: date(cal, 2026, 5, 8)).map(\.id) == ["trip", "years", "across"])
 }
 
 @Test func monthWeeksStartEachMonthOnTheWeekOfItsFirstThursday() {

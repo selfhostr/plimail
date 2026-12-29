@@ -79,8 +79,9 @@ internal fun PlanningList(state: AgendaUiState, actions: AgendaActions) {
     val horizon = first.plusDays(ListDays.toLong()).let { end ->
         state.loaded?.end?.plusDays(1)?.let { minOf(it, end) } ?: end
     }
-    val plan = remember(state.events, first, horizon, state.today, state.zone) {
-        planning(state.events, first, horizon, state.today, state.zone)
+    val plan = remember(state.days, first, horizon, state.today, state.zone) {
+        val events = DayRange(first, horizon).days().flatMap { state.days[it].orEmpty() }.distinctBy { it.id }.toList()
+        planning(events, first, horizon, state.today, state.zone)
     }
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()

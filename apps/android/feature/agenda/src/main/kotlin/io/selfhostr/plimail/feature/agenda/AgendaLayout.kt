@@ -46,14 +46,14 @@ internal const val MaxEvents = 3_000
  * The events the views can draw: all of them, but for a calendar with an event every minute. Then the first ones of every
  * event on each day, so the ordinary ones stay.
  */
-fun List<Occurrence>.drawable(range: DayRange, zone: ZoneId): List<Occurrence> {
+fun List<Occurrence>.drawable(range: DayRange, zone: ZoneId, most: Int = MaxEvents): List<Occurrence> {
     if (size <= MaxDayEvents) return this
     val perDay = HashMap<LocalDate, Int>()
     val placed = map { o ->
         val first = maxOf(o.startDate(zone), range.start)
         o to DayRange(first, minOf(o.endDate(zone), range.end).coerceAtLeast(first))
     }
-    return placed.keepFairly(MaxEvents, series = { (o, days) -> o.eventId to days.start }) { (_, days) ->
+    return placed.keepFairly(most, series = { (o, days) -> o.eventId to days.start }) { (_, days) ->
         val covered = generateSequence(days.start) { it.plusDays(1) }.takeWhile { !it.isAfter(days.end) }.toList()
         val fits = covered.all { (perDay[it] ?: 0) < MaxDayEvents }
         if (fits) covered.forEach { perDay[it] = (perDay[it] ?: 0) + 1 }

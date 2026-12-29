@@ -96,7 +96,7 @@ class AgendaScreenshotTest {
     fun undoBar() = screen("undo", base.copy(pending = PendingChange.Delete(Fixtures.event("e-sport"), EditScope.All)))
 
     @Test
-    fun noCalendarsIsScrollable() = screen("no_calendars", base.copy(calendars = emptyList(), events = emptyList()))
+    fun noCalendarsIsScrollable() = screen("no_calendars", base.copy(calendars = emptyList(), events = emptyList(), days = emptyMap()))
 
 
     /** The app's avatar button, drawn without the chat: a round initial on the greys of the contacts list. */
@@ -148,7 +148,7 @@ class AgendaScreenshotTest {
     }
 
     @Test
-    fun error() = screen("error", base.copy(events = emptyList(), error = AgendaError.Network))
+    fun error() = screen("error", base.copy(events = emptyList(), days = emptyMap(), error = AgendaError.Network))
 
     /** The sheet's body on the canvas, as the sheet shows it (the sheet itself is a window of its own). */
     private fun detail(name: String, id: String) = shot(name) {

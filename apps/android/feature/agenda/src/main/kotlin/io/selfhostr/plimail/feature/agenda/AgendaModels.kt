@@ -126,6 +126,10 @@ fun List<Occurrence>.byDay(first: LocalDate, last: LocalDate, zone: ZoneId): Map
     return days
 }
 
+/** [byDay] from the first event to the last. */
+internal fun List<Occurrence>.byDay(zone: ZoneId): Map<LocalDate, List<Occurrence>> =
+    if (isEmpty()) emptyMap() else byDay(minOf { it.startDate(zone) }, maxOf { it.endDate(zone) }, zone)
+
 private val dayMonthFormat get() = dateFormat("EEEE d MMMM")
 private val dayMonthYearFormat get() = dateFormat("EEEE d MMMM yyyy")
 private val monthFormat get() = dateFormat("LLLL")
@@ -318,6 +322,9 @@ data class AgendaUiState(
     val answering: String? = null,
     val calendars: List<Calendar> = emptyList(),
     val events: List<Occurrence> = emptyList(),
+    /** [events] filed by day, once for all the views. */
+    val days: Map<LocalDate, List<Occurrence>> = events.byDay(zone),
+    /** The days known around the ones on screen, without a gap. */
     val loaded: DayRange? = null,
     val loading: Boolean = false,
     val syncing: Boolean = false,

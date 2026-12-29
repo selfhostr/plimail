@@ -227,6 +227,7 @@ fun AgendaRoute(onTab: (MainTab) -> Unit = {}, viewModel: AgendaViewModel = hilt
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.commitPending() }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         viewModel.tick()
+        viewModel.shownAgain()
         // Invitations answered or received elsewhere show or hide the bell on the way back.
         viewModel.reloadInvitations()
     }

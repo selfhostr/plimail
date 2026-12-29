@@ -347,7 +347,11 @@ class LostAnswerTest {
         return AgendaViewModel(
             sometimesOffline, clock, InMemoryAgendaViewStore(), { rescheduled++ }, ServerWorkingHoursRepository(auth),
             createKeys = NetworkModule.createKeys(auth), createTimes = CreateTimes(0, listOf(0, 0)), moves = moves, notices = notices, kept = kept, resumer = resumer,
-        ).also { it.undoWindowMs = Long.MAX_VALUE }
+        ).also {
+            it.undoWindowMs = Long.MAX_VALUE
+            // The reads of the agenda are counted.
+            it.readsAhead = false
+        }
     }
 
     @AfterEach

@@ -1025,16 +1025,34 @@ private struct ActionLabel: View {
     }
 }
 
-/// Lets the edge swipe pop the reader: the system bar that carries the gesture is hidden.
+/// Lets the edge swipe pop the reader: the system bar that carries the gesture is hidden, and its own delegate then refuses it.
+/// Only while the reader is there and has a screen under it: a swipe that begins on the last screen of the stack leaves the
+/// whole stack deaf to every touch, until the app is closed.
 private struct PopGestureEnabler: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> UIViewController { Probe() }
     func updateUIViewController(_ controller: UIViewController, context: Context) {}
 
-    private final class Probe: UIViewController {
+    private final class Probe: UIViewController, UIGestureRecognizerDelegate {
+        private weak var gesture: UIGestureRecognizer?
+        private weak var stack: UINavigationController?
+        private weak var before: (any UIGestureRecognizerDelegate)?
+
         override func viewDidAppear(_ animated: Bool) {
             super.viewDidAppear(animated)
-            navigationController?.interactivePopGestureRecognizer?.delegate = nil
-            navigationController?.interactivePopGestureRecognizer?.isEnabled = true
+            guard let found = navigationController?.interactivePopGestureRecognizer, found.delegate !== self else { return }
+            (gesture, stack, before) = (found, navigationController, found.delegate)
+            found.delegate = self
+            found.isEnabled = true
+        }
+
+        override func viewDidDisappear(_ animated: Bool) {
+            super.viewDidDisappear(animated)
+            if gesture?.delegate === self { gesture?.delegate = before }
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let stack else { return false }
+            return stack.viewControllers.count > 1 && stack.transitionCoordinator == nil
         }
     }
 }

@@ -1118,6 +1118,7 @@ struct MoveSheet: View {
     let currentPath: String
     let choose: (Mailbox) -> Void
     @State private var mailboxes: [Mailbox]?
+    @State private var tree = FolderTree()
     /// The folders of the user's other accounts, to move the message there.
     @State private var others: [OtherAccount] = []
     /// Why the list is empty: the app's toast is behind this sheet.
@@ -1125,28 +1126,15 @@ struct MoveSheet: View {
 
     private struct OtherAccount: Identifiable {
         let account: MailAccount
-        let mailboxes: [Mailbox]
+        let tree: FolderTree
         var id: String { account.id }
     }
 
     private var targets: [Mailbox] { (mailboxes ?? []).filter { $0.path != currentPath } }
 
-    private func choice(_ mailbox: Mailbox) -> some View {
-        Button {
-            dismiss()
-            choose(mailbox)
-        } label: {
-            HStack {
-                Text(mailbox.title).plimailFont(16).foregroundStyle(Color.ink)
-                Spacer()
-            }
-            .padding(.horizontal, 14)
-            .frame(minHeight: 48)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .overlay(alignment: .bottom) { RowDivider() }
-        .accessibilityIdentifier("moveTo-\(mailbox.path)")
+    private func pick(_ mailbox: Mailbox) {
+        dismiss()
+        choose(mailbox)
     }
 
     private func header(_ account: MailAccount) -> some View {
@@ -1171,13 +1159,20 @@ struct MoveSheet: View {
                     VStack(alignment: .leading, spacing: 12) {
                         if !others.isEmpty, let own = store.account(accountId) { header(own) }
                         if !targets.isEmpty {
-                            Card { ForEach(targets) { choice($0) } }
+                            Card {
+                                FolderPickerRows(
+                                    tree: tree, accountId: accountId, reveal: currentPath, divided: true,
+                                    choosable: { $0.path != currentPath }, pick: pick)
+                            }
                         }
                         // A folder of another account: the server copies the message there, checks the copy, then
                         // removes the original.
                         ForEach(others) { other in
                             header(other.account).padding(.top, 8)
-                            Card { ForEach(other.mailboxes) { choice($0) } }
+                            Card {
+                                FolderPickerRows(
+                                    tree: other.tree, accountId: other.id, divided: true, choosable: { _ in true }, pick: pick)
+                            }
                         }
                     }
                     .padding(16)
@@ -1201,11 +1196,15 @@ struct MoveSheet: View {
         let store = self.store
         let model = self.model
         if let sample = store.sample {
-            mailboxes = sample.mailboxes[accountId] ?? []
+            let list = sample.mailboxes[accountId] ?? []
+            tree = FolderTree(list)
+            mailboxes = list
             return
         }
         do {
-            mailboxes = try await store.client.mailboxes(accountId: accountId).filter { !$0.isHidden }.sortedForDisplay()
+            let list = try await store.client.mailboxes(accountId: accountId).filter { !$0.isHidden }.sortedForDisplay()
+            tree = FolderTree(list)
+            mailboxes = list
         } catch {
             failure = model.failure(error) ?? String(localized: "Impossible de charger les dossiers.")
             mailboxes = []
@@ -1214,7 +1213,7 @@ struct MoveSheet: View {
         for account in store.accounts where account.id != accountId {
             guard let boxes = try? await store.mailboxes(accountId: account.id) else { continue }
             let shown = boxes.filter { !$0.isHidden }.sortedForDisplay()
-            if !shown.isEmpty { others.append(OtherAccount(account: account, mailboxes: shown)) }
+            if !shown.isEmpty { others.append(OtherAccount(account: account, tree: FolderTree(shown))) }
         }
     }
 }

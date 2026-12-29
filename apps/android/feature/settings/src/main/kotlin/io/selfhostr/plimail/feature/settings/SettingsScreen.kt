@@ -147,7 +147,7 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, promotions:
                     SettingsLinkRow(Symbols.FilterList, stringResource(R.string.settings_rules)) { actions.open(SettingsEntry.Rules) }
                     SettingsLinkRow(Symbols.Sell, stringResource(R.string.settings_labels)) { actions.open(SettingsEntry.Labels) }
                     if (promotions) {
-                        SettingsLinkRow(Symbols.Sell, stringResource(R.string.settings_promotions), Modifier.testTag("promotionsRow")) {
+                        SettingsLinkRow(Symbols.Campaign, stringResource(R.string.settings_promotions), Modifier.testTag("promotionsRow")) {
                             actions.open(SettingsEntry.Promotions)
                         }
                     }

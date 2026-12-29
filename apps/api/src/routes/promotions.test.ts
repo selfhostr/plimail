@@ -347,6 +347,58 @@ describe('trial mode', () => {
   });
 });
 
+describe('a folder the mail provider sorts into', () => {
+  const addFolder = (path: string, total: number, account = accountId, delimiter = '/') =>
+    q(
+      `INSERT INTO folders (account_id, name, path, delimiter, total_count, unread_count) VALUES ($1, $2, $3, $4, $5, $5)`,
+      [account, path.split(delimiter).at(-1), path, delimiter, total],
+    );
+
+  it('is told with its counts while Plimail does not sort, and nothing moves', async () => {
+    await addFolder('Promotions', 1);
+    await mail({ folder: 'Promotions' });
+    expect((await call('GET', '/api/promotions')).body).toMatchObject({
+      // The entry the installed apps know is as before.
+      unread: 0,
+      total: 0,
+      accounts: [{ mode: 'off', folder: 'Promotions', unread: 1, total: 1, filed: 0 }],
+    });
+    expect(deps.engine.calls.filter((c) => c.method === 'move' || c.method === 'createFolder')).toEqual([]);
+  });
+
+  it('takes a folder under INBOX, not one deeper, left out of the sync, or of a special use', async () => {
+    await addFolder('Work/Promotions', 1);
+    const second = await addAccount(userId);
+    await addFolder('Promotions', 1, second);
+    await q(`INSERT INTO folder_sync_exclusions (account_id, path) VALUES ($1, 'Promotions')`, [second]);
+    const third = await addAccount(userId);
+    await addFolder('Promotions', 1, third);
+    await q(`UPDATE folders SET special_use = '\\Junk' WHERE account_id = $1 AND path = 'Promotions'`, [
+      third,
+    ]);
+    for (const account of [accountId, second, third])
+      expect(await stateOf(account)).toMatchObject({ folder: null });
+    const fourth = await addAccount(userId);
+    await addFolder('INBOX.PROMOTIONS', 1, fourth, '.');
+    expect(await stateOf(fourth)).toMatchObject({ folder: 'INBOX.PROMOTIONS', total: 1 });
+  });
+
+  it('« not a promotion » brings the mail back and promises nothing about the sender', async () => {
+    await addFolder('Promotions', 1);
+    const id = await mail({ folder: 'Promotions' });
+    expect(await call('POST', `/api/promotions/messages/${id}/not-promotion`)).toEqual({
+      status: 200,
+      body: { id, folder: 'INBOX', moved: true, sender: null },
+    });
+    expect([count('INBOX'), count('Promotions'), await places()]).toEqual([1, 0, []]);
+    const undo = await call('POST', `/api/promotions/messages/${id}/not-promotion/undo`, { refile: true });
+    expect(undo.body).toEqual({ id, folder: 'Promotions', moved: true, sender: null });
+    expect([count('INBOX'), count('Promotions')]).toEqual([0, 1]);
+    // Not counted as filed by Plimail: nothing to put back.
+    expect(await stateOf()).toMatchObject({ filed: 0 });
+  });
+});
+
 describe('the view of all accounts', () => {
   it('joins the folders that are on, whatever their path, and never another person’s', async () => {
     const second = await addAccount(userId);

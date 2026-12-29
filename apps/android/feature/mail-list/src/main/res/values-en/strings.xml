@@ -166,7 +166,6 @@
     <string name="search_too_many">Too many searches. Try again in a moment.</string>
     <string name="search_server_failed">Search isn’t possible on the server: results from the loaded mail.</string>
     <string name="mail_title">Mail</string>
-    <string name="promo_title">Promotions</string>
     <string name="news_title">Newsletters</string>
     <string name="news_back">Back</string>
     <string name="news_search">Search for a sender</string>

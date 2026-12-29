@@ -20,9 +20,12 @@ export function folderRole(folder: Pick<Folder, 'path' | 'special_use'>): Folder
   return bySpecialUse[(folder.special_use ?? '').toLowerCase()] ?? 'other';
 }
 
-/** The folder Plimail files advertising in: named Promotions at the top of the account (under INBOX on some servers). */
+/**
+ * A folder of advertising, sorted by Plimail or by the mail provider: named Promotions (any case) at the top of the
+ * account, under INBOX on some servers, and of no special use.
+ */
 export function isPromotionsFolder(folder: Pick<Folder, 'path' | 'special_use'>): boolean {
-  return /^(INBOX[./])?Promotions$/.test(folder.path) && folderRole(folder) === 'other';
+  return /^(inbox[./])?promotions$/i.test(folder.path) && !folder.special_use;
 }
 
 export function folderLabel(folder: Pick<Folder, 'path' | 'name' | 'special_use'>): string {
@@ -59,11 +62,8 @@ export function sidebarFolders<F extends Pick<Folder, 'path' | 'special_use' | '
   }
   specials.sort((a, b) => order.indexOf(folderRole(a)) - order.indexOf(folderRole(b)));
   others.sort((a, b) => a.path.localeCompare(b.path));
-  // Promotions sits just under the inbox, as a part of it.
-  const promotions = others.filter((f) => isPromotionsFolder(f) && f.path === 'Promotions');
-  const after = specials[0] && folderRole(specials[0]) === 'inbox' ? 1 : 0;
-  specials.splice(after, 0, ...promotions);
-  return [...specials, ...others.filter((f) => !promotions.includes(f))];
+  // Promotions comes right after the special folders.
+  return [...specials, ...others.filter(isPromotionsFolder), ...others.filter((f) => !isPromotionsFolder(f))];
 }
 
 export type TreeRow<F> = {
@@ -105,7 +105,7 @@ export function folderTree<F extends TreeFolder>(
   const flat = sidebarFolders(list);
   const topLevel = new Set(
     flat
-      .filter((f) => f.path === 'Promotions' || (folderRole(f) !== 'other' && !hasOtherRole(f, flat)))
+      .filter((f) => isPromotionsFolder(f) || (folderRole(f) !== 'other' && !hasOtherRole(f, flat)))
       .map((f) => f.path),
   );
   const byPath = new Map(list.map((f) => [f.path, f]));

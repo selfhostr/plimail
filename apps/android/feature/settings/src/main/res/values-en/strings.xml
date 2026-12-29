@@ -427,6 +427,7 @@
     <string name="promo_jmap">Not possible with this account: its folders cannot be changed from here.</string>
     <string name="promo_read_only">The server is read-only.</string>
     <string name="promo_no_move">This account’s server cannot move an email safely.</string>
+    <string name="promo_by_provider">Your mail provider already sorts them into Promotions.</string>
     <string name="promo_folder_missing">The folder has disappeared: turn off, then on again.</string>
     <string name="promo_trial">Trial mode, set on the computer: nothing moves.</string>
     <string name="promo_offline">Offline: this setting needs the network.</string>

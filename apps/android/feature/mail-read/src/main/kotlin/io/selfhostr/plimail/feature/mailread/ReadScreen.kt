@@ -277,9 +277,15 @@ private fun PromotionBanner(message: ReaderMessage, state: ReadUiState, actions:
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Icon(Symbols.Sell, contentDescription = null, tint = colors.ink2, modifier = Modifier.size(18.dp))
+            Icon(Symbols.Campaign, contentDescription = null, tint = colors.ink2, modifier = Modifier.size(18.dp))
             Text(
-                stringResource(if (correction == null) R.string.read_promo_filed else R.string.read_promo_back),
+                stringResource(
+                    when {
+                        correction == null -> R.string.read_promo_filed
+                        correction.stays -> R.string.read_promo_back
+                        else -> R.string.read_promo_back_plain
+                    },
+                ),
                 style = TextStyle(fontSize = 14.sp, lineHeight = 19.sp), color = colors.ink,
             )
         }

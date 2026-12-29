@@ -182,7 +182,6 @@
     <string name="mail_title">Courrier</string>
 
     <!-- Promotions and Newsletters -->
-    <string name="promo_title">Promotions</string>
     <string name="news_title">Newsletters</string>
     <string name="news_back">Retour</string>
     <string name="news_search">Rechercher un expéditeur</string>

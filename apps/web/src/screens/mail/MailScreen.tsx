@@ -163,9 +163,7 @@ export function MailScreen({
     : scope.label
       ? (labelNames.get(scope.label)?.name ?? lb.menu)
       : unified
-        ? scope.folder === 'Promotions'
-          ? t.promotions.nav
-          : t.allInboxes
+        ? t.allInboxes
         : [folder ? folderLabel(folder) : scope.folder, account?.name].filter(Boolean).join(' · ');
 
   const searching = q.length > 0;

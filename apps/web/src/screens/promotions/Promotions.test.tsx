@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { accounts, id } from '../../mocks/fixtures.ts';
 import { resetPreferences } from '../../mocks/handlers.ts';
 import * as mail from '../../mocks/mailFixtures.ts';
-import { filePromotions, recentPromotions } from '../../mocks/promotions.ts';
+import { filePromotions, recentPromotions, sortByProvider } from '../../mocks/promotions.ts';
 import { server } from '../../mocks/server.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 import { stubLayout } from '../../test/virtualList.ts';
@@ -16,19 +16,40 @@ beforeEach(() => resetPreferences());
 
 const account = (i: number) => (accounts[i] as (typeof accounts)[number]).id;
 
+const folderPage = (i: number) => `/mail/${account(i)}/Promotions`;
+
 describe('Promotions in the column', () => {
-  it('shows no entry while no account files anything', async () => {
-    await renderApp('/mail');
-    await screen.findByRole('link', { name: /Toutes les boîtes/ });
-    expect(screen.queryByRole('link', { name: /^Promotions/ })).toBeNull();
+  it('has no entry of its own: each mailbox shows its folder, with the megaphone', async () => {
+    filePromotions([0, 1]);
+    await renderApp(folderPage(0));
+    expect(await screen.findByText('−30 % sur toutes les lampes')).toBeTruthy();
+    expect(document.querySelector('a[href="/mail/promotions"]')).toBeNull();
+    expect(document.querySelector(`a[href="${folderPage(0)}"]`)).toBeTruthy();
   });
 
-  it('shows the unified entry with its unread mail, and lists the folders of the accounts', async () => {
-    filePromotions([0, 1]);
-    await renderApp('/mail/promotions');
-    expect(await screen.findByText('Nos chalets à moitié prix en janvier')).toBeTruthy();
-    const entry = await screen.findByRole('link', { name: /^Promotions.*2/ });
-    expect(entry.getAttribute('href')).toBe('/mail/promotions');
+  it('sends a kept link of the old view to all the inboxes', async () => {
+    filePromotions([0]);
+    const { router } = await renderApp('/mail/promotions');
+    await waitFor(() => expect(router.state.location.pathname).toBe('/mail'));
+  });
+});
+
+describe('a folder the mail provider sorts into', () => {
+  it('has the entry without sorting turned on, and « not a promotion » promises nothing', async () => {
+    sortByProvider(0);
+    const user = userEvent.setup();
+    await renderApp(`${folderPage(0)}?m=${id(9300)}`);
+    await user.click(await screen.findByRole('button', { name: 'Ce n’est pas une promotion' }));
+    expect(await screen.findByText('Remis dans Réception.')).toBeTruthy();
+    expect(mail.folderOf(mail.findMail(id(9300)) as mail.Mail)).toBe('INBOX');
+  });
+
+  it('says in Réglages that the provider already sorts', async () => {
+    sortByProvider(0);
+    const user = userEvent.setup();
+    await renderApp('/settings/mail');
+    await user.click(await screen.findByRole('button', { name: 'Gérer : Ranger les promotions à part' }));
+    expect(await screen.findByText('Votre fournisseur de mail les range déjà dans Promotions.')).toBeTruthy();
   });
 });
 
@@ -36,7 +57,7 @@ describe('a mail filed as a promotion', () => {
   it('goes back to the inbox, and « Annuler » files it again', async () => {
     filePromotions([0, 1]);
     const user = userEvent.setup();
-    await renderApp(`/mail/promotions?m=${id(9100)}`);
+    await renderApp(`${folderPage(0)}?m=${id(9100)}`);
     expect(await screen.findByText('Rangé ici comme promotion.')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Ce n’est pas une promotion' }));
     expect(await screen.findByText('Remis dans Réception. Lumen Déco y restera.')).toBeTruthy();
@@ -53,7 +74,7 @@ describe('a mail filed as a promotion', () => {
       ),
     );
     const user = userEvent.setup();
-    await renderApp(`/mail/promotions?m=${id(9100)}`);
+    await renderApp(`${folderPage(0)}?m=${id(9100)}`);
     await user.click(await screen.findByRole('button', { name: 'Ce n’est pas une promotion' }));
     expect(await screen.findByText('Serveur de mail injoignable : rien n’a bougé.')).toBeTruthy();
   });

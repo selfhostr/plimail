@@ -11,7 +11,8 @@ final class PromotionsUITests: XCTestCase {
     @MainActor
     private func openPromotions(_ app: XCUIApplication) {
         app.buttons["mailboxesButton"].tap()
-        let box = app.buttons["promotionsBox"]
+        // The folder of the first account: there is no entry of its own.
+        let box = app.buttons.matching(NSPredicate(format: "identifier ENDSWITH %@", "-Promotions")).firstMatch
         XCTAssertTrue(box.waitForExistence(timeout: 20))
         NewsUITest.shot(self, "boxes")
         box.tap()

@@ -60,13 +60,7 @@ struct MailboxesSheet: View {
                             title: String(localized: "Toutes les boîtes"), symbol: "tray", count: allUnread,
                             selected: scope == .all, identifier: "allMailboxes"
                         ) { choose(.all) }
-                        if let promotions = store.promotions {
-                            if promotions.showsEntry {
-                                MenuRow(
-                                    title: String(localized: "Promotions"), symbol: "megaphone", count: promotions.unread,
-                                    selected: scope == .promotions, identifier: "promotionsBox"
-                                ) { choose(.promotions) }
-                            }
+                        if store.promotions != nil {
                             MenuRow(
                                 title: String(localized: "Newsletters"), symbol: "newspaper", count: nil, selected: false,
                                 identifier: "newslettersBox"
@@ -246,7 +240,7 @@ struct MailboxesSheet: View {
             }
             ForEach(shown + (showingHidden.contains(account.id) ? hidden : [])) { mailbox in
                 MenuRow(
-                    title: Self.menuTitle(mailbox), symbol: Self.symbol(mailbox.role), count: mailbox.unreadCount,
+                    title: Self.menuTitle(mailbox), symbol: Self.symbol(mailbox), count: mailbox.unreadCount,
                     selected: scope == .mailbox(mailbox), identifier: "mailbox-\(account.name)-\(mailbox.path)",
                     quiet: true
                 ) { choose(.mailbox(mailbox)) }
@@ -316,8 +310,9 @@ struct MailboxesSheet: View {
     }
 
     /// The folder's glyph: the mailbox of the mockup's menu.
-    private static func symbol(_ role: Mailbox.Role) -> String {
-        switch role {
+    private static func symbol(_ mailbox: Mailbox) -> String {
+        if FolderRules.isPromotions(mailbox) { return "megaphone" }
+        return switch mailbox.role {
         case .inbox: "tray"
         case .drafts: "square.and.pencil"
         case .sent: "paperplane"

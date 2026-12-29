@@ -117,7 +117,7 @@ class ReadViewModel @Inject constructor(
         if (_state.value.correction?.busy == true || refusedOffline()) return
         viewModelScope.launch {
             val done = source.notPromotion(message.id) ?: return@launch notice(ReadNotice.PromoFailed)
-            _state.update { it.copy(correction = PromoCorrection(message.id, done.id, done.moved)) }
+            _state.update { it.copy(correction = PromoCorrection(message.id, done.id, done.moved, stays = done.stays, from = message.folder)) }
             if (done.moved) {
                 updateMessage(message.id) { it.copy(folder = "INBOX") }
                 list?.goneInReader(listOf(message.id))
@@ -139,10 +139,7 @@ class ReadViewModel @Inject constructor(
                 return@launch notice(ReadNotice.PromoFailed)
             }
             if (done.moved) {
-                val account = _state.value.shown?.accountId
-                source.state.value?.account(account.orEmpty())?.folder?.let { folder ->
-                    updateMessage(correction.shownId) { it.copy(folder = folder) }
-                }
+                updateMessage(correction.shownId) { it.copy(folder = correction.from) }
                 source.refresh()
             }
             _state.update { it.copy(correction = null) }

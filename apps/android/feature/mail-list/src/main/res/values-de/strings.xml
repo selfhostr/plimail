@@ -166,7 +166,6 @@
     <string name="search_too_many">Zu viele Suchanfragen. Versuchen Sie es gleich noch einmal.</string>
     <string name="search_server_failed">Die Suche auf dem Server ist nicht möglich: Ergebnisse aus den geladenen E-Mails.</string>
     <string name="mail_title">E-Mail</string>
-    <string name="promo_title">Werbung</string>
     <string name="news_title">Newsletter</string>
     <string name="news_back">Zurück</string>
     <string name="news_search">Absender suchen</string>

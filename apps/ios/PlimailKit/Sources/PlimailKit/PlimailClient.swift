@@ -180,10 +180,9 @@ public final class PlimailClient: Sendable {
             // A label's list names no folder and no account: the server spans every folder but Trash and Junk.
             let source = MessageFeed.Source(accountId: accountId, path: mailboxPath)
             let label = source.labelId
-            let joined = source == .promotions
             let query = Operations.MailListMessages.Input.Query(
-                accountId: label == nil && !joined ? accountId : nil, folder: label == nil ? mailboxPath : nil, limit: limit,
-                conversations: conversations && label == nil && !joined ? "true" : nil, label: label, cursor: cursor)
+                accountId: label == nil ? accountId : nil, folder: label == nil ? mailboxPath : nil, limit: limit,
+                conversations: conversations && label == nil ? "true" : nil, label: label, cursor: cursor)
             let (output, signals) = try await withSignals { try await client.mailListMessages(query: query) }
             switch output {
             case .ok(let ok):

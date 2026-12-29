@@ -49,6 +49,30 @@ function addFolder(accountIndex: number) {
 const reasonOf = (accountId: string) =>
   accounts.find((a) => a.id === accountId)?.name === 'Gmail' ? ('gmail' as const) : null;
 
+/** The account's mail provider sorts by itself: a Promotions folder with one advert, Plimail's sorting off. */
+export function sortByProvider(accountIndex: number) {
+  const account = accounts[accountIndex];
+  if (!account) return;
+  addFolder(accountIndex);
+  mail.addMail({
+    id: id(9300 + accountIndex),
+    rank: 90,
+    account,
+    folder: FOLDER,
+    threadId: `<provider-${accountIndex}@mock.test>`,
+    fromName: SHOPS[0][0],
+    fromEmail: SHOPS[0][1],
+    to: [{ name: '', email: account.email_address }],
+    subject: SHOPS[0][2],
+    when: [0, 9, 0],
+    read: false,
+    snippet: SHOPS[0][2],
+    paragraphs: [`${SHOPS[0][2]}.`],
+  });
+  const folder = folders[account.id]?.find((f) => f.path === FOLDER);
+  if (folder) Object.assign(folder, { unread_count: 1, total_count: 1 });
+}
+
 /** Turns the feature on for the accounts at these places, with the demo's advertising already filed. */
 export function filePromotions(indexes: number[] = [0, 1]) {
   for (const i of indexes) {
@@ -184,6 +208,8 @@ export const promotionsHandlers = [
     const m = messageOf(String(params.id));
     if (!m) return HttpResponse.json({ error: 'Message not found' }, { status: 404 });
     mail.moveMail(m.id, 'INBOX');
+    if (modes.get(m.account.id) !== 'on')
+      return HttpResponse.json({ id: m.id, folder: 'INBOX', moved: true, sender: null });
     senders = [
       { address: m.fromEmail, place: 'inbox', updatedAt: new Date().toISOString() },
       ...senders.filter((s) => s.address !== m.fromEmail),

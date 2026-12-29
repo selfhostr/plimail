@@ -238,14 +238,13 @@ const mailLabel = createRoute({
   },
 });
 
-/** "Promotions": the Promotions folders of every account, as one list. */
+/** The view that joined the Promotions folders is gone: a kept link lands on « Toutes les boîtes ». */
 const mailPromotions = createRoute({
   getParentRoute: () => root,
   path: '/mail/promotions',
   validateSearch: mailSearch,
-  component: function PromotionsMail() {
-    const { m, q, acc } = mailPromotions.useSearch();
-    return <MailScreen key="promotions" scope={{ folder: 'Promotions' }} openId={m} q={q} acc={acc} />;
+  beforeLoad: ({ search }) => {
+    throw redirect({ to: '/mail', search, replace: true });
   },
 });
 

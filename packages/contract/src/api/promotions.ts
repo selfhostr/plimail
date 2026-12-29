@@ -15,7 +15,10 @@ export const PromotionsAccountState = z.object({
   /** False: the setting is not offered, `reason` says why. */
   available: z.boolean(),
   reason: PromotionsUnavailableReason.nullable(),
-  /** Path of the folder on the server; null before the first activation. */
+  /**
+   * Path of the folder on the server; null while there is none. With a `mode` other than `on` it may be one the mail
+   * provider sorts into (`unread` and `total` are its own).
+   */
   folder: z.string().nullable(),
   /** On, but the folder is gone or left out of the sync: nothing is filed until it is turned on again. */
   folderMissing: z.boolean(),

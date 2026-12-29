@@ -24173,6 +24173,29 @@
         }
       }
     },
+    "Votre fournisseur de mail les range déjà dans Promotions." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your mail provider already sorts them into Promotions."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ihr Mailanbieter legt sie schon in Promotions ab."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il vostro fornitore di posta le mette già in Promotions."
+          }
+        }
+      }
+    },
     "Ce n'est pas une promotion" : {
       "extractionState" : "manual",
       "localizations" : {

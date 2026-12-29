@@ -5,6 +5,7 @@ export const pm = defineStrings('screens.promotions.strings.pm', {
   filedHere: 'Rangé ici comme promotion.',
   notPromotion: 'Ce n’est pas une promotion',
   back: (who: string) => `Remis dans Réception. ${who} y restera.`,
+  moved: 'Remis dans Réception.',
   stays: (who: string) => `${who} restera dans Réception.`,
   setting: 'Ranger les promotions à part',
   intro:
@@ -35,6 +36,7 @@ export const pm = defineStrings('screens.promotions.strings.pm', {
     unreachable: 'Serveur de mail injoignable : rien n’a bougé.',
     other: 'Impossible pour le moment. Réessayez.',
   },
+  byProvider: 'Votre fournisseur de mail les range déjà dans Promotions.',
   folderMissing: 'Dossier introuvable : rien n’est rangé.',
   recreate: 'Recréer le dossier',
   tryIt: 'Essayer sans rien déplacer',

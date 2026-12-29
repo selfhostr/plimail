@@ -430,6 +430,7 @@
     <string name="promo_jmap">Non possibile con questo account: le sue cartelle non si modificano da qui.</string>
     <string name="promo_read_only">Il server è in sola lettura.</string>
     <string name="promo_no_move">Il server di questo account non sa spostare un’email senza rischi.</string>
+    <string name="promo_by_provider">Il vostro fornitore di posta le mette già in Promotions.</string>
     <string name="promo_folder_missing">La cartella è sparita: disattiva e riattiva.</string>
     <string name="promo_trial">Modalità di prova, impostata sul computer: nulla si sposta.</string>
     <string name="promo_offline">Offline: l\'impostazione richiede la rete.</string>

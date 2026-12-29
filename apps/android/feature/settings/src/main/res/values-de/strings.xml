@@ -427,6 +427,7 @@
     <string name="promo_jmap">Mit diesem Konto nicht möglich: Seine Ordner lassen sich von hier nicht ändern.</string>
     <string name="promo_read_only">Der Server ist schreibgeschützt.</string>
     <string name="promo_no_move">Der Server dieses Kontos kann keine E-Mail gefahrlos verschieben.</string>
+    <string name="promo_by_provider">Ihr Mailanbieter legt sie schon in Promotions ab.</string>
     <string name="promo_folder_missing">Der Ordner ist verschwunden: aus- und wieder einschalten.</string>
     <string name="promo_trial">Testmodus, am Computer eingestellt: Nichts wird verschoben.</string>
     <string name="promo_offline">Offline: Die Einstellung braucht eine Verbindung.</string>

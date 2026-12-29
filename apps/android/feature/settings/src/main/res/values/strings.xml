@@ -465,4 +465,10 @@
     <string name="promo_returning">Retour dans Réception en cours…</string>
     <string name="promo_file_failed">Certaines promotions n’ont pas été rangées.</string>
     <string name="promo_back_failed">Certains mails n’ont pas été remis dans Réception.</string>
+    <string name="settings_group_contacts">Contacts</string>
+    <string name="settings_phone_contacts">Afficher mes contacts dans le téléphone</string>
+    <string name="settings_phone_contacts_refused">L’accès aux contacts est refusé. Ouvrir les paramètres d’Android</string>
+    <string name="settings_phone_contacts_failed">Les contacts n’ont pas pu être ajoutés au téléphone.</string>
+    <string name="settings_phone_books">Carnets affichés</string>
+    <string name="settings_phone_books_own">Contacts de Plimail</string>
 </resources>

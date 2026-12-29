@@ -103,6 +103,9 @@ Background work never renews the device token (`AppOnScreen`). A `401` of the AP
 mail wherever it is found out (`SessionRepository.refused`), but one that may be of a token just replaced is first checked
 with the kept token. The sign-in screen then says why (`SessionRepository.ended`).
 
+`PhoneContacts` (`feature/contacts`, `phone/`) shows the contacts in the phone for who turns it on, one way, by the rule of
+`specs/mobile-phone-contacts-android.md`. It writes with `WRITE_CONTACTS` alone: never ask for `READ_CONTACTS`.
+
 `NetworkMonitor` (`core/network`) follows the default network: without one, a thin « Hors ligne » banner sits
 over the app, actions that change mail (read, star, archive, delete, move) are refused at once with a toast
 rather than queued, and the list is read again when the network comes back.

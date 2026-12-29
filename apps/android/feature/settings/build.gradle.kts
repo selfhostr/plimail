@@ -4,4 +4,6 @@ dependencies {
     implementation(project(":core:push"))
     // The Promotions setting and its state, shared with the lists.
     implementation(project(":feature:mail-list"))
+    // « Afficher mes contacts dans le téléphone ».
+    implementation(project(":feature:contacts"))
 }

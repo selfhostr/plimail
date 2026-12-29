@@ -5,6 +5,7 @@ import android.content.Context
 import android.util.Log
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.selfhostr.plimail.feature.contacts.ContactNotices
+import io.selfhostr.plimail.feature.contacts.phone.PhoneContacts
 import io.selfhostr.plimail.feature.agenda.AgendaNotices
 import io.selfhostr.plimail.core.network.UnfinishedMoves
 import io.selfhostr.plimail.core.auth.AppLock
@@ -70,6 +71,7 @@ class ForgetPerson @Inject constructor(
     private val contactNotices: ContactNotices,
     private val keptMoves: KeptMoves,
     private val resumer: MoveResumer,
+    private val phoneContacts: PhoneContacts,
 ) {
     /** Follows the session for the whole app. Called once by the application, on the main thread, before any screen. */
     fun follow(auth: StateFlow<AuthState>, scope: CoroutineScope) {
@@ -110,6 +112,8 @@ class ForgetPerson @Inject constructor(
             contactNotices.forget()
         }
         if (signedOut) launch { step("mail") { mail.clear() } }
+        // The other apps and the incoming calls show them: gone from the phone too, without holding back what follows.
+        launch { step("phone contacts") { phoneContacts.turnOff() } }
         step("undo") { undo.forget() }
         // A held send being asked about would tell the next person which mail it was.
         step("sends") { sends.forget() }

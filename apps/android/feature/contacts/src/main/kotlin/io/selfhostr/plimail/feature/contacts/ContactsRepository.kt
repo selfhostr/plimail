@@ -12,9 +12,11 @@ import io.selfhostr.plimail.api.models.ContactPhone
 import io.selfhostr.plimail.api.models.RemoteContactInput
 import io.selfhostr.plimail.core.network.Patch
 import io.selfhostr.plimail.core.network.bodyOrThrow
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -33,6 +35,12 @@ class ContactsRepository @Inject constructor(
 ) {
     private val _changes = MutableStateFlow(0)
     val changes: StateFlow<Int> = _changes.asStateFlow()
+    private val _pulls = MutableStateFlow(0)
+
+    /** Each [changes], and each pull on the list: the contacts shown in the phone follow (PhoneContactsWork). */
+    val refreshes: Flow<Int> = combine(_changes, _pulls) { changes, pulls -> changes + pulls }
+
+    fun pulled() = _pulls.update { it + 1 }
 
     suspend fun addressBooks(): List<AddressBookInfo> = books.addressBooksList().bodyOrThrow().map { it.toInfo() }
 

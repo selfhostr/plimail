@@ -2003,7 +2003,7 @@ private struct BubbleRow: View {
                     }
                 }
                 ForEach(Array(message.gifs.enumerated()), id: \.offset) { _, gif in gifTile(gif) }
-                if hasBubble { bubble }
+                if hasBubble || !previews.isEmpty { bubble }
             }
             // A long press opens the reactions; a tap on a picture or a file is the child's own.
             .onLongPressGesture(minimumDuration: 0.4) {
@@ -2011,15 +2011,6 @@ private struct BubbleRow: View {
                 showActions()
             }
             .accessibilityAction(named: Text("Réagir")) { showActions() }
-            // The cards of its links come after the message, by an `edit` event that leaves `editedAt` alone.
-            if !message.previews.isEmpty, !message.isDeleted {
-                VStack(alignment: row.isMine ? .trailing : .leading, spacing: 6) {
-                    ForEach(message.previews) { preview in
-                        LinkPreviewCard(preview: preview, remove: removePreview.map { remove in { remove(preview) } })
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: row.isMine ? .trailing : .leading)
-            }
             if !message.reactions.isEmpty { reactions }
             if row.showsTime {
                 Text(timeFormat.time(message.createdAt))
@@ -2032,6 +2023,9 @@ private struct BubbleRow: View {
         .padding(.top, row.startsGroup ? 10 : 2)
         .accessibilityElement(children: .contain)
     }
+
+    /// The cards of its links: they come after the message, by an `edit` event that leaves `editedAt` alone.
+    private var previews: [ChatLinkPreview] { message.isDeleted ? [] : message.previews }
 
     private var hasBubble: Bool { !message.isDeleted && (message.card != nil || !message.shownText.isEmpty) }
 
@@ -2144,7 +2138,30 @@ private struct BubbleRow: View {
         .padding(.horizontal, 2)
     }
 
+    /// The text, and under it the cards of its links: one block, of one width once there is a card.
     private var bubble: some View {
+        let wide: CGFloat? = previews.isEmpty ? nil : .infinity
+        return VStack(alignment: .leading, spacing: 0) {
+            if hasBubble {
+                bubbleText
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 9)
+                    .frame(maxWidth: wide, alignment: .leading)
+            }
+            ForEach(previews) { preview in
+                LinkPreviewCard(
+                    preview: preview, isMine: row.isMine, remove: removePreview.map { remove in { remove(preview) } })
+            }
+        }
+        .foregroundStyle(row.isMine ? Color.onPrimary : Color.ink)
+        .background(row.isMine ? Color.primaryFill : Color.surface2)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .frame(maxWidth: 300, alignment: row.isMine ? .trailing : .leading)
+        .frame(maxWidth: .infinity, alignment: row.isMine ? .trailing : .leading)
+        // No `textSelection`: it would take the long press that opens the reactions ("Copier le texte" is there).
+    }
+
+    private var bubbleText: some View {
         VStack(alignment: .leading, spacing: 4) {
             if let card = message.card {
                 if let title = card.title { Text(title).plimailFont(15, weight: .semibold) }
@@ -2165,16 +2182,6 @@ private struct BubbleRow: View {
                     .accessibilityIdentifier("chatEdited")
             }
         }
-        .foregroundStyle(row.isMine ? Color.onPrimary : Color.ink)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 9)
-        .background(
-            row.isMine ? Color.primaryFill : Color.surface2,
-            in: RoundedRectangle(cornerRadius: 18, style: .continuous)
-        )
-        .frame(maxWidth: 300, alignment: row.isMine ? .trailing : .leading)
-        .frame(maxWidth: .infinity, alignment: row.isMine ? .trailing : .leading)
-        // No `textSelection`: it would take the long press that opens the reactions ("Copier le texte" is there).
     }
 }
 

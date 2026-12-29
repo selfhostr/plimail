@@ -64,6 +64,8 @@ sealed interface Created<out C, out T> {
  * The server is asked which it is before the first try, and again before each one that follows a try without an answer:
  * one that was replaced meanwhile by an older one is never sent the same thing twice on the strength of the key.
  *
+ * The key that made the thing also says where it is afterwards ([onMade]): a sync may give it another id.
+ *
  * [call] sends the content, with the key when there is one; [idOf] reads the id in its answer.
  */
 class CreateOnce<C : Any, T>(
@@ -79,8 +81,17 @@ class CreateOnce<C : Any, T>(
     /** Null when the server takes none. */
     private var key: String? = null
 
+    /** The key that made the last thing, with a request of its kind; null when no key did. */
+    private var madeBy: Pair<String, C>? = null
+
+    /** The thing was made, and it cannot be known whether it is still there. */
+    private var lost = false
+
     /** Whether a try had no answer. */
     val inDoubt: Boolean get() = looks.inDoubt
+
+    /** The thing may be there without its id being known. */
+    val mayBeThere: Boolean get() = inDoubt || lost
 
     /** Asks the server ahead, when the form opens; a failure leaves it to the first [create]. */
     suspend fun prepare() {
@@ -108,6 +119,7 @@ class CreateOnce<C : Any, T>(
     suspend fun create(content: C): Created<C, T> {
         learn()
         if (key != null) withKey(content)?.let { return it }
+        madeBy = null
         looks.arrived()?.let {
             looks.forget()
             return Created.Before(it.id, it.content, exact = true, tried = listOf(it.content))
@@ -116,29 +128,68 @@ class CreateOnce<C : Any, T>(
     }
 
     /** Null when the server takes no key any more: what went without an answer is then to be looked for. */
-    private suspend fun withKey(content: C): Created<C, T>? {
+    private suspend fun withKey(content: C): Created<C, T>? = retried(mayRepeat = { looks.inDoubt }) {
+        if (looks.inDoubt && !keys.taken()) {
+            key = null
+            null
+        } else {
+            sendWithKey(content)
+        }
+    }
+
+    /** Does [ask] again a few times while it has no answer; a refusal is the caller's. */
+    private suspend fun <R> retried(mayRepeat: (Exception) -> Boolean, ask: suspend () -> R): R {
         var last: Exception? = null
         for (pause in listOf(0L) + times.pausesMs) {
             delay(pause)
             try {
-                if (looks.inDoubt && !keys.taken()) {
-                    key = null
-                    return null
-                }
-                return sendWithKey(content)
+                return ask()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (!looks.inDoubt || (e is ApiException && !e.leavesDoubt() && !e.isBusy)) throw e
+                if (!mayRepeat(e) || (e is ApiException && !e.leavesDoubt() && !e.isBusy)) throw e
                 last = e
             }
         }
         throw StillNoAnswerException(checkNotNull(last))
     }
 
+    /**
+     * Does [act] on the thing made last, by its [id]. After a 404 the server is asked by the key where it is now, and [act]
+     * is done there, once: a sync may have given it another id ([moved], told first), and making it anew would make two.
+     * Null when it was deleted. [CannotTellException] when no key can say it: nothing is made without the person asking.
+     */
+    suspend fun <R : Any> onMade(id: String, moved: (String) -> Unit, act: suspend (String) -> R): R? = try {
+        act(id)
+    } catch (e: ApiException) {
+        if (e.status != 404) throw e
+        idNow()?.let {
+            moved(it)
+            act(it)
+        }
+    }
+
+    /** The id of what [madeBy] made, null when it is deleted. The answer says nothing of what the thing holds now. */
+    private suspend fun idNow(): String? = retried(mayRepeat = { it !is CannotTellException }) {
+        // Without a key it would be one more.
+        val (key, like) = madeBy?.takeIf { keys.taken() } ?: run {
+            lost = true
+            throw CannotTellException()
+        }
+        try {
+            idOf(call(like, key))
+        } catch (e: ApiException) {
+            when (e.payload?.code) {
+                GONE -> null
+                CHANGED -> e.payload.id ?: throw e
+                else -> throw e
+            }
+        }
+    }
+
     private suspend fun sendWithKey(content: C): Created<C, T> = try {
         val made = call(content, key)
-        settled()
+        settled(content)
         Created.Now(made)
     } catch (e: CancellationException) {
         throw e
@@ -153,7 +204,7 @@ class CreateOnce<C : Any, T>(
         val earlier = looks.sent - content
         val id = e.payload?.id
         when {
-            id != null -> Created.Before(id, content, exact = false, tried = earlier).also { settled() }
+            id != null -> Created.Before(id, content, exact = false, tried = earlier).also { settled(content) }
             else -> otherKind(earlier) ?: run {
                 settled()
                 // Never made under this key, nor any other: a first try, with a new one.
@@ -171,13 +222,13 @@ class CreateOnce<C : Any, T>(
         for (content in earlier.asReversed()) {
             try {
                 val made = call(content, key)
-                settled()
-                return Created.Before(idOf(made), content, exact = true, tried = listOf(content))
+                settled(content)
+                return Created.Before(idOf(made), content, exact = false, tried = listOf(content))
             } catch (e: ApiException) {
                 when (e.payload?.code) {
                     GONE -> return null
                     CHANGED -> e.payload?.id?.let {
-                        settled()
+                        settled(content)
                         return Created.Before(it, content, exact = false, tried = earlier)
                     }
                     else -> throw e
@@ -187,9 +238,10 @@ class CreateOnce<C : Any, T>(
         return null
     }
 
-    /** The key did its work: whatever is created next is another thing. */
-    private fun settled() {
+    /** The key did its work: whatever is created next is another thing. [like]: what it made, or null. */
+    private fun settled(like: C? = null) {
         looks.forget()
+        madeBy = key?.let { used -> like?.let { used to it } }
         key = UUID.randomUUID().toString()
     }
 

@@ -87,6 +87,10 @@ class LostAnswerTest {
     @Volatile
     private var failReminders = false
 
+    /** What happens on the server just before the next request of this method. */
+    @Volatile
+    private var meanwhile: Pair<String, () -> Unit>? = null
+
     /** What each write says of its mail. */
     @Volatile
     private var mail = ""
@@ -104,6 +108,10 @@ class LostAnswerTest {
                 if (now == Way.Refuses) return json("""{"error":"Invalid dates"}""", 400)
                 if (now == Way.Loses) return silence()
                 if (now == Way.Busy) return json("""{"error":"An answer is being sent","code":"busy"}""", 409)
+                meanwhile?.takeIf { it.first == method }?.let {
+                    meanwhile = null
+                    it.second()
+                }
                 val creates = method == "POST" && path == "/api/calendar/events"
                 val key = request.getHeader("X-Idempotency-Key")
                 if (creates) keys += key
@@ -123,6 +131,22 @@ class LostAnswerTest {
             content != body -> json("""{"error":"x","code":"create_changed","id":"$id"}""", 409)
             else -> json("""{"ok":true,"eventId":"$id"${if (unsureOfMail) CHECK_SENT else ""}}""")
         }
+    }
+
+    /** A sync gives the only event another id. */
+    private fun renamed() {
+        val old = events.keys.single()
+        events["moved"] = events.remove(old)!!
+        byKey.replaceAll { _, made -> if (made.first == old) "moved" to made.second else made }
+    }
+
+    /** On the server for its first form, without the phone knowing; the form says something else now. */
+    private fun arrivedThenChanged(change: (EditorState) -> EditorState = { it.copy(title = "Point budget") }) {
+        takesKeys = true
+        form { it.copy(attendees = listOf("lea@example.com")) }
+        assertEquals(AgendaError.EventNoAnswer, save(Way.ActsInSilence))
+        vm.updateEditor(change)
+        keys.clear()
     }
 
     private fun silence() = MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
@@ -165,6 +189,7 @@ class LostAnswerTest {
     private fun act(method: String, path: String, body: JsonObject?): MockResponse {
         val id = path.removePrefix("/api/calendar/events/").substringBefore('/')
         return when {
+            method in setOf("PUT", "DELETE") && !events.containsKey(id) -> json("""{"error":"Event not found"}""", 404)
             failReminders && path.endsWith("/reminders") -> json("""{"error":"x"}""", 400)
             method == "POST" && path == "/api/calendar/events" -> {
                 val new = "new-${events.size}"
@@ -732,6 +757,110 @@ class LostAnswerTest {
         answered += "uid-2" to "ACCEPTED"
         assertEquals(listOf("uid-1"), answerBell(Answer.Accepted, Way.Answers).invitations.map { it.uid })
         assertEquals(2, replies("$bell/reply").size)
+    }
+
+    // ---- An event that is no longer under the id it was made with ------------------------------------------
+
+    @Test
+    fun `an event a sync gave another id is changed there, and not made twice`() {
+        arrivedThenChanged()
+        meanwhile = "PATCH" to ::renamed
+        assertNull(save(Way.Answers))
+        assertEquals(setOf("moved"), events.keys.toSet())
+        assertEquals("Point budget", events.getValue("moved").text("summary"))
+        assertEquals(1, sent("PATCH", "/api/calendar/events/moved").size)
+        assertEquals(1, keys.toSet().size)
+    }
+
+    @Test
+    fun `an event deleted before its change is said, and only the next save makes another`() {
+        arrivedThenChanged()
+        meanwhile = "PATCH" to events::clear
+        assertEquals(AgendaError.EventDeleted, save(Way.Answers))
+        assertTrue(events.isEmpty())
+        assertNull(save(Way.Answers))
+        assertEquals("Point budget", events.values.single().text("summary"))
+        assertNotEquals(keys.first(), keys.last())
+    }
+
+    @Test
+    fun `a server that takes no key any more is not sent the event again by itself`() {
+        arrivedThenChanged()
+        meanwhile = "PATCH" to {
+            renamed()
+            takesKeys = false
+        }
+        assertEquals(AgendaError.EventCannotTell, save(Way.Answers))
+        assertEquals(1, keys.size)
+        assertEquals(1, events.size)
+        assertNull(save(Way.Answers))
+        assertEquals(2, events.size)
+    }
+
+    @Test
+    fun `an event found without a key, then gone, is not sent again by itself`() {
+        form()
+        save(Way.ActsInSilence)
+        vm.updateEditor { it.copy(title = "Point budget") }
+        meanwhile = "PATCH" to ::renamed
+        assertEquals(AgendaError.EventCannotTell, save(Way.Answers))
+        assertEquals(1, sent("POST").size)
+    }
+
+    @Test
+    fun `where the event is now, left without an answer, stays a doubt`() {
+        arrivedThenChanged()
+        meanwhile = "PATCH" to {
+            renamed()
+            silent.set(3)
+        }
+        assertEquals(AgendaError.EventNoAnswer, save(Way.Answers))
+        assertEquals(4, keys.size)
+        assertNull(save(Way.Answers))
+        assertEquals(1, keys.toSet().size)
+        assertEquals("Point budget", events.values.single().text("summary"))
+    }
+
+    @Test
+    fun `an event with another id is not left behind in the account it leaves`() {
+        arrivedThenChanged { it.copy(calendarId = "c-home") }
+        meanwhile = "DELETE" to ::renamed
+        assertNull(save(Way.Answers))
+        assertEquals("c-home", events.values.single().text("calendarId"))
+        assertEquals(1, calls.count { it.first == "DELETE" && it.second == "/api/calendar/events/moved" })
+        assertNotEquals(keys.first(), keys.last())
+    }
+
+    @Test
+    fun `an event already gone from the account it leaves is made in the other one`() {
+        arrivedThenChanged { it.copy(calendarId = "c-home") }
+        meanwhile = "DELETE" to events::clear
+        assertNull(save(Way.Answers))
+        assertEquals("c-home", events.values.single().text("calendarId"))
+    }
+
+    @Test
+    fun `reminders refused to an id that changed go to the event where it is`() {
+        takesKeys = true
+        form { it.copy(reminders = listOf(EventReminder.Before(10), EventReminder.Before(60))) }
+        meanwhile = "PUT" to ::renamed
+        assertNull(save(Way.Answers))
+        assertEquals(setOf("moved"), events.keys.toSet())
+        assertEquals(2, sent("PUT", "/api/calendar/events/moved/reminders").single()["reminders"]!!.jsonArray.size)
+    }
+
+    @Test
+    fun `neither a refusal nor a calendar that is not known deletes the event`() {
+        takesKeys = true
+        form { it.copy(reminders = listOf(EventReminder.Before(10), EventReminder.Before(60))) }
+        failReminders = true
+        assertEquals(AgendaError.Save, save(Way.Answers))
+        vm.updateEditor { it.copy(title = "Autre") }
+        assertEquals(AgendaError.Save, save(Way.Refuses))
+        vm.updateEditor { it.copy(calendarId = "c-unknown") }
+        save(Way.Answers)
+        assertTrue(calls.none { it.first == "DELETE" })
+        assertEquals(1, events.size)
     }
 
     private companion object {

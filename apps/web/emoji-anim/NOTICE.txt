@@ -1,7 +1,0 @@
-Animated Noto Emoji
-Copyright Google LLC, https://googlefonts.github.io/noto-emoji-animation/
-License: Creative Commons Attribution 4.0 International (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/legalcode
-Source: https://fonts.gstatic.com/s/e/notoemoji/latest/<codepoint>/512.webp
-Changes: each emoji was scaled down to 80 x 80 pixels, reduced to at most 24 frames, re-encoded as an animated WebP
-that plays twice and stops, and named by its code point (served under /emoji-anim/). The animation is otherwise
-Google's. It is used for emoji sent alone in a message and appears only when the emoji arrives or is clicked.

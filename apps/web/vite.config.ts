@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import babel from '@rolldown/plugin-babel';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
@@ -17,26 +17,6 @@ function pwaFiles(): Plugin {
     generateBundle() {
       for (const name of readdirSync('pwa-public')) {
         this.emitFile({ type: 'asset', fileName: name, source: readFileSync(`pwa-public/${name}`) });
-      }
-    },
-  };
-}
-
-// The animated emoji (`emoji-anim/*.webp` and its index), served from the site root under `/emoji-anim/`. They are
-// loaded one at a time, when an emoji sent alone is drawn large, never with the first load. Absent in a checkout that
-// has none: the emoji are then moved by CSS.
-function emojiFiles(): Plugin {
-  return {
-    name: 'plimail-emoji-files',
-    generateBundle() {
-      if (!existsSync('emoji-anim')) return;
-      for (const name of readdirSync('emoji-anim')) {
-        if (!/\.(?:webp|json)$/.test(name)) continue;
-        this.emitFile({
-          type: 'asset',
-          fileName: `emoji-anim/${name}`,
-          source: readFileSync(`emoji-anim/${name}`),
-        });
       }
     },
   };
@@ -98,7 +78,6 @@ export default defineConfig(({ mode }) => ({
     lateTexts(src),
     renderBodyFont(),
     pwaFiles(),
-    emojiFiles(),
     precompress(),
   ],
   // `--mode mock` serves the API from MSW fixtures; its service worker must never ship in a real build.

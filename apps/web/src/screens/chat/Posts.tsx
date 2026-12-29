@@ -14,7 +14,7 @@ import {
 import { Button, cx, IconButton, IconTrash } from '@plimail/ui';
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
-import { BigEmoji, isFresh } from '../../emoji/BigEmoji.tsx';
+import { BigEmoji } from '../../emoji/BigEmoji.tsx';
 import { emojiOnly } from '../../emoji/emojiOnly.ts';
 import { formatDate } from '../../i18n/core.ts';
 import pop from '../mail/Popover.module.css';
@@ -596,7 +596,7 @@ function PostMessage(props: {
       : null;
   const link = m.deletedAt || m.card ? null : soleLink(text, m.previews);
   const body = link ? null : big ? (
-    <BigEmoji emoji={big} fresh={isFresh(m.createdAt)} />
+    <BigEmoji emoji={big} />
   ) : filesOnly ? null : m.deletedAt ? (
     <p className={s.deletedText}>{tc.deleted}</p>
   ) : m.card ? (

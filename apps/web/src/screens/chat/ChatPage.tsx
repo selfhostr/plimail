@@ -23,7 +23,7 @@ import { setActiveConversation } from '../../app/activeConversation.ts';
 import { lazy } from '../../app/lazyFile.tsx';
 import { registerLongList } from '../../app/longLists.ts';
 import { useLookedAt } from '../../app/lookedAt.ts';
-import { BigEmoji, isFresh } from '../../emoji/BigEmoji.tsx';
+import { BigEmoji } from '../../emoji/BigEmoji.tsx';
 import { emojiOnly } from '../../emoji/emojiOnly.ts';
 import { formatDate } from '../../i18n/core.ts';
 import { useLanguage } from '../../i18n/react.ts';
@@ -842,7 +842,7 @@ function MessageView({
         {message.editedBy ? tc.editedBy(message.editedBy.name) : tc.edited}
       </span>
     ) : null;
-  // Emoji alone (nothing else on the message): drawn large, and moving when it arrives or is clicked.
+  // Emoji alone (nothing else on the message): drawn large.
   const big =
     !message.webhook &&
     !bot &&
@@ -855,7 +855,7 @@ function MessageView({
   const link = message.card ? null : soleLink(shown, message.previews);
   const text = link ? null : big ? (
     <div className={s.text}>
-      <BigEmoji emoji={big} fresh={isFresh(message.createdAt)} />
+      <BigEmoji emoji={big} />
       {editedMark}
     </div>
   ) : shown === '' ? (

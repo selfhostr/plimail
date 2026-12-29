@@ -1,5 +1,5 @@
 // Messages of emoji alone in the Messagerie, and in the replies of a post: large by count, text left as it is.
-import { screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import * as fx from '../../mocks/fixtures.ts';
@@ -24,10 +24,10 @@ describe('emoji alone in a message', () => {
     await waitFor(() => expect(document.querySelectorAll('[data-size="huge"]')).toHaveLength(1));
     expect(document.querySelectorAll('[data-size="big"]')).toHaveLength(1);
     const huge = document.querySelector('[data-size="huge"]') as HTMLElement;
-    expect(within(huge).getAllByRole('button')).toHaveLength(3);
+    expect(huge.children).toHaveLength(3);
     // Six emoji counted by grapheme: a family, a flag and a skin tone are one each.
     const big = document.querySelector('[data-size="big"]') as HTMLElement;
-    expect(within(big).getAllByRole('button')).toHaveLength(6);
+    expect(big.children).toHaveLength(6);
     // Eleven are drawn as text.
     expect(screen.getByText('😀'.repeat(11))).toBeTruthy();
   });

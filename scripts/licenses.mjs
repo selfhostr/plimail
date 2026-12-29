@@ -129,10 +129,6 @@ function notices(packages, targets) {
     for (const p of copyleft) lines.push(`  ${p.id} (${p.license}): ${sourceUrl(p)}`);
     lines.push('');
   }
-  // Assets that are not packages and that ask for an attribution: written by hand next to the code that serves them.
-  if (targets.includes('@plimail/web') && existsSync('apps/web/emoji-anim/NOTICE.txt')) {
-    lines.push('Animated emoji', '', readFileSync('apps/web/emoji-anim/NOTICE.txt', 'utf8').trim(), '');
-  }
   lines.push('Summary', '');
   for (const p of packages) lines.push(`  ${p.id}  ${p.license}`);
   lines.push('');

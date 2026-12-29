@@ -40,10 +40,13 @@ function agendaServer({
   lose = 0,
   loseUpdates = 0,
   extra = {},
+  first = [],
 }: {
   lose?: number;
   loseUpdates?: number;
   extra?: object;
+  /** What the first updates get, which change nothing. */
+  first?: (() => Response)[];
 } = {}) {
   let updatesLeft = loseUpdates;
   const events = new Map<string, Body>();
@@ -64,12 +67,14 @@ function agendaServer({
     }),
     http.patch(at('calendar.updateEvent'), async ({ request, params }) => {
       const id = String(params.eventId);
+      const instead = first.shift();
+      if (instead) return instead();
       const { scope: _, lang: _l, ...body } = (await request.json()) as Body;
       const before = events.get(id);
       if (!before) return HttpResponse.json({ error: 'Event not found' }, { status: 404 });
       if (body.calendarId === FAMILY && before.calendarId !== FAMILY)
         return HttpResponse.json(
-          { error: 'An event cannot move to a calendar on another account' },
+          { error: 'An event cannot move to a calendar on another account', code: 'other_account' },
           { status: 400 },
         );
       updates.push(body);
@@ -187,6 +192,45 @@ describe('a new event whose answer is lost', () => {
     expect(new Set(keys).size).toBe(2);
   });
 
+  it('is not deleted when it comes back from another account and the server refuses it for another reason', async () => {
+    const user = userEvent.setup();
+    twoAccounts();
+    const lost = () => HttpResponse.error();
+    const refused = () => HttpResponse.json({ error: 'Invalid title' }, { status: 400 });
+    const { events, keys } = agendaServer({ lose: 3, first: [lost, lost, lost, refused] });
+    await renderApp(week);
+    const form = await newForm(user, 'Café');
+    await save(user, form);
+    await within(form).findByRole('alert');
+    const calendar = within(form).getByLabelText('Agenda') as HTMLSelectElement;
+    const home = calendar.value;
+    await user.selectOptions(calendar, 'Famille');
+    await save(user, form);
+    await waitFor(() => expect(within(form).getByRole('alert').textContent).toBe(UNSURE));
+    await user.selectOptions(calendar, home);
+    await save(user, form);
+    await waitFor(() => expect(within(form).getByRole('alert').textContent).not.toBe(UNSURE));
+    expect([...events.values()]).toMatchObject([{ summary: 'Café', calendarId: home }]);
+    expect(keys).toHaveLength(4);
+  });
+
+  it('is not deleted on the word of an older server, whose refusal has no code', async () => {
+    const user = userEvent.setup();
+    twoAccounts();
+    const refused = () =>
+      HttpResponse.json({ error: 'An event cannot move to a calendar on another account' }, { status: 400 });
+    const { events } = agendaServer({ lose: 3, first: [refused] });
+    await renderApp(week);
+    const form = await newForm(user, 'Café');
+    await save(user, form);
+    await within(form).findByRole('alert');
+    await user.selectOptions(within(form).getByLabelText('Agenda'), 'Famille');
+    await save(user, form);
+    await waitFor(() => expect(within(form).getByRole('alert').textContent).not.toBe(UNSURE));
+    expect(events.size).toBe(1);
+    expect([...events.values()][0]?.calendarId).not.toBe(FAMILY);
+  });
+
   it('says that it was deleted meanwhile, then makes a new one', async () => {
     const user = userEvent.setup();
     const { events } = agendaServer({ lose: 3 });
@@ -248,6 +292,32 @@ describe('a new event whose answer is lost', () => {
     // Once it is made, another copy is another event.
     await duplicate();
     await waitFor(() => expect(events.size).toBe(2));
+  });
+});
+
+describe('« Dupliquer » refused after a try without an answer', () => {
+  it('goes on with the same copy when it is asked again', async () => {
+    const user = userEvent.setup();
+    const keys: (string | null)[] = [];
+    server.use(
+      http.post(at('calendar.createEvent'), ({ request }) => {
+        keys.push(request.headers.get('X-Idempotency-Key'));
+        if (keys.length === 1) return HttpResponse.error();
+        if (keys.length === 2) return HttpResponse.json({ error: 'x', code: 'read_only' }, { status: 403 });
+        return HttpResponse.json({ ok: true, eventId: fx.id(8001) });
+      }),
+    );
+    await renderApp(week);
+    for (const sent of [2, 3]) {
+      await user.pointer({
+        keys: '[MouseRight]',
+        target: await screen.findByRole('button', { name: /Dentiste/ }),
+      });
+      await user.click(await screen.findByRole('menuitem', { name: 'Dupliquer' }));
+      await waitFor(() => expect(keys).toHaveLength(sent));
+      if (sent === 2) await screen.findByRole('alert');
+    }
+    expect(new Set(keys).size).toBe(1);
   });
 });
 

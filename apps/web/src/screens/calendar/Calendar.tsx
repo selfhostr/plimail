@@ -1,10 +1,8 @@
 import { IconChevronDown, IconSearch } from '@plimail/ui';
-import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
 import { Button as AriaButton, Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
 import { type Occurrence, useCalendars } from '../../app/api.ts';
-import { NoAnswerError } from '../../app/createOnce.ts';
 import { useCommand } from '../../palette/bus.ts';
 import {
   lastCalendarId,
@@ -146,7 +144,6 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
   const calendarsQuery = useCalendars();
   const calendars = calendarsQuery.data ?? [];
 
-  const queryClient = useQueryClient();
   const create = useCreateEvent();
   const update = useUpdateEvent();
   const moveEvent = useMoveEvent();
@@ -236,7 +233,7 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
       ...newDraft({ ...slot, calendarId: defaultCalendar }),
       reminders: defaultsOf(defaultCalendar),
     };
-    setForm(openForm(draft, newEventCreation(queryClient)));
+    setForm(openForm(draft, newEventCreation()));
   };
 
   // "Nouvel événement" of the left column asks through `?new=1`: the next full hour of today, else 9:00.
@@ -474,7 +471,7 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
     return true;
   };
 
-  /** The copies whose answer was lost, by the occurrence copied. */
+  /** The copies that may be there though it was not said, by the occurrence copied. */
   const copies = useRef(new Map<string, EventCreation>());
 
   const actions: Actions = {
@@ -492,7 +489,7 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
       const body = duplicateBody(o, zone);
       if (!body) return;
       // Asked again after a lost answer, it is the same copy: the first one may be there.
-      const creation = copies.current.get(o.id) ?? newEventCreation(queryClient);
+      const creation = copies.current.get(o.id) ?? newEventCreation();
       copies.current.delete(o.id);
       create.mutateAsync({ creation, body }).then(
         (made) => {
@@ -500,7 +497,7 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
           finishWrite(o.summary, made);
         },
         (err) => {
-          if (err instanceof NoAnswerError) copies.current.set(o.id, creation);
+          if (creation.mayBeThere) copies.current.set(o.id, creation);
           failWrite('copy', o.summary, err, { mayBeThere: creation.mayBeThere });
         },
       );

@@ -65,10 +65,6 @@ fun MailboxesRoute(onDone: () -> Unit, onScheduled: () -> Unit, onNewsletters: (
             onDone()
         }
         override fun showScheduled() = onScheduled()
-        override fun showPromotions() {
-            viewModel.showPromotions()
-            onDone()
-        }
         override fun showNewsletters() = onNewsletters()
         override fun showFolder(accountId: String, path: String) {
             viewModel.showFolder(accountId, path)
@@ -135,17 +131,6 @@ fun MailboxesScreen(state: MailboxesUiState, actions: MailboxesActions) {
                     selected = state.current == Mailbox.Unified,
                     onClick = actions::showUnified,
                 )
-            }
-            state.promotions?.let { unread ->
-                item(key = "promotions") {
-                    MenuRow(
-                        title = stringResource(R.string.promo_title),
-                        icon = Symbols.Sell,
-                        count = unread,
-                        selected = state.current == Mailbox.Promotions,
-                        onClick = actions::showPromotions,
-                    )
-                }
             }
             if (state.newsletters) {
                 item(key = "newsletters") {
@@ -360,7 +345,7 @@ private fun folderIcon(kind: FolderKind): ImageVector = when (kind) {
     FolderKind.Archive -> Symbols.Archive
     FolderKind.Junk -> Symbols.Warning
     FolderKind.Trash -> Symbols.Delete
-    is FolderKind.Other -> Symbols.Folder
+    is FolderKind.Other -> if (kind.promotions) Symbols.Campaign else Symbols.Folder
 }
 
 /** A row of the menu (iOS `MenuRow`): 44 dp, the glyph, the name, the unread count; the open one on a rounded fill. */

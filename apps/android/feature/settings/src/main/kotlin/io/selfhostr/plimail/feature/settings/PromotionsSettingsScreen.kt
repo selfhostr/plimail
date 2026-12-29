@@ -125,6 +125,7 @@ private fun AccountSwitch(row: PromoRow, offline: Boolean, line: Boolean, action
         }
         row.folderMissing -> R.string.promo_folder_missing
         row.trial -> R.string.promo_trial
+        row.byProvider -> R.string.promo_by_provider
         else -> null
     }
     Column(Modifier.fillMaxWidth()) {

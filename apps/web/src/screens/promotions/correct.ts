@@ -1,5 +1,5 @@
-// « Ce n'est pas une promotion » (specs/api/promotions.md#promotionsnotpromotion): the mail goes back to the inbox and its
-// sender stays there, with « Annuler ».
+// « Ce n'est pas une promotion » (specs/api/promotions.md#promotionsnotpromotion): the mail goes back to the inbox and,
+// where Plimail sorts, its sender stays there; with « Annuler ».
 import { ApiError, NetworkError, route } from '@plimail/client';
 import type { QueryClient } from '@tanstack/react-query';
 import { api } from '../../app/api.ts';
@@ -36,7 +36,8 @@ export async function notPromotion(
   try {
     const res = await api.call(route('promotions.notPromotion'), { params: { id } });
     const who = name || res.sender?.address || pm.noSender;
-    const text = res.moved ? pm.back(who) : pm.stays(who);
+    // No sender kept (the mail provider sorts): nothing is said about its next mails.
+    const text = !res.moved ? pm.stays(who) : res.sender ? pm.back(who) : pm.moved;
     const newId = res.id;
     if (newId) offerUndo(text, () => void undo(qc, newId, res.moved));
     // The list brings it back under a new id the server did not say: there is nothing to undo it by.

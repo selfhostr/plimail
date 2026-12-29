@@ -45,10 +45,19 @@ In this order, the first that applies decides:
   remembers it by Message-ID. Mail without a Message-ID is never filed.
 - `mail.renameFolder` and `mail.moveFolder` keep the setting on the folder; `mail.deleteFolder` turns it off.
 
+## A folder the server sorts into
+
+Some mail providers file advertising themselves, in a folder named Promotions. While Plimail's sorting is not `on`,
+`promotions.state` gives as `folder` the one of the setting (after it was turned off), else one named Promotions at the
+top of the account (any case, selectable, no special use), synced in both cases. Plimail moves nothing there by itself.
+Turning the sorting on uses the same folder.
+
 ## Unified view
 
 `mail.listMessages` with `folder=Promotions` and no `accountId` joins the Promotions folders of the accounts of the
-unified inbox that are `on`, whatever the path of each. With an `accountId`, `folder` is a path as usual.
+unified inbox that are `on`, whatever the path of each. With an `accountId`, `folder` is a path as usual. The web app and
+the phone apps no longer show this view: each mailbox shows its own folder, with its icon. Kept for the apps already
+installed.
 
 ## promotions.state
 
@@ -56,7 +65,7 @@ unified inbox that are `on`, whatever the path of each. With an `accountId`, `fo
 
 - 200 `{ accounts: [...], unread, total }`. Per account: `mode` (`off`, `trial`, `on`), `available` with its `reason`
   (`gmail`: it has its own tabs; `jmap`: read-only here; `read_only`: `IMAP_READ_ONLY`), `folder` (the path, null before
-  the first activation), `folderMissing`, `unread`, `total`, `filed` (what `promotions.putBack` would put back) and
+  there is none; see above), `folderMissing`, `unread`, `total`, `filed` (what `promotions.putBack` would put back) and
   `trial` (what trial mode noted). The top `unread` and `total` are of the unified view.
 
 ## promotions.setMode
@@ -106,7 +115,8 @@ back in the inbox, 200 a request; on or off. Never the mail the person or anothe
 ## promotions.notPromotion
 
 `POST /api/promotions/messages/:id/not-promotion`, session, no body. « Ce n'est pas une promotion »: the mail goes back to
-the inbox and its sender stays there. On a mail of the inbox (trial mode), only the sender is kept.
+the inbox and, when the sorting is `on`, its sender stays there. Otherwise nothing is kept about the sender (`sender`
+null): the provider sorts its next mails as before. On a mail of the inbox (trial mode), only the sender is kept.
 
 - 200 `{ id, folder: "INBOX", moved, sender: { address, place: "inbox" } | null }`. `id` is the same id, or null when the
   server did not say where the mail went (the list brings it under a new id).
@@ -116,7 +126,8 @@ the inbox and its sender stays there. On a mail of the inbox (trial mode), only 
 ## promotions.undoNotPromotion
 
 `POST /api/promotions/messages/:id/not-promotion/undo`, session. Body `{ "refile": boolean }`: the `moved` of the answer
-above. The sender goes back to what it was; with `refile` the mail goes back to the folder.
+above. The sender goes back to what it was; with `refile` the mail goes back to the folder (and, when the sorting is not
+`on`, `sender` is null).
 
 - 200 as above, `sender.place` null when the sender is judged like any other again. Twice is harmless.
 - 404, 429, 502 as above.

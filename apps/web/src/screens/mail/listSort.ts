@@ -15,8 +15,7 @@ export function isDefaultOrder(order: ListOrder): boolean {
 
 /** `all:INBOX` for the unified inbox, `<accountId>:<path>` for a folder. */
 export function sortKey(scope: { accountId?: string; folder: string }): string {
-  const unified = scope.folder === 'Promotions' ? 'Promotions' : 'INBOX';
-  return `${scope.accountId || 'all'}:${scope.accountId ? scope.folder : unified}`;
+  return `${scope.accountId || 'all'}:${scope.accountId ? scope.folder : 'INBOX'}`;
 }
 
 /** Whether the list can be sorted: the Snoozed view keeps its own order, and so does a search. */

@@ -5,6 +5,7 @@ export const pm: Shape<typeof fr> = {
   filedHere: 'Filed here as a promotion.',
   notPromotion: 'Not a promotion',
   back: (who) => `Back in the inbox. ${who} will stay there.`,
+  moved: 'Back in the inbox.',
   stays: (who) => `${who} will stay in the inbox.`,
   setting: 'Keep promotions apart',
   intro:
@@ -35,6 +36,7 @@ export const pm: Shape<typeof fr> = {
     unreachable: 'Mail server unreachable: nothing moved.',
     other: 'Not possible right now. Try again.',
   },
+  byProvider: 'Your mail provider already sorts them into Promotions.',
   folderMissing: 'Folder not found: nothing is filed.',
   recreate: 'Make the folder again',
   tryIt: 'Try without moving anything',

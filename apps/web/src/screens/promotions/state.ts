@@ -4,7 +4,6 @@ import { type CallResult, type RouteById, route } from '@plimail/client';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../app/api.ts';
 
-export const PROMOTIONS = 'Promotions';
 export const PROMOTIONS_KEY = ['mail.unreadCounts', 'promotions'] as const;
 
 export type PromotionsState = CallResult<RouteById<'promotions.state'>>;
@@ -22,13 +21,4 @@ export function usePromotions(enabled = true) {
 /** Whether `folder` is the Promotions folder of the account. */
 export function inPromotions(state: PromotionsState | undefined, accountId: string, folder: string): boolean {
   return !!state?.accounts.some((a) => a.accountId === accountId && a.folder === folder);
-}
-
-/** The folders the unified « Promotions » view shows. */
-export function promotionFolders(
-  state: PromotionsState | undefined,
-): { accountId: string; folder: string }[] {
-  return (state?.accounts ?? []).flatMap((a) =>
-    a.mode === 'on' && a.folder ? [{ accountId: a.accountId, folder: a.folder }] : [],
-  );
 }

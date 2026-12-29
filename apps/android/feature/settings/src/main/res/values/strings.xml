@@ -452,6 +452,7 @@
     <string name="promo_jmap">Pas possible avec ce compte : ses dossiers ne se changent pas d’ici.</string>
     <string name="promo_read_only">Le serveur est en lecture seule.</string>
     <string name="promo_no_move">Le serveur de ce compte ne sait pas déplacer un mail sans risque.</string>
+    <string name="promo_by_provider">Votre fournisseur de mail les range déjà dans Promotions.</string>
     <string name="promo_folder_missing">Le dossier a disparu : éteignez puis rallumez.</string>
     <string name="promo_trial">Mode à blanc, réglé sur l’ordinateur : rien ne bouge.</string>
     <string name="promo_offline">Hors ligne : le réglage attend le réseau.</string>

@@ -77,6 +77,10 @@ struct PromotionsSettingsView: View {
                 }
             }
             if working == account.id { ProgressView().tint(Color.ink2).padding(.horizontal, 4) }
+            if state.sortedByProvider {
+                Footnote(text: String(localized: "Votre fournisseur de mail les range déjà dans Promotions."))
+                    .accessibilityIdentifier("promotionsByProvider-\(account.initials)")
+            }
             if state.mode == .on && state.folderMissing {
                 Footnote(text: String(localized: "Le dossier a disparu : rien n'est rangé."))
                 Button("Recréer le dossier") { set(account.id, on: true) }

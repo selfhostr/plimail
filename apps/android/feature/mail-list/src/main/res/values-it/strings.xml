@@ -170,7 +170,6 @@
     <string name="search_too_many">Troppe ricerche. Riprova tra un momento.</string>
     <string name="search_server_failed">Ricerca non possibile sul server: risultati dalla posta caricata.</string>
     <string name="mail_title">Posta</string>
-    <string name="promo_title">Promozioni</string>
     <string name="news_title">Newsletter</string>
     <string name="news_back">Indietro</string>
     <string name="news_search">Cerca un mittente</string>

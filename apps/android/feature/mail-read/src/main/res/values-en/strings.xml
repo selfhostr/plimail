@@ -121,6 +121,7 @@
     <string name="read_promo_filed">Filed here as a promotion.</string>
     <string name="read_promo_not">This is not a promotion</string>
     <string name="read_promo_back">Moved back to the inbox. Future emails from this sender will stay there.</string>
+    <string name="read_promo_back_plain">Moved back to the inbox.</string>
     <string name="read_promo_undo">Undo</string>
     <string name="read_promo_failed">The email could not be moved. Try again.</string>
 </resources>

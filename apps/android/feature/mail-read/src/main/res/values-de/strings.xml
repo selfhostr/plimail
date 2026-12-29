@@ -121,6 +121,7 @@
     <string name="read_promo_filed">Hier als Werbung einsortiert.</string>
     <string name="read_promo_not">Das ist keine Werbung</string>
     <string name="read_promo_back">Zurück in den Posteingang verschoben. Künftige E-Mails dieses Absenders bleiben dort.</string>
+    <string name="read_promo_back_plain">Zurück in den Posteingang verschoben.</string>
     <string name="read_promo_undo">Rückgängig</string>
     <string name="read_promo_failed">Die E-Mail konnte nicht verschoben werden. Versuchen Sie es erneut.</string>
 </resources>

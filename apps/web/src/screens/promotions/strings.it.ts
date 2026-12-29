@@ -5,6 +5,7 @@ export const pm: Shape<typeof fr> = {
   filedHere: 'Messa qui come promozione.',
   notPromotion: 'Non è una promozione',
   back: (who) => `Tornata in Posta in arrivo. ${who} resterà lì.`,
+  moved: 'Tornata in Posta in arrivo.',
   stays: (who) => `${who} resterà in Posta in arrivo.`,
   setting: 'Tenere le promozioni a parte',
   intro:
@@ -35,6 +36,7 @@ export const pm: Shape<typeof fr> = {
     unreachable: 'Server di posta irraggiungibile: nulla si è mosso.',
     other: 'Non possibile ora. Riprovate.',
   },
+  byProvider: 'Il vostro fornitore di posta le mette già in Promozioni.',
   folderMissing: 'Cartella non trovata: nulla viene smistato.',
   recreate: 'Ricrea la cartella',
   tryIt: 'Prova senza spostare nulla',

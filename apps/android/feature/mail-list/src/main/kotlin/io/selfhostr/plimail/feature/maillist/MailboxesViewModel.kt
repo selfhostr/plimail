@@ -114,8 +114,6 @@ data class MailboxesUiState(
     val markingRead: MarkAllFolder? = null,
     val manage: FolderManage? = null,
     val notice: MailboxesNotice? = null,
-    /** « Promotions »: its unread mail, or null while no account files them (no entry). */
-    val promotions: Int? = null,
     /** « Newsletters »: offered once the server answered that it has the page. */
     val newsletters: Boolean = false,
 )
@@ -124,7 +122,6 @@ interface MailboxesActions {
     fun done() {}
     fun showUnified() {}
     fun showScheduled() {}
-    fun showPromotions() {}
     fun showNewsletters() {}
     fun showFolder(accountId: String, path: String) {}
     fun showLabel(id: String, name: String) {}
@@ -204,10 +201,9 @@ class MailboxesViewModel @Inject constructor(
 
     val state: StateFlow<MailboxesUiState> = combine(
         folderState,
-        promotions?.state ?: flowOf(null),
         newsletters?.list ?: flowOf(null),
-    ) { folders, promos, news ->
-        folders.copy(promotions = promos?.takeIf { it.shown }?.unread, newsletters = news != null)
+    ) { folders, news ->
+        folders.copy(newsletters = news != null)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, MailboxesUiState())
 
     init {
@@ -234,8 +230,6 @@ class MailboxesViewModel @Inject constructor(
     }
 
     fun showUnified() = repo.select(Mailbox.Unified)
-
-    fun showPromotions() = repo.select(Mailbox.Promotions)
 
     fun showFolder(accountId: String, path: String) = repo.select(Mailbox.Folder(accountId, path))
 

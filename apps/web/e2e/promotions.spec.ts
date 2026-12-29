@@ -1,4 +1,4 @@
-// The Promotions folder in a real browser, on the mock mailbox: the unified view, a correction, the setting and the offer,
+// The Promotions folder in a real browser, on the mock mailbox: the folder of a mailbox, a correction, the setting and the offer,
 // with axe, light and dark.
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -34,14 +34,17 @@ test.setTimeout(60_000);
 test.use({ actionTimeout: 8_000 });
 
 for (const scheme of ['light', 'dark'] as const) {
-  test(`the view, a correction and the setting, ${scheme}`, async ({ page }) => {
+  test(`the folder, a correction and the setting, ${scheme}`, async ({ page }) => {
     await page.addInitScript((theme) => {
       localStorage.setItem('plimail.mock.theme', theme);
       localStorage.setItem('plimail.mock.promotions', 'on');
     }, scheme);
     await page.emulateMedia({ colorScheme: scheme });
     await page.goto('/mail');
-    await page.locator('a[href="/mail/promotions"]').click();
+    await page
+      .getByRole('link', { name: /^Promotions/ })
+      .first()
+      .click();
     await page.getByRole('link', { name: /^Lumen Déco/ }).click();
     await expect(page.getByText('Rangé ici comme promotion.')).toBeVisible();
     await page.waitForTimeout(600);

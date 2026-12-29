@@ -68,7 +68,7 @@ extension PlimailClient {
             switch try await client.promotionsState() {
             case .ok(let ok):
                 let state = try ok.body.json
-                return PromotionsState(accounts: state.accounts.map(PromotionsState.Account.init), unread: Int(state.unread))
+                return PromotionsState(accounts: state.accounts.map(PromotionsState.Account.init))
             case .unauthorized: throw PlimailError.unauthorized(nil)
             case .undocumented(404, _): return nil
             case let other: throw Self.rejection(other)
@@ -182,6 +182,7 @@ extension PromotionsState.Account {
             }
         self.init(
             id: row.accountId, mode: Mode(rawValue: row.mode.rawValue) ?? .off, available: row.available, reason: reason,
-            folder: row.folder, folderMissing: row.folderMissing, filed: Int(row.filed))
+            folder: row.folder, folderMissing: row.folderMissing, filed: Int(row.filed),
+            total: Int(row.total))
     }
 }

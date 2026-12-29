@@ -227,7 +227,16 @@ internal fun MessageBody.toReader(remoteImagesRequested: Boolean) = ReaderBody(
  * The mail [shownId] the person took out of Promotions: [id] is what the server calls it now, null when it did not say
  * (then nothing can be taken back). [moved]: it left the folder.
  */
-data class PromoCorrection(val shownId: String, val id: String?, val moved: Boolean, val busy: Boolean = false)
+data class PromoCorrection(
+    val shownId: String,
+    val id: String?,
+    val moved: Boolean,
+    val busy: Boolean = false,
+    /** The sender's next mails stay in the inbox. */
+    val stays: Boolean = true,
+    /** The folder the mail was taken from. */
+    val from: String = "",
+)
 
 /** What `mail.unsubscribe` did: nothing to do (one click), a page to open, a mail to send, or nothing to go on. */
 internal sealed interface UnsubscribeOutcome {

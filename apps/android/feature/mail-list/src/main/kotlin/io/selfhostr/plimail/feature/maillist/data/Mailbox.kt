@@ -11,9 +11,6 @@ sealed interface Mailbox {
     /** Every message that holds the label, in every account (`mail.listMessages` with `label`). */
     data class Label(val id: String, val name: String) : Mailbox
 
-    /** The Promotions folders of the accounts that file them, together. */
-    data object Promotions : Mailbox
-
     companion object {
         fun inbox(accountId: String) = Folder(accountId, "INBOX")
     }
@@ -27,7 +24,8 @@ sealed interface FolderKind {
     data object Archive : FolderKind
     data object Junk : FolderKind
     data object Trash : FolderKind
-    data class Other(val name: String) : FolderKind
+    /** [promotions]: a folder of advertising, sorted by Plimail or by the mail provider (the megaphone). */
+    data class Other(val name: String, val promotions: Boolean = false) : FolderKind
 }
 
 /** Special folders first, in the order of the mockup, then the others by path. */
@@ -38,7 +36,15 @@ fun MailFolder.kind(): FolderKind = when {
     specialUse.equals("\\Archive", ignoreCase = true) -> FolderKind.Archive
     specialUse.equals("\\Junk", ignoreCase = true) -> FolderKind.Junk
     specialUse.equals("\\Trash", ignoreCase = true) -> FolderKind.Trash
-    else -> FolderKind.Other(name)
+    else -> FolderKind.Other(name, promotions = isPromotions())
+}
+
+/** Named Promotions (any case) at the top of the account, under INBOX on some servers, and of no special use. */
+private fun MailFolder.isPromotions(): Boolean {
+    if (!specialUse.isNullOrEmpty()) return false
+    val inbox = delimiter?.let { "inbox$it" }
+    val own = path.lowercase()
+    return (if (inbox != null) own.removePrefix(inbox) else own) == "promotions"
 }
 
 private fun FolderKind.rank(): Int = when (this) {
@@ -48,7 +54,8 @@ private fun FolderKind.rank(): Int = when (this) {
     FolderKind.Archive -> 3
     FolderKind.Junk -> 4
     FolderKind.Trash -> 5
-    is FolderKind.Other -> 6
+    // Promotions comes right after the special folders.
+    is FolderKind.Other -> if (promotions) 6 else 7
 }
 
 fun List<MailFolder>.sortedForDisplay(): List<MailFolder> =

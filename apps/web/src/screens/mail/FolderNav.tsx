@@ -318,11 +318,11 @@ export function keepFocus(el: HTMLElement, tries = 10) {
   }, 30);
 }
 
-/** "Monter" and "Descendre" of a row the user can reorder; null where the row cannot go further. */
+/** Alt + arrows of a row the user can reorder; null where the row cannot go further. */
 export type Reorder = { up: (() => void) | null; down: (() => void) | null };
 
 /**
- * One folder of an account in the left column (the tree in shell/MailNav.tsx indents its row). `reorder` adds "Monter" and "Descendre" to the menu, and Alt + arrow up or down on the row.
+ * One folder of an account in the left column (the tree in shell/MailNav.tsx indents its row). `reorder` gives the row Alt + arrow up or down.
  */
 export function FolderNavItem({
   folder,
@@ -362,12 +362,6 @@ export function FolderNavItem({
       ? [
           { id: 'rename', text: a.rename, icon: 'rename' as const },
           { id: 'move', text: a.move, icon: 'move' as const },
-        ]
-      : []),
-    ...(reorder
-      ? [
-          { id: 'up', text: a.moveUp, icon: 'up' as const, disabled: !reorder.up },
-          { id: 'down', text: a.moveDown, icon: 'down' as const, disabled: !reorder.down },
         ]
       : []),
     { id: 'read', text: a.markAllRead, icon: 'read', disabled: folder.unread_count === 0 },
@@ -423,8 +417,6 @@ export function FolderNavItem({
           if (id === 'create') open({ kind: 'create', parentPath: folder.path, parentLabel: label });
           else if (id === 'rename') setRenaming(true);
           else if (id === 'move') setMoving(true);
-          else if (id === 'up') reorder?.up?.();
-          else if (id === 'down') reorder?.down?.();
           else if (id === 'read') void actions.markAllRead(folder);
           else if (id === 'delete') open({ kind: 'delete' });
           else if (id === 'empty') open({ kind: 'empty' });

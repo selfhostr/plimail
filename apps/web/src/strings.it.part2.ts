@@ -251,8 +251,6 @@ export const part2: Pick<
     unfavorite: 'Rimuovi dai preferiti',
     favorites: 'Preferiti',
     favoritesDrop: 'Trascina qui una cartella per aggiungerla ai preferiti.',
-    moveUp: 'Sposta su',
-    moveDown: 'Sposta giù',
     placed: (folder: string, pos: number, total: number) => `«${folder}» in posizione ${pos} di ${total}.`,
     hide: 'Nascondi',
     unhide: 'Mostra di nuovo',

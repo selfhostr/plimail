@@ -155,8 +155,8 @@ export function setRowDragImage(e: DragEvent, count: number) {
 const SVG = 'http://www.w3.org/2000/svg';
 
 /**
- * The drag image of a folder of the left column: a pill with the folder icon, its name (cut with "…") and how
- * many subfolders go with it, in the app's colours. Without it the browser shows the link's URL, as if a link
+ * The drag image of a folder of the left column: a small tag with the folder icon, its name (cut with "…") and how
+ * many subfolders go with it, in the app's colours. It stays small so the column's preview reads behind it. Without it the browser shows the link's URL, as if a link
  * were being dragged.
  */
 export function setFolderDragImage(e: DragEvent, label: string, subfolders: string | null) {
@@ -170,13 +170,12 @@ export function setFolderDragImage(e: DragEvent, label: string, subfolders: stri
     display: 'inline-flex',
     alignItems: 'center',
     gap: '8px',
-    maxWidth: '280px',
-    height: '34px',
-    padding: '0 14px 0 10px',
-    border: '1px solid var(--c-selected-line)',
-    borderRadius: '17px',
+    maxWidth: '220px',
+    height: '28px',
+    padding: '0 10px 0 8px',
+    border: '1px solid var(--c-line-strong)',
+    borderRadius: 'var(--radius-item)',
     background: 'var(--c-surface-2)',
-    boxShadow: 'var(--shadow-float)',
     color: 'var(--c-ink)',
     font: '500 var(--fs-md) var(--font-ui)',
     whiteSpace: 'nowrap',
@@ -212,7 +211,7 @@ export function setFolderDragImage(e: DragEvent, label: string, subfolders: stri
     pill.append(more);
   }
   document.body.append(pill);
-  e.dataTransfer.setDragImage?.(pill, 16, 17);
+  e.dataTransfer.setDragImage?.(pill, -10, 4);
   // The browser has taken its snapshot by the next task.
   setTimeout(() => pill.remove(), 0);
 }

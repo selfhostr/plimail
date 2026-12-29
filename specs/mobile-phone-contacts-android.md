@@ -57,11 +57,11 @@ list of the Contacts app. For an app that targets Android 17, Android asks it fo
 
 ## Google Play (read on 2026-12-29)
 
-| When | What |
-| --- | --- |
-| Now (target API 36) | `WRITE_CONTACTS` has no declaration of its own. The declaration that opened in September 2026 is for `READ_CONTACTS`, which we do not ask for. |
-| August 2027 | The `MANAGE_CONTACTS` policy applies; its declaration form comes in summer 2027. |
-| Target API 38 | `WRITE_CONTACTS` no longer works: no dialog, writes refused. The app then needs `MANAGE_CONTACTS`, a special access given in Android's settings, and a declaration that the system's edit screens are not enough. « Enterprise sync adapters » are an example Google gives; whether a mail app that shows its contacts qualifies is Google's decision. |
+| When                | What                                                                                                                                                                                                                                                                                                                                                   |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Now (target API 36) | `WRITE_CONTACTS` has no declaration of its own. The declaration that opened in September 2026 is for `READ_CONTACTS`, which we do not ask for.                                                                                                                                                                                                         |
+| August 2027         | The `MANAGE_CONTACTS` policy applies; its declaration form comes in summer 2027.                                                                                                                                                                                                                                                                       |
+| Target API 38       | `WRITE_CONTACTS` no longer works: no dialog, writes refused. The app then needs `MANAGE_CONTACTS`, a special access given in Android's settings, and a declaration that the system's edit screens are not enough. « Enterprise sync adapters » are an example Google gives; whether a mail app that shows its contacts qualifies is Google's decision. |
 
 **Before the app targets API 38**, ask for `MANAGE_CONTACTS` or remove the setting: with neither, the switch says the access is
 refused. `MANAGE_CONTACTS` also lets an app read contacts; « cannot see the person's contacts » then becomes a promise of

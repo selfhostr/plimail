@@ -113,7 +113,7 @@ lose it.
   - the original is there: nothing is deleted or created, and the person is told;
   - it is gone: the creation is sent with the kept key and content, which makes no second event and no second invitation;
   - no answer, a 5xx, `busy`, a refused session: nothing is concluded, the next occasion asks again.
-- **Gone** is a 404 of the id *and* `create_gone` for the key that made it. The 404 alone also comes after a sync gave the
+- **Gone** is a 404 of the id _and_ `create_gone` for the key that made it. The 404 alone also comes after a sync gave the
   event another id, or when its reminders cannot be read.
 - **Nothing is created by itself**, and a notice opens the form filled in, when the server refuses, says `create_gone` or
   `create_changed`, takes no keys (`createKeys` of `auth.me`, asked each time), or may have forgotten the key (29 days). The

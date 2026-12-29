@@ -107,6 +107,8 @@ struct ContactsView: View {
                     _ = model.failure(error)
                     let late = LateFailure(error)
                     store.show(late.deleteText(contact.name, in: .contacts), isError: true, stays: true)
+                    // It may be gone: the list says it.
+                    if late == .unsure { await load() }
                 }
             })
     }

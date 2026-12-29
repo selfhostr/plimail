@@ -175,6 +175,10 @@ extension PlimailError {
     /// calendar of the user took it meanwhile, or the event moved to a calendar that does not offer it.
     public static let colorUnavailable = "colorUnavailable"
 
+    /// The code `update` throws when the event is wanted in a calendar of another account (400 `other_account`): it was left
+    /// as it is.
+    static let otherAccount = "otherAccount"
+
     public var isColorUnavailable: Bool {
         if case .rejected(let code, _) = self { return code == Self.colorUnavailable }
         return false

@@ -1253,7 +1253,7 @@ private struct NewEventSheet: View {
                     mail = try await store.client.update(eventId: editing.eventId, event)
                     eventId = editing.eventId
                 } else {
-                    let creation = opening.creation { store.client.eventCreation(calendars: calendars) }
+                    let creation = opening.creation { store.client.eventCreation() }
                     let made: MadeEvent = try await creation.save(event)
                     eventId = made.id
                     mail = made.mail

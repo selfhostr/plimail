@@ -40,7 +40,7 @@ private struct OneAnswer: ClientTransport {
     /// What is said of a creation asked once, its form then closed.
     private func lateCreation(_ answer: OneAnswer) async throws -> LateFailure? {
         let opening = OpenForm<NewEvent, MadeEvent>()
-        let steps = client(answer).eventSteps(calendars: [])
+        let steps = client(answer).eventSteps()
         let creation = opening.creation { CreateOnce(steps: steps, pauses: []) }
         let error = await #expect(throws: (any Error).self) { try await creation.save(event) }
         opening.isOpen = false
@@ -107,14 +107,14 @@ private struct OneAnswer: ClientTransport {
     @Test func aRefusalAfterATryWithoutAnAnswerStaysUnsure() async throws {
         let opening = OpenForm<NewEvent, MadeEvent>()
         let lost = client(nil)
-        let creation = opening.creation { CreateOnce(steps: lost.eventSteps(calendars: []), pauses: []) }
+        let creation = opening.creation { CreateOnce(steps: lost.eventSteps(), pauses: []) }
         await #expect(throws: CreateProblem.noAnswer) { try await creation.save(event) }
         opening.isOpen = false
         #expect(opening.late(PlimailError.rejected("forbidden", message: nil)) == .unsure)
 
         let refused = OpenForm<NewEvent, MadeEvent>()
         let no = client(403)
-        let first = refused.creation { CreateOnce(steps: no.eventSteps(calendars: []), pauses: []) }
+        let first = refused.creation { CreateOnce(steps: no.eventSteps(), pauses: []) }
         let error = await #expect(throws: PlimailError.self) { try await first.save(event) }
         refused.isOpen = false
         #expect(refused.late(try #require(error)) == .failed)

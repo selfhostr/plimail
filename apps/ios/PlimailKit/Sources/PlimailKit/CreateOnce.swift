@@ -270,14 +270,13 @@ public struct MadeEvent: Sendable, Equatable {
 extension PlimailClient {
     /// The creation of one event.
     @MainActor
-    public func eventCreation(calendars: [CalendarInfo]) -> CreateOnce<NewEvent, MadeEvent> {
-        CreateOnce(steps: eventSteps(calendars: calendars))
+    public func eventCreation() -> CreateOnce<NewEvent, MadeEvent> {
+        CreateOnce(steps: eventSteps())
     }
 
     @MainActor
-    func eventSteps(calendars: [CalendarInfo]) -> CreateOnce<NewEvent, MadeEvent>.Steps {
-        let accounts = Dictionary(calendars.map { ($0.id, $0.accountId) }, uniquingKeysWith: { first, _ in first })
-        return .init(
+    func eventSteps() -> CreateOnce<NewEvent, MadeEvent>.Steps {
+        .init(
             takesKeys: { try await self.takesCreateKeys() },
             create: { event, key in try await self.create(event, key: key) },
             idOf: { $0.id },
@@ -290,11 +289,9 @@ extension PlimailClient {
                 do {
                     let mail = try await self.update(eventId: id, event)
                     return MadeEvent(id: id, mail: mail)
-                } catch PlimailError.rejected("badRequest", let message) {
-                    // The server moves no event to another account: it says so with a 400 that has no code.
-                    let account = accounts[wanted.calendarId]
-                    if tried.contains(where: { accounts[$0.calendarId] != account }) { return nil }
-                    throw PlimailError.rejected("badRequest", message: message)
+                } catch PlimailError.rejected(PlimailError.otherAccount, _) {
+                    // It is deleted on this code alone: any other refusal leaves it as it is.
+                    return nil
                 }
             },
             remove: { id in _ = try await self.deleteEvent(eventId: id) })

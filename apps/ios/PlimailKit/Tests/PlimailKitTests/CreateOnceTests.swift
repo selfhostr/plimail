@@ -8,6 +8,9 @@ import Testing
 /// A server that keeps the events and contacts it makes, with the keys of specs/api/calendar.md#create-keys, and loses its first
 /// `lose` answers to a creation.
 private final class CreatingServer: ClientTransport, @unchecked Sendable {
+    /// What an update gets, which then changes nothing.
+    enum Refusal { case lost, refused(code: String?) }
+
     private struct Row {
         var id: String
         var content: Data
@@ -21,14 +24,16 @@ private final class CreatingServer: ClientTransport, @unchecked Sendable {
     private var routes: [String] = []
     private var losses: Int
     private var updateLosses: Int
+    private var refusals: [Refusal]
     /// The status of the creations that are not made; nil: they are.
     private let status: Int?
     /// What `auth.me` says at each question, the last one from then on.
     private var takesKeys: [Bool]
 
-    init(lose: Int = 0, loseUpdates: Int = 0, status: Int? = nil, takesKeys: [Bool] = [true]) {
+    init(lose: Int = 0, loseUpdates: Int = 0, firstUpdates: [Refusal] = [], status: Int? = nil, takesKeys: [Bool] = [true]) {
         losses = lose
         updateLosses = loseUpdates
+        refusals = firstUpdates
         self.status = status
         self.takesKeys = takesKeys
     }
@@ -73,9 +78,15 @@ private final class CreatingServer: ClientTransport, @unchecked Sendable {
                 }
                 return answer
             case "calendar_updateEvent", "contacts_update":
+                if !refusals.isEmpty {
+                    switch refusals.removeFirst() {
+                    case .lost: throw URLError(.networkConnectionLost)
+                    case .refused(let code): return try Self.answer(400, code.map { ["error": "x", "code": $0] } ?? ["error": "x"])
+                    }
+                }
                 guard var item = stored[id] else { return try Self.answer(404, ["error": "Not found"]) }
                 if let calendar = json["calendarId"] as? String, calendar == "other", item["calendarId"] as? String != "other" {
-                    return try Self.answer(400, ["error": "An event cannot move to a calendar on another account"])
+                    return try Self.answer(400, ["error": "x", "code": "other_account"])
                 }
                 item.merge(json) { _, new in new }
                 stored[id] = item
@@ -136,17 +147,11 @@ private func client(_ server: CreatingServer) -> PlimailClient {
     PlimailClient(serverURL: URL(string: "https://mail.example.com")!, store: InMemoryCredentialStore(), transport: server)
 }
 
-private let calendars: [CalendarInfo] = [
-    CalendarInfo(id: "work", accountId: "a1", name: "Travail", color: "#4b6bff", readOnly: false, eventColors: nil),
-    CalendarInfo(id: "home", accountId: "a1", name: "Maison", color: "#2fd17c", readOnly: false, eventColors: nil),
-    CalendarInfo(id: "other", accountId: "a2", name: "Club", color: "#f2b033", readOnly: false, eventColors: nil),
-]
-
 private let short: [Duration] = [.milliseconds(1), .milliseconds(1)]
 
 @MainActor
 private func events(_ server: CreatingServer) -> CreateOnce<NewEvent, MadeEvent> {
-    CreateOnce(steps: client(server).eventSteps(calendars: calendars), pauses: short)
+    CreateOnce(steps: client(server).eventSteps(), pauses: short)
 }
 
 private func event(_ summary: String, in calendar: String = "work", color: NewEvent.ColorChange = .unchanged) -> NewEvent {
@@ -236,6 +241,25 @@ private func event(_ summary: String, in calendar: String = "work", color: NewEv
         #expect(Set(server.keys).count == 2)
     }
 
+    @Test func onlyTheCodeOfAnotherAccountDeletesTheEvent() async throws {
+        // Lost on its way to the other account, then wanted again where it is, and refused for another reason.
+        let server = CreatingServer(lose: 3, firstUpdates: [.lost, .lost, .lost, .refused(code: nil)])
+        let creation = events(server)
+        await #expect(throws: CreateProblem.noAnswer) { try await creation.save(event("Café")) }
+        await #expect(throws: CreateProblem.noAnswer) { try await creation.save(event("Café", in: "other")) }
+        await #expect(throws: PlimailError.rejected("badRequest", message: "x")) { try await creation.save(event("Café")) }
+        #expect(Array(server.items.keys) == ["item-1"])
+        #expect(!server.asked.contains("calendar_deleteEvent"))
+        #expect(creation.mayBeThere)
+
+        // An older server says it without a code: nothing is deleted either.
+        let older = CreatingServer(lose: 3, firstUpdates: [.refused(code: nil)])
+        let second = events(older)
+        await #expect(throws: CreateProblem.noAnswer) { try await second.save(event("Café")) }
+        await #expect(throws: PlimailError.rejected("badRequest", message: "x")) { try await second.save(event("Café", in: "other")) }
+        #expect(Array(older.items.keys) == ["item-1"])
+    }
+
     @Test func anEventDeletedMeanwhileIsSaidThenMadeAnew() async throws {
         let server = CreatingServer(lose: 3)
         let creation = events(server)
@@ -247,7 +271,7 @@ private func event(_ summary: String, in calendar: String = "work", color: NewEv
 
     @Test func anIdThatChangedIsAskedForAgain() async throws {
         let server = CreatingServer(lose: 3)
-        let steps = client(server).eventSteps(calendars: calendars)
+        let steps = client(server).eventSteps()
         var moving = steps
         var first = true
         moving.update = { id, wanted, tried in
@@ -278,7 +302,7 @@ private func event(_ summary: String, in calendar: String = "work", color: NewEv
 
     /// The failures of one creation after the other; the last one from then on.
     private func failing(_ codes: [URLError.Code], keyed: Bool = true) -> (CreateOnce<NewEvent, MadeEvent>, @MainActor () -> Int) {
-        var steps = client(CreatingServer()).eventSteps(calendars: calendars)
+        var steps = client(CreatingServer()).eventSteps()
         var sent = 0
         steps.takesKeys = { keyed }
         steps.create = { _, _ in
@@ -337,7 +361,7 @@ private func event(_ summary: String, in calendar: String = "work", color: NewEv
         let server = CreatingServer(lose: 1)
         let opening = OpenForm<NewEvent, MadeEvent>()
         let creation = opening.creation {
-            CreateOnce(steps: client(server).eventSteps(calendars: calendars), pauses: [.milliseconds(300)])
+            CreateOnce(steps: client(server).eventSteps(), pauses: [.milliseconds(300)])
         }
         #expect(opening.creation { events(server) } === creation, "one for the form, however many times it is saved")
         let saving = Task { try await creation.save(event("Café")) }

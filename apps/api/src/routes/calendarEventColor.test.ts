@@ -101,6 +101,36 @@ describe('event colours', () => {
     expect(ok.status).toBe(200);
   });
 
+  it('refuses a colour the calendar of another account does not offer before the move there', async () => {
+    kit = await createKit();
+    const { work } = await twoCalendars(kit);
+    const far = await kit.seedCalendar({ name: 'Far', username: 'x' });
+    await kit.pg.db
+      .updateTable('calendars')
+      .set({ color: YELLOW })
+      .where('id', '=', far.calendarId)
+      .execute();
+    const { eventId } = await json(await kit.call('POST', '/api/calendar/events', create(work.calendarId)));
+    const writes = () =>
+      kit.deps.calendar.seen.filter((r) => !['GET', 'REPORT', 'PROPFIND'].includes(r.method));
+    const before = writes().length;
+    const move = async (color: string | null) => {
+      const res = await kit.call('PATCH', `/api/calendar/events/${eventId}`, {
+        calendarId: far.calendarId,
+        color,
+      });
+      expect(res.status).toBe(400);
+      return (await json(res)).code;
+    };
+    // Work's own colour is fine where the event is, and not where it goes; Far's is the other way round.
+    expect(await move(BLUE)).toBe('color_unavailable');
+    expect(await move(YELLOW)).toBe('other_account');
+    expect(await move(null)).toBe('other_account');
+    expect(writes()).toHaveLength(before);
+    const { events } = await json(await kit.call('GET', `/api/calendar/events${range}`));
+    expect(events).toMatchObject([{ eventId, calendarId: work.calendarId }]);
+  });
+
   it('reads a CSS3 name another client wrote as its hex, and an upper-case palette colour as the palette one', async () => {
     kit = await createKit();
     const { work } = await twoCalendars(kit);

@@ -990,13 +990,12 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
         target = await loadCalendar(db, userId, moveTo);
         if (!target) return c.json({ error: 'Calendar not found' }, 404);
         if (target.read_only) return fail(c, readOnly());
-        if (target.account_id !== event.account_id) {
-          return c.json(otherAccount, 400);
-        }
       }
       if (input.color && !(await colorAllowed(userId, target?.id ?? event.calendar_id, input.color))) {
         return c.json(colorUnavailable, 400);
       }
+      // The last refusal: an app answers it by a delete and a creation there, which must not be refused in its turn.
+      if (target && target.account_id !== event.account_id) return c.json(otherAccount, 400);
       try {
         const before = inviteInfo(event.ical);
         let creds: Awaited<ReturnType<typeof writes.credentialsFor>>;

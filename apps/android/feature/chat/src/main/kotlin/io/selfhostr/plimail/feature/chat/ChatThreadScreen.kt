@@ -600,7 +600,6 @@ private fun MessageList(state: ChatThreadUiState, actions: ChatThreadActions, on
             if (reversed.isNotEmpty() && last >= reversed.lastIndex - 2) actions.loadOlder()
         }
     }
-    ProvideLiveArrivals(newest?.id) {
     Box(Modifier.fillMaxSize()) {
     LazyColumn(
         Modifier.fillMaxSize().testTag("chatMessages"),
@@ -630,7 +629,6 @@ private fun MessageList(state: ChatThreadUiState, actions: ChatThreadActions, on
     if (away && state.newCount > 0) {
         val scope = androidx.compose.runtime.rememberCoroutineScope()
         NewMessagesPill(state.newCount, { scope.launch { listState.animateScrollToItem(0) } }, Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp))
-    }
     }
     }
 }
@@ -774,7 +772,7 @@ private fun BubbleRow(
                         if (text.isNotEmpty() && message.fromBot) {
                             Text(linkified(text), style = TextStyle(fontSize = 16.sp, lineHeight = 21.sp))
                         } else if (emojiSize != EmojiSize.Ordinary) {
-                            EmojiOnlyText(text, emojiSize, message.id, message.reactions.sumOf { it.count }, onLongClick = { onReact(message.id) })
+                            EmojiOnlyText(text, emojiSize)
                             if (message.editedAt != null) Text(editedLabel(message), style = TextStyle(fontSize = 11.sp), color = ink.copy(alpha = 0.7f))
                         } else if (text.isNotEmpty() && state.postId != null) {
                             // The replies of a post are Markdown, as the post is; an ordinary thread is plain text.

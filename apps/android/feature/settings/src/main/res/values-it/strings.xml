@@ -231,13 +231,6 @@
     <string name="settings_signature_formatted">Questa firma contiene immagini o formattazioni che il telefono non può modificare: qui puoi cambiarne il nome senza perderle. Per mantenere la formattazione, modificala nella versione web di Plimail.</string>
     <string name="settings_signature_delete_title">Eliminare questa firma?</string>
     <string name="settings_signature_delete">Elimina la firma</string>
-    <string name="settings_about">Informazioni</string>
-    <string name="about_emoji_title">Emoji animate</string>
-    <string name="about_emoji_credit">Animated Noto Emoji, © Google LLC. Licenza Creative Commons Attribuzione 4.0 Internazionale (CC BY 4.0).</string>
-    <string name="about_emoji_changes">Modifiche: ogni emoji è stata ridotta a 80 x 80 pixel, limitata a 24 fotogrammi al massimo e ricodificata in WebP animato che si riproduce due volte e poi si ferma, con il nome del suo codice Unicode. Per il resto l’animazione è quella di Google. I file vengono dal tuo server e non sono contenuti nell’app; servono per un’emoji inviata da sola in un messaggio, quando arriva o quando la si tocca.</string>
-    <string name="about_emoji_source">Fonte: fonts.gstatic.com/s/e/notoemoji (googlefonts.github.io/noto-emoji-animation)</string>
-    <string name="about_emoji_source_link">Apri la fonte</string>
-    <string name="about_emoji_licence_link">Apri la licenza</string>
     <string name="settings_pgp">Chiavi PGP</string>
     <string name="settings_pgp_key">Chiave</string>
     <string name="settings_pgp_own">Le tue chiavi</string>

@@ -32,6 +32,8 @@ final class AppModel {
     private static let leftKey = "leftClock"
     /// The PIN screen covered the app when it last changed: a launch after a covered app is covered, whatever the delay.
     private static let lockedKey = "lockedWhenClosed"
+    /// A sign-in was begun and not ended: what the phone keeps may belong to the person before.
+    private static let signingInKey = "signingIn"
     /// A day between refreshes, as the spec asks of the apps.
     private static let refreshInterval: TimeInterval = 86_400
 
@@ -55,7 +57,8 @@ final class AppModel {
             if locked, !oldValue { lockCount += 1 }
             if locked != oldValue {
                 defaults.set(locked, forKey: Self.lockedKey)
-                CallCenter.shared.lockChanged(locked)
+                // At a launch there is no call, and not even the application yet (this model is made before it).
+                if screen != .launching { CallCenter.shared.lockChanged(locked) }
             }
         }
     }
@@ -67,6 +70,13 @@ final class AppModel {
     private(set) var lockSettings: LockSettings?
     /// The mail opened on the kept session because the server could not be reached: it is checked once it can.
     private var unconfirmed = false
+    @ObservationIgnored private var confirming: Task<Void, Never>?
+    /// The time away the launch counted, until the server's own lock settings were applied to it.
+    @ObservationIgnored private var awayAtLaunch: TimeInterval?
+    /// What the first frame shows of the kept mail.
+    @ObservationIgnored private var opening: OpeningRead?
+    /// The launch opened nothing though there is a session: the server did not answer and the phone was locked.
+    @ObservationIgnored private var unopened = false
     /// Réglages › Verrouillage › Masquer le contenu des widgets: the agenda widgets then show no event. Off by
     /// default, PIN or not: iOS hides the lock screen's widgets while the phone is locked when the user asks it to,
     /// and that choice is the user's.
@@ -84,7 +94,7 @@ final class AppModel {
         if ProcessInfo.processInfo.arguments.contains("-reset") {
             // The tab and the mail view of the last run too: a test that ended on the Agenda, or on another account or
             // folder, must not start the next one there.
-            for key in [Self.serverKey, Self.refreshedKey, Self.leftKey, Self.lockedKey, "startTab"] { defaults.removeObject(forKey: key) }
+            for key in [Self.serverKey, Self.refreshedKey, Self.leftKey, Self.lockedKey, Self.signingInKey, "startTab"] { defaults.removeObject(forKey: key) }
             AccountTraces.forget(in: defaults)
             store.save(nil)
             Self.forgetLocalMail()
@@ -96,7 +106,9 @@ final class AppModel {
             guard let self else { return }
             Task { await self.confirmSession() }
         }
+        LaunchTrace.mark("model in")
         startWhenReadable()
+        LaunchTrace.mark("model out")
     }
 
     /// Before the phone is unlocked for the first time after a restart (iOS can start the app for a push), neither the session
@@ -149,7 +161,11 @@ final class AppModel {
         // The copies of the last run: a decrypted file, an attachment, a voice note. None is open at a launch.
         AttachmentFile.removeCopies(in: FileManager.default.temporaryDirectory)
         screen = .launching
-        Task { await resume(client) }
+        if openKept(client) {
+            Task { await confirmSession() }
+        } else {
+            Task { await resume(client) }
+        }
     }
 
     /// What this phone keeps of a session that is over: the PIN's verifier, the mail kept and opened, the messages being written, the copies of files made
@@ -190,126 +206,121 @@ final class AppModel {
         return String((name.isEmpty ? "iPhone" : name).prefix(100))
     }
 
+    /// The kept mail opens as the app starts, for its first frame, behind the lock the account had last; the server confirms
+    /// the session afterwards. False without one, or while it cannot be read (a phone that is locked).
+    private func openKept(_ client: PlimailClient) -> Bool {
+        // A sign-in that did not end: the kept mail may be the one of the person before.
+        guard !defaults.bool(forKey: Self.signingInKey) else { return false }
+        guard let kept = MailCache.session(root: MailCache.root), kept.serverURL == client.serverURL else { return false }
+        opening = readOpening(client, userId: kept.user.id)
+        let away = launchAway()
+        lockSettings = kept.lock
+        locked = LockOnReturn.coversAtLaunch(kept: kept.lock, away: away)
+        awayAtLaunch = away
+        unconfirmed = true
+        Self.serverUnanswered = true
+        screen = .mail(kept.user)
+        return true
+    }
+
+    private func readOpening(_ client: PlimailClient, userId: String) -> OpeningRead {
+        OpeningRead(root: MailCache.root, serverURL: client.serverURL, userId: userId, view: SavedMailView.load(from: defaults))
+    }
+
+    /// What `user`'s mail screen starts with. Read again when it could not be: iOS had started the app on a locked phone.
+    func opening(for user: User) -> MailCache.Opening? {
+        if let read = opening?.value() { return read }
+        guard let client else { return nil }
+        let again = readOpening(client, userId: user.id)
+        opening = again
+        return again.value()
+    }
+
+    /// A session with no kept mail: the server says who is signed in, and whether there is a PIN, before anything opens.
     private func resume(_ client: PlimailClient) async {
-        // A kept session that the lock covers is shown at once, behind the PIN or Face ID, without waiting for the server
-        // (which may take 30 seconds to say it cannot be reached); the server confirms it afterwards.
-        if let kept = MailCache.session(root: MailCache.root), kept.serverURL == client.serverURL,
-            LockOnReturn.coversAtLaunch(kept: kept.lock, away: launchAway())
-        {
-            lockSettings = kept.lock
-            locked = true
-            unconfirmed = true
-            screen = .mail(kept.user)
-            await confirmSession()
-            // The server no longer asks for a PIN (removed on the web): nothing is left to unlock.
-            if !unconfirmed, locked, lockSettings?.hasPin != true { locked = false }
-            return
-        }
-        // Asked alongside the user: the mail opens a round trip sooner. Both go on if the launch does not wait for them.
-        let lock = Task<LockSettings?, any Error> { try? await client.lockSettings() }
-        let userRequest = Task { try await client.currentUser() }
-        let kept = MailCache.session(root: MailCache.root).flatMap { $0.serverURL == client.serverURL ? $0 : nil }
-        // With a kept session the mail opens within the bound (specs/mobile-offline.md), on a Wi-Fi that answers nothing as
-        // on no network at all; the server confirms later.
-        let answer: Result<User, any Error>? =
-            kept == nil ? await userRequest.result : await Bounded.answer(of: userRequest, within: Self.launchWait)
-        // The lock settings come with the user, or the launch opens on the kept ones: never on none, which would open an
-        // account with a PIN unlocked.
-        var settings: LockSettings?
-        var settled = answer
-        if case .success? = answer {
-            if kept == nil {
-                settings = (try? await lock.value) ?? nil
-                // Not read: the waiting screen stays until it is, rather than a mail opened without its PIN.
-                if settings == nil {
-                    do { settings = try await LockOnReturn.known { try await client.lockSettings() } } catch { settled = .failure(error) }
-                }
-            } else if case .success(let found)? = await Bounded.answer(of: lock, within: .seconds(1)) {
-                settings = found
-            } else {
-                settled = nil
-            }
-        }
-        switch settled {
-        case .success(let user)?:
-            if let settings { lockSettings = settings }
+        // Asked alongside the user: the mail opens a round trip sooner.
+        let lock = Task { try? await client.lockSettings() }
+        do {
+            let user = try await client.currentUser()
+            var settings = await lock.value
+            // Not read: the waiting screen stays until it is, rather than a mail opened without its PIN.
+            if settings == nil { settings = try await LockOnReturn.known { try await client.lockSettings() } }
+            // The kept mail opened meanwhile (`willReturn`), or the session is over.
+            guard screen == .launching, client === self.client else { return }
+            if defaults.bool(forKey: Self.signingInKey) { forgetOthers(than: user) }
+            lockSettings = settings
             // Coming back to a closed app counts as coming back: the time away is the time it was closed.
-            let away = launchAway()
-            locked = lockSettings?.locks(after: away) ?? false
-            forgetKeysIfLocked()
+            locked = settings?.locks(after: launchAway()) ?? false
             screen = .mail(user)
             rememberSession()
-            await refreshIfDue()
-            refreshWidgets()
-            Task { await PushCenter.shared.enable(client: client) }
-        case .failure(PlimailError.unauthorized)?:
-            sessionEnded()
-        case .failure?, nil:
-            // No network, or no answer: the mail this phone kept, behind the lock the account had last.
-            guard let kept else {
-                screen = .server
-                return
-            }
-            lockSettings = kept.lock
-            let away = launchAway()
-            locked = kept.lock.locks(after: away)
-            unconfirmed = true
-            screen = .mail(kept.user)
-            if settled == nil {
-                Self.serverUnanswered = true
-                // Still waiting: the server's answer, when it comes, confirms the session or ends it.
-                Task { await finishLaunch(client, request: userRequest, lock: lock) }
-            }
-        }
-    }
-
-    /// How long a launch waits for the server before it opens on the kept session: 2 seconds, whatever the network does (the rule says 3, the screens that follow take the rest).
-    static let launchWait: Duration = .seconds(2)
-
-    /// The launch gave up waiting for the server: the screens that hold a kept copy do not wait for it either, until it
-    /// answers.
-    static private(set) var serverUnanswered = false
-
-    /// The server answered after the launch had opened on the kept session.
-    private func finishLaunch(
-        _ client: PlimailClient, request: Task<User, any Error>, lock: Task<LockSettings?, any Error>
-    ) async {
-        let result = await request.result
-        guard client === self.client, unconfirmed, case .mail = screen else { return }
-        switch result {
-        case .success:
-            unconfirmed = false
-            Self.serverUnanswered = false
-            if let settings = (try? await lock.value) ?? nil, case .mail = screen {
-                lockSettings = settings
-                rememberSession()
-            }
-            await refreshIfDue()
-            refreshWidgets()
-            Task { await PushCenter.shared.enable(client: client) }
-        case .failure(PlimailError.unauthorized):
-            sessionEnded()
-        case .failure:
-            // Still out of reach: the next reconnection or return tries again.
-            break
-        }
-    }
-
-    /// Back online after opening on the kept session: the server checks it as a launch would.
-    private func confirmSession() async {
-        guard unconfirmed, let client, case .mail = screen else { return }
-        do {
-            _ = try await client.currentUser()
-            unconfirmed = false
-            Self.serverUnanswered = false
-            await loadLock()
             await refreshIfDue()
             refreshWidgets()
             Task { await PushCenter.shared.enable(client: client) }
         } catch PlimailError.unauthorized {
             sessionEnded()
         } catch {
-            // Still out of reach: the next reconnection or return tries again.
+            guard screen == .launching, client === self.client else { return }
+            if openKept(client) { return await confirmSession() }
+            unopened = true
+            screen = .server
+        }
+    }
+
+    /// How long a screen that holds a kept copy waits for the server (specs/mobile-offline.md).
+    static let launchWait: Duration = .seconds(2)
+
+    /// The server has not confirmed the kept session yet: the screens that hold a kept copy do not wait for it either.
+    static private(set) var serverUnanswered = false
+
+    /// The server checks the kept session: at the launch, back online, and at each return until it answers. One at a time.
+    private func confirmSession() async {
+        if let confirming { return await confirming.value }
+        guard unconfirmed, let client, case .mail = screen else { return }
+        let task = Task { await confirm(client) }
+        confirming = task
+        await task.value
+        confirming = nil
+    }
+
+    private func confirm(_ client: PlimailClient) async {
+        do {
+            let user = try await client.currentUser()
+            guard client === self.client, unconfirmed, case .mail(let shown) = screen else { return }
+            unconfirmed = false
+            Self.serverUnanswered = false
+            guard user.id == shown.id else {
+                // Not the person whose mail was kept: nothing of it stays, and the launch starts again without it.
+                opening = nil
+                Self.forgetLocalMail()
+                AccountTraces.forget(in: defaults)
+                locked = false
+                screen = .launching
+                return await resume(client)
+            }
+            if user != shown { screen = .mail(user) }
+            await loadLock()
+            lockAsTheServerSays()
+            await refreshIfDue()
+            refreshWidgets()
+            Task { await PushCenter.shared.enable(client: client) }
+        } catch PlimailError.unauthorized {
+            guard client === self.client else { return }
+            sessionEnded()
+        } catch {
+            // Out of reach: the next reconnection or return tries again.
+        }
+    }
+
+    /// The launch was decided on the lock the phone had kept: a PIN set or a delay shortened elsewhere applies now, unless
+    /// the user unlocked meanwhile; a PIN removed leaves nothing to unlock.
+    private func lockAsTheServerSays() {
+        guard let away = awayAtLaunch, let lockSettings else { return }
+        awayAtLaunch = nil
+        if locked {
+            if !lockSettings.hasPin { locked = false }
+        } else if unlocks == 0, lockSettings.locks(after: away) {
+            locked = true
+            forgetKeysIfLocked()
         }
     }
 
@@ -369,6 +380,7 @@ final class AppModel {
             guard await confirmUnencrypted(url) else { return }
             try await PlimailClient.probe(url)
             let client = PlimailClient(serverURL: url, store: store)
+            defaults.set(true, forKey: Self.signingInKey)
             defaults.set(url, forKey: Self.serverKey)
             self.client = client
             switch try await client.deviceLogin(username: username, password: password, deviceName: Self.deviceName) {
@@ -468,6 +480,7 @@ final class AppModel {
             guard await confirmUnencrypted(server) else { return }
             try await PlimailClient.probe(server)
             let client = PlimailClient(serverURL: server, store: store)
+            defaults.set(true, forKey: Self.signingInKey)
             pairing = try await client.claimPairing(code: code, deviceName: Self.deviceName)
             defaults.set(server, forKey: Self.serverKey)
             self.client = client
@@ -530,13 +543,9 @@ final class AppModel {
         // The PIN's verifier of whoever was here before is not this user's: the next unlock the server accepts makes theirs.
         Self.pinVerifier.forget()
         Self.biometryGuard.forget()
-        // Someone else's kept mail, or another server's, goes before this user's is kept.
-        let kept = MailCache.session(root: MailCache.root)
-        AccountTraces.signedIn(user, server: client?.serverURL, after: kept, in: defaults)
-        if let kept, kept.user.id != user.id || kept.serverURL != client?.serverURL {
-            MailCache.purge(root: MailCache.root)
-            LocalDraftStore.purge(root: LocalDraftStore.root)
-        }
+        opening = nil
+        unopened = false
+        forgetOthers(than: user)
         // The lock of the account before is not this one's.
         lockSettings = nil
         challenge = nil
@@ -549,6 +558,17 @@ final class AppModel {
         refreshWidgets(force: true)
         // In the background: the APNs answer must not hold up the mail.
         if let client { Task { await PushCenter.shared.signedIn(client: client) } }
+    }
+
+    /// Someone else's kept mail, or another server's, goes before this user's is kept.
+    private func forgetOthers(than user: User) {
+        let kept = MailCache.session(root: MailCache.root)
+        AccountTraces.signedIn(user, server: client?.serverURL, after: kept, in: defaults)
+        if let kept, kept.user.id != user.id || kept.serverURL != client?.serverURL {
+            MailCache.purge(root: MailCache.root)
+            LocalDraftStore.purge(root: LocalDraftStore.root)
+        }
+        defaults.removeObject(forKey: Self.signingInKey)
     }
 
     /// Whether the app is not in the background (a launch iOS makes for a background task is).
@@ -602,6 +622,26 @@ final class AppModel {
         refreshWidgets(force: true)
     }
 
+    /// The app is about to be drawn again: the lock it had last is decided before the first frame. True when it covers the mail.
+    func willReturn() -> Bool {
+        openUnopened()
+        guard case .mail = screen else { return false }
+        lockIfAway(since: departure(), unlockedSinceReturn: false)
+        return locked
+    }
+
+    /// iOS had started the app while the phone was locked (a push, a refresh): what could not be read then can be now.
+    private func openUnopened() {
+        guard let client, screen == .launching || (unopened && screen == .server), client.hasCredential else { return }
+        if openKept(client) {
+            Task { await confirmSession() }
+        } else if unopened {
+            screen = .launching
+            Task { await resume(client) }
+        }
+        unopened = false
+    }
+
     /// The app is back: the PIN when it was away long enough, then a token refresh when one is due.
     func didReturn() async {
         guard case .mail = screen else { return SecrecyCover.shared.lift() }
@@ -613,8 +653,8 @@ final class AppModel {
         // Locked, the cover goes once the lock's own window is up (LockWindow).
         if !locked { SecrecyCover.shared.lift() }
         CallCenter.shared.appReturned(locked: locked)
-        await confirmSession()
-        await loadLock()
+        // Confirming the session reads the lock too.
+        if unconfirmed { await confirmSession() } else { await loadLock() }
         // The server's lock settings may be stricter: they apply if nothing was unlocked while it was asked.
         lockIfAway(since: left, unlockedSinceReturn: unlocks != unlocksAtReturn)
         // Left again while the server was asked: that departure is the next return's to count.
@@ -837,6 +877,8 @@ final class AppModel {
         ShareInbox.shared.signedOut(forget: forgetShares)
         lockSettings = nil
         unconfirmed = false
+        opening = nil
+        unopened = false
         locked = false
         screen = .server
         PushCenter.shared.forgetMeanwhile()

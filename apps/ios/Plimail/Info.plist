@@ -84,13 +84,11 @@
 	<array>
 		<string>$(PRODUCT_BUNDLE_IDENTIFIER).offline</string>
 	</array>
-	<!-- The launch screen holds the mark where the launching view draws it, on the app's own canvas colour, so nothing jumps. -->
+	<!-- The app's own canvas colour and nothing on it: the first screen, empty, rather than a loading screen. -->
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIColorName</key>
 		<string>LaunchBackground</string>
-		<key>UIImageName</key>
-		<string>LaunchLogo</string>
 	</dict>
 	<key>UISupportedInterfaceOrientations</key>
 	<array>

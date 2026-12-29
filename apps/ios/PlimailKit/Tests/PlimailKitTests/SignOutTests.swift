@@ -194,9 +194,11 @@ import Testing
     }
 
     @Test func aRefusalAtTheLaunchIsAnEndLikeAnother() throws {
-        let resume = try body("AppModel.swift", "private func resume(_ client: PlimailClient) async {")
-        let refused = try #require(resume.range(of: "case .failure(PlimailError.unauthorized)?:"))
-        #expect(resume[refused.upperBound...].prefix(40).contains("sessionEnded()"))
+        for asked in ["private func resume(_ client: PlimailClient) async {", "private func confirm(_ client: PlimailClient) async {"] {
+            let text = try body("AppModel.swift", asked)
+            let refused = try #require(text.range(of: "catch PlimailError.unauthorized {"), Comment(rawValue: asked))
+            #expect(text[refused.upperBound...].prefix(120).contains("sessionEnded()"), Comment(rawValue: asked))
+        }
     }
 
     @Test func noLinkOutlivesTheSession() throws {

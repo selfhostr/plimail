@@ -85,7 +85,10 @@ final class MailStore {
     /// The last write to the cache: each one waits for the one before, so that the newest list is the one kept.
     @ObservationIgnored private var saving: Task<Void, Never>?
 
-    init(client: PlimailClient, user: User, sample: SampleData? = nil) {
+    /// What the phone kept of the list the user left, for the first frame.
+    let opening: MailCache.Opening?
+
+    init(client: PlimailClient, user: User, sample: SampleData? = nil, opening: MailCache.Opening? = nil) {
         self.client = client
         self.user = user
         self.sample = sample
@@ -93,9 +96,17 @@ final class MailStore {
         chat.activity = activity
         cache = sample == nil ? MailCache(root: MailCache.root, serverURL: client.serverURL, userId: user.id) : nil
         drafts = sample == nil ? LocalDraftStore(root: LocalDraftStore.root, serverURL: client.serverURL, userId: user.id) : nil
+        // Only this user's, on this server.
+        let mine = opening?.userId == user.id && opening?.serverURL == client.serverURL
+        self.opening = mine ? opening : nil
         if let sample {
             accounts = sample.accounts
             preferencesLoaded = true
+        } else if let kept = self.opening {
+            accounts = kept.accounts
+            folders = kept.mailboxes
+            labels = kept.labels
+            preferences.keepConversationsTogether = kept.conversationsTogether
         }
     }
 
@@ -122,6 +133,7 @@ final class MailStore {
     func loadLabels() async {
         guard sample == nil, let list = try? await client.labels() else { return }
         labels = list
+        remember { await $0.save(labels: list) }
     }
 
     /// The labels of `ids`, in the order of the message; an unknown id is left out.
@@ -153,6 +165,7 @@ final class MailStore {
         guard sample == nil else { return }
         do {
             try await client.setKeepConversationsTogether(together)
+            remember { await $0.save(conversationsTogether: together) }
         } catch {
             preferences.keepConversationsTogether = previous
             throw error
@@ -205,6 +218,7 @@ final class MailStore {
                 preferences = read
                 preferencesLoaded = true
                 keepForWidgets(read.timeFormat)
+                remember { await $0.save(conversationsTogether: read.keepConversationsTogether) }
             }
         } catch {
             await restoreAccounts()

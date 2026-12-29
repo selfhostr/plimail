@@ -129,6 +129,29 @@ struct InboxView: View {
     /// under a finger and the next swipe lands on another mail.
     @State private var drawn: Set<String> = []
 
+    /// The list was read once, or the app has been away: coming to the front then reads it again. Not at a launch, whose
+    /// first read is under way when iOS says the app is active.
+    @State private var readsOnReturn = false
+
+    init() {}
+
+    /// The list the phone kept, from the first frame on.
+    init(opening: MailCache.Opening?) {
+        guard let opening else { return }
+        _startApplied = State(initialValue: true)
+        let scope: MailScope =
+            switch opening.view {
+            case .all: .all
+            case .account(let id): .account(id)
+            case .mailbox(let mailbox): .mailbox(mailbox)
+            }
+        _scope = State(initialValue: scope)
+        guard var feed = opening.feed else { return }
+        if !(opening.conversationsTogether && scope.keepsConversations) { feed.messages = feed.messages.map(\.standalone) }
+        _feed = State(initialValue: feed)
+        _loaded = State(initialValue: true)
+    }
+
     /// Messages per page; the UI test passes `-pageSize 3` to read several pages from its fixtures.
     private static var pageSize: Int {
         let size = UserDefaults.standard.integer(forKey: "pageSize")
@@ -245,7 +268,8 @@ struct InboxView: View {
             if let id = MailReadEvent.messageId(note) { update(id) { $0.isRead = true } }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active, store.sample == nil { store.mailChanged() }
+            if phase == .background { readsOnReturn = true }
+            if phase == .active, readsOnReturn, store.sample == nil { store.mailChanged() }
         }
         // A read, a star, labels or a reply changed on another device (or here): the rows follow without a new read.
         .onChange(of: store.flagsRevision) {
@@ -406,6 +430,7 @@ struct InboxView: View {
         return List {
             ForEach(Array(shown.enumerated()), id: \.element.id) { index, entry in
                 entryView(entry, index: index)
+                    .onAppear { LaunchTrace.shown("list") }
             }
             if results == nil, feed.hasMore {
                 // Reads the next pages while it is on screen: each page added runs the task again.
@@ -1114,6 +1139,7 @@ struct InboxView: View {
     private func load() async {
         let store = self.store
         let model = self.model
+        defer { if !Task.isCancelled { readsOnReturn = true } }
         if let sample = store.sample {
             var next = MessageFeed(sources: [])
             next.messages = sample.messages

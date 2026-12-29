@@ -43,7 +43,11 @@ No setting. Values are constants in one place.
   `401` in HTML, a wrong certificate). "No server" never signs out, never erases, never opens the app, and never
   counts as a PIN the server refused. Only our own `401` in JSON ends a session. A redirect to another host is not
   followed, so that the token never leaves for it.
-- At launch, a kept session opens within 3 seconds whatever the network does; the server confirms it later.
+- At launch, a kept session opens within 3 seconds whatever the network does; the server confirms it later. The iPhone app
+  waits for nothing: its first frame shows the list the user left, from the phone, behind the lock when it is due. The
+  server's answer then applies: a refused session leads to the sign-in, a PIN set or a delay shortened elsewhere locks. What
+  is kept is not shown after a sign-in that did not end, since it may be the previous person's.
+- No logo and no loading screen of the app's own: the system's launch screen is the empty ground of the first screen.
 - A kept attachment opens, and shares, from the phone. One that is not kept says so in one short sentence.
 - The search looks through the kept mail (sender, subject, body text) when the server cannot be reached.
 - The list needs no mark on kept messages; the "Hors ligne" line stays as it is.
@@ -69,6 +73,15 @@ The PIN is checked by the server, so a phone without Face ID or a fingerprint is
 - The verifier goes with the PIN's change or removal, the sign-out and a refused session. A PIN changed elsewhere shows as
   another `lockPinVersion` in `auth.me`: the phone then drops the verifier it has. After a change made on this phone it
   makes a new one and takes the version of the next answer as its own. A server without the field changes nothing.
+
+## What the app switcher shows
+
+- No PIN: the app hides nothing, and nothing covers it when it comes back.
+- A PIN (iPhone): the app stays as it is while it is only inactive (the switcher being opened, the notification or control
+  centre). Once in the background, an empty ground covers it, over the sheets too, before iOS takes its picture. On return the
+  lock is decided before the first frame: within the delay the cover is gone by then, past it the cover stays until the lock
+  screen is up.
+- A screen with a code, a key or a password is covered in the same way, PIN or not.
 
 ## What must disappear
 

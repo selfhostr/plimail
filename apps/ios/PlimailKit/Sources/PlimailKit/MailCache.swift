@@ -108,6 +108,10 @@ public actor MailCache {
     }
 
     public func mailboxes(accountId: String) -> [Mailbox]? {
+        readMailboxes(accountId: accountId)
+    }
+
+    nonisolated func readMailboxes(accountId: String) -> [Mailbox]? {
         guard let kept = Self.read(Mailboxes.self, from: mailboxesURL(accountId)), kept.accountId == accountId else {
             return nil
         }
@@ -150,6 +154,10 @@ public actor MailCache {
 
     /// The kept messages of `sources`, newest first, as a feed with no page to read; nil when none was kept.
     public func feed(for sources: [MessageFeed.Source]) -> MessageFeed? {
+        readFeed(for: sources)
+    }
+
+    nonisolated func readFeed(for sources: [MessageFeed.Source]) -> MessageFeed? {
         var found = false
         var messages: [MessageSummary] = []
         var seen = Set<String>()
@@ -194,15 +202,15 @@ public actor MailCache {
 
     // MARK: Files
 
-    func file(_ name: String) -> URL {
+    nonisolated func file(_ name: String) -> URL {
         directory.appendingPathComponent(name, isDirectory: false)
     }
 
-    private func listURL(_ source: MessageFeed.Source) -> URL {
+    private nonisolated func listURL(_ source: MessageFeed.Source) -> URL {
         file("lists").appendingPathComponent(Self.key("\(source.accountId)|\(source.path)") + ".json")
     }
 
-    private func mailboxesURL(_ accountId: String) -> URL {
+    private nonisolated func mailboxesURL(_ accountId: String) -> URL {
         file("mailboxes").appendingPathComponent(Self.key(accountId) + ".json")
     }
 

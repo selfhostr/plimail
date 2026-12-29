@@ -64,7 +64,7 @@ enum CreateRefusal: Error, Equatable {
         if let refusal = error as? CreateRefusal { return refusal == .doubt }
         if let network = PlimailClient.networkError(error) { return network.code != .cancelled }
         if case PlimailError.rejected(let name, _) = error {
-            return ["badGateway", "internalServerError", "gatewayTimeout", "undocumented"].contains(name)
+            return ["badGateway", "internalServerError", "gatewayTimeout", "serviceUnavailable", "undocumented"].contains(name)
         }
         return PlimailClient.isNoServer(error)
     }
@@ -80,6 +80,7 @@ public final class CreateOnce<Content: Sendable, Made: Sendable> {
     struct Steps {
         var takesKeys: @MainActor () async throws -> Bool
         var create: @MainActor (_ content: Content, _ key: String?) async throws -> Made
+        var idOf: @MainActor (Made) -> String
         /// Brings the thing an earlier try made to what is wanted now. Nil: it cannot be moved to where it is wanted, and is to
         /// be deleted and made anew there.
         var update: @MainActor (_ id: String, _ wanted: Content, _ tried: [Content]) async throws -> Made?
@@ -90,8 +91,10 @@ public final class CreateOnce<Content: Sendable, Made: Sendable> {
     /// The waits before the tries that follow the first one.
     private let pauses: [Duration]
     private var key = UUID().uuidString
-    /// What was sent under the key without an answer.
+    /// What was sent without an answer, to create it or to change it.
     private var tried: [Content] = []
+    /// The id of what an earlier try made, once the server named it.
+    private var made: String?
     /// The thing was asked to be deleted, to be made anew elsewhere.
     private var replacing = false
     /// The form is closed: a try under way ends, no other follows.
@@ -102,14 +105,19 @@ public final class CreateOnce<Content: Sendable, Made: Sendable> {
         self.pauses = pauses
     }
 
+    /// The thing is there, or may be, in whole or in part.
+    var mayBeThere: Bool { made != nil || !tried.isEmpty }
+
     /// Throws `CreateProblem`, `CancellationError` once the form is closed, or what the server refused.
     public func save(_ content: Content) async throws -> Made {
         var failure: (any Error)?
         for pause in [Duration.zero] + pauses {
             if pause > .zero { try await Task.sleep(for: pause) }
-            let keyed: Bool
+            if closed { throw CancellationError() }
+            var keyed = true
             do {
-                keyed = try await steps.takesKeys()
+                // What is there already is changed by its id: no key is needed.
+                if made == nil { keyed = try await steps.takesKeys() }
             } catch {
                 guard !tried.isEmpty, CreateRefusal.leavesDoubt(error) else { throw error }
                 failure = error
@@ -122,6 +130,7 @@ public final class CreateOnce<Content: Sendable, Made: Sendable> {
                 return try await steps.create(content, nil)
             }
             do {
+                if let made { return try await finish(made, content) }
                 return try await send(content)
             } catch {
                 guard CreateRefusal.leavesDoubt(error) else { throw error }
@@ -131,37 +140,77 @@ public final class CreateOnce<Content: Sendable, Made: Sendable> {
         throw CreateProblem.noAnswer
     }
 
-    private func send(_ content: Content, again: Bool = false) async throws -> Made {
+    private func send(_ content: Content) async throws -> Made {
         let id: String
         do {
             return try await steps.create(content, key)
         } catch CreateRefusal.gone {
-            let wanted = replacing
             renew()
-            guard wanted else { throw CreateProblem.gone }
-            return try await send(content)
-        } catch CreateRefusal.changed(let made) {
-            id = made
+            throw CreateProblem.gone
+        } catch CreateRefusal.changed(let named) {
+            id = named
         } catch {
             if CreateRefusal.leavesDoubt(error) { tried.append(content) }
             throw error
         }
+        made = id
+        return try await finish(id, content)
+    }
+
+    /// Brings what an earlier try made to `content`, by its id. Never by the creation again: an update whose answer was lost may
+    /// have changed the item, and the server would still say « created » to the content it was made with.
+    private func finish(_ id: String, _ content: Content, again: Bool = false) async throws -> Made {
         do {
-            if let made = try await steps.update(id, content, tried) { return made }
+            if let done = try await change(id, content) {
+                replacing = false
+                return done
+            }
             replacing = true
             try await steps.remove(id)
         } catch PlimailError.rejected("notFound", _) where !again {
-            // The server knows best what became of it (another id after a sync, or deleted).
-            return try await send(content, again: true)
+            // Another id after a sync, or deleted: the server knows by the key.
+            if let now = try await idNow(content) {
+                made = now
+                return try await finish(now, content, again: true)
+            }
+            let wanted = replacing
+            renew()
+            guard wanted else { throw CreateProblem.gone }
+            return try await send(content)
         }
         renew()
         return try await send(content)
+    }
+
+    private func change(_ id: String, _ content: Content) async throws -> Made? {
+        do {
+            return try await steps.update(id, content, tried)
+        } catch {
+            // It may hold this too from now on.
+            if CreateRefusal.leavesDoubt(error) { tried.append(content) }
+            throw error
+        }
+    }
+
+    /// The id of what the key made; nil when it is deleted. Its answer says nothing of what the item holds now.
+    private func idNow(_ content: Content) async throws -> String? {
+        // Without a key it would be one more.
+        guard try await steps.takesKeys() else { return nil }
+        do {
+            let there = try await steps.create(content, key)
+            return steps.idOf(there)
+        } catch CreateRefusal.gone {
+            return nil
+        } catch CreateRefusal.changed(let id) {
+            return id
+        }
     }
 
     /// The key did its work: what comes next is another thing.
     private func renew() {
         key = UUID().uuidString
         tried = []
+        made = nil
         replacing = false
     }
 }
@@ -181,6 +230,11 @@ public final class OpenForm<Content: Sendable, Made: Sendable> {
         creation.closed = !isOpen
         kept = creation
         return creation
+    }
+
+    /// What to say outside the form of a save that failed; nil while the form is open and says it.
+    public func late(_ error: any Error) -> LateFailure? {
+        isOpen ? nil : LateFailure(error, mayBeThere: kept?.mayBeThere ?? false)
     }
 }
 
@@ -204,6 +258,7 @@ extension PlimailClient {
         return .init(
             takesKeys: { try await self.takesCreateKeys() },
             create: { event, key in try await self.create(event, key: key) },
+            idOf: { $0.id },
             update: { id, wanted, tried in
                 var event = wanted
                 // The colour of an earlier try is taken off, not left as it is.
@@ -232,6 +287,7 @@ extension PlimailClient {
         .init(
             takesKeys: { try await self.takesCreateKeys() },
             create: { contact, key in try await self.create(contact, key: key) },
+            idOf: { $0.id },
             update: { id, wanted, _ in try await self.rewrite(contactId: id, as: wanted) },
             remove: { id in try await self.deleteContact(id: id) })
     }

@@ -738,7 +738,11 @@ struct AgendaView: View {
                     if let untold = mail.text(event: title) { store.show(untold, isError: true, stays: true) }
                 } catch {
                     events = before
-                    if let message = model.failure(error) { store.show(message, isError: true) }
+                    // It also ends a session the server no longer knows.
+                    _ = model.failure(error)
+                    let late = LateFailure(error)
+                    store.show(late.deleteText(title, in: .agenda), isError: true, stays: true)
+                    if late == .unsure { await load(remindersChanged: true) }
                 }
             })
     }
@@ -886,7 +890,7 @@ private struct NewEventSheet: View {
         VStack(spacing: 0) {
             EditorHeader(
                 title: editing == nil ? String(localized: "Nouvel événement") : String(localized: "Modifier l'événement"),
-                close: { dismiss() }, closeIdentifier: "cancelEventButton",
+                close: close, closeIdentifier: "cancelEventButton",
                 confirmLabel: editing == nil ? String(localized: "Ajouter") : String(localized: "Enregistrer"),
                 confirmIdentifier: "saveEventButton", canConfirm: canSave, busy: saving,
                 confirm: { Task { await save() } })
@@ -1221,6 +1225,12 @@ private struct NewEventSheet: View {
         case date(Field), time(Field)
     }
 
+    /// Closed from here on: a save that fails while the sheet goes down is said outside of it.
+    private func close() {
+        opening.isOpen = false
+        dismiss()
+    }
+
     private func save() async {
         let store = self.store
         let model = self.model
@@ -1233,6 +1243,7 @@ private struct NewEventSheet: View {
             calendarId: calendarId, summary: summary.trimmingCharacters(in: .whitespaces), location: location,
             allDay: allDay, start: start, end: end, colorChange: change)
         let wanted = shownReminders
+        let title: String = event.summary.isEmpty ? String(localized: "(sans titre)") : event.summary
         do {
             var remindersSaved = true
             var mail = EventMail.fine
@@ -1259,7 +1270,6 @@ private struct NewEventSheet: View {
                 }
             }
             created()
-            let title: String = event.summary.isEmpty ? String(localized: "(sans titre)") : event.summary
             if let untold = mail.text(event: title) {
                 // Both, when the reminders failed too.
                 let reminders: String? = remindersSaved ? nil : String(localized: "Événement enregistré, mais pas ses rappels.")
@@ -1268,10 +1278,17 @@ private struct NewEventSheet: View {
             } else if remindersSaved {
                 store.show(editing == nil ? String(localized: "Événement ajouté") : String(localized: "Événement modifié"))
             } else {
-                store.show(String(localized: "Événement enregistré, mais pas ses rappels."), isError: true)
+                store.show(
+                    String(localized: "Événement enregistré, mais pas ses rappels."), isError: true, stays: !opening.isOpen)
             }
             // Closed meanwhile, it would close the form opened since.
             if opening.isOpen { dismiss() }
+        } catch let error where !opening.isOpen {
+            // It also ends a session the server no longer knows.
+            _ = model.failure(error)
+            guard let late = opening.late(error) else { return }
+            store.show(late.saveText(title, in: .agenda), isError: true, stays: true)
+            if late == .unsure { created() }
         } catch let problem as CreateProblem {
             failure = problem.text(forContact: false)
             // It may be there already: the agenda under the form shows it.

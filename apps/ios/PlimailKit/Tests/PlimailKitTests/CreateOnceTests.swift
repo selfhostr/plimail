@@ -20,13 +20,15 @@ private final class CreatingServer: ClientTransport, @unchecked Sendable {
     private var keysSent: [String?] = []
     private var routes: [String] = []
     private var losses: Int
+    private var updateLosses: Int
     /// The status of the creations that are not made; nil: they are.
     private let status: Int?
     /// What `auth.me` says at each question, the last one from then on.
     private var takesKeys: [Bool]
 
-    init(lose: Int = 0, status: Int? = nil, takesKeys: [Bool] = [true]) {
+    init(lose: Int = 0, loseUpdates: Int = 0, status: Int? = nil, takesKeys: [Bool] = [true]) {
         losses = lose
+        updateLosses = loseUpdates
         self.status = status
         self.takesKeys = takesKeys
     }
@@ -77,6 +79,10 @@ private final class CreatingServer: ClientTransport, @unchecked Sendable {
                 }
                 item.merge(json) { _, new in new }
                 stored[id] = item
+                if updateLosses > 0 {
+                    updateLosses -= 1
+                    throw URLError(.networkConnectionLost)
+                }
                 return try Self.answer(200, operationID == "contacts_update" ? Self.contact(id, item) : ["ok": true])
             case "calendar_deleteEvent":
                 stored[id] = nil
@@ -175,6 +181,51 @@ private func event(_ summary: String, in calendar: String = "work", color: NewEv
         #expect(server.items["item-1"]?["color"] is NSNull)
     }
 
+    @Test func comingBackToTheFirstWordsAfterALostUpdateChangesTheEventAgain() async throws {
+        let server = CreatingServer(lose: 3, loseUpdates: 3)
+        let creation = events(server)
+        await #expect(throws: CreateProblem.noAnswer) { try await creation.save(event("Café")) }
+        await #expect(throws: CreateProblem.noAnswer) { try await creation.save(event("Thé", color: .color("#ef5b5b"))) }
+        #expect(server.items["item-1"]?["summary"] as? String == "Thé")
+        #expect(creation.mayBeThere)
+        // The server would say « created » to this one: it is what the key made.
+        let id = try await creation.save(event("Café")).id
+        #expect(id == "item-1" && server.items.count == 1)
+        #expect(server.items["item-1"]?["summary"] as? String == "Café")
+        // The colour the lost update may have put is taken off.
+        #expect(server.items["item-1"]?["color"] is NSNull)
+        #expect(server.keys.count == 4)
+    }
+
+    @Test func aLostUpdateThenAnotherIdStillEndsByAnUpdate() async throws {
+        let server = CreatingServer(lose: 3, loseUpdates: 3)
+        let creation = events(server)
+        await #expect(throws: CreateProblem.noAnswer) { try await creation.save(event("Café")) }
+        await #expect(throws: CreateProblem.noAnswer) { try await creation.save(event("Thé")) }
+        server.renumber()
+        #expect(try await creation.save(event("Café")).id == "item-1-bis")
+        #expect(server.items.count == 1)
+        #expect(server.items["item-1-bis"]?["summary"] as? String == "Café")
+    }
+
+    @Test func aLostUpdateThenADeleteOrAnotherAccount() async throws {
+        let server = CreatingServer(lose: 3, loseUpdates: 3)
+        let creation = events(server)
+        await #expect(throws: CreateProblem.noAnswer) { try await creation.save(event("Café")) }
+        await #expect(throws: CreateProblem.noAnswer) { try await creation.save(event("Thé")) }
+        #expect(try await creation.save(event("Café", in: "other")).id == "item-2")
+        #expect(Array(server.items.keys) == ["item-2"])
+
+        let second = CreatingServer(lose: 3, loseUpdates: 3)
+        let other = events(second)
+        await #expect(throws: CreateProblem.noAnswer) { try await other.save(event("Café")) }
+        await #expect(throws: CreateProblem.noAnswer) { try await other.save(event("Thé")) }
+        second.deleteAll()
+        await #expect(throws: CreateProblem.gone) { try await other.save(event("Café")) }
+        #expect(!other.mayBeThere)
+        #expect(try await other.save(event("Café")).id == "item-2")
+    }
+
     @Test func anotherAccountTakesANewEventAndTheFirstIsDeleted() async throws {
         let server = CreatingServer(lose: 3)
         let creation = events(server)
@@ -257,8 +308,10 @@ private func event(_ summary: String, in calendar: String = "work", color: NewEv
         let saving = Task { try await creation.save(event("Café")) }
         while server.keys.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
         opening.isOpen = false
-        await #expect(throws: CancellationError.self) { try await saving.value }
+        let error = await #expect(throws: CancellationError.self) { try await saving.value }
         #expect(server.keys.count == 1)
+        // One try went without an answer: it may be there.
+        #expect(opening.late(try #require(error)) == .unsure)
     }
 
     @Test func aContactIsMadeOnceAndTakesEveryFieldOfTheForm() async throws {

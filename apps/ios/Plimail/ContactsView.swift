@@ -103,7 +103,10 @@ struct ContactsView: View {
                     try await store.client.deleteContact(id: contact.id)
                 } catch {
                     putBack()
-                    if let text = model.failure(error) { store.show(text, isError: true) }
+                    // It also ends a session the server no longer knows.
+                    _ = model.failure(error)
+                    let late = LateFailure(error)
+                    store.show(late.deleteText(contact.name, in: .contacts), isError: true, stays: true)
                 }
             })
     }
@@ -474,7 +477,7 @@ private struct ContactFormSheet: View {
         VStack(spacing: 0) {
             EditorHeader(
                 title: editing == nil ? String(localized: "Nouveau contact") : String(localized: "Modifier le contact"),
-                close: { dismiss() }, closeIdentifier: "cancelContactButton",
+                close: close, closeIdentifier: "cancelContactButton",
                 confirmLabel: editing == nil ? String(localized: "Ajouter") : String(localized: "Enregistrer"),
                 confirmIdentifier: "saveContactButton", canConfirm: canSave, busy: saving,
                 confirm: { Task { await save() } })
@@ -526,6 +529,12 @@ private struct ContactFormSheet: View {
         return (hasName || !email.isEmpty) && (email.isEmpty || Recipients.isValid(email))
     }
 
+    /// Closed from here on: a save that fails while the sheet goes down is said outside of it.
+    private func close() {
+        opening.isOpen = false
+        dismiss()
+    }
+
     private func save() async {
         let store = self.store
         let model = self.model
@@ -556,6 +565,12 @@ private struct ContactFormSheet: View {
             store.show(editing == nil ? String(localized: "Contact ajouté") : String(localized: "Contact modifié"))
             // Closed meanwhile, it would close the form opened since.
             if opening.isOpen { dismiss() }
+        } catch let error where !opening.isOpen {
+            // It also ends a session the server no longer knows.
+            _ = model.failure(error)
+            guard let late = opening.late(error) else { return }
+            let typed: String = input.name.trimmingCharacters(in: .whitespaces)
+            store.show(late.saveText(typed.isEmpty ? input.email : typed, in: .contacts), isError: true, stays: true)
         } catch let problem as CreateProblem {
             failure = problem.text(forContact: true)
         } catch {

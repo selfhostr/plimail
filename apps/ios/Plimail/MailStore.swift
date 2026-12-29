@@ -34,7 +34,7 @@ final class MailStore {
         let id = UUID()
         var text: String
         var isError = false
-        /// Until it is closed or replaced: something to read, and perhaps to do.
+        /// Until it is closed: something to read, and perhaps to do.
         var stays = false
         /// Runs when "Annuler" is tapped.
         var undo: (@MainActor () -> Void)?
@@ -72,6 +72,8 @@ final class MailStore {
     /// Moves when the composer saved, deleted or sent a message: the lists read their mailbox again.
     private(set) var revision = 0
     private(set) var toast: Toast?
+    /// The toasts that stay, while another one is shown over them.
+    @ObservationIgnored private var covered: [Toast] = []
     /// Sample data instead of the server, for the previews.
     let sample: SampleData?
     /// What this phone keeps of the mail, to show it offline; nil in the previews.
@@ -406,7 +408,8 @@ final class MailStore {
     }
 
     /// Shows `text`; with `commit`, runs it once the toast has gone unless "Annuler" was tapped first. A new
-    /// toast commits the one it replaces at once. `stays`: until it is closed or replaced.
+    /// toast commits the one it replaces at once. `stays`: until it is closed; it comes
+    /// back after the ones shown over it.
     func show(
         _ text: String, isError: Bool = false, stays: Bool = false, undo: (@MainActor () -> Void)? = nil,
         commit: (@MainActor () async -> Void)? = nil
@@ -414,6 +417,7 @@ final class MailStore {
         if let previous = toast, let pending = previous.commit {
             Task { await pending() }
         }
+        if let previous = toast, previous.stays { covered.append(previous) }
         let next = Toast(text: text, isError: isError, stays: stays, undo: undo, commit: commit)
         toast = next
         if stays { return }
@@ -421,7 +425,7 @@ final class MailStore {
         Task {
             try? await Task.sleep(for: .seconds(seconds))
             guard toast?.id == next.id else { return }
-            toast = nil
+            toast = covered.popLast()
             await next.commit?()
         }
     }
@@ -429,7 +433,7 @@ final class MailStore {
     /// Swiped away: the toast goes now, and what it was waiting to do is done now rather than lost.
     func dismissToast() {
         guard let current = toast else { return }
-        toast = nil
+        toast = covered.popLast()
         if let pending = current.commit { Task { await pending() } }
     }
 
@@ -730,7 +734,7 @@ final class MailStore {
 
     func undoToast() {
         guard let current = toast else { return }
-        toast = nil
+        toast = covered.popLast()
         current.undo?()
     }
 }

@@ -599,8 +599,10 @@ extension PlimailClient {
             case .conflict(let r): throw Self.creationConflict(try? r.body.json)
             // The calendar server did not answer, or it refused: only our server knows, and the next try learns it.
             case .badGateway: throw CreateRefusal.doubt
-            // Without the code of a function switched off, a server too busy.
-            case .serviceUnavailable(let r) where (try? r.body.json.code) != .caldavReadOnly: throw CreateRefusal.doubt
+            // Switched off on this server: nothing was written.
+            case .serviceUnavailable(let r) where (try? r.body.json.code) == .caldavReadOnly:
+                throw PlimailError.rejected("writesOff", message: nil)
+            case .serviceUnavailable: throw CreateRefusal.doubt
             case .undocumented(let status, _): throw Self.unexpected(status: status)
             case let other: throw Self.rejection(other)
             }
@@ -646,6 +648,9 @@ extension PlimailClient {
             case .forbidden(let r): throw PlimailError.rejected("forbidden", message: try? r.body.json.error)
             case .notFound(let r): throw PlimailError.rejected("notFound", message: try? r.body.json.error)
             case .conflict(let r): throw PlimailError.rejected("conflict", message: try? r.body.json.error)
+            // Switched off on this server: nothing was written.
+            case .serviceUnavailable(let r) where (try? r.body.json.code) == .caldavReadOnly:
+                throw PlimailError.rejected("writesOff", message: nil)
             case let other: throw Self.rejection(other)
             }
         }
@@ -671,6 +676,9 @@ extension PlimailClient {
             case .forbidden(let r): throw PlimailError.rejected("forbidden", message: try? r.body.json.error)
             case .notFound(let r): throw PlimailError.rejected("notFound", message: try? r.body.json.error)
             case .conflict(let r): throw PlimailError.rejected("conflict", message: try? r.body.json.error)
+            // Switched off on this server: nothing was written.
+            case .serviceUnavailable(let r) where (try? r.body.json.code) == .caldavReadOnly:
+                throw PlimailError.rejected("writesOff", message: nil)
             case let other: throw Self.rejection(other)
             }
         }

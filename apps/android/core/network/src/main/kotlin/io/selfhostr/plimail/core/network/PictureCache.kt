@@ -77,6 +77,23 @@ class PictureCache(private val directory: File, maxBytes: Long = MAX_BYTES) {
     }
 
     /**
+     * Once: the images of the avatar decorations an earlier version kept here (their licence does not allow them any more).
+     * Blocking.
+     */
+    fun forgetDecorations() {
+        val done = File(directory, "no-decorations")
+        if (done.exists()) return
+        val kept = cache.urls()
+        while (kept.hasNext()) {
+            // …/api/chat/decorations/images/{file}, behind the server's own path if it has one.
+            val path = kept.next().toHttpUrlOrNull()?.pathSegments ?: continue
+            if (path.size >= 4 && path[path.size - 3] == "decorations" && path[path.size - 2] == "images") kept.remove()
+        }
+        directory.mkdirs()
+        done.createNewFile()
+    }
+
+    /**
      * Forgets the thumbnails of the attachments of the messages [gone] names, by id: deleted, or of an account that left.
      * Blocking.
      */
@@ -106,7 +123,6 @@ class PictureCache(private val directory: File, maxBytes: Long = MAX_BYTES) {
                 "mail" -> path.last() == "thumbnail"
                 "chat" -> when (path.getOrNull(2)) {
                     "photos" -> true
-                    "decorations" -> path.getOrNull(3) == "images"
                     "gifs" -> path.getOrNull(3) == "media"
                     "conversations" -> path.size == 6 && path[4] == "attachments" || path.last() == "image"
                     else -> false

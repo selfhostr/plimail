@@ -278,12 +278,12 @@ private fun RoomRow(room: ChatRoom, here: Boolean, last: Boolean, actions: Rooms
     }
 }
 
-/** One person in a room, under its name: their photo (no decoration on so short a line), their name, and whether they are muted or sharing. */
+/** One person in a room, under its name: their photo, their name, and whether they are muted or sharing. */
 @Composable
 private fun PersonLine(person: ChatRoomParticipant) {
     val colors = PlimailTheme.colors
     Row(Modifier.heightIn(min = 28.dp), horizontalArrangement = Arrangement.spacedBy(Space.s4), verticalAlignment = Alignment.CenterVertically) {
-        RoomAvatar(person.name, size = 24.dp, bot = person.kind == "bot", userId = person.userId, decorated = false)
+        RoomAvatar(person.name, size = 24.dp, bot = person.kind == "bot", userId = person.userId)
         Text(
             person.name,
             style = TextStyle(fontSize = 14.sp),

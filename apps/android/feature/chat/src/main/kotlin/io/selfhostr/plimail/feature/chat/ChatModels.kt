@@ -30,17 +30,6 @@ data class ChatFeatures(
     val rooms: Boolean = false,
     /** v2.6, `features.createChannels`: false for an external user (no group, no voice room); absent from an older server: allowed. */
     val createChannels: Boolean = true,
-    /** The decorations the server has images for (specs/api/chat-decorations.md); null (absent or null): none, no choice offered. */
-    val decorations: DecorationsFeature? = null,
-)
-
-/** `features.decorations`: the decorations whose two images are on the server, and the version that goes in their URLs. */
-@Serializable
-data class DecorationsFeature(
-    val version: String,
-    val available: List<String> = emptyList(),
-    /** Those of [available] that have animated images too; absent from an older server (and then null or empty): none. */
-    val animated: List<String>? = null,
 )
 
 internal const val DEFAULT_MAX_ATTACHMENT = 26_214_400L
@@ -59,8 +48,6 @@ data class ChatMember(
     val jobTitle: String? = null,
     /** v2.6: an external person (not of the organisation): the members see them and may write to them. */
     val external: Boolean = false,
-    /** The decoration worn around the photo (specs/api/chat-decorations.md); null: none, or an older server. */
-    val decoration: String? = null,
 ) {
     /** What the person is called on screen: the display name, else the username. */
     val label: String get() = displayName?.trim()?.takeIf { it.isNotEmpty() } ?: username
@@ -281,8 +268,6 @@ data class ChatProfile(
     val userId: String,
     val photoUrl: String? = null,
     val jobTitle: String? = null,
-    /** The decoration worn (specs/api/chat-decorations.md); null: none, or an older server. */
-    val decoration: String? = null,
 )
 
 @Serializable

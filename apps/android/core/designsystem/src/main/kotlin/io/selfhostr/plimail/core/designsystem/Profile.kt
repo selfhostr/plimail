@@ -46,10 +46,7 @@ fun ProfileButton(modifier: Modifier = Modifier, chatPhoto: Boolean = false) {
         modifier.size(Size.touch).clickable(role = Role.Button, onClickLabel = entry.label, onClick = entry.onOpen)
             .semantics { contentDescription = entry.label }.testTag("profileButton"),
         contentAlignment = Alignment.Center,
-    ) { CompositionLocalProvider(LocalChatPhoto provides chatPhoto) { entry.avatar(if (chatPhoto) CHAT_AVATAR else PROFILE_AVATAR) } }
+    ) { CompositionLocalProvider(LocalChatPhoto provides chatPhoto) { entry.avatar(PROFILE_AVATAR) } }
 }
 
 private const val PROFILE_AVATAR = 30
-
-/** In Messagerie, where a decoration goes around it and must stay on screen. */
-private const val CHAT_AVATAR = 28

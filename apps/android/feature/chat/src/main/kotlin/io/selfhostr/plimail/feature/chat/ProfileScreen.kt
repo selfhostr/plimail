@@ -78,9 +78,6 @@ internal interface ProfileActions {
     fun removePhoto() {}
     fun dismissProfileError() {}
     fun openSettings() {}
-    fun openDecorations() {}
-    fun wearDecoration(id: String?) {}
-    fun dismissDecorationNotice() {}
 }
 
 /**
@@ -102,7 +99,7 @@ fun rememberProfileEntry(viewModel: MyProfileViewModel, onOpen: () -> Unit): Pro
 }
 
 @Composable
-internal fun MyAvatar(state: MyProfileState, size: Int, photo: Boolean = LocalChatPhoto.current, playDecoration: Boolean = false) {
+internal fun MyAvatar(state: MyProfileState, size: Int, photo: Boolean = LocalChatPhoto.current) {
     ChatAvatar(
         state.initial,
         size = size,
@@ -111,8 +108,6 @@ internal fun MyAvatar(state: MyProfileState, size: Int, photo: Boolean = LocalCh
         // The chat's photo stays in the chat: another tab draws the initial.
         photoPath = state.mine.photo.takeIf { photo },
         status = if (state.chatOn) state.mine.effective else null,
-        userId = state.mine.userId,
-        playDecoration = playDecoration,
     )
 }
 
@@ -129,9 +124,6 @@ internal fun ProfileRoute(
         viewModel.refresh()
         onPauseOrDispose {}
     }
-    // The decoration worn changed (here, or taken from under the user): the avatars of the app read the directory again at once.
-    val decorationSource = io.selfhostr.plimail.core.designsystem.LocalDecorations.current
-    LaunchedEffect(state.mine.decoration) { decorationSource?.refresh(force = true) }
     CompositionLocalProvider(LocalChatMedia provides viewModel.media) {
         ProfileScreen(
             state,
@@ -146,9 +138,6 @@ internal fun ProfileRoute(
                 override fun removePhoto() = viewModel.removePhoto()
                 override fun dismissProfileError() = viewModel.dismissProfileError()
                 override fun openSettings() = onOpenSettings()
-                override fun openDecorations() = viewModel.openDecorations()
-                override fun wearDecoration(id: String?) = viewModel.wearDecoration(id)
-                override fun dismissDecorationNotice() = viewModel.dismissDecorationNotice()
             },
             chatPhoto,
         )
@@ -216,24 +205,17 @@ private fun SettingsCard(onClick: () -> Unit) {
 private fun ProfileCard(state: MyProfileState, actions: ProfileActions, chatPhoto: Boolean) {
     val colors = PlimailTheme.colors
     val mine = state.mine
-    // Not clipped, and roomier once a decoration is worn: it goes beyond the photo on every side.
-    val decorated = chatPhoto && mine.decoration != null
-    Column(Modifier.padding(horizontal = Space.s8).fillMaxWidth().background(colors.surfaceRaised, RoundedCornerShape(20.dp))) {
+    Column(Modifier.padding(horizontal = Space.s8).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(colors.surfaceRaised)) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = if (decorated) 28.dp else Space.s8, vertical = if (decorated) 28.dp else Space.s4),
+            Modifier.fillMaxWidth().padding(horizontal = Space.s8, vertical = Space.s4),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(if (decorated) 28.dp else Space.s6),
+            horizontalArrangement = Arrangement.spacedBy(Space.s6),
         ) {
             PhotoPicker(state, actions, chatPhoto)
             Column(Modifier.weight(1f)) { NameField(state, actions) }
         }
         mine.error?.let { ChatNotice(stringResource(it.message)) }
         if (state.chatOn) {
-            val decorations = state.decorations
-            if (decorations != null && chatPhoto) {
-                RowDivider()
-                DecorationRow(state, decorations, actions)
-            }
             RowDivider()
             StatusMenuRow(mine, actions)
             RowDivider()
@@ -314,8 +296,7 @@ private fun PhotoPicker(state: MyProfileState, actions: ProfileActions, chatPhot
     val canChange = state.chatOn && chatPhoto
     val canEdit = canChange && !mine.busy
     Box(Modifier.size(Size.touch), contentAlignment = Alignment.Center) {
-        // Profil is the card of the person: their decoration moves once when it opens.
-        MyAvatar(state, 48, photo = chatPhoto, playDecoration = true)
+        MyAvatar(state, 48, photo = chatPhoto)
         if (canChange) {
             // The tap is a round layer over the avatar, so the clip does not cut the dot of the status.
             Box(

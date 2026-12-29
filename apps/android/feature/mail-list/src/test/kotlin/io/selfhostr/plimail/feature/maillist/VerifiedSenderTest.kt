@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test
 
 /**
  * `sender_verified` (specs/api/mail-sender-verified.md) is decoded and kept on the phone for later; nothing draws
- * from it (the decoration shows in the Messagerie only: see `NoMailDecorationTest`).
+ * from it.
  */
 class VerifiedSenderTest {
     private fun threaded(extra: String = ""): MailRow =

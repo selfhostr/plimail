@@ -57,14 +57,11 @@ object Size {
     val button = 52.dp
 }
 
-/**
- * The rows of Messagerie (people, channels, voice rooms): one disc in one place and one left edge for the text, with room
- * for the decoration around a photo ([DECORATION_REACH]) between the edge of the screen and the text.
- */
+/** The rows of Messagerie (people, channels, voice rooms): one disc in one place and one left edge for the text. */
 object AvatarRow {
-    val start = 20.dp
+    val start = 16.dp
     val avatar = 36.dp
-    val gap = 24.dp
+    val gap = 12.dp
 
     /** Where the text starts. */
     val text = start + avatar + gap

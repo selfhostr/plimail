@@ -31,7 +31,6 @@ import io.selfhostr.plimail.core.auth.SessionRepository
 import io.selfhostr.plimail.core.auth.StoredSession
 import io.selfhostr.plimail.core.auth.shareOwner
 import io.selfhostr.plimail.core.database.RoomMailCache
-import io.selfhostr.plimail.core.designsystem.DecorationSource
 import io.selfhostr.plimail.core.push.FcmTokens
 import io.selfhostr.plimail.core.push.InMemoryPushStore
 import io.selfhostr.plimail.core.push.PushAppInfo
@@ -48,6 +47,7 @@ import io.selfhostr.plimail.feature.agenda.AlarmReminderScheduler
 import io.selfhostr.plimail.feature.agenda.EventToOpen
 import io.selfhostr.plimail.feature.agenda.SharedPreferencesAgendaViewStore
 import io.selfhostr.plimail.feature.chat.RecentChat
+import io.selfhostr.plimail.feature.chat.ChatPictures
 import io.selfhostr.plimail.feature.chat.RecentChats
 import io.selfhostr.plimail.feature.compose.DraftRef
 import io.selfhostr.plimail.feature.compose.HeldEntry
@@ -93,7 +93,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.io.File
-import java.lang.reflect.Proxy
 import java.time.Clock
 import java.time.ZonedDateTime
 
@@ -117,10 +116,11 @@ class ForgetPersonTest {
     private val written = LocalDraftStoreModule.localDraftStore(context)
     private val undo = UndoCenter()
     private var picturesReset = 0
-    private val decorations = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(DecorationSource::class.java)) { _, method, _ ->
-        if (method.name == "reset") picturesReset++
-        null
-    } as DecorationSource
+    private val chatPictures = object : ChatPictures {
+        override fun reset() {
+            picturesReset++
+        }
+    }
     private val fcm = object : FcmTokens {
         override val available = false
         override suspend fun token() = throw IllegalStateException()
@@ -140,7 +140,7 @@ class ForgetPersonTest {
         lock,
         MailRepository(mock.api(), mock.api(), mock.api(), storage, TestNetwork(), ConversationGrouping(InMemoryConversationGroupingPrefs(), mock.api(), mock.api()), pictures = pictures),
         PushRegistrar(mock.api(), mock.api(), PushRelayClient(), pushStore, fcm, mock.current, PushAppInfo("0", "fr-CH")),
-        reminders, agenda, requests, recipients, searches, RecentChats(), decorations, FaviconCache(mock.api()), undo, SecretClipboard(context),
+        reminders, agenda, requests, recipients, searches, RecentChats(), chatPictures, FaviconCache(mock.api()), undo, SecretClipboard(context),
         sends,
         ScheduledSends(ScheduledRepository(mock.api(), mock.api(), OkHttpClient()), { _, _ -> error("nothing is uploaded") }, TestNetwork(), undo, sends, DraftFinder(mock.api(), mock.api()), takeBacks, context),
         moves, agendaNotices, contactNotices, keptMoves,

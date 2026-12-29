@@ -44,13 +44,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import io.selfhostr.plimail.core.designsystem.AVATAR_TEXT
-import io.selfhostr.plimail.core.designsystem.DecorationFrame
 import io.selfhostr.plimail.core.designsystem.OnAccent
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.designsystem.Size
 import io.selfhostr.plimail.core.designsystem.Space
 import io.selfhostr.plimail.core.designsystem.channelColor
-import io.selfhostr.plimail.core.designsystem.rememberAvatarDecoration
 import io.selfhostr.plimail.feature.rooms.pollWhileDown
 import kotlinx.coroutines.flow.Flow
 
@@ -82,16 +80,11 @@ internal fun ChatAvatar(
     photoPath: String? = null,
     status: ChatStatus? = null,
     glyph: ImageVector? = null,
-    /** The member behind the avatar, to draw the decoration they wear around it; null (a team, a bot) for none. */
-    userId: String? = null,
-    /** Plays the animated decoration once when it appears: for a person's card only, never a list, a conversation or a call. */
-    playDecoration: Boolean = false,
 ) {
     val colors = PlimailTheme.colors
     val statusText = status?.let { stringResource(it.label) }
-    val decoration = rememberAvatarDecoration(size, userId = userId)
     Box(Modifier.size(size.dp).semantics { if (statusText != null) stateDescription = statusText }) {
-        Box(Modifier.matchParentSize().clip(CircleShape).background(background).testTag("avatarHead"), contentAlignment = Alignment.Center) {
+        Box(Modifier.matchParentSize().clip(CircleShape).background(background), contentAlignment = Alignment.Center) {
             if (glyph != null) {
                 Icon(glyph, contentDescription = null, tint = colors.ink2, modifier = Modifier.size((size * 0.58f).dp))
             } else {
@@ -99,7 +92,6 @@ internal fun ChatAvatar(
             }
             if (photoPath != null) ChatImage(photoPath, Modifier.matchParentSize(), maxPx = 256)
         }
-        DecorationFrame(decoration, playOnOpen = playDecoration)
         // Offline has no mark at all (not an empty ring); a screen reader still hears it through the state description.
         if (status != null && status.showsDot) {
             val dot = (size * 0.3f).coerceAtLeast(10f)
@@ -118,7 +110,7 @@ internal fun ConversationAvatar(c: ChatConversation, size: Dp, photos: Map<Strin
     when {
         c.bots -> ChatAvatar("", size.value.toInt(), glyph = BotIcons.Bot, status = ChatStatus.Online.takeIf { botOnline })
         c.isTeam -> ChannelDisc(c.id, size, muted = c.muted)
-        else -> ChatAvatar(initialOf(c.name), size.value.toInt(), photoPath = peerId?.let { photos[it] }, status = peerId?.let { presence[it] }, userId = peerId)
+        else -> ChatAvatar(initialOf(c.name), size.value.toInt(), photoPath = peerId?.let { photos[it] }, status = peerId?.let { presence[it] })
     }
 }
 

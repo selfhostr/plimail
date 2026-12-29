@@ -271,7 +271,7 @@ private fun TargetRow(target: ShareTarget, selected: Boolean, onClick: () -> Uni
     ) {
         val channel = target.conversationId?.takeIf { target.isTeam }
         if (channel != null) ChannelDisc(channel, AvatarRow.avatar)
-        else ChatAvatar(initialOf(target.name), size = AvatarRow.avatar.value.toInt(), photoPath = target.photo, userId = target.peerId)
+        else ChatAvatar(initialOf(target.name), size = AvatarRow.avatar.value.toInt(), photoPath = target.photo)
         Text(target.name, style = TextStyle(fontSize = 15.sp), color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         if (selected) Icon(Symbols.Check, contentDescription = null, tint = colors.info, modifier = Modifier.size(22.dp))
     }

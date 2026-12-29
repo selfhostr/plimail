@@ -353,6 +353,8 @@ final class MailStore {
     /// rows at once. `flagsRevision` moves with each batch.
     private(set) var liveFlags: [LiveEvent.FlagChange] = []
     private(set) var flagsRevision = 0
+    /// Moves when the server says that a calendar account changed: the agenda reads again.
+    private(set) var agendaRevision = 0
 
     /// Follows the server's live updates while it runs (the screen is on): flags are applied to the rows, anything
     /// else makes the lists read again, after a short wait so that a burst makes one read. The first connection
@@ -379,6 +381,8 @@ final class MailStore {
                 flagsRevision += 1
             case .newMessages, .mailboxChanged:
                 scheduleRead()
+            case .agendaChanged:
+                agendaRevision += 1
             case .chat(let event):
                 chat.handle(event)
             case .typing(let event):

@@ -641,12 +641,12 @@ function load() {
   draftUid = 100;
 }
 load();
-function loadedAgenda(count) {
+function loadedAgenda(count, before) {
   const day = 86_400_000;
-  const first = Math.floor(Date.now() / day) * day - 60 * day;
+  const first = Math.floor(Date.now() / day) * day - before * day;
   const template = calendar.events[0];
   calendar.events = Array.from({ length: count }, (_, n) => {
-    const date = first + Math.floor((n * 790) / count) * day;
+    const date = first + Math.floor((n * (730 + before)) / count) * day;
     const allDay = n % 9 === 0;
     const long = n % 23 === 0 ? 3 : 0;
     const begin = date + (7 + (n % 11)) * 3_600_000;
@@ -1135,9 +1135,9 @@ const mockServer = createServer(async (req, res) => {
   // What the agenda's bell has to show: `?invitations=N` keeps the first N, `?reminders=M` replaces the reminders due
   // by M an hour from now (the fixtures' depend on the time of day, so a test never relies on them).
   if (route === 'GET /__mock/agenda') {
-    // `?load=N`: a loaded account for the scrolling measure, N events from two months ago to two years ahead.
+    // `?load=N`: a loaded account for the scrolling measure, N events from two months ago (`&before=` days) to two years ahead.
     const load = Number(url.searchParams.get('load') ?? 0);
-    if (load) loadedAgenda(load);
+    if (load) loadedAgenda(load, Number(url.searchParams.get('before') ?? 60));
     const invitations = url.searchParams.get('invitations');
     if (invitations !== null) calendar.invitations = calendar.invitations.slice(0, Number(invitations));
     const reminders = url.searchParams.get('reminders');

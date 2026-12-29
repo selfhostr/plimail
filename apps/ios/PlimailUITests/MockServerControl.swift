@@ -35,8 +35,8 @@ enum MockServerControl {
     /// Cuts (`false`) or restores the network: every request but these switches loses its connection.
     static func setOnline(_ online: Bool) -> Bool { call(online ? "online" : "offline") }
 
-    /// A loaded account for the scrolling measure: `count` events from two months ago to two years ahead.
-    static func loadAgenda(_ count: Int) -> Bool { call("agenda?load=\(count)") }
+    /// A loaded account for the scrolling measure: `count` events from `before` days ago to two years ahead.
+    static func loadAgenda(_ count: Int, before: Int = 60) -> Bool { call("agenda?load=\(count)&before=\(before)") }
 
     /// How many invitations wait and how many reminders fall in the next 24 hours, whatever the time of day.
     static func setAgenda(invitations: Int? = nil, reminders: Int? = nil) -> Bool {

@@ -20,6 +20,11 @@ import Testing
         }
     }
 
+    @Test func aCalendarAccountChangedElsewhereMakesTheAgendaReadAgain() {
+        #expect(parse(#"{"type":"accounts_changed","kind":"calendar"}"#) == .agendaChanged)
+        #expect(parse(#"{"type":"accounts_changed","kind":"contacts"}"#) == nil)
+    }
+
     @Test func newMailAndConnectedAreKept() {
         #expect(parse(#"{"type":"new_messages","accountId":"a","folder":"INBOX"}"#) == .newMessages(accountId: "a"))
         #expect(parse(#"{"type":"connected"}"#) == .connected)

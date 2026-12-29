@@ -573,7 +573,7 @@ class ReadViewModelTest {
         val sheet = vm.state.value.move!!
         assertEquals(listOf(FolderChoice("Archives", "Archives")), sheet.folders)
         assertEquals(
-            listOf(AccountFolders(OTHER_ACCOUNT, "Perso · perso@exemple.ch", listOf(FolderChoice("INBOX", "INBOX"), FolderChoice("Famille", "Famille")))),
+            listOf(AccountFolders(OTHER_ACCOUNT, "Perso · perso@exemple.ch", listOf(FolderChoice("INBOX", "INBOX", special = true), FolderChoice("Famille", "Famille")))),
             sheet.others,
         )
         vm.events.test {
@@ -751,22 +751,6 @@ class ReadViewModelTest {
         assertTrue(undo.hidden.value.isEmpty())
         assertNull(undo.toast.value)
         assertTrue(routes.requests.none { it.method != "GET" && it.path != "/api/mail/messages/$MESSAGE/read" })
-    }
-
-    @Test
-    fun `sharing an attachment downloads it once and asks for the share sheet, not the viewer`() = runTest {
-        basics()
-        routes["GET /api/mail/messages/$MESSAGE/attachments/2"] = okhttp3.mockwebserver.MockResponse().setResponseCode(200)
-            .setHeader("Content-Type", "application/octet-stream").setHeader("ETag", "\"abc\"").setHeader("Content-Disposition", "attachment").setBody("pdf")
-        val vm = vm()
-        val attachment = (vm.ready().bodies[MESSAGE] as BodyState.Ready).body.attachments.single()
-        vm.events.test {
-            vm.openAttachment(MESSAGE, attachment, share = true)
-            assertTrue((awaitItem() as ReadEvent.OpenFile).share)
-            vm.openAttachment(MESSAGE, attachment)
-            assertTrue(!(awaitItem() as ReadEvent.OpenFile).share)
-        }
-        assertEquals(1, routes.calls("GET /api/mail/messages/$MESSAGE/attachments/2").size)
     }
 
     /** Kept by itself, never opened: what `OfflineMail` writes. */

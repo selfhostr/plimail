@@ -16,7 +16,8 @@ struct AgendaView: View {
     @State private var visibleMonth = MonthLayout.start(of: .now)
     /// Bumped by "Aujourd'hui", for the views that scroll back to today.
     @State private var scrollRequest = 0
-    @State private var events: [CalendarEvent] = []
+    /// The events of every month read so far.
+    @State private var feed = AgendaFeed()
     @State private var calendars: [CalendarInfo] = []
     @State private var loaded = false
     @State private var failed = false
@@ -43,10 +44,6 @@ struct AgendaView: View {
     @AppStorage("agendaModeBeforeList") private var modeBeforeList = AgendaMode.day
     /// How far the list reaches, in days from today: it grows as the end of the list comes on screen.
     @State private var listSpan = AgendaListSpan.initial
-    /// The range the events on screen were loaded for.
-    @State private var loadedRange: LoadKey?
-    /// The events filed by day, for the month view and the list.
-    @State private var days = AgendaDayCache()
     /// The month view's scroll, which the loading waits for.
     @State private var scroll = AgendaScrollGate()
     /// The way and the centre of the last zoom: the view leaving shrinks or grows from there, the new one the reverse.
@@ -63,6 +60,7 @@ struct AgendaView: View {
     @Environment(ShellChrome.self) private var chrome: ShellChrome?
     @Environment(ShellPage.self) private var page: ShellPage?
     @Environment(\.shellTabActive) private var tabActive
+    @Environment(\.scenePhase) private var scenePhase
 
     /// The days the events are loaded for: around the grid's days, around the month on screen, or a month from the
     /// chosen day for the list.
@@ -78,9 +76,41 @@ struct AgendaView: View {
         }
     }
 
+    /// What the reading ahead goes around: the day, the month or the year on screen.
+    private var focus: Date {
+        if showsYear {
+            let middle = DateComponents(year: visibleYear, month: 7, day: 1)
+            return Calendar.current.date(from: middle) ?? visibleMonth
+        }
+        switch mode {
+        case .day, .threeDays: return selected
+        case .month: return visibleMonth
+        case .list: return Calendar.current.startOfDay(for: .now)
+        }
+    }
+
+    /// The events by day; none before the calendars are known, which give them their colours.
+    private var days: AgendaDayIndex { loaded ? feed.days : AgendaDayIndex([]) }
+
+    /// The events the hour grids may slide in, and not years of them: they look through all they are given.
+    private var nearby: [CalendarEvent] {
+        let near = AgendaRange.days(around: selected)
+        return days.events(from: near.start, to: near.end)
+    }
+
     private var canCreate: Bool { !calendars.allSatisfy(\.readOnly) }
 
     var body: some View {
+        screenWithSheets
+            .task(id: LoadKey(start: range.start, end: range.end)) { await load(afterScroll: true) }
+            .onChange(of: visibleYear) { if showsYear { readAhead() } }
+            .modifier(AgendaReturn(active: tabActive && scenePhase == .active, revision: store.agendaRevision) { changed in
+                await load(remindersChanged: changed, afterScroll: !changed)
+            })
+    }
+
+    /// Apart from `body`: a longer chain of modifiers is too much for the compiler to type-check in reasonable time.
+    private var screenWithSheets: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
                 // A view zooming in or out grows past the content for a moment: under the header, not over it.
@@ -114,7 +144,6 @@ struct AgendaView: View {
             .disabled(!canCreate)
             .accessibilityIdentifier("newEventButton")
         }
-        .task(id: LoadKey(start: range.start, end: range.end)) { await load(afterScroll: true) }
         .sheet(item: $detail) { event in
             EventDetailSheet(
                 event: event, color: color(of: event), canEdit: !event.readOnly,
@@ -132,8 +161,8 @@ struct AgendaView: View {
                 })
         }
         .sheet(item: $editing) { event in
-            NewEventSheet(calendars: calendars.filter { !$0.readOnly }, day: event.start, editing: event) {
-                Task { await load(remindersChanged: true) }
+            NewEventSheet(calendars: calendars.filter { !$0.readOnly }, day: event.start, editing: event) { saved in
+                Task { await take(saved) }
             }
         }
         .sheet(isPresented: $showingInbox) {
@@ -151,8 +180,8 @@ struct AgendaView: View {
             AgendaCalendarsSheet()
         }
         .sheet(isPresented: $creating) {
-            NewEventSheet(calendars: calendars.filter { !$0.readOnly }, day: creatingAt ?? selected, start: creatingAt) {
-                Task { await load(remindersChanged: true) }
+            NewEventSheet(calendars: calendars.filter { !$0.readOnly }, day: creatingAt ?? selected, start: creatingAt) { saved in
+                Task { await take(saved) }
             }
         }
     }
@@ -435,7 +464,7 @@ struct AgendaView: View {
             .accessibilityIdentifier("agendaYear")
         case .month:
             AgendaMonthScroll(
-                days: days.index(for: events), anchor: selected, scrollRequest: scrollRequest, visibleMonth: $visibleMonth,
+                days: days, anchor: selected, scrollRequest: scrollRequest, visibleMonth: $visibleMonth,
                 targets: targets, gate: scroll, color: eventColor(of:),
                 open: { day in
                     guard !pinching else { return }
@@ -448,7 +477,7 @@ struct AgendaView: View {
             .accessibilityIdentifier("agendaMonth")
         case .threeDays:
             AgendaDayGrid(
-                events: events, firstDay: $selected, scrollRequest: scrollRequest, canCreate: canCreate,
+                events: nearby, firstDay: $selected, scrollRequest: scrollRequest, canCreate: canCreate,
                 workingHours: store.preferences.workingHours, tint: tint(of:), open: { if !pinching { detail = $0 } },
                 create: { start in
                     guard !pinching else { return }
@@ -459,7 +488,7 @@ struct AgendaView: View {
             .accessibilityIdentifier("agendaThreeDays")
         case .day:
             AgendaDayView(
-                events: events, day: $selected, scrollRequest: scrollRequest, canCreate: canCreate,
+                events: nearby, day: $selected, scrollRequest: scrollRequest, canCreate: canCreate,
                 workingHours: store.preferences.workingHours, tint: tint(of:), open: { if !pinching { detail = $0 } },
                 create: { start in
                     guard !pinching else { return }
@@ -470,14 +499,14 @@ struct AgendaView: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("agendaDay")
         case .list:
-            let key = LoadKey(start: range.start, end: range.end)
+            let ready = loaded && feed.covers(range.start, range.end)
             AgendaListView(
-                days: days.index(for: events), horizon: range.end, ready: loadedRange == key, failed: failed,
+                days: days, horizon: range.end, ready: ready, failed: failed,
                 atEnd: listSpan >= AgendaListSpan.most, scrollRequest: scrollRequest, atTop: $listAtTop, color: color(of:),
                 calendarName: { event in calendars.first { $0.id == event.calendarId }?.name },
                 open: { if !pinching { detail = $0 } },
                 loadMore: {
-                    guard loadedRange == key, listSpan < AgendaListSpan.most else { return }
+                    guard ready, listSpan < AgendaListSpan.most else { return }
                     listSpan = min(listSpan + AgendaListSpan.step, AgendaListSpan.most)
                 },
                 refresh: { await sync() })
@@ -632,46 +661,45 @@ struct AgendaView: View {
 
     // MARK: Actions
 
-    /// The events loaded for an earlier range already cover the months on screen: what comes now can wait.
-    private var monthAlreadyLoaded: Bool {
-        guard mode == .month, let loadedRange,
-            let after = Calendar.current.date(byAdding: .month, value: 2, to: visibleMonth)
-        else { return false }
-        return loadedRange.start <= visibleMonth && loadedRange.end >= after
-    }
-
     /// `remindersChanged`: an event or an answer just changed, the phone schedules its reminders again at once.
-    /// `afterScroll`: the range changed, perhaps under the finger: the month view is not redrawn while it moves,
-    /// unless it shows months nothing is loaded for.
+    /// `afterScroll`: the view moved, or came back on screen: what it shows is asked for only when it is not known, or was
+    /// read a while ago. Otherwise something changed: every month is read again, behind the ones on screen.
     private func load(remindersChanged: Bool = false, afterScroll: Bool = false) async {
         let store = self.store
         let model = self.model
+        let feed = self.feed
         if let sample = store.sample {
+            guard !loaded else { return }
             calendars = sample.calendars
-            events = sample.events
-            loadedRange = LoadKey(start: range.start, end: range.end)
+            await feed.show(sample: sample.events)
             loaded = true
             return
         }
+        let scroll = self.scroll
+        feed.isMoving = { scroll.scrolling }
+        feed.follow(.current)
+        if !afterScroll { await feed.expire() }
         let (start, end) = range
-        let key = LoadKey(start: start, end: end)
-        let canWait = afterScroll && monthAlreadyLoaded
+        if feed.isFresh(start, end), loaded {
+            failed = false
+            readAhead()
+            return
+        }
         // A month that changes again within this wait cancels the task before it asks for anything.
-        if canWait { await scroll.idle(atMost: .milliseconds(200)) }
+        if afterScroll, feed.covers(start, end) { await scroll.idle(atMost: .milliseconds(200)) }
         guard !Task.isCancelled else { return }
+        let fetch = self.fetch
+        let place = focus
         do {
             async let list = store.client.calendars()
-            async let occurrences = store.client.events(from: start, to: end)
-            let (loadedCalendars, loadedEvents) = try await (list, occurrences)
-            if canWait {
-                await scroll.idle()
-                guard !Task.isCancelled else { return }
-            }
-            // The same again is not put on screen again.
+            async let read: Void = feed.load(from: start, to: end, focus: place, force: !afterScroll, fetch: fetch)
+            try await read
+            let loadedCalendars = try await list
             if loadedCalendars != calendars { calendars = loadedCalendars }
-            if loadedEvents != events { events = loadedEvents }
-            loadedRange = key
+            await feed.setCalendars(Set(loadedCalendars.map(\.id)))
             failed = false
+            loaded = true
+            readAhead()
             ReminderCenter.shared.refresh(
                 client: store.client, format: timeFormat, force: remindersChanged, mayAsk: tabActive)
             if let pending = try? await store.client.pendingInvitations() {
@@ -686,6 +714,22 @@ struct AgendaView: View {
             failed = true
         }
         loaded = true
+    }
+
+    private var fetch: AgendaFeed.Fetch {
+        let client = store.client
+        return { span in try await client.agenda(from: span.start, to: span.end) }
+    }
+
+    private func readAhead() {
+        guard store.sample == nil else { return }
+        feed.fill(from: range.start, to: range.end, focus: focus, fetch: fetch)
+    }
+
+    /// What the form saved, on screen at once; nil when only the server knows what became of it.
+    private func take(_ saved: SavedEvent?) async {
+        if let saved { await feed.take(saved) }
+        await load(remindersChanged: true)
     }
 
     private func sync() async {
@@ -728,18 +772,18 @@ struct AgendaView: View {
         let model = self.model
         let id = event.eventId
         let title: String = event.summary.isEmpty ? String(localized: "(sans titre)") : event.summary
-        let before = events
-        events.removeAll { $0.eventId == id }
+        let feed = self.feed
+        Task { await feed.hide(eventId: id) }
         store.show(
             String(localized: "Événement supprimé"),
-            undo: { events = before },
+            undo: { Task { await feed.restore(eventId: id) } },
             commit: {
                 guard store.sample == nil else { return }
                 do {
                     let mail: EventMail = try await store.client.deleteEvent(eventId: id)
                     if let untold = mail.text(event: title) { store.show(untold, isError: true, stays: true) }
                 } catch {
-                    events = before
+                    await feed.restore(eventId: id)
                     // It also ends a session the server no longer knows.
                     _ = model.failure(error)
                     let late = LateFailure(error)
@@ -756,9 +800,7 @@ struct AgendaView: View {
             var mail = EventMail.fine
             if store.sample == nil { mail = try await store.client.answer(eventId: event.eventId, answer) }
             // Every occurrence of the event has the same answer.
-            for index in events.indices where events[index].eventId == event.eventId {
-                events[index].awaitsAnswer = false
-            }
+            await feed.change(eventId: event.eventId) { $0.awaitsAnswer = false }
             if let untold = mail.answerText {
                 store.show(untold, isError: true, stays: true)
                 return
@@ -793,10 +835,23 @@ private enum AgendaListSpan {
     static let most = 366
 }
 
-/// What the events on screen were loaded for: reloading when the range changes, not when the day does within it.
+/// What the events on screen are loaded for: reloading when the range changes, not when the day does within it.
 private struct LoadKey: Hashable {
     let start: Date
     let end: Date
+}
+
+/// Tells the agenda that it is on screen again (false), or that a calendar account changed (true).
+private struct AgendaReturn: ViewModifier {
+    let active: Bool
+    let revision: Int
+    let load: (Bool) async -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: active) { if active { Task { await load(false) } } }
+            .onChange(of: revision) { Task { await load(true) } }
+    }
 }
 
 private struct AnswerButton: View {
@@ -824,14 +879,14 @@ private struct AnswerButton: View {
 }
 
 /// "Nouvel événement": a title, a calendar, its colour, all day or the times, a place.
-private struct NewEventSheet: View {
+struct NewEventSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(MailStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     /// Read again when the server refuses a colour another calendar took meanwhile.
     @State private var calendars: [CalendarInfo]
     let editing: CalendarEvent?
-    let created: () -> Void
+    let created: (SavedEvent?) -> Void
     @State private var summary: String
     @State private var calendarId: String
     @State private var allDay: Bool
@@ -851,17 +906,33 @@ private struct NewEventSheet: View {
     /// The user changed the list: a calendar's defaults no longer replace it.
     @State private var remindersTouched = false
     @State private var defaults: [String: [EventReminder]] = [:]
+    private let kept: KeptMove?
     @State private var opening = OpenForm<NewEvent, MadeEvent>()
     @Environment(\.timeFormat) private var timeFormat
 
-    /// `start`: the time a tap on the grid chose; else the next full hour of `day`.
+    /// `start`: the time a tap on the grid chose; else the next full hour of `day`. `kept`: an event whose move did not end, as it
+    /// was typed.
     init(
-        calendars: [CalendarInfo], day: Date, start: Date? = nil, editing: CalendarEvent? = nil,
-        created: @escaping () -> Void
+        calendars: [CalendarInfo], day: Date, start: Date? = nil, editing: CalendarEvent? = nil, kept: KeptMove? = nil,
+        created: @escaping (SavedEvent?) -> Void
     ) {
         _calendars = State(initialValue: calendars)
         self.editing = editing
+        self.kept = kept
         self.created = created
+        if let event = kept?.content.shown() {
+            let isOffered: Bool = calendars.contains { $0.id == event.calendarId }
+            if case .color(let hex) = event.colorChange { _color = State(initialValue: hex) }
+            _summary = State(initialValue: event.summary)
+            _location = State(initialValue: event.location)
+            _allDay = State(initialValue: event.allDay)
+            _calendarId = State(initialValue: isOffered ? event.calendarId : calendars.first?.id ?? "")
+            _reminders = State(initialValue: event.reminders)
+            _remindersTouched = State(initialValue: true)
+            _start = State(initialValue: event.start)
+            _end = State(initialValue: event.end)
+            return
+        }
         _color = State(initialValue: editing?.color)
         _summary = State(initialValue: editing?.summary ?? "")
         _location = State(initialValue: editing?.location ?? "")
@@ -913,7 +984,11 @@ private struct NewEventSheet: View {
             keepOfferedColor()
         }
         .task { await loadReminders() }
-        .onAppear { opening.isOpen = true }
+        .onAppear {
+            opening.isOpen = true
+            // From its opening on, the form has the move in hand.
+            if let kept, let moves = store.moves { _ = opening.creation { moves.creation(of: kept) } }
+        }
         .onDisappear { opening.isOpen = false }
     }
 
@@ -1243,35 +1318,34 @@ private struct NewEventSheet: View {
             original: editing?.color, chosen: color, isNew: editing == nil, offered: chosenCalendar?.eventColors != nil)
         let event = NewEvent(
             calendarId: calendarId, summary: summary.trimmingCharacters(in: .whitespaces), location: location,
-            allDay: allDay, start: start, end: end, colorChange: change)
-        let wanted = shownReminders
+            allDay: allDay, start: start, end: end, colorChange: change, reminders: shownReminders)
+        let wanted = event.reminders
         let title: String = event.summary.isEmpty ? String(localized: "(sans titre)") : event.summary
         do {
             var remindersSaved = true
             var mail = EventMail.fine
+            var savedId: String = editing?.eventId ?? UUID().uuidString
             if store.sample == nil {
-                let eventId: String
                 if let editing {
                     mail = try await store.client.update(eventId: editing.eventId, event)
-                    eventId = editing.eventId
-                } else {
-                    let creation = opening.creation { store.client.eventCreation() }
-                    let made: MadeEvent = try await creation.save(event)
-                    eventId = made.id
-                    mail = made.mail
-                }
-                // The event is saved: its reminders go by their own route, for the whole series as the form edits
-                // it. Unchanged, or never read, they are left as they are.
-                let changed = editing == nil ? !wanted.isEmpty : savedReminders.map { $0 != wanted } ?? false
-                if changed {
-                    do {
-                        try await store.client.setEventReminders(eventId: eventId, wanted, scope: "all")
-                    } catch {
-                        remindersSaved = false
+                    // The event is saved: its reminders go by their own route, for the whole series as the form edits
+                    // it. Unchanged, or never read, they are left as they are.
+                    if let savedReminders, savedReminders != wanted {
+                        do {
+                            try await store.client.setEventReminders(eventId: editing.eventId, wanted, scope: "all")
+                        } catch {
+                            remindersSaved = false
+                        }
                     }
+                } else {
+                    let creation = opening.creation { store.client.eventCreation(keptIn: store.moves) }
+                    let made: MadeEvent = try await creation.save(event)
+                    savedId = made.id
+                    mail = made.mail
+                    remindersSaved = made.remindersSaved
                 }
             }
-            created()
+            created(SavedEvent(event, eventId: savedId, color: color, editing: editing))
             if let untold = mail.text(event: title) {
                 // Both, when the reminders failed too.
                 let reminders: String? = remindersSaved ? nil : String(localized: "Événement enregistré, mais pas ses rappels.")
@@ -1288,16 +1362,18 @@ private struct NewEventSheet: View {
         } catch let error where !opening.isOpen {
             // It also ends a session the server no longer knows.
             _ = model.failure((error as? CreateRemoved)?.cause ?? error)
+            // The phone keeps it: it is made, or told, from there (`MovesBar`). « Create it again » would make two.
+            if opening.isKept { return created(nil) }
             guard let late = opening.late(error) else { return }
             store.show(late.saveText(title, in: .agenda), isError: true, stays: true)
-            if late != .failed { created() }
+            if late != .failed { created(nil) }
         } catch let problem as CreateProblem {
             failure = problem.text(forContact: false)
             // It may be there already: the agenda under the form shows it.
-            created()
+            created(nil)
         } catch let removed as CreateRemoved {
             // It left the agenda under the form.
-            created()
+            created(nil)
             var parts: [String] = []
             // Why it is refused there tells what to change before the next save.
             if removed.isRefused, let reason = await refusal(removed.cause) { parts.append(reason) }
@@ -1392,6 +1468,6 @@ private struct EventDetailSheet: View {
 }
 
 #Preview("Nouvel événement") {
-    NewEventSheet(calendars: SampleData.preview.calendars, day: .now) {}
+    NewEventSheet(calendars: SampleData.preview.calendars, day: .now) { _ in }
         .previewEnvironment()
 }

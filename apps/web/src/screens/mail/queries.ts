@@ -17,7 +17,7 @@ import { ot } from '../../offline/strings.ts';
 import { folderRole } from '../../shell/folders.ts';
 import { t } from '../../strings.ts';
 import { showToast, TOAST_MS, updateToast } from '../../toast/store.ts';
-import { inPromotions, PROMOTIONS, PROMOTIONS_KEY, type PromotionsState } from '../promotions/state.ts';
+import { inPromotions, PROMOTIONS_KEY, type PromotionsState } from '../promotions/state.ts';
 import { type Flags, keys, type ListPage, patchFlags, removeMessage } from './cache.ts';
 import { type MoveTarget, sendInChunks, summary } from './crossMove/crossMove.ts';
 import { cm } from './crossMove/strings.ts';
@@ -61,11 +61,6 @@ export type Scope = {
   label?: string;
 };
 
-/** The folder of the unified view: the inboxes, or the Promotions folders of every account. */
-export function unifiedFolder(scope: { folder: string }): string {
-  return scope.folder === PROMOTIONS ? PROMOTIONS : 'INBOX';
-}
-
 /** The folder name the server gives the Snoozed view. */
 export const SNOOZED = 'Snoozed';
 
@@ -83,9 +78,7 @@ export function listQuery(
   if (conversations && !scope.label) {
     return {
       ...orderQuery(order),
-      ...(scope.accountId
-        ? { accountId: scope.accountId, folder: scope.folder }
-        : { folder: unifiedFolder(scope) }),
+      ...(scope.accountId ? { accountId: scope.accountId, folder: scope.folder } : { folder: 'INBOX' }),
       ...(scope.category ? { category: scope.category } : {}),
       conversations: 'true',
     };
@@ -94,9 +87,7 @@ export function listQuery(
     return { ...orderQuery(order), label: scope.label, ...(threaded ? { threaded: 'true' } : {}) };
   return {
     ...orderQuery(order),
-    ...(scope.accountId
-      ? { accountId: scope.accountId, folder: scope.folder }
-      : { folder: unifiedFolder(scope) }),
+    ...(scope.accountId ? { accountId: scope.accountId, folder: scope.folder } : { folder: 'INBOX' }),
     ...(scope.category ? { category: scope.category } : {}),
     ...(threaded ? { threaded: 'true' } : {}),
   };
@@ -509,8 +500,12 @@ function removalLabel(removal: Removal, n: number): string {
 function teaches(qc: QueryClient, targets: Entry[], removal: Removal): boolean {
   if (removal.kind !== 'move') return false;
   const state = qc.getQueryData<PromotionsState>(PROMOTIONS_KEY);
+  // Only where Plimail sorts: it cannot teach the mail provider.
   return targets.every(
-    (e) => e.folder !== removal.folder && inPromotions(state, e.accountId, removal.folder),
+    (e) =>
+      e.folder !== removal.folder &&
+      inPromotions(state, e.accountId, removal.folder) &&
+      state?.accounts.some((a) => a.accountId === e.accountId && a.mode === 'on'),
   );
 }
 

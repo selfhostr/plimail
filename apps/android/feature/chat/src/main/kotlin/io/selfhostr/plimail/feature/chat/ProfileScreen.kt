@@ -216,11 +216,13 @@ private fun SettingsCard(onClick: () -> Unit) {
 private fun ProfileCard(state: MyProfileState, actions: ProfileActions, chatPhoto: Boolean) {
     val colors = PlimailTheme.colors
     val mine = state.mine
-    Column(Modifier.padding(horizontal = Space.s8).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(colors.surfaceRaised)) {
+    // Not clipped, and roomier once a decoration is worn: it goes beyond the photo on every side.
+    val decorated = chatPhoto && mine.decoration != null
+    Column(Modifier.padding(horizontal = Space.s8).fillMaxWidth().background(colors.surfaceRaised, RoundedCornerShape(20.dp))) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = Space.s8, vertical = Space.s4),
+            Modifier.fillMaxWidth().padding(horizontal = if (decorated) 28.dp else Space.s8, vertical = if (decorated) 28.dp else Space.s4),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Space.s6),
+            horizontalArrangement = Arrangement.spacedBy(if (decorated) 28.dp else Space.s6),
         ) {
             PhotoPicker(state, actions, chatPhoto)
             Column(Modifier.weight(1f)) { NameField(state, actions) }

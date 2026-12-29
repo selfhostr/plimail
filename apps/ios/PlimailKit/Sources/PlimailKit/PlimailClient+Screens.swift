@@ -526,6 +526,11 @@ extension PlimailClient {
 
     /// The occurrences between two instants, sorted by start.
     public func events(from start: Date, to end: Date, timeZone: TimeZone = .current) async throws -> [CalendarEvent] {
+        try await agenda(from: start, to: end, timeZone: timeZone).events
+    }
+
+    /// The same, saying whether some were left out; 400 days at most.
+    public func agenda(from start: Date, to end: Date, timeZone: TimeZone = .current) async throws -> AgendaAnswer {
         let iso = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
         let query = Operations.CalendarListEvents.Input.Query(
             from: start.formatted(iso), to: end.formatted(iso), tz: timeZone.identifier)
@@ -535,13 +540,14 @@ extension PlimailClient {
             let (output, colors) = try await withEventColors { try await client.calendarListEvents(query: query) }
             switch output {
             case .ok(let ok):
-                let rows = try ok.body.json.events
-                return rows.compactMap { row -> CalendarEvent? in
+                let body = try ok.body.json
+                let events = body.events.compactMap { row -> CalendarEvent? in
                     var event = CalendarEvent(row, calendar: calendar)
                     event?.color = colors.colors[row.id]
                     return event
                 }
                 .sorted { ($0.allDay ? 0 : 1, $0.start) < ($1.allDay ? 0 : 1, $1.start) }
+                return AgendaAnswer(events: events, truncated: body.truncated ?? false)
             case .unauthorized: throw PlimailError.unauthorized(nil)
             case .badRequest(let r): throw PlimailError.rejected("badRequest", message: try? r.body.json.error)
             case let other: throw Self.rejection(other)
@@ -576,7 +582,7 @@ extension PlimailClient {
         let body = Components.Schemas.CreateEventBody(
             calendarId: event.calendarId,
             lang: AppLanguage.current,
-            timezone: event.allDay ? nil : TimeZone.current.identifier,
+            timezone: event.allDay ? nil : event.timeZone,
             summary: event.summary,
             location: event.location.nilIfEmpty,
             allDay: event.allDay,
@@ -627,7 +633,7 @@ extension PlimailClient {
         let dates = event.apiDates()
         let body = Components.Schemas.UpdateEventBody(
             lang: AppLanguage.current,
-            timezone: event.allDay ? nil : TimeZone.current.identifier,
+            timezone: event.allDay ? nil : event.timeZone,
             summary: event.summary,
             location: event.location,
             allDay: event.allDay,

@@ -1,15 +1,21 @@
 import PlimailKit
 import SwiftUI
 
-/// ios-mockups/Menu.png, full screen: "Toutes les boîtes", then every account (its colour dot) with its mailboxes and
-/// their unread count, the folders the user left out of sync under "Dossiers masqués", a red dot only when the
-/// account's sync failed. Réglages is in the profile sheet (the avatar of the tabs), no longer here.
+/// ios-mockups/Menu.png, full screen: "Toutes les boîtes", then a line per account (its colour dot, the unread of
+/// its inbox), one open at a time on its folders as a tree (`FolderTree`), the folders the user left out of sync
+/// under "Dossiers masqués", a red dot only when the account's sync failed. Réglages is in the profile sheet (the avatar of the tabs), no longer here.
 struct MailboxesSheet: View {
     @Environment(MailStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var scope: MailScope
     var onNewsletters: () -> Void = {}
     @State private var mailboxes: [String: [Mailbox]] = [:]
+    /// The visible folders of each account, built when its list changes.
+    @State private var trees: [String: FolderTree] = [:]
+    /// The current folder, to open down to once its account's list is here.
+    @State private var pendingReveal: Mailbox?
+    @State private var width: CGFloat = 390
     @State private var loading = true
     /// The accounts whose folders could not be read, from the server or this phone.
     @State private var failedAccounts: Set<String> = []
@@ -60,13 +66,7 @@ struct MailboxesSheet: View {
                             title: String(localized: "Toutes les boîtes"), symbol: "tray", count: allUnread,
                             selected: scope == .all, identifier: "allMailboxes"
                         ) { choose(.all) }
-                        if let promotions = store.promotions {
-                            if promotions.showsEntry {
-                                MenuRow(
-                                    title: String(localized: "Promotions"), symbol: "megaphone", count: promotions.unread,
-                                    selected: scope == .promotions, identifier: "promotionsBox"
-                                ) { choose(.promotions) }
-                            }
+                        if store.promotions != nil {
                             MenuRow(
                                 title: String(localized: "Newsletters"), symbol: "newspaper", count: nil, selected: false,
                                 identifier: "newslettersBox"
@@ -100,6 +100,7 @@ struct MailboxesSheet: View {
                     .padding(.top, 8)
                     .padding(.bottom, 16)
                 }
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             }
             .background(Color.canvas.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
@@ -107,6 +108,7 @@ struct MailboxesSheet: View {
         .foregroundStyle(Color.ink)
         .tint(Color.ink)
         .presentationBackground(Color.canvas)
+        .onAppear(perform: arrive)
         .task { await load() }
         .task { await store.loadLabels() }
         .task { await store.loadPromotions() }
@@ -204,34 +206,12 @@ struct MailboxesSheet: View {
 
     private func accountSection(_ account: MailAccount) -> some View {
         let all = mailboxes[account.id] ?? []
-        let shown = all.filter { !$0.isHidden }
         let hidden = all.filter(\.isHidden)
+        let isOpen = store.folderExpansion.isOpen(account: account.id)
         return VStack(alignment: .leading, spacing: 0) {
-            // The account heads its folders: bigger and darker than the rows under it.
-            HStack(spacing: 10) {
-                Circle().fill(Color(accountHex: account.color) ?? Color.info).frame(width: 12, height: 12)
-                Text(account.email)
-                    .plimailFont(17, weight: .semibold)
-                    .foregroundStyle(Color.ink)
-                    .lineLimit(1)
-                Spacer()
-                if account.hasError {
-                    Circle().fill(Color.warning).frame(width: 8, height: 8)
-                        .accessibilityLabel(account.syncStatus?.lastErrorReason?.text ?? String(localized: "Erreur de connexion"))
-                        .accessibilityIdentifier("accountError-\(account.initials)")
-                }
-                Button { ask(NameRequest(accountId: account.id)) } label: {
-                    Image(systemName: "plus").plimailFont(14).foregroundStyle(Color.ink2).frame(width: 44, height: 28)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityLabel("Nouveau dossier")
-                .accessibilityIdentifier("newFolder-\(account.initials)")
-                .padding(.trailing, -12)
-            }
-            .padding(.horizontal, 20)
-            .padding(.top, 20)
-            .padding(.bottom, 4)
-            if all.isEmpty, loading || failedAccounts.contains(account.id) {
+            accountRow(account, isOpen: isOpen)
+            // A failure shows even closed; the wait only where the folders will appear.
+            if all.isEmpty, failedAccounts.contains(account.id) || loading && isOpen {
                 Group {
                     if loading {
                         ProgressView().tint(Color.ink2)
@@ -244,65 +224,200 @@ struct MailboxesSheet: View {
                 .padding(.horizontal, 20)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             }
-            ForEach(shown + (showingHidden.contains(account.id) ? hidden : [])) { mailbox in
+            if isOpen {
+                folderRows(account)
+                if !hidden.isEmpty { hiddenRows(account, hidden) }
+            }
+        }
+    }
+
+    /// The account heads its folders: bigger and darker than the rows under it. A tap opens or closes it.
+    private func accountRow(_ account: MailAccount, isOpen: Bool) -> some View {
+        let unread = mailboxes[account.id]?.first { $0.role == .inbox }?.unreadCount ?? 0
+        return HStack(spacing: 0) {
+            HStack(spacing: 12) {
+                Circle().fill(Color(accountHex: account.color) ?? Color.info).frame(width: 12, height: 12)
+                Text(account.email)
+                    .plimailFont(16, weight: .semibold)
+                    .foregroundStyle(Color.ink)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer(minLength: 0)
+                if !isOpen, unread > 0 {
+                    Text("\(unread)").plimailFont(14).foregroundStyle(Color.ink2).fixedSize()
+                }
+            }
+            .frame(minHeight: 52)
+            .contentShape(Rectangle())
+            .onTapGesture { toggle(account: account.id) }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityValue(isOpen ? String(localized: "Ouvert") : String(localized: "Fermé"))
+            .accessibilityAction { toggle(account: account.id) }
+            .accessibilityIdentifier("account-\(account.name)")
+            if account.hasError {
+                Circle().fill(Color.warning).frame(width: 8, height: 8)
+                    .padding(.leading, 8)
+                    .accessibilityLabel(account.syncStatus?.lastErrorReason?.text ?? String(localized: "Erreur de connexion"))
+                    .accessibilityIdentifier("accountError-\(account.initials)")
+            }
+            if isOpen {
+                Button { ask(NameRequest(accountId: account.id)) } label: {
+                    Image(systemName: "plus").plimailFont(14).foregroundStyle(Color.ink2).frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Nouveau dossier")
+                .accessibilityIdentifier("newFolder-\(account.initials)")
+            }
+            FolderChevron(isOpen: isOpen)
+                .frame(width: 44, height: 52)
+                .contentShape(Rectangle())
+                .onTapGesture { toggle(account: account.id) }
+                .accessibilityHidden(true)
+        }
+        .padding(.leading, 20)
+        .padding(.trailing, 8)
+        .overlay(alignment: .top) { RowDivider() }
+        .padding(.top, 8)
+    }
+
+    private func folderRows(_ account: MailAccount) -> some View {
+        let tree = trees[account.id] ?? FolderTree()
+        let rows = tree.rows(open: store.folderExpansion.openFolders(account.id))
+        return LazyVStack(alignment: .leading, spacing: 0) {
+            ForEach(rows) { row in
+                folderRow(row, account: account, tree: tree)
+            }
+        }
+    }
+
+    private func folderRow(_ row: FolderTree.Row, account: MailAccount, tree: FolderTree) -> some View {
+        let mailbox = row.node.mailbox
+        var menu: (() -> [MenuSection])?
+        if let mailbox { menu = { folderMenu(mailbox, account: account) } }
+        return FolderTreeRow(
+            row: row,
+            title: mailbox.map { $0.role == .other ? row.node.name : Self.menuTitle($0) } ?? row.node.name,
+            symbol: mailbox.map { Self.symbol($0) } ?? "folder",
+            selected: mailbox.map(isShown) ?? false,
+            width: width,
+            identifier: "mailbox-\(account.name)-\(row.node.path)",
+            expandIdentifier: "expand-\(account.name)-\(row.node.path)",
+            menu: menu,
+            choose: {
+                if let mailbox { choose(.mailbox(mailbox)) }
+            },
+            toggle: {
+                animate { store.folderExpansion.toggle(row.node.path, accountId: account.id, in: tree) }
+            })
+    }
+
+    @ViewBuilder private func hiddenRows(_ account: MailAccount, _ hidden: [Mailbox]) -> some View {
+        let showing = showingHidden.contains(account.id)
+        if showing {
+            ForEach(hidden) { mailbox in
                 MenuRow(
-                    title: Self.menuTitle(mailbox), symbol: Self.symbol(mailbox.role), count: mailbox.unreadCount,
+                    title: Self.menuTitle(mailbox), symbol: Self.symbol(mailbox), count: mailbox.unreadCount,
                     selected: scope == .mailbox(mailbox), identifier: "mailbox-\(account.name)-\(mailbox.path)",
                     quiet: true
                 ) { choose(.mailbox(mailbox)) }
-                .themedContextMenu {
-                    var first = [
-                        MenuAction(
-                            title: String(localized: "Tout marquer comme lu…"), symbol: "envelope.open",
-                            identifier: "markAllRead-\(mailbox.path)"
-                        ) { markingRead = mailbox },
-                        MenuAction(title: String(localized: "Nouveau sous-dossier"), symbol: "folder.badge.plus") {
-                            ask(NameRequest(accountId: account.id, parent: mailbox))
-                        },
-                    ]
-                    // INBOX and the special folders keep their place and their name: only the others can change.
-                    guard FolderRules.isOwn(mailbox) else { return [MenuSection(mailbox.title, first)] }
-                    first += [
-                        MenuAction(title: String(localized: "Renommer"), symbol: "pencil") {
-                            ask(NameRequest(accountId: account.id, rename: mailbox))
-                        },
-                        MenuAction(title: String(localized: "Déplacer vers…"), symbol: "folder") { moving = mailbox },
-                    ]
-                    return [
-                        MenuSection(mailbox.title, first),
-                        MenuSection([
-                            MenuAction(title: String(localized: "Supprimer le dossier…"), symbol: "trash", role: .destructive) {
-                                deleting = mailbox
-                            }
-                        ]),
-                    ]
-                }
-            }
-            if !hidden.isEmpty {
-                Button {
-                    if showingHidden.contains(account.id) {
-                        showingHidden.remove(account.id)
-                    } else {
-                        showingHidden.insert(account.id)
-                    }
-                } label: {
-                    HStack {
-                        Text(
-                            showingHidden.contains(account.id)
-                                ? String(localized: "Masquer les dossiers masqués")
-                                : String(localized: "Dossiers masqués (\(hidden.count))"))
-                        Spacer()
-                    }
-                    .plimailFont(14)
-                    .foregroundStyle(Color.ink2)
-                    .padding(.horizontal, 20)
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("hiddenMailboxes-\(account.initials)")
+                .themedContextMenu { folderMenu(mailbox, account: account) }
             }
         }
+        Button {
+            if showing {
+                showingHidden.remove(account.id)
+            } else {
+                showingHidden.insert(account.id)
+            }
+        } label: {
+            HStack {
+                Text(
+                    showing
+                        ? String(localized: "Masquer les dossiers masqués")
+                        : String(localized: "Dossiers masqués (\(hidden.count))"))
+                Spacer()
+            }
+            .plimailFont(14)
+            .foregroundStyle(Color.ink2)
+            .padding(.horizontal, 20)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("hiddenMailboxes-\(account.initials)")
+    }
+
+    private func folderMenu(_ mailbox: Mailbox, account: MailAccount) -> [MenuSection] {
+        var first = [
+            MenuAction(
+                title: String(localized: "Tout marquer comme lu…"), symbol: "envelope.open",
+                identifier: "markAllRead-\(mailbox.path)"
+            ) { markingRead = mailbox },
+            MenuAction(title: String(localized: "Nouveau sous-dossier"), symbol: "folder.badge.plus") {
+                ask(NameRequest(accountId: account.id, parent: mailbox))
+            },
+        ]
+        // INBOX and the special folders keep their place and their name: only the others can change.
+        guard FolderRules.isOwn(mailbox) else { return [MenuSection(mailbox.title, first)] }
+        first += [
+            MenuAction(title: String(localized: "Renommer"), symbol: "pencil") {
+                ask(NameRequest(accountId: account.id, rename: mailbox))
+            },
+            MenuAction(title: String(localized: "Déplacer vers…"), symbol: "folder") { moving = mailbox },
+        ]
+        return [
+            MenuSection(mailbox.title, first),
+            MenuSection([
+                MenuAction(title: String(localized: "Supprimer le dossier…"), symbol: "trash", role: .destructive) {
+                    deleting = mailbox
+                }
+            ]),
+        ]
+    }
+
+    // MARK: What is open
+
+    private func toggle(account id: String) {
+        animate { store.folderExpansion.toggle(account: id) }
+    }
+
+    private func animate(_ change: () -> Void) {
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { change() }
+    }
+
+    /// The account of the list is open at the arrival, down to its folder; the only account always is.
+    private func arrive() {
+        if store.accounts.count == 1, let only = store.accounts.first {
+            store.folderExpansion.open(account: only.id)
+        }
+        switch scope {
+        case .account(let id):
+            store.folderExpansion.open(account: id)
+        case .mailbox(let mailbox):
+            store.folderExpansion.open(account: mailbox.accountId)
+            pendingReveal = mailbox
+        default:
+            break
+        }
+    }
+
+    private func keep(_ list: [Mailbox], for accountId: String) {
+        mailboxes[accountId] = list
+        let tree = FolderTree(list.filter { !$0.isHidden })
+        trees[accountId] = tree
+        guard let current = pendingReveal, current.accountId == accountId else { return }
+        pendingReveal = nil
+        // Not when another account was opened while this one was loading.
+        guard store.folderExpansion.isOpen(account: accountId) else { return }
+        store.folderExpansion.reveal(current.path, accountId: accountId, in: tree)
+        if list.contains(where: { $0.path == current.path && $0.isHidden }) { showingHidden.insert(accountId) }
+    }
+
+    /// Opens down to a folder that was just made or renamed.
+    private func show(_ path: String, accountId: String) {
+        guard let tree = trees[accountId] else { return }
+        animate { store.folderExpansion.reveal(path, accountId: accountId, in: tree) }
     }
 
     /// The short names of the menu ("Réception", "Spam"); the list's title keeps the long ones.
@@ -316,8 +431,9 @@ struct MailboxesSheet: View {
     }
 
     /// The folder's glyph: the mailbox of the mockup's menu.
-    private static func symbol(_ role: Mailbox.Role) -> String {
-        switch role {
+    static func symbol(_ mailbox: Mailbox) -> String {
+        if FolderRules.isPromotions(mailbox) { return "megaphone" }
+        return switch mailbox.role {
         case .inbox: "tray"
         case .drafts: "square.and.pencil"
         case .sent: "paperplane"
@@ -326,6 +442,12 @@ struct MailboxesSheet: View {
         case .trash: "trash"
         case .other: "folder"
         }
+    }
+
+    /// Whether the list shows this folder. By its path: the unread count may have moved since it was chosen.
+    private func isShown(_ mailbox: Mailbox) -> Bool {
+        guard case .mailbox(let shown) = scope else { return false }
+        return shown.accountId == mailbox.accountId && shown.path == mailbox.path
     }
 
     private var allUnread: Int? {
@@ -363,11 +485,15 @@ struct MailboxesSheet: View {
             if let folder = request.rename {
                 let newPath = try await store.client.renameFolder(accountId: request.accountId, path: folder.path, newName: name)
                 follow(folder, to: newPath, name: name)
+                await reload(request.accountId)
+                show(newPath, accountId: request.accountId)
             } else {
-                _ = try await store.client.createFolder(accountId: request.accountId, name: name, parentPath: request.parent?.path)
+                let path = try await store.client.createFolder(
+                    accountId: request.accountId, name: name, parentPath: request.parent?.path)
                 notice = Notice(text: String(localized: "Dossier « \(name) » créé."))
+                await reload(request.accountId)
+                show(path, accountId: request.accountId)
             }
-            await reload(request.accountId)
         } catch {
             notice = Notice(
                 text: failureText(
@@ -383,8 +509,9 @@ struct MailboxesSheet: View {
         let store = self.store
         do {
             if store.sample == nil { try await store.client.markAllRead(accountId: folder.accountId, folder: folder.path) }
-            if let index = mailboxes[folder.accountId]?.firstIndex(where: { $0.id == folder.id }) {
-                mailboxes[folder.accountId]?[index].unreadCount = 0
+            if var list = mailboxes[folder.accountId], let index = list.firstIndex(where: { $0.id == folder.id }) {
+                list[index].unreadCount = 0
+                keep(list, for: folder.accountId)
             }
             // The open list reads again, and the app badge follows.
             store.mailChanged()
@@ -425,6 +552,7 @@ struct MailboxesSheet: View {
                     undo: { Task { await self.moveBack(moved, to: back, original: folder) } })
             }
             await reload(folder.accountId)
+            show(newPath, accountId: folder.accountId)
         } catch {
             await reload(folder.accountId)
             notice = Notice(text: failureText(error, fallback: String(localized: "Le dossier n'a pas pu être déplacé.")), isError: true)
@@ -453,7 +581,7 @@ struct MailboxesSheet: View {
     }
 
     private func reload(_ accountId: String) async {
-        if let list = try? await store.client.mailboxes(accountId: accountId) { mailboxes[accountId] = list.sortedForDisplay() }
+        if let list = try? await store.client.mailboxes(accountId: accountId) { keep(list.sortedForDisplay(), for: accountId) }
     }
 
     /// The server's reason in words (`code` of `mail.moveFolder`), else `fallback`.
@@ -479,7 +607,7 @@ struct MailboxesSheet: View {
     private func load() async {
         let store = self.store
         if let sample = store.sample {
-            mailboxes = sample.mailboxes
+            for (id, list) in sample.mailboxes { keep(list, for: id) }
             loading = false
             return
         }
@@ -490,7 +618,7 @@ struct MailboxesSheet: View {
             }
             for await (id, list) in group {
                 if let list {
-                    mailboxes[id] = list.sortedForDisplay()
+                    keep(list.sortedForDisplay(), for: id)
                     failedAccounts.remove(id)
                 } else {
                     failedAccounts.insert(id)
@@ -549,7 +677,19 @@ private struct MoveFolderSheet: View {
     let onPick: (String?) -> Void
     @Environment(\.dismiss) private var dismiss
 
-    private var targets: [Mailbox] { list.filter { FolderRules.check(list, folder, to: $0.path) == .ok } }
+    private let tree: FolderTree
+    private let accepted: Set<String>
+
+    init(folder: Mailbox, list: [Mailbox], email: String, onPick: @escaping (String?) -> Void) {
+        self.folder = folder
+        self.list = list
+        self.email = email
+        self.onPick = onPick
+        // Without the folder that moves and what is under it: it cannot go there.
+        let targets = list.filter { !$0.isHidden && !FolderRules.isUnder($0.path, of: folder.path, delimiter: folder.delimiter) }
+        tree = FolderTree(targets)
+        accepted = Set(list.filter { FolderRules.check(list, folder, to: $0.path) == .ok }.map(\.path))
+    }
 
     var body: some View {
         NavigationStack {
@@ -558,12 +698,16 @@ private struct MoveFolderSheet: View {
                     Button { pick(nil) } label: { Text("Racine de \(email)").frame(minHeight: 44, alignment: .leading) }
                         .accessibilityIdentifier("moveToRoot")
                 }
-                ForEach(targets) { target in
-                    Button { pick(target.path) } label: { Text(target.title).frame(minHeight: 44, alignment: .leading) }
-                        .accessibilityIdentifier("moveTo-\(target.path)")
-                }
-                if targets.isEmpty, FolderRules.check(list, folder, to: nil) != .ok {
-                    Text("Aucun autre dossier ne peut le recevoir.").foregroundStyle(Color.ink2)
+                if accepted.isEmpty {
+                    if FolderRules.check(list, folder, to: nil) != .ok {
+                        Text("Aucun autre dossier ne peut le recevoir.").foregroundStyle(Color.ink2)
+                    }
+                } else {
+                    FolderPickerRows(
+                        tree: tree, accountId: folder.accountId, reveal: folder.path,
+                        choosable: { accepted.contains($0.path) }, pick: { pick($0.path) }
+                    )
+                    .listRowInsets(EdgeInsets())
                 }
             }
             .navigationTitle("Déplacer « \(folder.title) » vers")

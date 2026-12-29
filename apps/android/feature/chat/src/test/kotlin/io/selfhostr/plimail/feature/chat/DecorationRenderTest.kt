@@ -121,7 +121,7 @@ class DecorationRenderTest {
     fun `the still ring, then only the moving image, then the still ring again, never both and never nothing`() {
         val stillBitmap = half(blue, left = true)
         val source = Source(webp(stillBitmap, half(red, left = false), middleMs = 2500))
-        val decoration = AvatarDecoration(stillBitmap.asImageBitmap(), 80.dp, 0.dp, "or", true, "v1")
+        val decoration = AvatarDecoration(stillBitmap.asImageBitmap(), 80.dp, "or", true, "v1")
         compose.setContent {
             CompositionLocalProvider(LocalDecorationHost provides source) {
                 PlimailTheme { MessagerieDecorations { Box(Modifier.size(80.dp)) { DecorationFrame(decoration, playOnOpen = true) } } }

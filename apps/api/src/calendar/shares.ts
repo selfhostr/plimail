@@ -488,7 +488,7 @@ export async function mergeIcs(
       }
     }
   }
-  const safeName = name.replace(/[\r\n]+/g, ' ').replace(/([;,])/g, '\\$1');
+  const safeName = name.replace(/[\r\n]+/g, ' ').replace(/([\\;,])/g, '\\$1');
   return [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',

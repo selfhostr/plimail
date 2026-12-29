@@ -92,6 +92,21 @@ class ChatListViewModelTest {
     }
 
     @Test
+    fun `marking as read empties the count at once and sends the last seq, a refusal gives it back`() = runTest {
+        routes.on("GET /api/chat/me", 200, ME_IN_ORG)
+        routes.on("GET /api/chat/conversations", 200, conversations(conversation(TEAM, "team", "support", unread = 2, lastMessage = lastOf(OMAR, "Omar", "Bonjour"))))
+        routes.on("POST /api/chat/conversations/$TEAM/read", 500, """{"error":"boom"}""")
+        val vm = listVm()
+        vm.sync()
+        val support = vm.state.until { it.rows.size == 1 }.rows.single().conversation
+        vm.markRead(support)
+        assertEquals(0, vm.state.value.rows.single().conversation.unread)
+        val back = vm.state.until { it.notice != null }
+        assertEquals(2, back.rows.single().conversation.unread)
+        assertEquals("""{"seq":"${support.lastMessage!!.seq}"}""", routes.calls("POST /api/chat/conversations/$TEAM/read").single().body.readUtf8())
+    }
+
+    @Test
     fun `my own last message says Vous, and a conversation without one has no preview`() = runTest {
         routes.on("GET /api/chat/me", 200, ME_IN_ORG)
         routes.on(

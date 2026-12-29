@@ -49,9 +49,6 @@ data class SignatureEditDestination(val id: String? = null)
 data object PgpDestination
 
 @Serializable
-data object AboutDestination
-
-@Serializable
 data object NotificationsDestination
 
 @Serializable
@@ -103,7 +100,6 @@ fun NavGraphBuilder.settingsGraph(
                         SettingsEntry.Recovery -> RecoveryAddressDestination
                         SettingsEntry.Devices -> DevicesDestination()
                         SettingsEntry.Pgp -> PgpDestination
-                        SettingsEntry.About -> AboutDestination
                         SettingsEntry.ScanQr -> null
                     }
                     when {
@@ -132,6 +128,5 @@ fun NavGraphBuilder.settingsGraph(
         composable<RecoveryAddressDestination> { RecoveryAddressRoute(onBack = back) }
         composable<DevicesDestination> { DevicesRoute(onBack = back) }
         composable<PgpDestination> { PgpRoute(onBack = back) }
-        composable<AboutDestination> { AboutScreen(onBack = back) }
     }
 }

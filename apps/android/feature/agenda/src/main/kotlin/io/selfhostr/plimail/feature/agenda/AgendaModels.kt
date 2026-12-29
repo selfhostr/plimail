@@ -126,6 +126,10 @@ fun List<Occurrence>.byDay(first: LocalDate, last: LocalDate, zone: ZoneId): Map
     return days
 }
 
+/** [byDay] from the first event to the last. */
+internal fun List<Occurrence>.byDay(zone: ZoneId): Map<LocalDate, List<Occurrence>> =
+    if (isEmpty()) emptyMap() else byDay(minOf { it.startDate(zone) }, maxOf { it.endDate(zone) }, zone)
+
 private val dayMonthFormat get() = dateFormat("EEEE d MMMM")
 private val dayMonthYearFormat get() = dateFormat("EEEE d MMMM yyyy")
 private val monthFormat get() = dateFormat("LLLL")
@@ -220,7 +224,15 @@ enum class AgendaError { Load, Network, Save, ReadOnly, Conflict, WritesOff, Dat
  * What the person must know of the [event] (its title) once the screen that wrote it is gone. Kept apart from
  * [AgendaUiState.error], which each reading of the events clears: it stays until it is dismissed.
  */
-data class AgendaNotice(val kind: Kind, val event: String) {
+data class AgendaNotice(
+    val kind: Kind,
+    val event: String,
+    /** The record of the move it tells about, which opens the event again ([io.selfhostr.plimail.core.auth.KeptMoves]). */
+    val move: String? = null,
+) {
+    /** With what to do of the event, rather than only a cross. */
+    val lost: Boolean get() = move != null && (kind == Kind.Removed || kind == Kind.RemovedUnsure)
+
     enum class Kind {
         /** Written, but the mail to the guests or the organizer did not go. */
         GuestsUntold,
@@ -239,6 +251,12 @@ data class AgendaNotice(val kind: Kind, val event: String) {
 
         /** The same, and its creation there had no answer. */
         RemovedUnsure,
+
+        /** The event was to go to another account, and is still on its first one. */
+        Untouched,
+
+        /** The event is in no calendar yet, and goes to the one chosen by itself. */
+        UnderWay,
     }
 }
 
@@ -304,6 +322,9 @@ data class AgendaUiState(
     val answering: String? = null,
     val calendars: List<Calendar> = emptyList(),
     val events: List<Occurrence> = emptyList(),
+    /** [events] filed by day, once for all the views. */
+    val days: Map<LocalDate, List<Occurrence>> = events.byDay(zone),
+    /** The days known around the ones on screen, without a gap. */
     val loaded: DayRange? = null,
     val loading: Boolean = false,
     val syncing: Boolean = false,

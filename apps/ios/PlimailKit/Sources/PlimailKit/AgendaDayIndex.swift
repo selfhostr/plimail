@@ -47,23 +47,19 @@ public struct AgendaDayIndex: Sendable {
         }
         return positions.map { sorted[$0] }
     }
-}
 
-/// The index of the events on screen, made again only when they or the calendar change. Comparing an array with
-/// itself costs nothing, so a view may ask on every pass.
-public final class AgendaDayCache {
-    private var made: (events: [CalendarEvent], calendar: Calendar, index: AgendaDayIndex)?
-    /// How many times the days were filed.
-    public private(set) var builds = 0
-
-    public init() {}
-
-    public func index(for events: [CalendarEvent], calendar: Calendar = .current) -> AgendaDayIndex {
-        if let made, made.events == events, made.calendar == calendar { return made.index }
-        let index = AgendaDayIndex(events, calendar: calendar)
-        made = (events, calendar, index)
-        builds += 1
-        return index
+    /// The events of the days from `start` until `end`, each once, in the order a day shows them.
+    public func events(from start: Date, to end: Date) -> [CalendarEvent] {
+        var positions = Set(long.filter { sorted[$0].start < end && sorted[$0].end > start })
+        var day = calendar.startOfDay(for: start)
+        while day < end {
+            positions.formUnion(days[day] ?? [])
+            guard let next = calendar.date(byAdding: .day, value: 1, to: day) else { break }
+            let following = calendar.startOfDay(for: next)
+            guard following > day else { break }
+            day = following
+        }
+        return positions.sorted().map { sorted[$0] }
     }
 }
 

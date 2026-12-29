@@ -11,6 +11,8 @@ public enum LiveEvent: Equatable, Sendable {
     case flags([FlagChange])
     /// Mail was moved, deleted, synced or read elsewhere: the lists read again.
     case mailboxChanged
+    /// A calendar account was added, changed or removed elsewhere, or its first sync ended: the agenda reads again.
+    case agendaChanged
     /// The team chat: a message, a read mark moved elsewhere, or a change of the conversations.
     case chat(ChatEvent)
     /// Someone is typing in a conversation, or in the replies of a post (`chat_typing`, specs/ws.md#chat_typing).
@@ -77,6 +79,7 @@ public enum LiveEvent: Equatable, Sendable {
                     conversationId: conversationId, parentId: object["parentId"] as? String, userId: userId, name: name))
         case "sync_complete", "flags_synced", "folders_synced", "folder_updated", "folder_emptied", "snooze_wakeup":
             return .mailboxChanged
+        case "accounts_changed" where object["kind"] as? String == "calendar": return .agendaChanged
         default: return nil
         }
     }

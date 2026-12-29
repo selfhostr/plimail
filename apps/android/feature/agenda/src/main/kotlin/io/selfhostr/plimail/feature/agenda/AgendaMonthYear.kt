@@ -74,10 +74,8 @@ internal fun MonthScroll(state: AgendaUiState, actions: AgendaActions, targets: 
     LaunchedEffect(state.scrollRequest) {
         if (state.scrollRequest != request) list.animateScrollToItem(indexOf(state.today))
     }
-    // Once for the whole scroll, not in each day: with many events the days cost more than a frame.
-    val byDay = remember(state.events, state.zone, weeks) { state.events.byDay(first, weeks.last().plusDays(6), state.zone) }
     LazyColumn(state = list, modifier = Modifier.fillMaxSize().reportsScroll(list), contentPadding = PaddingValues(bottom = 120.dp)) {
-        items(weeks, key = { it.toEpochDay() }) { monday -> WeekRow(state, byDay, actions, targets, monday, prepare) }
+        items(weeks, key = { it.toEpochDay() }) { monday -> WeekRow(state, state.days, actions, targets, monday, prepare) }
     }
 }
 

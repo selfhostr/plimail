@@ -11,7 +11,7 @@ pub fn signing_key(seed: u8) -> SigningKey {
 }
 
 pub fn public_key(key: &SigningKey) -> String {
-    URL_SAFE_NO_PAD.encode(key.verifying_key().to_encoded_point(false).as_bytes())
+    URL_SAFE_NO_PAD.encode(key.verifying_key().to_sec1_point(false).as_bytes())
 }
 
 pub fn authorization(key: &SigningKey, aud: &str, exp: i64) -> String {

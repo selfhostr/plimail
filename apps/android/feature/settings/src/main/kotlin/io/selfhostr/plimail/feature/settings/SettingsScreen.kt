@@ -60,14 +60,15 @@ import io.selfhostr.plimail.core.designsystem.Symbols
  * The rows of Réglages that open something. [ScanQr]: the QR scan of the sign-in module, to approve a browser
  * that shows a sign-in code (flow B).
  */
-enum class SettingsEntry { Signatures, Rules, Labels, AutoReply, Agenda, Notifications, Appearance, Lock, Recovery, ScanQr, Devices, Pgp, About, Promotions }
+enum class SettingsEntry { Signatures, Rules, Labels, AutoReply, Agenda, Notifications, Appearance, Lock, Recovery, ScanQr, Devices, Pgp, Promotions }
 
 interface SettingsActions {
     fun back() {}
     fun open(entry: SettingsEntry) {}
     fun openAccount(id: String) {}
     fun addAccount() {}
-    fun signOut() {}
+    fun signOut(anyway: Boolean = false) {}
+    fun stay() {}
     fun groupConversations(on: Boolean) {}
 }
 
@@ -95,7 +96,8 @@ fun SettingsRoute(
             override fun open(entry: SettingsEntry) = onOpen(entry)
             override fun openAccount(id: String) = onOpenAccount(id)
             override fun addAccount() = onAddAccount()
-            override fun signOut() = viewModel.signOut()
+            override fun signOut(anyway: Boolean) = viewModel.signOut(anyway)
+            override fun stay() = viewModel.stay()
             override fun groupConversations(on: Boolean) = viewModel.setGroupConversations(on)
         },
         // An older server has no such setting: no row.
@@ -147,7 +149,7 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, promotions:
                     SettingsLinkRow(Symbols.FilterList, stringResource(R.string.settings_rules)) { actions.open(SettingsEntry.Rules) }
                     SettingsLinkRow(Symbols.Sell, stringResource(R.string.settings_labels)) { actions.open(SettingsEntry.Labels) }
                     if (promotions) {
-                        SettingsLinkRow(Symbols.Sell, stringResource(R.string.settings_promotions), Modifier.testTag("promotionsRow")) {
+                        SettingsLinkRow(Symbols.Campaign, stringResource(R.string.settings_promotions), Modifier.testTag("promotionsRow")) {
                             actions.open(SettingsEntry.Promotions)
                         }
                     }
@@ -177,7 +179,6 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, promotions:
                         actions.open(SettingsEntry.Devices)
                     }
                     SettingsLinkRow(Symbols.Key, stringResource(R.string.settings_pgp)) { actions.open(SettingsEntry.Pgp) }
-                    SettingsLinkRow(Symbols.Info, stringResource(R.string.settings_about), Modifier.testTag("aboutRow")) { actions.open(SettingsEntry.About) }
                 }
                 Surface(
                     onClick = { confirm = true },
@@ -210,6 +211,7 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, promotions:
             }
         }
     }
+    if (state.movesAtStake.isNotEmpty()) MovesDialog(state.movesAtStake, actions)
     if (confirm) {
         AlertDialog(
             onDismissRequest = { confirm = false },
@@ -227,6 +229,34 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, promotions:
             dismissButton = { TextButton(onClick = { confirm = false }) { Text(stringResource(R.string.settings_cancel)) } },
         )
     }
+}
+
+/** What a sign-out now would lose: tried again, lost, or the sign-out given up. */
+@Composable
+private fun MovesDialog(titles: List<String>, actions: SettingsActions) {
+    AlertDialog(
+        onDismissRequest = actions::stay,
+        title = { Text(stringResource(R.string.settings_sign_out_title)) },
+        text = {
+            val title = titles.singleOrNull()?.ifBlank { null }
+            Text(
+                if (title != null) {
+                    stringResource(io.selfhostr.plimail.core.ui.R.string.move_at_stake, title)
+                } else {
+                    pluralStringResource(io.selfhostr.plimail.core.ui.R.plurals.moves_at_stake, titles.size, titles.size)
+                },
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = { actions.signOut() }) { Text(stringResource(io.selfhostr.plimail.core.ui.R.string.move_try_again)) }
+        },
+        dismissButton = {
+            TextButton(onClick = { actions.signOut(anyway = true) }) {
+                Text(stringResource(io.selfhostr.plimail.core.ui.R.string.move_sign_out_anyway), color = PlimailTheme.colors.warningInk)
+            }
+            TextButton(onClick = actions::stay) { Text(stringResource(R.string.settings_cancel)) }
+        },
+    )
 }
 
 /** "mail.example.org · 4 comptes"; the host alone until the accounts are known. */

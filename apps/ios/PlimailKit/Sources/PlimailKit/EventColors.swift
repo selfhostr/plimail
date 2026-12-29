@@ -39,7 +39,7 @@ public enum EventPalette {
 
 extension NewEvent {
     /// What a create or an update says of the event's own colour.
-    public enum ColorChange: Sendable, Hashable {
+    public enum ColorChange: Sendable, Hashable, Codable {
         /// Nothing: `color` is left out of the request, the event keeps what it has.
         case unchanged
         /// `color: null`: the event wears its calendar's colour again.

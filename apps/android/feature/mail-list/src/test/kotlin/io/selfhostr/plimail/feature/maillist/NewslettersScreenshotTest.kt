@@ -101,6 +101,6 @@ class NewslettersScreenshotTest {
 
     @Test
     fun `the mailboxes with the two entries`() = shots("boxes") {
-        MailboxesScreen(MailboxesUiState(unreadTotal = 4, loading = false, promotions = 3, newsletters = true, scheduled = 1), object : MailboxesActions {})
+        MailboxesScreen(MailboxesUiState(unreadTotal = 4, loading = false, newsletters = true, scheduled = 1), object : MailboxesActions {})
     }
 }

@@ -52,8 +52,6 @@ export const settingSections = [
 export function buildCommands(
   accounts: readonly Account[],
   foldersOf: (accountId: string) => Folder[] | undefined,
-  /** Some account files its promotions apart. */
-  filing = false,
 ): Command[] {
   const p = t.palette;
   const k = pk.keywords;
@@ -115,17 +113,6 @@ export function buildCommands(
   }
   list.push(
     { id: 'go:mail', group: 'go', label: t.mail, keywords: k.mail, to: '/mail' },
-    ...(filing
-      ? [
-          {
-            id: 'go:promotions',
-            group: 'go' as const,
-            label: t.promotions.nav,
-            keywords: k.mail,
-            to: '/mail/promotions',
-          },
-        ]
-      : []),
     { id: 'go:calendar', group: 'go', label: t.calendar, keywords: k.calendar, to: '/calendar' },
     { id: 'go:contacts', group: 'go', label: t.contacts, keywords: k.contacts, to: '/contacts' },
     {

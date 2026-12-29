@@ -3,24 +3,35 @@ package io.selfhostr.plimail.feature.mailread
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import io.selfhostr.plimail.core.designsystem.LocalAssistantAvailable
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
+import io.selfhostr.plimail.core.testing.AtFontScale
 import io.selfhostr.plimail.feature.assistant.MailAction
 import io.selfhostr.plimail.feature.assistant.MailAssistantPage
 import io.selfhostr.plimail.feature.assistant.MailAssistantState
 import io.selfhostr.plimail.feature.maillist.data.FaviconSource
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import io.selfhostr.plimail.feature.maillist.data.PromoAccount
@@ -121,13 +132,72 @@ class ReadScreenshotTest {
         }
     }
 
-    /** A PDF no app of the phone reads: Plimail shows its pages, with « Enregistrer ». */
     @Test
-    fun pdfPreview() = shot("pdf_preview") { PdfPreviewScreen("Plan-salle-2.pdf", PdfState.Ready(samplePages), {}, {}) }
+    fun pdfPreview() = shot("pdf_preview") { FilePreviewScreen("Plan-salle-2.pdf", {}, {}, {}) { PdfPreview(PdfState.Ready(samplePages)) } }
 
-    /** A PDF the platform cannot draw (damaged or protected): why, and « Enregistrer » still. */
+    /** A PDF the platform cannot draw (damaged or protected): why, the buttons still there. */
     @Test
-    fun pdfPreviewFailed() = shot("pdf_preview_failed") { PdfPreviewScreen("Contrat-signé.pdf", PdfState.Failed, {}, {}) }
+    fun pdfPreviewFailed() = shot("pdf_preview_failed") { FilePreviewScreen("Contrat-signé.pdf", {}, {}, {}) { PdfPreview(PdfState.Failed) } }
+
+    /** A picture as white as the light theme: the cross does not depend on it. */
+    @Test
+    fun picturePreview() = shot("picture_preview") {
+        val white = Bitmap.createBitmap(600, 1300, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFFFFFFFF.toInt()) }
+        FilePreviewScreen("IMG_20261229_photo-de-la-salle-de-reunion.jpg", {}, {}, {}) { PicturePreview(PictureState.Ready(white.asImageBitmap())) }
+    }
+
+    @Test
+    fun everyStateOfThePreviewHasItsWayOut() {
+        var closed = 0
+        var document by mutableStateOf<@Composable () -> Unit>({ PdfPreview(PdfState.Loading) })
+        compose.setContent { PlimailTheme { FilePreviewScreen("a.pdf", {}, {}, { closed++ }) { document() } } }
+        val states = listOf<@Composable () -> Unit>(
+            { PdfPreview(PdfState.Failed) }, { PdfPreview(PdfState.Ready(samplePages)) },
+            { PicturePreview(PictureState.Failed) }, { PicturePreview(PictureState.Loading) },
+        )
+        for (state in states) {
+            document = state
+            compose.mainClock.advanceTimeByFrame()
+            compose.onNodeWithTag("previewClose").performClick()
+            compose.onNodeWithTag("previewShare").assertExists()
+        }
+        assertEquals(states.size, closed)
+    }
+
+    private fun attachments(n: Int) = listOf(
+        Attachment("2", "Offre-renovation-salle-de-reunion-2026.pdf", "application/pdf", 340_000),
+        Attachment("3", "plan.png", "image/png", 1_200_000),
+        Attachment("4", "Conditions-generales.docx", "application/msword", 48_000),
+    ).take(n)
+
+    @Composable
+    private fun Grid(n: Int) = Box(Modifier.padding(16.dp)) {
+        AttachmentGrid(attachments(n)) { a, m -> AttachmentCard(a, null, null, m.testTag("card-${a.part}")) {} }
+    }
+
+    @Test
+    fun attachmentsGoTwoByTwo() {
+        shot("attachments") { Grid(3) }
+        val first = compose.onNodeWithTag("card-2").getBoundsInRoot()
+        val second = compose.onNodeWithTag("card-3").getBoundsInRoot()
+        val third = compose.onNodeWithTag("card-4").getBoundsInRoot()
+        assertEquals(first.top, second.top)
+        assertEquals((first.right - first.left).value, (second.right - second.left).value, 0.5f)
+        assertEquals((first.right - first.left).value, (third.right - third.left).value, 0.5f)
+        assertTrue(third.top >= first.bottom)
+    }
+
+    @Test
+    fun oneAttachmentTakesTheWidthAndAVeryLargeTextOnePerLine() {
+        var n by mutableStateOf(1)
+        compose.setContent { PlimailTheme { AtFontScale { Grid(n) } } }
+        n = 2
+        compose.waitForIdle()
+        val first = compose.onNodeWithTag("card-2").getBoundsInRoot()
+        val second = compose.onNodeWithTag("card-3").getBoundsInRoot()
+        assertTrue(second.top >= first.bottom)
+        assertEquals(first.left, second.left)
+    }
 
     /** A file no app opens: the reader says so and offers to save it (the dialog is its own window). */
     @OptIn(ExperimentalRoborazziApi::class)

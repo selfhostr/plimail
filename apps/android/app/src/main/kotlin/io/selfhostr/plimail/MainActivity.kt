@@ -171,7 +171,8 @@ private fun PlimailApp(undo: UndoCenter, onLockShown: (Boolean) -> Unit, app: Ap
     val online by app.online.collectAsStateWithLifecycle()
     val starting by app.starting.collectAsStateWithLifecycle()
     if (auth is AuthState.Unavailable) {
-        SessionUnavailableScreen(onRetry = app::retrySession, onSignOut = app::signOut)
+        val moves by app.movesAtStake.collectAsStateWithLifecycle()
+        SessionUnavailableScreen(onRetry = app::retrySession, onSignOut = app::askSignOut, moves, onAnyway = app::signOut, onStay = app::stay)
         return
     }
     val showLock = locked && auth is AuthState.SignedIn

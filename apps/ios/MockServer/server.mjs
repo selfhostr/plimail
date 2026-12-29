@@ -641,12 +641,12 @@ function load() {
   draftUid = 100;
 }
 load();
-function loadedAgenda(count) {
+function loadedAgenda(count, before) {
   const day = 86_400_000;
-  const first = Math.floor(Date.now() / day) * day - 60 * day;
+  const first = Math.floor(Date.now() / day) * day - before * day;
   const template = calendar.events[0];
   calendar.events = Array.from({ length: count }, (_, n) => {
-    const date = first + Math.floor((n * 790) / count) * day;
+    const date = first + Math.floor((n * (730 + before)) / count) * day;
     const allDay = n % 9 === 0;
     const long = n % 23 === 0 ? 3 : 0;
     const begin = date + (7 + (n % 11)) * 3_600_000;
@@ -938,6 +938,21 @@ function freshNews() {
   };
 }
 
+function addFolderTree() {
+  const paths = [
+    ['Clients', 0], ['Clients/Atelier Durand', 0], ['Clients/Atelier Durand/Contrats', 0], ['Clients/Atelier Durand/Factures', 0],
+    ['Clients/Atelier Durand/Factures/2025', 0], ['Clients/Atelier Durand/Factures/2026', 1],
+    ['Clients/Atelier Durand/Factures/2026/Fournisseurs de la région lémanique', 2], ['Clients/Boulangerie Rey', 3],
+    ['Comptabilité', 0], ['Projets', 0], ['Projets/Site web', 0], ['Vieux/Photos', 0],
+  ];
+  const base = folders[NEWS_A][0];
+  const added = paths.map(([path, unread], index) => ({
+    ...base, id: `f0000000-0000-4000-8000-0000000000${String(index + 10)}`, path, name: path.split('/').pop(),
+    special_use: null, total_count: unread, unread_count: unread, cached_total_count: unread, cached_unread_count: unread,
+  }));
+  folders[NEWS_A] = [...folders[NEWS_A], ...added];
+}
+
 // The bodies the composer posted, oldest first: `GET /__mock/compose`.
 const composed = { sent: [], drafts: [], scheduled: [] };
 // The scheduled mails (`mailSend.listScheduled`), one of each kind the screen shows; `/__mock/compose` tells what was asked of them.
@@ -1135,9 +1150,9 @@ const mockServer = createServer(async (req, res) => {
   // What the agenda's bell has to show: `?invitations=N` keeps the first N, `?reminders=M` replaces the reminders due
   // by M an hour from now (the fixtures' depend on the time of day, so a test never relies on them).
   if (route === 'GET /__mock/agenda') {
-    // `?load=N`: a loaded account for the scrolling measure, N events from two months ago to two years ahead.
+    // `?load=N`: a loaded account for the scrolling measure, N events from two months ago (`&before=` days) to two years ahead.
     const load = Number(url.searchParams.get('load') ?? 0);
-    if (load) loadedAgenda(load);
+    if (load) loadedAgenda(load, Number(url.searchParams.get('before') ?? 60));
     const invitations = url.searchParams.get('invitations');
     if (invitations !== null) calendar.invitations = calendar.invitations.slice(0, Number(invitations));
     const reminders = url.searchParams.get('reminders');
@@ -1176,6 +1191,12 @@ const mockServer = createServer(async (req, res) => {
   if (route === 'GET /__mock/news') {
     if (url.searchParams.get('on') === '1') news = freshNews();
     return send(res, 200, { calls: news?.calls ?? [] });
+  }
+  // Folders inside folders in the first account, five levels deep, one level that is no folder (« Vieux ») and unread
+  // mail at the bottom: what the folder menu draws as a tree.
+  if (route === 'GET /__mock/folders') {
+    if (url.searchParams.get('tree') === '1') addFolderTree();
+    return send(res, 200, { paths: folders[NEWS_A].map((f) => f.path) });
   }
   if (route === 'GET /__mock/state') {
     const inbox = messages['3f6c2a1e-8b4d-4c2a-9e71-5d0b6a7c8e11/INBOX'].messages.map((m) => m.id);

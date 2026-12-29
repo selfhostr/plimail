@@ -51,6 +51,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.selfhostr.plimail.core.designsystem.AvatarRow
+import io.selfhostr.plimail.core.designsystem.HeaderButton
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.designsystem.Size
 import io.selfhostr.plimail.core.designsystem.Space
@@ -108,12 +110,8 @@ internal fun GroupInfoScreen(state: GroupInfoUiState, actions: GroupInfoActions)
     var confirming by remember { mutableStateOf(false) }
     Surface(Modifier.fillMaxSize(), color = colors.canvas) {
         Column(Modifier.fillMaxSize().statusBarsPadding().imePadding().testTag("groupInfo")) {
-            Row(Modifier.padding(start = 4.dp, end = 16.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                val back = stringResource(R.string.chat_back)
-                Box(
-                    Modifier.size(Size.touch).clickable(role = Role.Button, onClick = actions::back).semantics { contentDescription = back }.testTag("groupBack"),
-                    contentAlignment = Alignment.Center,
-                ) { Icon(Symbols.ArrowBack, contentDescription = null, tint = colors.ink, modifier = Modifier.size(24.dp)) }
+            Row(Modifier.padding(start = 2.dp, end = 16.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                HeaderButton(Symbols.ArrowBackIosNew, stringResource(R.string.chat_back), actions::back, Modifier.testTag("groupBack"))
                 Text(
                     stringResource(R.string.chat_group_info),
                     style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.SemiBold),
@@ -258,11 +256,11 @@ private fun MemberRow(
 ) {
     val colors = PlimailTheme.colors
     Row(
-        Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp).testTag(tag),
-        horizontalArrangement = Arrangement.spacedBy(Space.s6),
+        Modifier.fillMaxWidth().padding(start = AvatarRow.start, end = 8.dp).testTag(tag),
+        horizontalArrangement = Arrangement.spacedBy(AvatarRow.gap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ChatAvatar(initialOf(member.label), size = 40, photoPath = member.photoUrl, status = member.presence, userId = member.id)
+        ChatAvatar(initialOf(member.label), size = AvatarRow.avatar.value.toInt(), photoPath = member.photoUrl, status = member.presence, userId = member.id)
         Column(Modifier.weight(1f).heightIn(min = 60.dp).padding(vertical = Space.s2), verticalArrangement = Arrangement.Center) {
             Text(member.label, style = TextStyle(fontSize = 15.sp), color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             member.username.takeIf { it != member.label }?.let {

@@ -47,6 +47,8 @@ struct MainView: View {
                 ShareBar()
                 // A mail that may have left, to open again.
                 DoubtBar()
+                // An event being moved that is in no calendar, or did not move.
+                MovesBar()
             }
         }
         // Over the tabs, at the bottom of the screen whatever the keyboard does (it would lift the bar, then drop it).
@@ -119,6 +121,22 @@ struct MainView: View {
         // What was being written when the app ended, once it is unlocked: nothing of it is read before.
         .onChange(of: model.locked, initial: true) { _, locked in
             if !locked { Task { await store.bringBackKept() } }
+        }
+        // The events being moved when the app ended, once it is unlocked and at each return.
+        .onAppear { followMoves() }
+        .onChange(of: model.locked, initial: true) { _, locked in
+            if !locked { Task { await model.resumeMoves() } }
+        }
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            // The lock of a return is put on in the same moment (AppModel.didReturn).
+            do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+            await model.resumeMoves()
+        }
+        .sheet(item: $store.reopenedMove) { reopened in
+            NewEventSheet(calendars: reopened.calendars, day: reopened.move.content.start, kept: reopened.move) { _ in store.agendaChanged() }
+                .environment(store)
+                .environment(\.timeFormat, store.preferences.timeFormat)
         }
         .onAppear { model.finishPending = { [weak store] in await store?.finishPending() } }
         // What other apps shared: sent, or opened in the composer, once the app is in front and unlocked.
@@ -237,6 +255,17 @@ struct MainView: View {
                 // In front of the others: on iOS 26 VoiceOver still finds the lists of a hidden tab, and touched them in
                 // place of the screen under them.
                 .zIndex(tab == which ? 1 : 0)
+        }
+    }
+
+    private func followMoves() {
+        guard let moves = store.moves else { return }
+        model.moves = moves
+        moves.wake = { [weak model] in Task { await model?.resumeMoves() } }
+        moves.say = { [weak store] said in
+            store?.sayOfMove(said)
+            guard case .made = said, let store else { return }
+            ReminderCenter.shared.refresh(client: store.client, format: store.preferences.timeFormat, force: true)
         }
     }
 

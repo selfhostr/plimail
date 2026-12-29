@@ -65,3 +65,29 @@ import Testing
         #expect(FolderRules.nameError(" Projets/2027 ") == nil)
     }
 }
+
+struct PromotionsFolderTests {
+    private func folder(_ path: String, role: Mailbox.Role = .other, delimiter: String = "/") -> Mailbox {
+        Mailbox(id: path, accountId: "a", path: path, name: path, role: role, delimiter: delimiter)
+    }
+
+    @Test func aPromotionsFolderAtTheTopComesRightAfterTheSpecialOnes() {
+        #expect(FolderRules.isPromotions(folder("promotions")))
+        #expect(FolderRules.isPromotions(folder("INBOX.Promotions", delimiter: ".")))
+        #expect(!FolderRules.isPromotions(folder("Work/Promotions")))
+        #expect(!FolderRules.isPromotions(folder("Promotions", role: .junk)))
+        let list = [folder("Alpha"), folder("Promotions"), folder("Trash", role: .trash)]
+        #expect(list.sorted { FolderRules.displayRank($0) < FolderRules.displayRank($1) }.map(\.path) == ["Trash", "Promotions", "Alpha"])
+    }
+
+    @Test func theProviderSortsWhileSortingIsOffAndTheFolderHoldsMailPlimailDidNotFile() {
+        var account = PromotionsState.Account(id: "a", folder: "Promotions", total: 2)
+        #expect(account.sortedByProvider)
+        #expect(PromotionsState(accounts: [account]).isPromotions(folder: "Promotions", accountId: "a"))
+        account.filed = 1
+        #expect(!account.sortedByProvider)
+        account.filed = 0
+        account.mode = .on
+        #expect(!account.sortedByProvider)
+    }
+}

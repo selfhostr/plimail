@@ -5,8 +5,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.selfhostr.plimail.api.endpoints.CalendarApi
+import io.selfhostr.plimail.api.models.Calendar
 import io.selfhostr.plimail.api.models.CalendarAnswerShareRequest
 import io.selfhostr.plimail.api.models.CalendarDeleteEventRequest
+import io.selfhostr.plimail.api.models.CalendarListEvents200Response
 import io.selfhostr.plimail.api.models.CalendarSubscribeIcsRequest
 import io.selfhostr.plimail.api.models.CalendarReplyEventRequest
 import io.selfhostr.plimail.api.models.CalendarReplyInvitationRequest
@@ -23,7 +25,10 @@ import io.selfhostr.plimail.api.models.ReminderRelative
 import io.selfhostr.plimail.api.models.SharedWithMe
 import io.selfhostr.plimail.api.models.UpdateEventBody
 import io.selfhostr.plimail.api.models.UpdateEventBodyRecurrence
+import io.selfhostr.plimail.core.auth.KeptMoves
+import io.selfhostr.plimail.core.auth.MoveResumer
 import io.selfhostr.plimail.core.network.AnswerTooLargeException
+import io.selfhostr.plimail.core.network.PlimailHttp
 import io.selfhostr.plimail.core.network.ApiException
 import io.selfhostr.plimail.core.network.isBusy
 import io.selfhostr.plimail.core.network.isSwitchedOff
@@ -43,6 +48,7 @@ import io.selfhostr.plimail.core.network.look
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -53,6 +59,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.time.Instant
@@ -65,6 +73,15 @@ import javax.inject.Inject
 
 private fun Occurrence.matches(request: EventToOpen): Boolean =
     eventId == request.eventId && (request.recurrenceId == null || recurrenceId == request.recurrenceId)
+
+/** How long what was read is good enough not to be asked for again as it comes back on screen. */
+private const val FreshMs = 60_000L
+
+/** After a request nobody waited for failed, none for a while. */
+private const val PauseMs = 30_000L
+
+/** The most events of a year read ahead: more, and only the days on screen are read. */
+private const val MaxAheadEvents = 10_000
 
 /** How long the "Annuler" snackbar stays. */
 private const val DefaultUndoWindowMs = 5_000L
@@ -83,6 +100,8 @@ class AgendaViewModel @Inject constructor(
     private val createTimes: CreateTimes = CreateTimes(),
     private val moves: UnfinishedMoves = UnfinishedMoves(),
     private val notices: AgendaNotices = AgendaNotices(),
+    private val kept: KeptMoves = KeptMoves(),
+    private val resumer: MoveResumer? = null,
 ) : ViewModel() {
     private val _state = MutableStateFlow(
         clock.now().let {
@@ -94,6 +113,10 @@ class AgendaViewModel @Inject constructor(
     /** The editor as it opened, to send only what changed. */
     private var initialEditor: EditorState? = null
     private var editorsOpened = 0
+    private var cleared = false
+
+    /** What the form opened again said ([reopen]). */
+    private var reopened: WantedEvent? = null
 
     /** The new event of the editor that is open. */
     private var creation: EventCreation? = null
@@ -102,6 +125,23 @@ class AgendaViewModel @Inject constructor(
     private val doubtfulAnswers = mutableMapOf<String, Answer>()
     private var loadJob: Job? = null
     private var pendingJob: Job? = null
+    private var quietJob: Job? = null
+    private var aheadJob: Job? = null
+    private var pausedUntil = Long.MIN_VALUE
+
+    /** Every event read so far, merged and filed away from the main thread, one change at a time. */
+    private val memory = AgendaMemory(_state.value.zone)
+    private val turn = Mutex()
+
+    /** What [memory] held last, before the changes the server has not taken yet. */
+    private var read = AgendaPicture()
+
+    /** The changes on their way to the server: shown as done, whatever is read meanwhile. */
+    private val sending = mutableListOf<PendingChange>()
+
+    /** Tests that count the requests turn it off. */
+    internal var readsAhead = true
+    internal var elapsed: () -> Long = { System.nanoTime() / 1_000_000 }
 
     /** Tests stretch it: runTest's virtual clock would otherwise run the window out at once. */
     internal var undoWindowMs = DefaultUndoWindowMs
@@ -245,7 +285,15 @@ class AgendaViewModel @Inject constructor(
     }
 
     /** The year scroll moved to another year: the title follows. */
-    fun showYear(year: Int) = _state.update { it.copy(visibleYear = year) }
+    fun showYear(year: Int) {
+        _state.update { it.copy(visibleYear = year) }
+        if (read.known.isNotEmpty()) readAhead()
+    }
+
+    /** The agenda is on screen again: what it shows is read again if that was a while ago. */
+    fun shownAgain() {
+        if (read.known.isNotEmpty()) ensureLoaded()
+    }
 
     /** Previous or next day, three days, month, year or 30 days, depending on the view. */
     fun shift(forward: Boolean) {
@@ -262,10 +310,18 @@ class AgendaViewModel @Inject constructor(
 
     private fun ensureLoaded() {
         val s = _state.value
-        val loaded = s.loaded
         val needed = neededRange(s.view, s.selected, s.visibleMonth)
-        if (loaded == null || (needed != null && needed !in loaded)) loadEvents()
+        val known = read.around(needed?.start ?: s.anchor)
+        _state.update { it.copy(loaded = known) }
+        when {
+            read.known.isEmpty() || (needed != null && (known == null || needed !in known)) -> loadEvents(changed = false)
+            needed != null && !read.isFresh(needed, elapsed() - FreshMs) -> refreshQuietly()
+            else -> readAhead()
+        }
     }
+
+    /** What the reading ahead goes around, and the run of known days on screen is the one of. */
+    private val AgendaUiState.anchor: LocalDate get() = if (view == AgendaView.Month || view == AgendaView.Year) visibleMonth else selected
 
     // ---- Loading ----------------------------------------------------------------------------------------
 
@@ -276,7 +332,7 @@ class AgendaViewModel @Inject constructor(
             _state.update { it.copy(loading = true, error = null) }
             try {
                 val calendars = api.calendarListCalendars().bodyOrThrow()
-                _state.update { it.copy(calendars = calendars) }
+                setCalendars(calendars)
                 loadInvitations()
                 fetchEvents()
                 reminders.reschedule()
@@ -288,12 +344,13 @@ class AgendaViewModel @Inject constructor(
         }
     }
 
-    private fun loadEvents() {
+    /** [changed]: something changed on the server, or may have: every day known is read again, behind the ones on screen. */
+    private fun loadEvents(changed: Boolean = true) {
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
             _state.update { it.copy(loading = true, error = null) }
             try {
-                fetchEvents()
+                fetchEvents(changed)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -302,8 +359,83 @@ class AgendaViewModel @Inject constructor(
         }
     }
 
-    private suspend fun fetchEvents() {
+    /** The days on screen again, behind the events already there. */
+    private fun refreshQuietly() {
+        if (quietJob?.isActive == true || loadJob?.isActive == true || elapsed() < pausedUntil) return
+        quietJob = viewModelScope.launch {
+            try {
+                fetchEvents(changed = false)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                pausedUntil = elapsed() + PauseMs
+                _state.update { it.copy(error = loadError(e)) }
+            }
+        }
+    }
+
+    /** The year before what is known around the screen, the year after, and further as it moves: one request at a time. */
+    private fun readAhead() {
+        if (!readsAhead || aheadJob?.isActive == true || elapsed() < pausedUntil) return
+        aheadJob = viewModelScope.launch {
+            try {
+                while (readNextAhead()) Unit
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: AnswerTooLargeException) {
+                turn.withLock { memory.readNoMoreAhead() }
+            } catch (_: Exception) {
+                // Nobody waits for it: the days are asked for once on screen, and that request says what fails.
+                pausedUntil = elapsed() + PauseMs
+            }
+        }
+    }
+
+    private suspend fun readNextAhead(): Boolean {
         val s = _state.value
+        val year = s.view == AgendaView.Year
+        val focus = if (year) LocalDate.of(s.visibleYear, 7, 1) else s.anchor
+        val (range, request) = turn.withLock {
+            withContext(Dispatchers.Default) { memory.ahead(focus, evenAlone = year) }?.let { it to memory.ask() }
+        } ?: return false
+        val answer = answerFor(range, s.zone)
+        val events = withContext(Dispatchers.Default) { answer.events.drawable(range, s.zone, MaxAheadEvents) }
+        if (answer.truncated == true || events.size < answer.events.size) {
+            turn.withLock { memory.readNoMoreAhead() }
+            return false
+        }
+        remember { merge(events, range, request, focus, elapsed()) }
+        _state.update { it.showing() }
+        return true
+    }
+
+    private suspend fun remember(change: AgendaMemory.() -> Unit) = turn.withLock {
+        read = withContext(Dispatchers.Default) {
+            memory.change()
+            memory.picture()
+        }
+    }
+
+    /** With the events known: what waits to be deleted stays hidden, and what waits to be answered keeps its answer. */
+    private fun AgendaUiState.showing(): AgendaUiState {
+        val shown = (sending + listOfNotNull(pending)).fold(read) { picture, change -> picture.map { it.applying(change) } }
+        return copy(events = shown.events, days = shown.days, loaded = read.around(anchor))
+    }
+
+    /** The calendars as the server has them; the events of one hidden or removed go at once, in every month. */
+    private suspend fun setCalendars(calendars: List<Calendar>) {
+        fun List<Calendar>.shown() = filter { it.visible && !it.ignored }.map { it.id }.toSet()
+        val gone = _state.value.calendars.shown() - calendars.shown()
+        if (gone.isNotEmpty()) remember { change { events -> events.filterNot { it.calendarId in gone } } }
+        _state.update { it.copy(calendars = calendars).showing() }
+    }
+
+    private suspend fun fetchEvents(changed: Boolean = true) {
+        val s = _state.value
+        val request = turn.withLock {
+            if (changed) memory.expire()
+            memory.ask()
+        }
         val wide = fetchRange(s.view, s.selected, s.visibleMonth)
         val (range, all) = try {
             wide to eventsOf(wide, s.zone)
@@ -313,24 +445,25 @@ class AgendaViewModel @Inject constructor(
             narrow to eventsOf(narrow, s.zone)
         }
         val loaded = if (all.size <= MaxDayEvents) all else withContext(Dispatchers.Default) { all.drawable(range, s.zone) }
+        remember { merge(loaded, range, request, _state.value.anchor, elapsed()) }
         _state.update { st ->
-            // What is waiting to be deleted stays hidden, and what is waiting to be answered keeps its answer.
-            val events = loaded.applying(st.pending)
-            st.copy(
-                events = events,
-                loaded = range,
+            val next = st.showing()
+            next.copy(
                 loading = false,
                 error = if (loaded.size < all.size) AgendaError.TooMany else st.error,
-                detail = st.detail?.let { d -> events.firstOrNull { it.id == d.id } ?: d },
+                detail = st.detail?.let { d -> next.events.firstOrNull { it.id == d.id } ?: d },
             )
         }
+        readAhead()
     }
 
-    private suspend fun eventsOf(range: DayRange, zone: ZoneId): List<Occurrence> = api.calendarListEvents(
+    private suspend fun eventsOf(range: DayRange, zone: ZoneId): List<Occurrence> = answerFor(range, zone).events
+
+    private suspend fun answerFor(range: DayRange, zone: ZoneId): CalendarListEvents200Response = api.calendarListEvents(
         range.start.atStartOfDay(zone).toInstant().toString(),
         range.end.plusDays(1).atStartOfDay(zone).toInstant().toString(),
         zone.id,
-    ).bodyOrThrow().events
+    ).bodyOrThrow()
 
     /** "Synchroniser": every calendar account against its CalDAV server, then a reload. */
     fun sync() {
@@ -354,6 +487,51 @@ class AgendaViewModel @Inject constructor(
     fun dismissNotice(notice: AgendaNotice) {
         notices.dismiss(notice)
         showNotices()
+    }
+
+    /**
+     * « Rouvrir » on the notice of a move that did not end: its event in the form, as it was to be made. The record stays until
+     * it is saved, and its key goes with the save.
+     */
+    fun reopen(notice: AgendaNotice) {
+        val id = notice.move ?: return
+        // To its end: held, the record must have its form, or be let go.
+        viewModelScope.launch(NonCancellable) {
+            val move = resumer?.open(id)
+            if (move == null) {
+                // Ended meanwhile, unless another form has it.
+                if (kept.read(id) == null) notices.over(id)
+                return@launch
+            }
+            if (cleared || _state.value.editor != null) return@launch kept.release(id)
+            val s = _state.value
+            val content: WantedEvent
+            val new: EventCreation
+            val editor: EditorState
+            try {
+                content = PlimailHttp.json.decodeFromJsonElement(WantedEvent.serializer(), move.content)
+                new = EventCreation(api, s.zone, createKeys, createTimes, moves, kept, move) { _state.value.calendar(it) }
+                editor = content.toEditor(s.zone).copy(key = ++editorsOpened, removed = new.removed)
+            } catch (_: Exception) {
+                // Not what this version writes: the notice stays, to give it up.
+                return@launch kept.release(id, tell = false)
+            }
+            // Said again if the form is closed without its end.
+            notices.over(id)
+            initialEditor = editor
+            creation = new
+            reopened = content
+            viewModelScope.launch { new.prepare() }
+            _state.update { it.copy(editor = editor, detail = null, prompt = null) }
+        }
+    }
+
+    /** « Abandonner », confirmed; or the end of a notice that nothing was moved. */
+    fun discard(notice: AgendaNotice) {
+        val id = notice.move ?: return
+        viewModelScope.launch {
+            resumer?.discard(id)
+        }
     }
 
     private fun showNotices() = _state.update { it.copy(notices = notices.all.value) }
@@ -521,7 +699,8 @@ class AgendaViewModel @Inject constructor(
         val shares = api.calendarListSharedWithMe().bodyOrThrow().calendars
         val calendars = api.calendarListCalendars().bodyOrThrow()
         val changed = calendars != _state.value.calendars
-        _state.update { it.copy(shares = shares, calendars = calendars) }
+        _state.update { it.copy(shares = shares) }
+        setCalendars(calendars)
         if (changed) fetchEvents()
     }
 
@@ -544,6 +723,7 @@ class AgendaViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 api.calendarUpdateCalendar(id, CalendarUpdateCalendarRequest(visible = visible)).bodyOrThrow()
+                if (!visible) remember { change { events -> events.filterNot { it.calendarId == id } } }
                 fetchEvents()
             } catch (e: CancellationException) {
                 throw e
@@ -569,7 +749,7 @@ class AgendaViewModel @Inject constructor(
         commitPending()
         val previous = event.myStatus
         val change = PendingChange.Reply(event, answer, previous)
-        _state.update { s -> s.copy(error = null, pending = change).let { it.copy(events = it.events.applying(change), detail = it.detail?.applying(change)) } }
+        _state.update { s -> s.copy(error = null, pending = change, detail = s.detail?.applying(change)).showing() }
         schedule()
     }
 
@@ -587,7 +767,7 @@ class AgendaViewModel @Inject constructor(
         val event = _state.value.detail ?: return
         commitPending()
         val change = PendingChange.Delete(event, scope)
-        _state.update { s -> s.copy(prompt = null, error = null, detail = null, pending = change, events = s.events.applying(change)) }
+        _state.update { s -> s.copy(prompt = null, error = null, detail = null, pending = change).showing() }
         schedule()
     }
 
@@ -601,21 +781,16 @@ class AgendaViewModel @Inject constructor(
 
     /** "Annuler": nothing was sent, so the event or the answer simply comes back. */
     fun undo() {
-        val change = _state.value.pending ?: return
+        if (_state.value.pending == null) return
         pendingJob?.cancel()
-        _state.update { s ->
-            val restored = when (change) {
-                is PendingChange.Delete -> (s.events + change.event).distinctBy { it.id }
-                is PendingChange.Reply -> s.events.map { o -> if (o.eventId == change.event.eventId) o.copy(myStatus = change.previous) else o }
-            }
-            s.copy(pending = null, events = restored)
-        }
+        _state.update { it.copy(pending = null).showing() }
     }
 
     /** Sends the waiting change now: the window is over, or another change (or leaving the screen) comes first. */
     fun commitPending() {
         val change = _state.value.pending ?: return
         pendingJob?.cancel()
+        sending += change
         _state.update { it.copy(pending = null) }
         // Not in viewModelScope's current job: a later change must not cancel a call already on its way.
         viewModelScope.launch {
@@ -624,12 +799,15 @@ class AgendaViewModel @Inject constructor(
                     is PendingChange.Delete -> sendDelete(change)
                     is PendingChange.Reply -> sendReply(change)
                 }
+                remember { change { it.applying(change) } }
+                sending -= change
                 fetchEvents()
                 reminders.reschedule()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 // The screen showed the change as done: put it back as the server has it, then say what failed.
+                sending -= change
                 var failure = e
                 try {
                     fetchEvents()
@@ -717,8 +895,9 @@ class AgendaViewModel @Inject constructor(
         val calendar = s.writableCalendars.firstOrNull { it.visible } ?: s.writableCalendars.firstOrNull()
         val editor = EditorState(calendarId = calendar?.id.orEmpty(), start = start, end = start.plusHours(1), key = ++editorsOpened)
         initialEditor = editor
-        val new = EventCreation(api, s.zone, createKeys, createTimes, moves) { id -> _state.value.calendar(id) }
+        val new = EventCreation(api, s.zone, createKeys, createTimes, moves, kept) { id -> _state.value.calendar(id) }
         creation = new
+        reopened = null
         viewModelScope.launch { new.prepare() }
         _state.update { it.copy(editor = editor) }
     }
@@ -807,6 +986,7 @@ class AgendaViewModel @Inject constructor(
         _state.value.editor?.takeIf { !it.saving }?.let { tell(creation?.mailFailure, it.title) }
         // An event that may have arrived shows in the agenda, rather than being typed again.
         val read = creation?.run { mayBeThere || removed != null } == true
+        creation?.close()
         creation = null
         _state.update { it.copy(editor = null) }
         if (read) loadEvents()
@@ -866,7 +1046,7 @@ class AgendaViewModel @Inject constructor(
             val occurrence = e.occurrence
             var part = false
             try {
-                if (occurrence == null) made?.save(e.toWanted()) { left(made, it, e.title) } else update(occurrence, e, initial, written = { part = true })
+                if (occurrence == null) made?.save(e.toWanted().asTyped(reopened)) { left(made, it, e.title) } else update(occurrence, e, initial, written = { part = true })
             } catch (ex: CancellationException) {
                 throw ex
             } catch (ex: Exception) {
@@ -876,7 +1056,8 @@ class AgendaViewModel @Inject constructor(
                     _state.update { s -> s.copy(editor = s.editor?.copy(saving = false, error = writeError(ex), removed = removed)) }
                 } else {
                     tell(made?.mailFailure, e.title, person)
-                    tell(lateFailure(removed, unsure || ex is CreatedThenDeletedException), e.title, person)
+                    // What is kept goes on by itself, and says how it ends: not to be made again meanwhile.
+                    if (made?.move == null) tell(lateFailure(removed, unsure || ex is CreatedThenDeletedException), e.title, person)
                 }
                 if (ex is ApiException && ex.status == 409 || !open() && (unsure || removed != null)) loadEvents()
                 return@launch
@@ -889,8 +1070,42 @@ class AgendaViewModel @Inject constructor(
                     s.copy(editor = null, detail = null, selected = if (occurrence == null) e.start.toLocalDate() else s.selected)
                 }
             }
+            // On its day at once, before the server gives it back.
+            e.saved(occurrence, made?.eventId)?.let { saved -> remember { change(saved) } }
+            _state.update { it.showing() }
             reminders.reschedule()
             loadEvents()
+        }
+    }
+
+    /**
+     * What the form saved does to the events known; null when only the server can tell. The days of a series come with the
+     * next reading.
+     */
+    private fun EditorState.saved(before: Occurrence?, eventId: String?): ((List<Occurrence>) -> List<Occurrence>)? {
+        val (from, to) = wireDates(this)
+        val place = location.trim().ifEmpty { null }
+        val text = notes.trim().ifEmpty { null }
+        fun Occurrence.worded() = copy(calendarId = this@saved.calendarId, summary = title.trim(), location = place, description = text, color = this@saved.color)
+        if (before == null) {
+            if (eventId == null || repeat != Repeat.None) return null
+            val new = Occurrence(
+                id = "$eventId:", eventId = eventId, calendarId = calendarId, readOnly = false, summary = title.trim(), allDay = allDay,
+                start = from, end = to, location = null, description = null, url = null, timezone = null, status = null,
+                organizer = null, attendees = emptyList(), organizerIsMe = true, myStatus = null, reminderMinutes = null,
+                isRecurring = false, recurrenceId = null, recurrence = null, recurrenceCustom = false,
+            ).worded()
+            return { events -> events.filterNot { it.id == new.id } + new }
+        }
+        val whole = before.isRecurring && scope == EditScope.All
+        return { events ->
+            events.map {
+                when {
+                    whole && it.eventId == before.eventId -> it.worded()
+                    !whole && it.id == before.id -> it.worded().copy(allDay = allDay, start = from, end = to)
+                    else -> it
+                }
+            }
         }
     }
 
@@ -905,7 +1120,7 @@ class AgendaViewModel @Inject constructor(
     private fun left(made: EventCreation, failure: Exception?, title: String) {
         tell(made.mailFailure, title)
         // It had deleted the event, or asked for it: never "nothing changed".
-        if (failure == null) reminders.reschedule() else tell(lateFailure(made.removed, unsure = true), title)
+        if (failure == null) reminders.reschedule() else if (made.move == null) tell(lateFailure(made.removed, unsure = true), title)
         notices.changed()
     }
 
@@ -1002,13 +1217,14 @@ class AgendaViewModel @Inject constructor(
         }
     }
 
-    private fun Reminder.toEditor(): EventReminder = when (this) {
-        is Reminder.RelativeWrapper -> EventReminder.Before(value.minutes)
-        is Reminder.AbsoluteWrapper -> EventReminder.At(value.at)
-    }
-
     private fun Repeat.toUpdateWire(): UpdateEventBodyRecurrence? =
         if (this == Repeat.None) null else UpdateEventBodyRecurrence(freq = UpdateEventBodyRecurrence.Freq.valueOf(name.uppercase()))
+
+    /** The agenda is left with its form open: what it was saving ends by itself, and what it left goes on. */
+    override fun onCleared() {
+        cleared = true
+        creation?.close()
+    }
 
     // ---- Errors -----------------------------------------------------------------------------------------
 
@@ -1037,4 +1253,35 @@ class AgendaViewModel @Inject constructor(
         e.status == 400 && e.payload?.code == "color_unavailable" -> AgendaError.ColorUnavailable
         else -> AgendaError.Save
     }
+}
+
+private fun Reminder.toEditor(): EventReminder = when (this) {
+    is Reminder.RelativeWrapper -> EventReminder.Before(value.minutes)
+    is Reminder.AbsoluteWrapper -> EventReminder.At(value.at)
+}
+
+/** At the same times as [first], it is in the zone [first] was typed in: a series keeps its hours there. */
+internal fun WantedEvent.asTyped(first: WantedEvent?): WantedEvent =
+    if (first == null || event.allDay != first.event.allDay || event.start != first.event.start || event.end != first.event.end) this
+    else copy(event = event.copy(timezone = first.event.timezone))
+
+/** The form that says this, in the zone the phone is in now. */
+internal fun WantedEvent.toEditor(zone: ZoneId): EditorState {
+    val allDay = event.allDay == true
+    fun time(at: String?): LocalDateTime = if (allDay) LocalDate.parse(at.orEmpty().take(10)).atStartOfDay() else Instant.parse(at).atZone(zone).toLocalDateTime()
+    val start = time(event.start)
+    return EditorState(
+        calendarId = event.calendarId,
+        title = event.summary.orEmpty(),
+        allDay = allDay,
+        start = start,
+        // The day after the last one, on the wire.
+        end = if (allDay) time(event.end).minusDays(1) else time(event.end),
+        repeat = event.recurrence?.let { r -> Repeat.valueOf(r.freq.name.lowercase().replaceFirstChar { it.uppercase() }) } ?: Repeat.None,
+        reminders = reminders.map { it.toEditor() },
+        location = event.location.orEmpty(),
+        notes = event.description.orEmpty(),
+        attendees = event.attendees.orEmpty().map { it.email },
+        color = event.color,
+    )
 }

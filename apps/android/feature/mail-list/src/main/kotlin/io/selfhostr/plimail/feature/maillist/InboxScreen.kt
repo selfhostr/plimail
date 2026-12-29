@@ -33,6 +33,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
@@ -49,6 +50,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.testTag
 import kotlinx.coroutines.launch
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.liveRegion
@@ -106,6 +110,7 @@ import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.designsystem.SearchCapsule
 import io.selfhostr.plimail.core.designsystem.Symbols
 import io.selfhostr.plimail.core.designsystem.reportsScroll
+import io.selfhostr.plimail.feature.maillist.data.onTop
 import io.selfhostr.plimail.feature.maillist.data.FaviconSource
 
 /** A message the list opens: the reader takes the row's id, and its thread when it has several messages. */
@@ -138,7 +143,7 @@ fun InboxRoute(
             viewModel.opened(item.id)
             // The reader lists the conversation only when there is one, as the web does.
             val title = viewModel.state.value.title
-            val unified = title == InboxTitle.Unified || title == InboxTitle.Promotions || title is InboxTitle.Label
+            val unified = title == InboxTitle.Unified || title is InboxTitle.Label
             onOpenMessage(OpenMessage(item.id, item.threadId.takeIf { item.count > 1 }, unified = unified))
         }
         override fun toggleRead(id: String) = viewModel.toggleRead(id)
@@ -209,8 +214,7 @@ fun InboxScreen(
             },
             floatingActionButton = {
                 if (!state.selecting) {
-                    val title = stringResource(R.string.mail_compose)
-                    FloatingButton(Symbols.Add, title, title, actions::compose)
+                    FloatingButton(Symbols.Add, stringResource(R.string.mail_compose), actions::compose)
                 }
             },
         ) { padding ->
@@ -282,20 +286,41 @@ private fun Header(state: InboxUiState, actions: InboxActions, onContacts: () ->
                     ) { Icon(Symbols.Group, contentDescription = null, tint = colors.ink, modifier = Modifier.size(24.dp)) }
                 },
             )
-            Text(
-                titleText(state.title),
-                style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium),
-                color = colors.ink2,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 20.dp).semantics { heading() },
-            )
+            Place(state.title)
         }
         when {
             state.offline -> ListBanner(stringResource(R.string.mail_offline_banner), Symbols.Sync)
             state.stale && state.rows.isNotEmpty() -> ListBanner(stringResource(R.string.mail_stale_banner), Symbols.Warning)
         }
-        AccountChips(state, actions)
+        // Inside one mailbox or one folder the line above says where one is: no other mailbox is offered there.
+        if (state.title == InboxTitle.Unified) AccountChips(state, actions)
+    }
+}
+
+/**
+ * Where one is, in small: « Toutes les boîtes »; in a mailbox its colour, « Boîte de réception » and its name; in another
+ * folder the mailbox's colour and the folder's name (a screen reader also hears whose it is).
+ */
+@Composable
+private fun Place(title: InboxTitle) {
+    val colors = PlimailTheme.colors
+    val account = when (title) {
+        is InboxTitle.Account -> title.account
+        is InboxTitle.Folder -> title.account
+        else -> null
+    }
+    val name = if (title is InboxTitle.Account) stringResource(R.string.folder_inbox) else titleText(title)
+    val spoken = if (account == null) name else "$name, ${account.name}"
+    Row(
+        Modifier.padding(horizontal = 20.dp).clearAndSetSemantics { contentDescription = spoken; heading(); testTag = "place" },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (account != null) Box(Modifier.size(8.dp).background(Color(account.color), CircleShape))
+        Text(name, style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium), color = if (account == null) colors.ink2 else colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        if (title is InboxTitle.Account) {
+            Text(title.account.name, style = TextStyle(fontSize = 13.sp), color = colors.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        }
     }
 }
 
@@ -366,13 +391,13 @@ private fun HeaderTextButton(text: String, onClick: () -> Unit, shrinks: Boolean
     }
 }
 
-/** « Toutes », then each account by its name (iOS `chips`). */
+/** In « Toutes les boîtes »: « Toutes », lit, then each account by its name, which opens it. */
 @Composable
 private fun AccountChips(state: InboxUiState, actions: InboxActions) {
     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        item(key = "all") { FilterChip(stringResource(R.string.mail_all), state.selectedAccount == null && (state.title == InboxTitle.Unified || state.title == InboxTitle.Promotions), actions::showAll) }
+        item(key = "all") { FilterChip(stringResource(R.string.mail_all), true, actions::showAll) }
         items(state.accounts, key = { it.id }) { chip ->
-            FilterChip(chip.name, state.selectedAccount == chip.id) { actions.showAccount(chip.id) }
+            FilterChip(chip.name, false) { actions.showAccount(chip.id) }
         }
     }
 }
@@ -380,8 +405,7 @@ private fun AccountChips(state: InboxUiState, actions: InboxActions) {
 @Composable
 private fun titleText(title: InboxTitle): String = when (title) {
     InboxTitle.Unified -> stringResource(R.string.mail_unified)
-    InboxTitle.Promotions -> stringResource(R.string.promo_title)
-    is InboxTitle.Account -> title.name
+    is InboxTitle.Account -> title.account.name
     is InboxTitle.Folder -> folderLabel(title.kind)
     is InboxTitle.Label -> title.name
 }
@@ -672,13 +696,11 @@ private fun MoveSheet(picker: MovePicker, actions: InboxActions) {
                         }
                         val shape = RoundedCornerShape(14.dp)
                         Column(Modifier.fillMaxWidth().clip(shape).background(colors.surfaceRaised).border(1.dp, colors.line, shape)) {
-                            section.targets.forEach { target ->
-                                Column(Modifier.fillMaxWidth().clickable(role = Role.Button) { actions.moveTo(target) }) {
-                                    Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 14.dp), contentAlignment = Alignment.CenterStart) {
-                                        Text(folderLabel(target.kind), style = TextStyle(fontSize = 16.sp), color = colors.ink)
-                                    }
-                                    RowDivider()
-                                }
+                            val choices = section.targets.map {
+                                PickFolder(it.path, it.delimiter, folderLabel(it.kind), special = it.kind.onTop)
+                            }
+                            FolderPickerTree(choices, Modifier.padding(vertical = 4.dp)) { picked ->
+                                section.targets.firstOrNull { it.path == picked.path }?.let(actions::moveTo)
                             }
                         }
                     }

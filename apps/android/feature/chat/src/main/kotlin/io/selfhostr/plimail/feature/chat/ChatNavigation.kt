@@ -61,6 +61,7 @@ fun NavGraphBuilder.chatGraph(navController: NavController, onTab: (MainTab) -> 
                 onOpen = { navController.navigate(ChatThreadDestination(it.id, it.name, it.kind, it.posts)) },
                 onNew = { navController.navigate(NewDirectDestination) { launchSingleTop = true } },
                 onNewGroup = { navController.navigate(NewGroupDestination) { launchSingleTop = true } },
+                onManage = { navController.navigate(GroupInfoDestination(it.id, it.name)) { launchSingleTop = true } },
                 onTab = onTab,
                 onOpenRoom = { navController.navigateToCall(it) },
                 onNewRoom = { navController.navigateToRoomEdit(null) },

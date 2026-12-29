@@ -23,5 +23,5 @@ object EventColorFixtures {
 
     fun event(id: String): Occurrence = events.first { it.id == id }
 
-    fun state(): AgendaUiState = Fixtures.state().copy(calendars = calendars, events = events)
+    fun state(): AgendaUiState = Fixtures.state().copy(calendars = calendars, events = events, days = events.byDay(Fixtures.zone))
 }

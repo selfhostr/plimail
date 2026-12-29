@@ -56,6 +56,8 @@ final class AppModel {
             if locked != oldValue {
                 defaults.set(locked, forKey: Self.lockedKey)
                 CallCenter.shared.lockChanged(locked)
+                // The question of the lock screen goes with it.
+                if !locked, leavingLocked != nil { answerLeaving(.stay) }
             }
         }
     }
@@ -88,13 +90,17 @@ final class AppModel {
             AccountTraces.forget(in: defaults)
             store.save(nil)
             Self.forgetLocalMail()
+            KeptMoves.purge(root: KeptMoves.root)
             WidgetFeed.shared.clear()
             ShareInbox.shared.signedOut(forget: true)
         }
         OfflineKeep.refused = { [weak self] in self?.sessionEnded() }
         Connectivity.shared.onReconnect { [weak self] in
             guard let self else { return }
-            Task { await self.confirmSession() }
+            Task {
+                await self.confirmSession()
+                await self.resumeMoves()
+            }
         }
         startWhenReadable()
     }
@@ -153,7 +159,8 @@ final class AppModel {
     }
 
     /// What this phone keeps of a session that is over: the PIN's verifier, the mail kept and opened, the messages being written, the copies of files made
-    /// to open them. Not the credential (the caller knows whether it is gone).
+    /// to open them. Not the credential (the caller knows whether it is gone), nor the events being moved (`KeptMoves`): a refused
+    /// session leaves them for the same person.
     nonisolated static func forgetLocalMail() {
         pinVerifier.forget()
         biometryGuard.forget()
@@ -232,6 +239,7 @@ final class AppModel {
         }
         switch settled {
         case .success(let user)?:
+            KeptMoves.keepOnly(root: KeptMoves.root, server: client.serverURL, userId: user.id)
             if let settings { lockSettings = settings }
             // Coming back to a closed app counts as coming back: the time away is the time it was closed.
             let away = launchAway()
@@ -537,6 +545,7 @@ final class AppModel {
             MailCache.purge(root: MailCache.root)
             LocalDraftStore.purge(root: LocalDraftStore.root)
         }
+        if let client { KeptMoves.keepOnly(root: KeptMoves.root, server: client.serverURL, userId: user.id) }
         // The lock of the account before is not this one's.
         lockSettings = nil
         challenge = nil
@@ -800,6 +809,10 @@ final class AppModel {
         let client = self.client
         MenuPresenter.shared.dismiss()
         await finishPending?()
+        guard await movesLetGo() else { return }
+        // Signed out meanwhile, or somebody else: there is nothing left to end.
+        guard client === self.client, case .mail = screen else { return }
+        KeptMoves.purge(root: KeptMoves.root)
         CallCenter.shared.endForSignOut()
         PGPSession.shared.forgetAll()
         await PushCenter.shared.disable(client: client).value
@@ -807,6 +820,74 @@ final class AppModel {
         // The server can be slow, and refuse the session meanwhile: whoever signed in since is not the one who leaves.
         guard client === self.client else { return }
         leave(forgetShares: true)
+    }
+
+    // MARK: Events being moved
+
+    /// Those of the mail's screen (MainView sets it).
+    @ObservationIgnored weak var moves: KeptMoves?
+
+    /// Ends the moves that an end of the app, a closed form or a lost network left, once nothing covers the app.
+    func resumeMoves() async {
+        guard let moves, let client, isOpen(for: client), onScreen() else { return }
+        await moves.resume { [weak self] in self?.isOpen(for: client) ?? false }
+    }
+
+    /// The person of `client` is signed in, and the app is not locked.
+    private func isOpen(for client: PlimailClient) -> Bool {
+        guard case .mail = screen, client === self.client else { return false }
+        return !locked && client.hasCredential
+    }
+
+    private enum Leaving { case stay, retry, leave }
+    /// What the lock screen asks before a sign-out: its window is over that of the themed questions.
+    private(set) var leavingLocked: String?
+    @ObservationIgnored private var leavingAnswer: CheckedContinuation<Leaving, Never>?
+
+    func leaveFromLock(_ leaves: Bool) { answerLeaving(leaves ? .leave : .stay) }
+
+    private func answerLeaving(_ answer: Leaving) {
+        leavingLocked = nil
+        leavingAnswer?.resume(returning: answer)
+        leavingAnswer = nil
+    }
+
+    /// Whether the sign-out goes on: no event is in no calendar, or the person accepts to lose it. A locked app sends nothing and
+    /// shows no title.
+    private func movesLetGo() async -> Bool {
+        guard let moves, let client else { return true }
+        while true {
+            if !locked { await moves.finish { [weak self] in self?.isOpen(for: client) ?? false } }
+            // Ended by the server meanwhile: they are kept for the same person.
+            guard case .mail = screen, client === self.client else { return false }
+            let left = moves.left()
+            if left.isEmpty { return true }
+            switch await askLeaving(KeptMove.leavingText(left, isLocked: locked)) {
+            case .stay: return false
+            case .leave: return true
+            case .retry: continue
+            }
+        }
+    }
+
+    private func askLeaving(_ text: String) async -> Leaving {
+        answerLeaving(.stay)
+        return await withCheckedContinuation { answer in
+            leavingAnswer = answer
+            if locked {
+                leavingLocked = text
+                return
+            }
+            let retry = MenuAction(title: KeptMove.retry.text, identifier: "retryMoves") { [weak self] in self?.answerLeaving(.retry) }
+            let leave = MenuAction(title: KeptMove.leaveAnyway.text, role: .destructive, identifier: "signOutAnyway") { [weak self] in
+                self?.answerLeaving(.leave)
+            }
+            MenuPresenter.shared.present(
+                .sheet(title: nil, message: text, cancel: nil), sections: [MenuSection([retry, leave])],
+                onDismiss: { [weak self] in self?.answerLeaving(.stay) })
+            // No window to ask in.
+            if MenuPresenter.shared.shown == nil { answerLeaving(.stay) }
+        }
     }
 
     /// A refused session sends the user back to sign in. The instance drops the push install with the sign-in;
@@ -827,6 +908,8 @@ final class AppModel {
     /// The end of every session: nothing of its person stays on the phone, on the screen or waiting to open.
     private func leave(forgetShares: Bool) {
         finishPending = nil
+        answerLeaving(.stay)
+        moves = nil
         Self.forgetLocalMail()
         AccountTraces.forget(in: defaults)
         VoicePlayback.shared.forgetAll()

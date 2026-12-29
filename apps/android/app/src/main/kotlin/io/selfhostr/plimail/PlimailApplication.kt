@@ -14,6 +14,7 @@ import dagger.hilt.components.SingletonComponent
 import io.selfhostr.plimail.core.auth.AppLock
 import io.selfhostr.plimail.core.auth.AuthState
 import io.selfhostr.plimail.core.auth.DeviceTokenRefresher
+import io.selfhostr.plimail.core.auth.MoveResumer
 import io.selfhostr.plimail.core.auth.SessionRepository
 import io.selfhostr.plimail.core.network.AppOnScreen
 import io.selfhostr.plimail.core.network.MailNews
@@ -69,6 +70,9 @@ class PlimailApplication : Application() {
     @Inject
     lateinit var forgetPerson: ForgetPerson
 
+    @Inject
+    lateinit var moves: MoveResumer
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var takingBack: Job? = null
 
@@ -82,6 +86,8 @@ class PlimailApplication : Application() {
         appLock.finishInterrupted()
         // Signed out in any way, with a screen or without (a dead token seen by a worker): all that is theirs goes at once.
         forgetPerson.follow(sessions.state, scope)
+        // What was being moved when the app ended, or the session: nothing before the lock is open.
+        moves.follow(scope)
         // Signed in here: the account may have a PIN already, known before the first time the user leaves.
         scope.launch {
             var signedOut = false
@@ -112,6 +118,7 @@ class PlimailApplication : Application() {
                     if (sessions.state.value is AuthState.SignedIn) sends.resume()
                     sessions.retryIfUnavailable()
                     appLock.onForeground()
+                    moves.onScreen(true)
                     // A mail that was being put back in the drafts when the app ended: nothing before the lock is open.
                     takingBack?.cancel()
                     takingBack = scope.launch {
@@ -134,6 +141,7 @@ class PlimailApplication : Application() {
                     // A held archive or trash goes now: the process may not live to the end of its window.
                     undo.flush()
                     screen.now = false
+                    moves.onScreen(false)
                     OfflineWork.leftScreen(this@PlimailApplication)
                 }
             },

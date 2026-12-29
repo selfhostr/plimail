@@ -78,7 +78,10 @@ final class SecrecyUITests: XCTestCase {
         XCTAssertTrue(MockServerControl.reset())
         let second = launchSignedIn()
         press(second.buttons["mailboxesButton"])
-        press(second.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'newFolder-'")).firstMatch)
+        let plus = second.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'newFolder-'")).firstMatch
+        // The "+" of a mailbox shows once it is open.
+        if !plus.waitForExistence(timeout: 3) { press(second.buttons["account-Personnel"]) }
+        press(plus)
         let create = second.alerts.buttons["Créer"]
         XCTAssertTrue(create.waitForExistence(timeout: 10), "the system's alert, with its keyboard")
         sleep(1)

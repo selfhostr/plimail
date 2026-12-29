@@ -11,15 +11,13 @@ enum MailScope: Hashable {
     case mailbox(Mailbox)
     /// Every message that holds the label, in every account.
     case label(MailLabel)
-    /// The « Promotions » folders of every account that turned them on.
-    case promotions
 
     /// The lists that keep a conversation's mails together: a folder and the unified inbox. Search, the drafts, the
     /// trash, the snoozed mail and a label's list stay flat, one mail per row.
     var keepsConversations: Bool {
         switch self {
         case .all, .account: true
-        case .label, .promotions: false
+        case .label: false
         case .mailbox(let mailbox):
             mailbox.role != .trash && mailbox.role != .drafts && mailbox.path.lowercased() != "snoozed"
         }
@@ -37,7 +35,7 @@ enum StartScope {
     static func save(_ scope: MailScope) {
         let saved: SavedMailView =
             switch scope {
-            case .all, .label, .promotions: .all
+            case .all, .label: .all
             case .account(let id): .account(id)
             case .mailbox(let mailbox): .mailbox(accountId: mailbox.accountId, path: mailbox.path)
             }
@@ -155,7 +153,7 @@ struct InboxView: View {
     /// The account of the list on screen; nil for the unified list and a label, which span every account.
     private var scopeAccountId: String? {
         switch scope {
-        case .all, .label, .promotions: nil
+        case .all, .label: nil
         case .account(let id): id
         case .mailbox(let mailbox): mailbox.accountId
         }
@@ -758,7 +756,7 @@ struct InboxView: View {
         case .all: store.accounts.map { ($0.id, "INBOX") }
         case .account(let id): [(id, "INBOX")]
         case .mailbox(let mailbox): [(mailbox.accountId, mailbox.path)]
-        case .label, .promotions: []
+        case .label: []
         }
     }
 
@@ -797,11 +795,6 @@ struct InboxView: View {
     /// The mailbox the selection sits in, hidden from the move list; nil when the list spans several.
     private var currentPath: String {
         if case .mailbox(let mailbox) = scope { return mailbox.path }
-        if case .promotions = scope, let first = selectedMessages.first,
-            let folder = store.promotions?.account(first.accountId)?.folder
-        {
-            return folder
-        }
         return "INBOX"
     }
 
@@ -1088,7 +1081,6 @@ struct InboxView: View {
         case .account(let id): store.account(id)?.name ?? ""
         case .mailbox(let mailbox): mailbox.title
         case .label(let label): label.name
-        case .promotions: String(localized: "Promotions")
         }
     }
 
@@ -1186,7 +1178,6 @@ struct InboxView: View {
         case .account(let id): [MessageFeed.Source(accountId: id, path: "INBOX")]
         case .mailbox(let mailbox): [MessageFeed.Source(accountId: mailbox.accountId, path: mailbox.path)]
         case .label(let label): [MessageFeed.Source.label(label.id)]
-        case .promotions: [MessageFeed.Source.promotions]
         }
     }
 
@@ -1313,7 +1304,7 @@ struct InboxView: View {
         guard store.sample == nil else { return }
         do {
             switch scope {
-            case .all, .label, .promotions: try await store.client.syncNow()
+            case .all, .label: try await store.client.syncNow()
             case .account(let id): try await store.client.syncNow(accountId: id)
             case .mailbox(let mailbox): try await store.client.syncNow(accountId: mailbox.accountId)
             }
@@ -1693,9 +1684,8 @@ extension Mailbox {
 extension [Mailbox] {
     /// The special mailboxes first, in the order of the mockup, then the others by name.
     func sortedForDisplay() -> [Mailbox] {
-        let order: [Mailbox.Role] = [.inbox, .drafts, .sent, .archive, .junk, .trash, .other]
-        return sorted {
-            let (a, b) = (order.firstIndex(of: $0.role) ?? 99, order.firstIndex(of: $1.role) ?? 99)
+        sorted {
+            let (a, b) = (FolderRules.displayRank($0), FolderRules.displayRank($1))
             return a != b ? a < b : $0.name.localizedStandardCompare($1.name) == .orderedAscending
         }
     }

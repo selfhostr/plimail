@@ -4,11 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
@@ -19,6 +15,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -94,7 +91,7 @@ import kotlin.math.abs
 
 /**
  * What the shell shares with the screens inside it: the lists say they were scrolled down or up ([reportsScroll]),
- * and the bar, the floating button and each screen's own header follow. The badges of the bar live here too.
+ * and the bar and each screen's own header follow. The badges of the bar live here too.
  */
 @Stable
 class ShellChrome {
@@ -207,7 +204,7 @@ private fun UnfoldsWhenItCannotScroll(chrome: ShellChrome, cannotScroll: () -> B
     DisposableEffect(chrome) { onDispose { chrome.scrolledDown = false } }
 }
 
-/** Tells the shell when this list moves down or up: the bar, the floating button and the header follow. */
+/** Tells the shell when this list moves down or up: the bar and the header follow. */
 @Composable
 fun Modifier.reportsScroll(state: LazyListState): Modifier {
     val chrome = LocalShellChrome.current
@@ -345,27 +342,17 @@ private fun Badge(count: Int, modifier: Modifier = Modifier) {
 }
 
 /**
- * The new-thing button at the bottom right ("Nouveau message", "Nouvel événement", "Nouveau contact"): a rounded
- * rectangle with its symbol and label. While the list scrolls down it shrinks, animated, to the 56 dp symbol alone;
- * scrolling back up brings the label back. Without a [title] it is the 56 dp square at all times.
+ * The new-thing button at the bottom right of the tabs: the 56 dp square with its symbol, the same whatever the list does.
+ * [label] is what a screen reader says ("Nouveau message", "Nouvel événement").
  */
 @Composable
-fun FloatingButton(
-    icon: ImageVector,
-    title: String?,
-    label: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    expanded: Boolean? = null,
-) {
+fun FloatingButton(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val colors = PlimailTheme.colors
-    val chrome = LocalShellChrome.current
-    val showsTitle = title != null && (expanded ?: !chrome.scrolledDown)
     val shape = RoundedCornerShape(18.dp)
     // While the app's toast is shown it takes the button's place (as on iOS): the button steps aside, untouchable.
     val toast = LocalToastSpace.current.shown
     val presence by animateFloatAsState(if (toast) 0f else 1f, tween(220), label = "fab")
-    Row(
+    Box(
         modifier
             .graphicsLayer {
                 alpha = presence
@@ -378,27 +365,9 @@ fun FloatingButton(
             .background(colors.primary)
             .clickable(enabled = !toast, role = Role.Button, onClickLabel = label, onClick = onClick)
             .semantics { contentDescription = label }
-            .height(56.dp)
-            .padding(start = if (showsTitle) 16.dp else 17.dp, end = if (showsTitle) 20.dp else 17.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(icon, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(22.dp))
-        if (title != null) {
-            AnimatedVisibility(
-                visible = showsTitle,
-                enter = expandHorizontally(tween(220)) + fadeIn(tween(220)),
-                exit = shrinkHorizontally(tween(220)) + fadeOut(tween(220)),
-            ) {
-                Text(
-                    title,
-                    modifier = Modifier.padding(start = 10.dp),
-                    style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
-                    color = colors.onPrimary,
-                    maxLines = 1,
-                )
-            }
-        }
-    }
+            .size(56.dp),
+        contentAlignment = Alignment.Center,
+    ) { Icon(icon, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(22.dp)) }
 }
 
 /**
@@ -541,6 +510,22 @@ fun EditorHeader(
             }
         }
     }
+}
+
+/** A button of a screen's top bar, the same in Courrier, Agenda and Messagerie: the symbol in ink, no ground, on a 48 dp target. */
+@Composable
+fun HeaderButton(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    HeaderButton(label, onClick, modifier) { Icon(icon, contentDescription = null, tint = PlimailTheme.colors.ink, modifier = Modifier.size(22.dp)) }
+}
+
+/** [HeaderButton] with a symbol of its own (a bell with a count or struck through). */
+@Composable
+fun HeaderButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, symbol: @Composable BoxScope.() -> Unit) {
+    Box(
+        modifier.size(48.dp).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+        content = symbol,
+    )
 }
 
 /** The title in the middle of an editor's bar: 17 sp semibold. */

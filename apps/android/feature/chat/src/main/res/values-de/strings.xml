@@ -5,7 +5,7 @@
     <string name="chat_new_group">Neue Gruppe</string>
     <string name="chat_refresh">Aktualisieren</string>
     <string name="chat_retry">Erneut versuchen</string>
-    <string name="chat_teams">Teams</string>
+    <string name="chat_teams">Kanäle</string>
     <string name="chat_directs">Personen</string>
     <string name="chat_error_settings">Diese Einstellung konnte nicht gespeichert werden.</string>
     <string name="chat_notifications">Benachrichtigungen</string>
@@ -23,7 +23,7 @@
     <string name="chat_show_name">%1$s anzeigen</string>
     <string name="chat_you">Sie</string>
     <string name="chat_no_message">Noch keine Nachrichten.</string>
-    <string name="chat_empty">Noch keine Unterhaltungen. Schreiben Sie jemandem über die Schaltfläche oben rechts.</string>
+    <string name="chat_empty">Noch keine Unterhaltungen. Schreiben Sie jemandem über die Schaltfläche +.</string>
     <string name="chat_no_org_title">Noch keine Organisation</string>
     <string name="chat_no_org_body">Der Chat verbindet die Personen einer Organisation. Sie gehören keiner an: Bitten Sie den Administrator Ihrer Instanz, Sie hinzuzufügen.</string>
     <plurals name="chat_unread_description">
@@ -279,4 +279,11 @@
     <string name="voice_summary_disabled">Aktivieren Sie den KI-Assistenten in den Einstellungen, um zusammenzufassen.</string>
     <string name="voice_summary_quota">Limit des Assistenten erreicht, versuchen Sie es später erneut.</string>
     <string name="voice_summary_failed">Die Zusammenfassung konnte nicht erstellt werden.</string>
+    <string name="chat_search">Person oder Kanal suchen</string>
+    <string name="chat_bots_section">Bots</string>
+    <string name="chat_row_menu">Aktionen der Unterhaltung</string>
+    <string name="chat_mark_read">Als gelesen markieren</string>
+    <string name="chat_manage">Verwalten</string>
+    <string name="chat_members">Mitglieder</string>
+    <string name="chat_open_profile">Profil öffnen</string>
 </resources>

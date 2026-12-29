@@ -129,6 +129,8 @@ function AccountRow({
       pm.folderMissing
     ) : mode !== 'off' ? undefined : account.filed > 0 ? (
       pm.putBackAsk(account.filed)
+    ) : account.folder && account.total > 0 ? (
+      pm.byProvider
     ) : (
       <AriaButton
         className={s.try}

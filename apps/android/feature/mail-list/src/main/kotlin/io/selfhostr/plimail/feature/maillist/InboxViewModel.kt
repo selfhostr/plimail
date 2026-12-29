@@ -26,7 +26,6 @@ import io.selfhostr.plimail.feature.maillist.data.MailPage
 import io.selfhostr.plimail.feature.maillist.data.MailRepository
 import io.selfhostr.plimail.feature.maillist.data.MailRow
 import io.selfhostr.plimail.feature.maillist.data.Mailbox
-import io.selfhostr.plimail.feature.maillist.data.PromotionsRepository
 import io.selfhostr.plimail.feature.maillist.data.faviconDomain
 import io.selfhostr.plimail.feature.maillist.data.kind
 import io.selfhostr.plimail.feature.maillist.data.ownAddresses
@@ -66,11 +65,11 @@ fun interface MailClock {
 sealed interface InboxTitle {
     data object Unified : InboxTitle
 
-    data object Promotions : InboxTitle
+    /** One account's inbox. */
+    data class Account(val account: AccountChip) : InboxTitle
 
-    /** One account's inbox: its name. */
-    data class Account(val name: String) : InboxTitle
-    data class Folder(val kind: FolderKind) : InboxTitle
+    /** Another folder of [account] (null until the accounts are read). */
+    data class Folder(val kind: FolderKind, val account: AccountChip? = null) : InboxTitle
 
     /** The messages of one label, in every account. */
     data class Label(val name: String) : InboxTitle
@@ -114,7 +113,7 @@ data class MessageItem(
 }
 
 /** A folder the selection can move to. */
-data class MoveTarget(val accountId: String, val path: String, val kind: FolderKind)
+data class MoveTarget(val accountId: String, val path: String, val kind: FolderKind, val delimiter: String? = "/")
 
 /** The folders of one account in the move picker; [header] names the account when several are listed. */
 data class MoveSection(val accountId: String, val header: String?, val targets: List<MoveTarget>)
@@ -136,8 +135,6 @@ sealed interface Notice {
 
 data class InboxUiState(
     val title: InboxTitle = InboxTitle.Unified,
-    /** The account whose pill is lit; null for « Toutes ». */
-    val selectedAccount: String? = null,
     val accounts: List<AccountChip> = emptyList(),
     val rows: List<MessageItem> = emptyList(),
     /** First read of a list with nothing cached. */
@@ -261,7 +258,6 @@ class InboxViewModel @Inject constructor(
     favicons: FaviconCache? = null,
     private val live: LiveMail? = null,
     private val pushed: PushedMail? = null,
-    private val promotions: PromotionsRepository? = null,
 ) : ViewModel() {
     /** Where the rows get their senders' icons. */
     val favicons: FaviconSource? = favicons
@@ -326,7 +322,6 @@ class InboxViewModel @Inject constructor(
         val selection = l.selection?.filterTo(HashSet()) { it in list.ids }
         return InboxUiState(
             title = titleOf(mailbox, folders, accounts),
-            selectedAccount = (mailbox as? Mailbox.Folder)?.takeIf { it.isInbox }?.accountId,
             accounts = accounts.orEmpty().map { it.toChip() },
             rows = rows,
             loading = l.loading && page == null,
@@ -355,15 +350,6 @@ class InboxViewModel @Inject constructor(
     fun topSeen() {
         val mailbox = repo.current.value
         local.update { if (mailbox in it.arrived) it.copy(arrived = it.arrived - mailbox) else it }
-    }
-
-    init {
-        // The last account that filed its promotions stopped: the view has nothing to show.
-        promotions?.let { source ->
-            viewModelScope.launch {
-                source.state.collect { if (it?.shown == false && repo.current.value == Mailbox.Promotions) repo.select(Mailbox.Unified) }
-            }
-        }
     }
 
     init {
@@ -499,7 +485,6 @@ class InboxViewModel @Inject constructor(
 
     private fun String?.concerns(mailbox: Mailbox): Boolean = this == null || when (mailbox) {
         Mailbox.Unified -> repo.accounts.value?.firstOrNull { it.id == this }?.includeInUnifiedInbox != false
-        Mailbox.Promotions -> promotions?.state?.value?.account(this)?.on == true
         is Mailbox.Folder -> mailbox.accountId == this
         is Mailbox.Label -> true
     }
@@ -549,7 +534,6 @@ class InboxViewModel @Inject constructor(
         is MailNews.Arrived -> when (mailbox) {
             Mailbox.Unified -> inInbox && repo.accounts.value?.firstOrNull { it.id == accountId }?.includeInUnifiedInbox != false
             is Mailbox.Folder -> mailbox.accountId == accountId && (mailbox.path == folder || (inInbox && mailbox.isInbox))
-            Mailbox.Promotions -> promotions?.state?.value?.account(accountId)?.let { it.on && it.folder == folder } == true
             is Mailbox.Label -> false
         } && !(all && repo.pages.value[mailbox]?.rows.orEmpty().mapTo(HashSet()) { it.id }.containsAll(ids))
     }
@@ -664,7 +648,6 @@ class InboxViewModel @Inject constructor(
         val targets = when (mailbox) {
             Mailbox.Unified -> repo.accounts.value.orEmpty().map { it.id to "INBOX" }
             is Mailbox.Folder -> listOf(mailbox.accountId to mailbox.path)
-            Mailbox.Promotions -> promotions?.state?.value?.on.orEmpty().map { it.accountId to it.folder.orEmpty() }
             is Mailbox.Label -> return
         }
         local.update { it.copy(selection = null) }
@@ -857,7 +840,7 @@ private fun movePicker(
     val current = (mailbox as? Mailbox.Folder)?.path ?: "INBOX"
     fun targets(accountId: String, skip: String?) = folders[accountId].orEmpty().sortedForDisplay()
         .filter { it.synced != false && !it.noSelect && it.path != skip }
-        .map { MoveTarget(accountId, it.path, it.kind()) }
+        .map { MoveTarget(accountId, it.path, it.kind(), it.delimiter) }
     val others = accounts.orEmpty().filter { it.id != own }.mapNotNull { a ->
         targets(a.id, null).takeIf { it.isNotEmpty() }?.let { MoveSection(a.id, a.header(), it) }
     }
@@ -870,13 +853,16 @@ private fun AccountWithAliases.header() = if (name.isBlank()) emailAddress else 
 
 private fun titleOf(mailbox: Mailbox, folders: Map<String, List<MailFolder>>, accounts: List<AccountWithAliases>?): InboxTitle = when (mailbox) {
     Mailbox.Unified -> InboxTitle.Unified
-    Mailbox.Promotions -> InboxTitle.Promotions
     is Mailbox.Label -> InboxTitle.Label(mailbox.name)
-    is Mailbox.Folder -> accounts?.find { it.id == mailbox.accountId }?.takeIf { mailbox.isInbox }
-        ?.let { InboxTitle.Account(it.name.ifBlank { it.emailAddress }) } ?: InboxTitle.Folder(
-        folders[mailbox.accountId]?.find { it.path == mailbox.path }?.kind()
-            ?: if (mailbox.path.equals("INBOX", ignoreCase = true)) FolderKind.Inbox else FolderKind.Other(mailbox.path),
-    )
+    is Mailbox.Folder -> {
+        val account = accounts?.find { it.id == mailbox.accountId }?.toChip()
+        if (account != null && mailbox.isInbox) InboxTitle.Account(account)
+        else InboxTitle.Folder(
+            folders[mailbox.accountId]?.find { it.path == mailbox.path }?.kind()
+                ?: if (mailbox.path.equals("INBOX", ignoreCase = true)) FolderKind.Inbox else FolderKind.Other(mailbox.path),
+            account,
+        )
+    }
 }
 
 internal fun AccountWithAliases.toChip() =

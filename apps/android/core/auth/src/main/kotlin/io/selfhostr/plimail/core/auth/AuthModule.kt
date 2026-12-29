@@ -6,6 +6,7 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import java.io.File
 import java.time.Clock
 import javax.inject.Singleton
 
@@ -29,6 +30,12 @@ object AuthModule {
     @Singleton
     fun pinVault(@ApplicationContext context: Context): PinVault =
         PinVault(SharedPreferencesPinStore(context), KeystoreSessionCipher("plimail.lock.pin"))
+
+    /** Out of the backups (`data_extraction_rules.xml`), like all the files of the app. */
+    @Provides
+    @Singleton
+    fun keptMoves(@ApplicationContext context: Context, sessions: SessionRepository): KeptMoves =
+        KeptMoves(DiskMoveFiles(File(context.filesDir, "kept_moves")), owner = { sessions.state.value.shareOwner })
 
     @Provides
     fun clock(): Clock = Clock.systemUTC()

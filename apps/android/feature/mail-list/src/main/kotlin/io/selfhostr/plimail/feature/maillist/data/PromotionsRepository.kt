@@ -36,31 +36,34 @@ data class PromoAccount(
     val reason: String? = null,
     val folder: String? = null,
     val folderMissing: Boolean = false,
-    val unread: Int = 0,
     /** What `put back` would put back. */
     val filed: Int = 0,
+    /** The mails of the folder. */
+    val total: Int = 0,
 ) {
     val on: Boolean get() = mode == "on"
+
+    /** Plimail's sorting is off and the folder holds mail it did not file: the mail provider sorts into it. */
+    val sortedByProvider: Boolean get() = available && mode == "off" && filed == 0 && folder != null && total > 0
 }
 
 @Serializable
-data class Promotions(val accounts: List<PromoAccount>, val unread: Int = 0) {
-    /** The accounts whose mail the « Promotions » entry shows; none, no entry. */
-    val on: List<PromoAccount> get() = accounts.filter { it.on && it.folder != null }
-    val shown: Boolean get() = accounts.any { it.on }
-
+data class Promotions(val accounts: List<PromoAccount>) {
     fun account(id: String): PromoAccount? = accounts.firstOrNull { it.accountId == id }
 
     /** True for a mail that sits in the Promotions folder of its account. */
     fun filedHere(accountId: String, folder: String): Boolean =
-        account(accountId)?.let { it.mode != "off" && it.folder == folder } == true
+        account(accountId)?.let { it.available && it.folder == folder } == true
 }
 
 /** Why a change of the setting was not made. */
 enum class PromoFailure { NoMove, Gmail, ReadOnly, Unreachable, Other }
 
-/** « Ce n'est pas une promotion » as answered: [id] is null when the mail came back under an unknown id. */
-data class Corrected(val id: String?, val moved: Boolean)
+/**
+ * « Ce n'est pas une promotion » as answered: [id] is null when the mail came back under an unknown id; [stays] when the
+ * sender's next mails stay in the inbox (Plimail sorts).
+ */
+data class Corrected(val id: String?, val moved: Boolean, val stays: Boolean = true)
 
 /** A long filing or putting back under way, for one account. */
 data class PromoWork(val accountId: String, val filing: Boolean, val failed: Boolean = false, val done: Boolean = false)
@@ -96,7 +99,7 @@ class PromotionsRepository @Inject constructor(
         }
         return try {
             val res = api.promotionsState().bodyOrThrow()
-            val next = Promotions(res.accounts.map { it.toModel() }, res.unread.toInt())
+            val next = Promotions(res.accounts.map { it.toModel() })
             if (asked == session) {
                 _state.value = next
                 cache.guarded(gen) { cache.putValue(KEY, null, PlimailHttp.json.encodeToString(Promotions.serializer(), next)) }
@@ -204,7 +207,7 @@ class PromotionsRepository @Inject constructor(
 
     private suspend fun correction(send: suspend () -> PromotionCorrection): Corrected? = try {
         val res = send()
-        Corrected(res.id, res.moved)
+        Corrected(res.id, res.moved, stays = res.sender != null)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -221,7 +224,7 @@ class PromotionsRepository @Inject constructor(
     }
 
     private fun PromotionsAccountState.toModel() = PromoAccount(
-        accountId, mode.value, available, reason?.value, folder, folderMissing, unread.toInt(), filed.toInt(),
+        accountId, mode.value, available, reason?.value, folder, folderMissing, filed.toInt(), total.toInt(),
     )
 
     private companion object {

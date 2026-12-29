@@ -76,4 +76,11 @@
     <string name="contacts_notice_save_unsure">Il salvataggio di «%1$s» non è stato completato dopo la chiusura del modulo. Potrebbe essere stato fatto, in tutto o in parte: controlla i contatti prima di riprovare.</string>
     <string name="contacts_notice_close">Chiudi</string>
     <string name="contacts_error_delete">Impossibile eliminare il contatto.</string>
+    <string name="contacts_notice_move_removed">Il contatto «%1$s» è stato rimosso dalla sua prima rubrica e non è ancora in quella scelta. Salvalo di nuovo.</string>
+    <string name="contacts_notice_move_unsure">Il contatto «%1$s» è stato rimosso dalla sua prima rubrica e il server non ha confermato l’aggiunta a quella scelta. Controlla quella rubrica prima di salvarlo di nuovo.</string>
+    <string name="contacts_notice_move_untouched">«%1$s» non è stato spostato: il contatto è ancora nella sua prima rubrica.</string>
+    <string name="contacts_move_reopen">Riapri</string>
+    <string name="contacts_move_discard">Elimina</string>
+    <string name="contacts_move_discard_title">Eliminare «%1$s»?</string>
+    <string name="contacts_move_discard_body">La copia conservata su questo telefono sarà cancellata.</string>
 </resources>

@@ -85,7 +85,7 @@
     <string name="read_no_app_text">Aucune application du téléphone ne sait ouvrir « %1$s ». Vous pouvez l\'enregistrer dans vos fichiers pour l\'ouvrir plus tard.</string>
     <string name="read_pdf_close">Fermer l\'aperçu</string>
     <string name="read_pdf_page">Page %1$d sur %2$d</string>
-    <string name="read_pdf_failed">Ce PDF ne peut pas être affiché : il est endommagé ou protégé par un mot de passe. Enregistrez-le pour l\'ouvrir avec une autre application.</string>
+    <string name="read_pdf_failed">Ce PDF ne peut pas être affiché : il est endommagé ou protégé par un mot de passe. Ouvrez-le avec une autre application.</string>
     <string name="read_notice_saved">Fichier enregistré.</string>
     <string name="read_notice_save_failed">Le fichier n\'a pas pu être enregistré.</string>
     <string name="read_thread_title">Conversation · %1$d mails</string>
@@ -121,6 +121,9 @@
     <string name="read_promo_filed">Rangé ici comme promotion.</string>
     <string name="read_promo_not">Ce n’est pas une promotion</string>
     <string name="read_promo_back">Remis dans Réception. Les prochains mails de cet expéditeur y resteront.</string>
+    <string name="read_promo_back_plain">Remis dans Réception.</string>
     <string name="read_promo_undo">Annuler</string>
     <string name="read_promo_failed">Le mail n’a pas pu être déplacé. Réessayez.</string>
+    <string name="read_preview_open_with">Ouvrir avec une autre application</string>
+    <string name="read_picture_failed">Cette image ne peut pas être affichée. Ouvrez-la avec une autre application.</string>
 </resources>

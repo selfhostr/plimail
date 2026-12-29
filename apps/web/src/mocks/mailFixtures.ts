@@ -415,9 +415,6 @@ function base(m: Mail, now: Date) {
 /** Whether the message carries the label (an id). */
 export const hasLabel = (m: Mail, labelId: string) => (state.labels.get(m.id) ?? []).includes(labelId);
 
-/** Without an account: the inboxes, or the Promotions folders. */
-const unifiedFolder = (folder: string | null | undefined) => (folder === 'Promotions' ? folder : 'INBOX');
-
 /** A label's list with no folder named spans every folder but Trash and Junk, as the server's does. */
 function inScope(m: Mail, folder: string, query: { folder?: string | null; label?: string | null }) {
   if (query.label && !query.folder) return !['Trash', 'Junk'].includes(folderOf(m));
@@ -446,7 +443,7 @@ export function threadedList(
   },
 ): { messages: In<typeof ThreadListItem>[]; total: number; threaded: true } {
   const own = accounts.find((a) => a.id === query.accountId);
-  const folder = own ? (query.folder ?? 'INBOX') : unifiedFolder(query.folder);
+  const folder = own ? (query.folder ?? 'INBOX') : 'INBOX';
   const listed = live().filter(
     (m) =>
       inScope(m, folder, query) &&
@@ -514,7 +511,7 @@ export function conversationList(
   );
   const page = threads.slice(query.offset ?? 0, (query.offset ?? 0) + (query.limit ?? 50));
   const own = accounts.find((a) => a.id === query.accountId);
-  const folder = own ? (query.folder ?? 'INBOX') : unifiedFolder(query.folder);
+  const folder = own ? (query.folder ?? 'INBOX') : 'INBOX';
   const messages = page.flatMap((row) => {
     const all = live().filter((m) => m.threadId === row.thread_id && (!own || m.account.id === own.id));
     const listed = all.filter((m) => folderOf(m) === folder);
@@ -572,7 +569,7 @@ export function flatList(
   },
 ): { messages: In<typeof MessageListItem>[]; total: number } {
   const own = accounts.find((a) => a.id === query.accountId);
-  const folder = own ? (query.folder ?? 'INBOX') : unifiedFolder(query.folder);
+  const folder = own ? (query.folder ?? 'INBOX') : 'INBOX';
   const rows = live()
     .filter((m) => inScope(m, folder, query) && (!own || m.account.id === own.id))
     .filter((m) => !query.category || (state.category.get(m.id) ?? 'primary') === query.category)

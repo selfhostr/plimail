@@ -36,6 +36,8 @@ final class MailWarningsUITests: XCTestCase {
     private func openMailbox(_ id: String, in app: XCUIApplication) {
         app.buttons["mailboxesButton"].tap()
         let box = app.buttons[id]
+        // The folders show once their mailbox is open ("mailbox-<account>-<path>").
+        if !box.waitForExistence(timeout: 3) { app.buttons["account-" + id.components(separatedBy: "-")[1]].tap() }
         XCTAssertTrue(box.waitForExistence(timeout: 20), id)
         box.tap()
     }

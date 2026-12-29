@@ -312,4 +312,32 @@ class CreateOnceTest {
         assertEquals(400, (runCatching { form.createAnew("a:2") }.exceptionOrNull() as ApiException).status)
         assertEquals(1, sent.size)
     }
+
+    @Test
+    fun `what an earlier process sent goes again with its key, and what the key made is found by it`() = runTest {
+        val now = System.currentTimeMillis()
+        val first = CreateKey("k1", now)
+        repeat(3) { after += lost }
+        val before = form()
+        before.resume(EarlierTries(first, emptyList()))
+        assertTrue(before.fails("a:1") is StillNoAnswerException)
+        val next = form()
+        next.resume(EarlierTries(first, listOf("a:1")))
+        assertTrue(next.mayBeThere)
+        assertEquals(Created.Now("id1"), next.create("a:1"))
+        assertEquals(setOf<String?>("k1"), sent.map { it.second }.toSet())
+        assertEquals(1, made.size)
+    }
+
+    @Test
+    fun `a key the server may have forgotten is not used, and its lost creation is a doubt first`() = runTest {
+        val form = form()
+        form.resume(EarlierTries(CreateKey("old", System.currentTimeMillis() - CreateKey.LIFE_MS - 1), listOf("a:1")))
+        made["there"] = "a:1"
+        assertTrue(form.fails("a:1") is CannotTellException)
+        assertTrue(sent.isEmpty())
+        // Said once, the person has decided.
+        assertEquals(Created.Now("id1"), form.create("a:1"))
+        assertNotEquals("old", sent.single().second)
+    }
 }

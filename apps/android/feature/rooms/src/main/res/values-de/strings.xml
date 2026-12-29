@@ -131,4 +131,5 @@
     <string name="rooms_your_camera">Ihre Kamera</string>
     <string name="rooms_share_gone">Die Freigabe wurde beendet.</string>
     <string name="rooms_empty">Noch niemand im Raum.</string>
+    <string name="rooms_nobody">Im Moment niemand</string>
 </resources>

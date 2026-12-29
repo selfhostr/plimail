@@ -81,4 +81,11 @@
     <string name="contacts_notice_save_unsure">L’enregistrement de « %1$s » n’a pas abouti après la fermeture du formulaire. Il a peut-être été fait, en tout ou en partie : vérifiez dans vos contacts avant de recommencer.</string>
     <string name="contacts_notice_close">Fermer</string>
     <string name="contacts_error_delete">Impossible de supprimer le contact.</string>
+    <string name="contacts_notice_move_removed">Le contact « %1$s » a été retiré de son premier carnet et n’est pas encore dans le carnet choisi. Enregistrez-le de nouveau.</string>
+    <string name="contacts_notice_move_unsure">Le contact « %1$s » a été retiré de son premier carnet, et le serveur n’a pas confirmé son ajout au carnet choisi. Vérifiez ce carnet avant de l’enregistrer de nouveau.</string>
+    <string name="contacts_notice_move_untouched">« %1$s » n’a pas changé de carnet : le contact est toujours dans son premier carnet.</string>
+    <string name="contacts_move_reopen">Rouvrir</string>
+    <string name="contacts_move_discard">Abandonner</string>
+    <string name="contacts_move_discard_title">Abandonner « %1$s » ?</string>
+    <string name="contacts_move_discard_body">Le contenu gardé sur ce téléphone sera effacé.</string>
 </resources>

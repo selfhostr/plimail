@@ -1,5 +1,8 @@
 package io.selfhostr.plimail.feature.mailread
 
+import io.selfhostr.plimail.feature.maillist.data.kind
+import io.selfhostr.plimail.feature.maillist.data.onTop
+import io.selfhostr.plimail.api.models.MailFolder
 import android.util.Log
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -117,7 +120,7 @@ class ReadViewModel @Inject constructor(
         if (_state.value.correction?.busy == true || refusedOffline()) return
         viewModelScope.launch {
             val done = source.notPromotion(message.id) ?: return@launch notice(ReadNotice.PromoFailed)
-            _state.update { it.copy(correction = PromoCorrection(message.id, done.id, done.moved)) }
+            _state.update { it.copy(correction = PromoCorrection(message.id, done.id, done.moved, stays = done.stays, from = message.folder)) }
             if (done.moved) {
                 updateMessage(message.id) { it.copy(folder = "INBOX") }
                 list?.goneInReader(listOf(message.id))
@@ -139,10 +142,7 @@ class ReadViewModel @Inject constructor(
                 return@launch notice(ReadNotice.PromoFailed)
             }
             if (done.moved) {
-                val account = _state.value.shown?.accountId
-                source.state.value?.account(account.orEmpty())?.folder?.let { folder ->
-                    updateMessage(correction.shownId) { it.copy(folder = folder) }
-                }
+                updateMessage(correction.shownId) { it.copy(folder = correction.from) }
                 source.refresh()
             }
             _state.update { it.copy(correction = null) }
@@ -528,14 +528,14 @@ class ReadViewModel @Inject constructor(
             _state.update { s ->
                 if (s.move == null) return@update s
                 if (folders == null) s.copy(move = MoveSheet(failed = true))
-                else s.copy(move = MoveSheet(folders.filter { !it.noSelect && it.path != message.folder }.map { FolderChoice(it.path, it.name) }))
+                else s.copy(move = MoveSheet(folders.filter { !it.noSelect && it.path != message.folder }.map { it.choice() }))
             }
             if (folders == null) return@launch
             // An account whose folders cannot be read is left out rather than hold up the sheet.
             val accounts = runCatchingApi { accountsApi.accountsList().bodyOrThrow() }.orEmpty()
             for (account in accounts.filter { it.enabled != false && it.id != message.accountId }) {
                 val others = runCatchingApi { mail.mailListFolders(account.id).bodyOrThrow() }
-                    ?.filter { !it.noSelect }?.map { FolderChoice(it.path, it.name) }?.takeIf { it.isNotEmpty() } ?: continue
+                    ?.filter { !it.noSelect }?.map { it.choice() }?.takeIf { it.isNotEmpty() } ?: continue
                 val entry = AccountFolders(account.id, "${account.name.ifBlank { account.emailAddress }} · ${account.emailAddress}", others)
                 _state.update { s -> s.move?.let { s.copy(move = it.copy(others = it.others + entry)) } ?: s }
             }
@@ -616,12 +616,12 @@ class ReadViewModel @Inject constructor(
 
     fun dismissLink() = _state.update { it.copy(pendingLink = null) }
 
-    /** Downloads the attachment, or opens it (or hands it to the share sheet) when it is already here. */
-    fun openAttachment(id: String, attachment: Attachment, share: Boolean = false) {
+    /** Downloads the attachment, or opens it when it is already here. */
+    fun openAttachment(id: String, attachment: Attachment) {
         val key = AttachmentKey(id, attachment.part)
         val current = _state.value.downloads[key]
         if (current is DownloadState.Done && current.file.isFile) {
-            _events.trySend(ReadEvent.OpenFile(current.file, attachment.type, share))
+            _events.trySend(ReadEvent.OpenFile(current.file, attachment.type))
             return
         }
         if (downloads[key]?.isActive == true) return
@@ -632,7 +632,7 @@ class ReadViewModel @Inject constructor(
                 val kept = quietly { cache.attachment(id, attachment.part)?.let { downloader.copyOf(it, id, attachment.part, attachment.filename) } }
                 if (kept != null) {
                     setDownload(key, DownloadState.Done(kept))
-                    _events.trySend(ReadEvent.OpenFile(kept, attachment.type, share))
+                    _events.trySend(ReadEvent.OpenFile(kept, attachment.type))
                     return@launch
                 }
                 if (!network.online.value && !downloader.isHere(id, attachment.part, attachment.filename)) throw IOException("no network")
@@ -644,7 +644,7 @@ class ReadViewModel @Inject constructor(
                         )
                         is DownloadProgress.Done -> {
                             setDownload(key, DownloadState.Done(progress.file))
-                            _events.trySend(ReadEvent.OpenFile(progress.file, attachment.type, share))
+                            _events.trySend(ReadEvent.OpenFile(progress.file, attachment.type))
                             quietly { cache.adoptAttachment(id, attachment.part, progress.file) }
                         }
                     }
@@ -722,3 +722,5 @@ internal fun Throwable.toReadError(): ReadError = when {
     meansNoServer() -> ReadError.Network
     else -> ReadError.Unknown
 }
+
+private fun MailFolder.choice() = FolderChoice(path, name, delimiter, special = kind().onTop)

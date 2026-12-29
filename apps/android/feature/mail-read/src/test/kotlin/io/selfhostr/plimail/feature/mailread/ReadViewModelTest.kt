@@ -753,22 +753,6 @@ class ReadViewModelTest {
         assertTrue(routes.requests.none { it.method != "GET" && it.path != "/api/mail/messages/$MESSAGE/read" })
     }
 
-    @Test
-    fun `sharing an attachment downloads it once and asks for the share sheet, not the viewer`() = runTest {
-        basics()
-        routes["GET /api/mail/messages/$MESSAGE/attachments/2"] = okhttp3.mockwebserver.MockResponse().setResponseCode(200)
-            .setHeader("Content-Type", "application/octet-stream").setHeader("ETag", "\"abc\"").setHeader("Content-Disposition", "attachment").setBody("pdf")
-        val vm = vm()
-        val attachment = (vm.ready().bodies[MESSAGE] as BodyState.Ready).body.attachments.single()
-        vm.events.test {
-            vm.openAttachment(MESSAGE, attachment, share = true)
-            assertTrue((awaitItem() as ReadEvent.OpenFile).share)
-            vm.openAttachment(MESSAGE, attachment)
-            assertTrue(!(awaitItem() as ReadEvent.OpenFile).share)
-        }
-        assertEquals(1, routes.calls("GET /api/mail/messages/$MESSAGE/attachments/2").size)
-    }
-
     /** Kept by itself, never opened: what `OfflineMail` writes. */
     private suspend fun kept(attachment: File? = null) {
         cache.putMessage(MESSAGE, ACCOUNT, messageJson())

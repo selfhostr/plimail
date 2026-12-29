@@ -1,5 +1,7 @@
 package io.selfhostr.plimail.feature.maillist
 
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.hasContentDescription
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import androidx.compose.foundation.layout.size
@@ -183,9 +185,36 @@ class MailListScreenshotTest {
     @Test
     fun inboxAccount() = shot("inbox_account") {
         InboxScreen(
-            inbox.copy(title = InboxTitle.Account("Noé"), selectedAccount = ACCOUNT_A, stale = true, notice = Notice.SyncLimited),
+            inbox.copy(title = InboxTitle.Account(accounts[0]), stale = true, notice = Notice.SyncLimited),
             object : InboxActions {},
         )
+    }
+
+    @Test
+    fun inboxFolder() = shot("inbox_folder") { InboxScreen(inbox.copy(title = InboxTitle.Folder(FolderKind.Sent, accounts[1])), object : InboxActions {}) }
+
+    @Test
+    fun theOtherMailboxesAreOfferedInAllMailboxesOnly() {
+        var title by mutableStateOf<InboxTitle>(InboxTitle.Unified)
+        compose.setContent { PlimailTheme { InboxScreen(inbox.copy(title = title), object : InboxActions {}) } }
+        compose.onNodeWithText("Toutes").assertIsDisplayed()
+        compose.onNodeWithText("Hello").assertIsDisplayed()
+        for (inside in listOf(InboxTitle.Account(accounts[0]), InboxTitle.Folder(FolderKind.Sent, accounts[0]), InboxTitle.Promotions)) {
+            title = inside
+            compose.waitForIdle()
+            compose.onNodeWithText("Toutes").assertDoesNotExist()
+            compose.onNodeWithText("Hello").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun aMailboxSaysItsInboxAndItsNameAFolderOnlyItsOwnName() {
+        var title by mutableStateOf<InboxTitle>(InboxTitle.Account(accounts[0]))
+        compose.setContent { PlimailTheme { InboxScreen(inbox.copy(title = title), object : InboxActions {}) } }
+        compose.onNodeWithTag("place").assert(hasContentDescription("Boîte de réception, Noé"))
+        title = InboxTitle.Folder(FolderKind.Sent, accounts[0])
+        compose.waitForIdle()
+        compose.onNodeWithTag("place").assert(hasContentDescription("Envoyés, Noé"))
     }
 
     @Test

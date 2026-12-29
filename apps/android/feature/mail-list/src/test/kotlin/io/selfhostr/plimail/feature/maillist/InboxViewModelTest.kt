@@ -115,9 +115,10 @@ class InboxViewModelTest {
         assertEquals("Projets/2026", url.queryParameter("folder"))
         val s = vm.state.await { it.rows.isNotEmpty() }
         assertNull(s.rows[0].accountColor)
-        // As on iOS, an account's chip is lit for its inbox only.
-        assertNull(s.selectedAccount)
-        assertEquals(InboxTitle.Folder(FolderKind.Other("Projets/2026")), s.title)
+        val title = s.title as InboxTitle.Folder
+        assertEquals(FolderKind.Other("Projets/2026"), title.kind)
+        // Whose folder it is comes with it, for its colour.
+        assertEquals(ACCOUNT_A, title.account?.id)
     }
 
     @Test
@@ -252,7 +253,7 @@ class InboxViewModelTest {
         vm.state.await { it.rows.size == 1 }
         repo.select(Mailbox.Label(LABEL_BILLS, "Factures"))
         val s = vm.state.await { it.title == InboxTitle.Label("Factures") }
-        assertNull(s.selectedAccount)
+        assertEquals(1, s.accounts.size)
         var request = routes.take("GET /api/mail/messages")
         while (request.requestUrl!!.queryParameter("label") == null) request = routes.take("GET /api/mail/messages")
         assertEquals(LABEL_BILLS, request.requestUrl!!.queryParameter("label"))
@@ -620,10 +621,10 @@ class InboxViewModelTest {
         vm.resumed()
         vm.state.await { it.accounts.size == 2 }
         vm.showAccount(ACCOUNT_B)
-        vm.state.await { it.selectedAccount == ACCOUNT_B }
+        vm.state.await { (it.title as? InboxTitle.Account)?.account?.id == ACCOUNT_B }
         kotlinx.coroutines.delay(300)
         vm.resumed()
-        val s = vm.state.await { it.accounts.size == 1 && it.selectedAccount == null }
+        val s = vm.state.await { it.accounts.size == 1 && it.title == InboxTitle.Unified }
         assertEquals(InboxTitle.Unified, s.title)
         assertEquals(Mailbox.Unified, repo.current.value)
     }

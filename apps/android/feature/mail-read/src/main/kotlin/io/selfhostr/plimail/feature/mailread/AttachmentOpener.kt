@@ -16,8 +16,8 @@ internal sealed interface OpenOutcome {
     /** Handed to the app chooser. */
     data object Chooser : OpenOutcome
 
-    /** A PDF that no app of the phone reads: Plimail shows it itself ([PdfPreview]). */
-    data object PdfPreview : OpenOutcome
+    /** A PDF or a picture: Plimail shows it itself ([FilePreviewDialog]). */
+    data class Preview(val kind: PreviewKind) : OpenOutcome
 
     /** No app opens (or shares) this file: the user is offered to save it in their files. */
     data object OfferSave : OpenOutcome
@@ -68,17 +68,20 @@ internal fun attachmentMime(
 internal fun Context.attachmentUri(file: File): Uri = FileProvider.getUriForFile(this, "$packageName.attachments", file)
 
 /**
- * Opens the downloaded [file] (or shares it): `ACTION_VIEW` (`ACTION_SEND`) on its FileProvider `content://` URI,
- * with its type and a read grant, through the app chooser. When no app of the phone takes it, nothing is
- * started: a PDF is shown in Plimail, any other file is offered to be saved.
+ * Opens the downloaded [file]: a PDF or a picture in Plimail's own preview, any other, or any at all from the preview's
+ * button for the other apps ([elsewhere]), or to [share] it, with `ACTION_VIEW` (`ACTION_SEND`) on its FileProvider
+ * `content://` URI, with its type and a read grant, through the app chooser. When no app of the phone takes it, nothing is
+ * started and it is offered to be saved.
  */
 internal fun Context.openAttachment(
     file: File,
     type: String,
-    share: Boolean,
+    share: Boolean = false,
+    elsewhere: Boolean = false,
     uriFor: (File) -> Uri = { attachmentUri(it) },
 ): OpenOutcome {
     val mime = attachmentMime(type, file.name)
+    if (!share && !elsewhere) previewKindOf(mime)?.let { return OpenOutcome.Preview(it) }
     val uri = try {
         uriFor(file)
     } catch (_: IllegalArgumentException) {
@@ -91,14 +94,13 @@ internal fun Context.openAttachment(
     }
     target.clipData = ClipData.newRawUri(file.name, uri)
     target.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    val fallback = if (!share && mime == PDF_MIME) OpenOutcome.PdfPreview else OpenOutcome.OfferSave
     @Suppress("DEPRECATION")
-    if (packageManager.queryIntentActivities(target, PackageManager.MATCH_DEFAULT_ONLY).isEmpty()) return fallback
+    if (packageManager.queryIntentActivities(target, PackageManager.MATCH_DEFAULT_ONLY).isEmpty()) return OpenOutcome.OfferSave
     return try {
         startActivity(Intent.createChooser(target, file.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION))
         OpenOutcome.Chooser
     } catch (_: ActivityNotFoundException) {
-        fallback
+        OpenOutcome.OfferSave
     }
 }
 

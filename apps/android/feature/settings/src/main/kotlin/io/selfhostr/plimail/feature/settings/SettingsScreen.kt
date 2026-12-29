@@ -60,7 +60,7 @@ import io.selfhostr.plimail.core.designsystem.Symbols
  * The rows of Réglages that open something. [ScanQr]: the QR scan of the sign-in module, to approve a browser
  * that shows a sign-in code (flow B).
  */
-enum class SettingsEntry { Signatures, Rules, Labels, AutoReply, Agenda, Notifications, Appearance, Lock, Recovery, ScanQr, Devices, Pgp, About, Promotions }
+enum class SettingsEntry { Signatures, Rules, Labels, AutoReply, Agenda, Notifications, Appearance, Lock, Recovery, ScanQr, Devices, Pgp, Promotions }
 
 interface SettingsActions {
     fun back() {}
@@ -179,7 +179,6 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, promotions:
                         actions.open(SettingsEntry.Devices)
                     }
                     SettingsLinkRow(Symbols.Key, stringResource(R.string.settings_pgp)) { actions.open(SettingsEntry.Pgp) }
-                    SettingsLinkRow(Symbols.Info, stringResource(R.string.settings_about), Modifier.testTag("aboutRow")) { actions.open(SettingsEntry.About) }
                 }
                 Surface(
                     onClick = { confirm = true },

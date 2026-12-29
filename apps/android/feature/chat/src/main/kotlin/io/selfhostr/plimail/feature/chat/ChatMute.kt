@@ -44,10 +44,6 @@ internal fun ChatConversation.restoringChoices(old: ChatConversation): ChatConve
     return if (silent && !old.silent) back.copy(unread = maxOf(unread, old.unread), mentioned = mentioned || old.mentioned, hasNew = old.hasNew, isNew = old.isNew) else back
 }
 
-/** The menu's line for [choice], with [marker] (« Par défaut ») when it is what the whole chat's default is. */
-internal fun markedLabel(label: String, choice: String, usual: String?, marker: String): String =
-    if (usual != null && choice == usual) "$label · $marker" else label
-
 /**
  * The tab's badge as the web counts it: the unread messages of the conversations that are neither muted nor hidden.
  * `computer` and `phone` keep their counts.
@@ -78,28 +74,33 @@ internal fun <T> sortByOrder(items: List<T>, order: List<String>, id: (T) -> Str
     return listed.sortedBy { rank.getValue(id(it)) } + others
 }
 
-/** The list as it is shown: the shown teams in the user's order, the shown directs, and what is hidden, under « Salons masqués ». */
+/** The list as it is shown: the shown directs, the shown teams in the user's order, what is hidden, under « Salons masqués », and the bots. */
 internal data class ChatSections(
     val teams: List<ConversationRow>,
     val directs: List<ConversationRow>,
     val hidden: List<ConversationRow>,
+    /** The bot channel, last of all: bots are people one writes to rarely, not a channel among the others. */
+    val bots: List<ConversationRow> = emptyList(),
 ) {
     companion object {
         fun of(rows: List<ConversationRow>, order: ChatOrder): ChatSections {
             val teams = sortByOrder(rows.filter { it.conversation.isTeam }, order.teams) { it.conversation.id }
             val directs = rows.filterNot { it.conversation.isTeam }
             return ChatSections(
-                teams = teams.filterNot { it.conversation.hidden },
+                teams = teams.filterNot { it.conversation.hidden || it.conversation.bots },
                 directs = directs.filterNot { it.conversation.hidden },
                 hidden = (teams + directs).filter { it.conversation.hidden },
+                bots = teams.filter { it.conversation.bots && !it.conversation.hidden },
             )
         }
     }
 }
 
-/** What a conversation's menu offers: the notification choices, and hiding (not for the bot channel, which is mute-only). */
-internal fun settingsMenuOf(c: ChatConversation): List<List<String>> =
-    listOf(NOTIFY_CHOICES, if (c.bots) emptyList() else listOf(if (c.hidden) "show" else "hide")).filter { it.isNotEmpty() }
+/** Whether « Marquer comme lu » has something to do: messages to read (a muted one says it with a dot), or a channel never opened. */
+internal val ChatConversation.canBeRead: Boolean get() = unread > 0 || hasNew || isNew
+
+/** This conversation once read: nothing to count, no dot. */
+internal fun ChatConversation.read(): ChatConversation = copy(unread = 0, mentioned = false, hasNew = false, isNew = false)
 
 /** The bell of an open conversation: shown for a conversation, never in an open post. */
 internal fun bellShown(own: ChatConversation?, postId: String?): Boolean = own != null && postId == null

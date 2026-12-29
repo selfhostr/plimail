@@ -85,7 +85,7 @@
     <string name="read_no_app_text">Nessuna app del telefono può aprire «%1$s». Puoi salvarlo nei tuoi file per aprirlo più tardi.</string>
     <string name="read_pdf_close">Chiudi l’anteprima</string>
     <string name="read_pdf_page">Pagina %1$d di %2$d</string>
-    <string name="read_pdf_failed">Impossibile visualizzare questo PDF: è danneggiato o protetto da password. Salvalo per aprirlo con un’altra applicazione.</string>
+    <string name="read_pdf_failed">Impossibile visualizzare questo PDF: è danneggiato o protetto da password. Aprilo con un’altra applicazione.</string>
     <string name="read_notice_saved">File salvato.</string>
     <string name="read_notice_save_failed">Impossibile salvare il file.</string>
     <string name="read_thread_title">Conversazione · %1$d email</string>
@@ -124,4 +124,6 @@
     <string name="read_promo_back_plain">Rimessa nella posta in arrivo.</string>
     <string name="read_promo_undo">Annulla</string>
     <string name="read_promo_failed">Impossibile spostare l’email. Riprova.</string>
+    <string name="read_preview_open_with">Apri con un’altra applicazione</string>
+    <string name="read_picture_failed">Impossibile visualizzare questa immagine. Aprila con un’altra applicazione.</string>
 </resources>

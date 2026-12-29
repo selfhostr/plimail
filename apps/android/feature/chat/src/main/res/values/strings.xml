@@ -6,7 +6,7 @@
     <string name="chat_new_group">Nouveau groupe</string>
     <string name="chat_refresh">Actualiser</string>
     <string name="chat_retry">Réessayer</string>
-    <string name="chat_teams">Équipes</string>
+    <string name="chat_teams">Salons</string>
     <string name="chat_directs">Personnes</string>
     <string name="chat_error_settings">Ce réglage n’a pas pu être enregistré.</string>
     <string name="chat_notifications">Notifications</string>
@@ -24,7 +24,7 @@
     <string name="chat_show_name">Afficher %1$s</string>
     <string name="chat_you">Vous</string>
     <string name="chat_no_message">Aucun message pour l’instant.</string>
-    <string name="chat_empty">Aucune discussion pour l’instant. Écrivez à quelqu’un avec le bouton en haut à droite.</string>
+    <string name="chat_empty">Aucune discussion pour l’instant. Écrivez à quelqu’un avec le bouton +.</string>
     <string name="chat_no_org_title">Pas encore d’organisation</string>
     <string name="chat_no_org_body">La messagerie réunit les personnes d’une même organisation. Vous n’en faites partie d’aucune : demandez à l’administrateur de votre instance de vous y ajouter.</string>
     <plurals name="chat_unread_description">
@@ -296,4 +296,11 @@
     <string name="voice_summary_disabled">Activez l’assistant IA dans vos réglages pour résumer.</string>
     <string name="voice_summary_quota">Limite de l’assistant atteinte, réessayez plus tard.</string>
     <string name="voice_summary_failed">Le résumé n’a pas pu être fait.</string>
+    <string name="chat_search">Rechercher une personne ou un salon</string>
+    <string name="chat_bots_section">Bots</string>
+    <string name="chat_row_menu">Actions de la conversation</string>
+    <string name="chat_mark_read">Marquer comme lu</string>
+    <string name="chat_manage">Gérer</string>
+    <string name="chat_members">Membres</string>
+    <string name="chat_open_profile">Ouvrir le profil</string>
 </resources>

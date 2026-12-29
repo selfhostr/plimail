@@ -65,9 +65,11 @@ fun interface MailClock {
 sealed interface InboxTitle {
     data object Unified : InboxTitle
 
-    /** One account's inbox: its name. */
-    data class Account(val name: String) : InboxTitle
-    data class Folder(val kind: FolderKind) : InboxTitle
+    /** One account's inbox. */
+    data class Account(val account: AccountChip) : InboxTitle
+
+    /** Another folder of [account] (null until the accounts are read). */
+    data class Folder(val kind: FolderKind, val account: AccountChip? = null) : InboxTitle
 
     /** The messages of one label, in every account. */
     data class Label(val name: String) : InboxTitle
@@ -133,8 +135,6 @@ sealed interface Notice {
 
 data class InboxUiState(
     val title: InboxTitle = InboxTitle.Unified,
-    /** The account whose pill is lit; null for « Toutes ». */
-    val selectedAccount: String? = null,
     val accounts: List<AccountChip> = emptyList(),
     val rows: List<MessageItem> = emptyList(),
     /** First read of a list with nothing cached. */
@@ -322,7 +322,6 @@ class InboxViewModel @Inject constructor(
         val selection = l.selection?.filterTo(HashSet()) { it in list.ids }
         return InboxUiState(
             title = titleOf(mailbox, folders, accounts),
-            selectedAccount = (mailbox as? Mailbox.Folder)?.takeIf { it.isInbox }?.accountId,
             accounts = accounts.orEmpty().map { it.toChip() },
             rows = rows,
             loading = l.loading && page == null,
@@ -855,11 +854,15 @@ private fun AccountWithAliases.header() = if (name.isBlank()) emailAddress else 
 private fun titleOf(mailbox: Mailbox, folders: Map<String, List<MailFolder>>, accounts: List<AccountWithAliases>?): InboxTitle = when (mailbox) {
     Mailbox.Unified -> InboxTitle.Unified
     is Mailbox.Label -> InboxTitle.Label(mailbox.name)
-    is Mailbox.Folder -> accounts?.find { it.id == mailbox.accountId }?.takeIf { mailbox.isInbox }
-        ?.let { InboxTitle.Account(it.name.ifBlank { it.emailAddress }) } ?: InboxTitle.Folder(
-        folders[mailbox.accountId]?.find { it.path == mailbox.path }?.kind()
-            ?: if (mailbox.path.equals("INBOX", ignoreCase = true)) FolderKind.Inbox else FolderKind.Other(mailbox.path),
-    )
+    is Mailbox.Folder -> {
+        val account = accounts?.find { it.id == mailbox.accountId }?.toChip()
+        if (account != null && mailbox.isInbox) InboxTitle.Account(account)
+        else InboxTitle.Folder(
+            folders[mailbox.accountId]?.find { it.path == mailbox.path }?.kind()
+                ?: if (mailbox.path.equals("INBOX", ignoreCase = true)) FolderKind.Inbox else FolderKind.Other(mailbox.path),
+            account,
+        )
+    }
 }
 
 internal fun AccountWithAliases.toChip() =

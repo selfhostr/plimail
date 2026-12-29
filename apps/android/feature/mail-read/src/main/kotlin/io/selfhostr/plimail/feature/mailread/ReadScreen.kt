@@ -1,5 +1,7 @@
 package io.selfhostr.plimail.feature.mailread
 
+import androidx.compose.ui.platform.LocalDensity
+import io.selfhostr.plimail.core.designsystem.HeaderButton
 import io.selfhostr.plimail.core.designsystem.SecondaryButton
 import io.selfhostr.plimail.core.designsystem.Symbols
 import io.selfhostr.plimail.core.ui.uses24Hour
@@ -98,7 +100,6 @@ interface ReadActions {
     fun retryBody(id: String) {}
     fun showImages(id: String) {}
     fun openAttachment(id: String, attachment: Attachment) {}
-    fun shareAttachment(id: String, attachment: Attachment) {}
     fun archive() {}
     fun delete() {}
     fun openMove() {}
@@ -313,11 +314,7 @@ private fun Header(message: ReaderMessage?, actions: ReadActions, onAssistant: (
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val back = stringResource(R.string.read_back)
-        Box(
-            Modifier.padding(start = 2.dp).size(48.dp).clickable(role = Role.Button, onClick = actions::back)
-                .semantics { contentDescription = back },
-            contentAlignment = Alignment.Center,
-        ) { Icon(ReadIcons.Back, contentDescription = null, tint = colors.ink, modifier = Modifier.size(22.dp)) }
+        HeaderButton(ReadIcons.Back, back, actions::back, Modifier.padding(start = 2.dp))
         if (message != null) {
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Avatar(message)
@@ -472,15 +469,9 @@ private fun MessageContent(message: ReaderMessage, state: ReadUiState, actions: 
                 return
             }
             if (body.body.attachments.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    body.body.attachments.forEach { attachment ->
-                        val key = AttachmentKey(message.id, attachment.part)
-                        AttachmentRow(
-                            attachment, state.downloads[key], state.thumbnails[key],
-                            onShare = { actions.shareAttachment(message.id, attachment) },
-                            onOpen = { actions.openAttachment(message.id, attachment) },
-                        )
-                    }
+                AttachmentGrid(body.body.attachments) { attachment, modifier ->
+                    val key = AttachmentKey(message.id, attachment.part)
+                    AttachmentCard(attachment, state.downloads[key], state.thumbnails[key], modifier) { actions.openAttachment(message.id, attachment) }
                 }
             }
             if (body.body.imagesHidden) ImagesBanner(blockedBySettings = body.body.imagesRefused, onShow = { actions.showImages(message.id) })
@@ -523,9 +514,23 @@ private fun ImagesBanner(blockedBySettings: Boolean, onShow: () -> Unit) {
     }
 }
 
-/** iOS `AttachmentRow`: a 52 dp card (badge, name, size) that opens the file, and the share button beside it. */
+/** One attachment takes the width; several go two by two, or one under the other once the text is very large. */
 @Composable
-private fun AttachmentRow(attachment: Attachment, download: DownloadState?, thumbnail: ImageBitmap?, onShare: () -> Unit, onOpen: () -> Unit) {
+internal fun AttachmentGrid(attachments: List<Attachment>, card: @Composable (Attachment, Modifier) -> Unit) {
+    val columns = if (attachments.size == 1 || LocalDensity.current.fontScale > 1.5f) 1 else 2
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        attachments.chunked(columns).forEach { line ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                line.forEach { card(it, Modifier.weight(1f)) }
+                repeat(columns - line.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
+/** A 52 dp card (badge, name, size): a tap opens the file, whose preview has the share button. */
+@Composable
+internal fun AttachmentCard(attachment: Attachment, download: DownloadState?, thumbnail: ImageBitmap?, modifier: Modifier = Modifier, onOpen: () -> Unit) {
     val colors = PlimailTheme.colors
     val running = download is DownloadState.Running
     val name = attachment.filename.ifEmpty { stringResource(R.string.read_attachment_unnamed) }
@@ -539,55 +544,48 @@ private fun AttachmentRow(attachment: Attachment, download: DownloadState?, thum
         value,
     )
     val description = stringResource(R.string.read_attachment_label, name, size)
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(
-            modifier = Modifier.weight(1f).height(52.dp).clip(RoundedCornerShape(12.dp)).background(colors.surface2)
-                .border(1.dp, colors.line, RoundedCornerShape(12.dp))
-                .clickable(enabled = !running, role = Role.Button, onClickLabel = stringResource(R.string.read_attachment_open_hint), onClick = onOpen)
-                .semantics { contentDescription = description }
-                .padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+    Row(
+        modifier = modifier.heightIn(min = 52.dp).clip(RoundedCornerShape(12.dp)).background(colors.surface2)
+            .border(1.dp, colors.line, RoundedCornerShape(12.dp))
+            .clickable(enabled = !running, role = Role.Button, onClickLabel = stringResource(R.string.read_attachment_open_hint), onClick = onOpen)
+            .semantics { contentDescription = description }
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        val pdf = attachment.type == "application/pdf" || attachment.badge == "PDF"
+        Box(
+            modifier = Modifier.width(28.dp).height(32.dp).clip(RoundedCornerShape(4.dp))
+                .background(if (pdf) colors.warning.copy(alpha = 0.12f) else colors.lineStrong),
+            contentAlignment = Alignment.Center,
         ) {
-            val pdf = attachment.type == "application/pdf" || attachment.badge == "PDF"
-            Box(
-                modifier = Modifier.width(28.dp).height(32.dp).clip(RoundedCornerShape(4.dp))
-                    .background(if (pdf) colors.warning.copy(alpha = 0.12f) else colors.lineStrong),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (thumbnail != null) {
-                    Image(thumbnail, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                } else {
-                    Text(
-                        attachment.badge,
-                        color = if (pdf) colors.warningInk else colors.ink2,
-                        style = TextStyle(fontSize = 9.sp, fontWeight = FontWeight.SemiBold),
-                        maxLines = 1,
-                    )
-                }
-            }
-            Column(Modifier.weight(1f)) {
-                Text(name, color = colors.ink, style = TextStyle(fontSize = FontSize.md), maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+            if (thumbnail != null) {
+                Image(thumbnail, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            } else {
                 Text(
-                    if (download == DownloadState.Failed) stringResource(R.string.read_attachment_retry) else size,
-                    color = if (download == DownloadState.Failed) colors.warningInk else colors.ink2,
-                    style = TextStyle(fontSize = FontSize.sm), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    attachment.badge,
+                    color = if (pdf) colors.warningInk else colors.ink2,
+                    style = TextStyle(fontSize = 9.sp, fontWeight = FontWeight.SemiBold),
+                    maxLines = 1,
                 )
             }
-            if (download is DownloadState.Running) {
-                val progress = download.progress
-                if (progress != null) {
-                    CircularProgressIndicator(progress = { progress }, modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = colors.ink2, trackColor = colors.line)
-                } else {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = colors.ink2)
-                }
+        }
+        Column(Modifier.weight(1f)) {
+            Text(name, color = colors.ink, style = TextStyle(fontSize = FontSize.md), maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+            Text(
+                if (download == DownloadState.Failed) stringResource(R.string.read_attachment_retry) else size,
+                color = if (download == DownloadState.Failed) colors.warningInk else colors.ink2,
+                style = TextStyle(fontSize = FontSize.sm), maxLines = if (download == DownloadState.Failed) 3 else 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (download is DownloadState.Running) {
+            val progress = download.progress
+            if (progress != null) {
+                CircularProgressIndicator(progress = { progress }, modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = colors.ink2, trackColor = colors.line)
+            } else {
+                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = colors.ink2)
             }
         }
-        val share = stringResource(R.string.read_attachment_share, name)
-        Box(
-            Modifier.size(48.dp).clickable(enabled = !running, role = Role.Button, onClick = onShare).semantics { contentDescription = share },
-            contentAlignment = Alignment.Center,
-        ) { Icon(ReadIcons.Share, contentDescription = null, tint = colors.ink2, modifier = Modifier.size(22.dp)) }
     }
 }
 

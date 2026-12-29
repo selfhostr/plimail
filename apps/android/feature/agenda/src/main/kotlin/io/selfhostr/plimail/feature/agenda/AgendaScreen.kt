@@ -1,8 +1,8 @@
 package io.selfhostr.plimail.feature.agenda
 
+import io.selfhostr.plimail.core.designsystem.HeaderButton
 import io.selfhostr.plimail.core.network.Removed
 import io.selfhostr.plimail.core.ui.dateFormat
-import io.selfhostr.plimail.core.ui.uses24Hour
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -438,7 +438,7 @@ private fun Header(state: AgendaUiState, actions: AgendaActions) {
                 enter = scaleIn(initialScale = 0.5f) + fadeIn(),
                 exit = scaleOut(targetScale = 0.5f) + fadeOut(),
             ) { BellButton(state.bellCount) { actions.showInvitations(true) } }
-            HeaderIcon(AgendaIcons.Calendars, stringResource(R.string.agenda_calendars)) { actions.showCalendars(true) }
+            HeaderButton(AgendaIcons.Calendars, stringResource(R.string.agenda_calendars), { actions.showCalendars(true) })
         }
         when (state.view) {
             AgendaView.Day -> WeekStrip(state, actions)
@@ -446,14 +446,6 @@ private fun Header(state: AgendaUiState, actions: AgendaActions) {
             AgendaView.Month -> WeekdayLetters()
             AgendaView.Year, AgendaView.List -> Unit
         }
-    }
-}
-
-@Composable
-private fun HeaderIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
-    IconButton(onClick = onClick, modifier = Modifier.size(Size.touch)) {
-        // In ink, as iOS's IconButton.
-        Icon(icon, contentDescription = label, tint = PlimailTheme.colors.ink, modifier = Modifier.size(20.dp))
     }
 }
 
@@ -494,11 +486,8 @@ private fun TodayButton(today: LocalDate, onClick: () -> Unit) {
 private fun BellButton(count: Int, onClick: () -> Unit) {
     val colors = PlimailTheme.colors
     val label = if (count == 0) stringResource(R.string.invitations_bell) else pluralStringResource(R.plurals.invitations_bell_count, count, count)
-    Box(
-        Modifier.size(Size.touch).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = label },
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(AgendaIcons.Bell, contentDescription = null, tint = colors.ink, modifier = Modifier.size(20.dp))
+    HeaderButton(label, onClick) {
+        Icon(AgendaIcons.Bell, contentDescription = null, tint = colors.ink, modifier = Modifier.size(22.dp))
         // iOS 0.1.17: the count on an info capsule ringed with the canvas, "99+" past 99.
         if (count > 0) {
             Box(
@@ -623,7 +612,6 @@ private fun NewEventButton(actions: AgendaActions, enabled: Boolean, modifier: M
     val label = stringResource(R.string.agenda_new_event)
     FloatingButton(
         AgendaIcons.Plus,
-        title = label,
         label = label,
         onClick = { if (enabled) actions.newEvent() },
         modifier = modifier.alpha(if (enabled) 1f else 0.4f).semantics { if (!enabled) disabled() },

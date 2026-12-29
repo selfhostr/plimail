@@ -5,7 +5,7 @@
     <string name="chat_new_group">New group</string>
     <string name="chat_refresh">Refresh</string>
     <string name="chat_retry">Try again</string>
-    <string name="chat_teams">Teams</string>
+    <string name="chat_teams">Channels</string>
     <string name="chat_directs">People</string>
     <string name="chat_error_settings">This setting could not be saved.</string>
     <string name="chat_notifications">Notifications</string>
@@ -23,7 +23,7 @@
     <string name="chat_show_name">Show %1$s</string>
     <string name="chat_you">You</string>
     <string name="chat_no_message">No messages yet.</string>
-    <string name="chat_empty">No conversations yet. Write to someone with the button at the top right.</string>
+    <string name="chat_empty">No conversations yet. Write to someone with the + button.</string>
     <string name="chat_no_org_title">No organisation yet</string>
     <string name="chat_no_org_body">Chat brings together the people of one organisation. You do not belong to any: ask the administrator of your instance to add you.</string>
     <plurals name="chat_unread_description">
@@ -279,4 +279,11 @@
     <string name="voice_summary_disabled">Turn on the AI assistant in your settings to summarize.</string>
     <string name="voice_summary_quota">Assistant limit reached, try again later.</string>
     <string name="voice_summary_failed">The summary could not be made.</string>
+    <string name="chat_search">Search for a person or a channel</string>
+    <string name="chat_bots_section">Bots</string>
+    <string name="chat_row_menu">Conversation actions</string>
+    <string name="chat_mark_read">Mark as read</string>
+    <string name="chat_manage">Manage</string>
+    <string name="chat_members">Members</string>
+    <string name="chat_open_profile">Open the profile</string>
 </resources>

@@ -43,7 +43,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
@@ -51,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.selfhostr.plimail.core.designsystem.AvatarRow
 import io.selfhostr.plimail.core.designsystem.EditorHeader
 import io.selfhostr.plimail.core.designsystem.OnAccent
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
@@ -179,12 +179,12 @@ private fun PickRow(member: ChatMember, picked: Boolean, last: Boolean, photo: S
     val colors = PlimailTheme.colors
     val label = stringResource(R.string.chat_group_pick, member.label)
     Row(
-        Modifier.fillMaxWidth().clickable(role = Role.Checkbox, onClick = onClick).padding(start = 16.dp, end = 20.dp)
+        Modifier.fillMaxWidth().clickable(role = Role.Checkbox, onClick = onClick).padding(start = AvatarRow.start, end = 20.dp)
             .semantics { selected = picked; contentDescription = label }.testTag("pick-${member.id}"),
-        horizontalArrangement = Arrangement.spacedBy(Space.s6),
+        horizontalArrangement = Arrangement.spacedBy(AvatarRow.gap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ChatAvatar(initialOf(member.label), size = 40, photoPath = photo, status = status, userId = member.id)
+        ChatAvatar(initialOf(member.label), size = AvatarRow.avatar.value.toInt(), photoPath = photo, status = status, userId = member.id)
         Box(Modifier.weight(1f).heightIn(min = 60.dp), contentAlignment = Alignment.CenterStart) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
                 Column(Modifier.weight(1f)) {

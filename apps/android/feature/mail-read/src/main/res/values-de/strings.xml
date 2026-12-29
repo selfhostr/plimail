@@ -85,7 +85,7 @@
     <string name="read_no_app_text">Keine App auf dem Telefon kann „%1$s“ öffnen. Sie können die Datei in Ihren Dateien speichern und später öffnen.</string>
     <string name="read_pdf_close">Vorschau schliessen</string>
     <string name="read_pdf_page">Seite %1$d von %2$d</string>
-    <string name="read_pdf_failed">Dieses PDF kann nicht angezeigt werden: Es ist beschädigt oder passwortgeschützt. Speichern Sie es, um es mit einer anderen App zu öffnen.</string>
+    <string name="read_pdf_failed">Dieses PDF kann nicht angezeigt werden: Es ist beschädigt oder passwortgeschützt. Öffnen Sie es mit einer anderen App.</string>
     <string name="read_notice_saved">Datei gespeichert.</string>
     <string name="read_notice_save_failed">Die Datei konnte nicht gespeichert werden.</string>
     <string name="read_thread_title">Unterhaltung · %1$d E-Mails</string>
@@ -124,4 +124,6 @@
     <string name="read_promo_back_plain">Zurück in den Posteingang verschoben.</string>
     <string name="read_promo_undo">Rückgängig</string>
     <string name="read_promo_failed">Die E-Mail konnte nicht verschoben werden. Versuchen Sie es erneut.</string>
+    <string name="read_preview_open_with">Mit einer anderen App öffnen</string>
+    <string name="read_picture_failed">Dieses Bild kann nicht angezeigt werden. Öffnen Sie es mit einer anderen App.</string>
 </resources>

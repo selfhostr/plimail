@@ -32,7 +32,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import dagger.Module
-import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
@@ -72,23 +71,14 @@ internal interface ChatMedia {
     /** The picture at [path] (a server path), at most [maxPx] on its long side; null when it cannot be read. */
     suspend fun picture(path: String, maxPx: Int, animate: Boolean): ChatPicture?
 
+    /** A small [picture] (an avatar) still decoded in memory: drawn at once where it comes back on screen, never after a blank. */
+    fun pictureNow(path: String, maxPx: Int): ChatPicture? = null
+
     /** A picture still on the phone (a file picked, not sent yet), at most [maxPx] on its long side. */
     suspend fun localPicture(uri: String, maxPx: Int): ChatPicture?
 
     /** The file at [path] saved under the cache, for the app that opens it. */
     suspend fun file(path: String, name: String): File
-
-    /**
-     * The animated emoji the instance serves (`/emoji-anim/index.json`): the name of a file and the length (ms) of one
-     * turn of it. Empty when the instance has none (an older server) or cannot be reached; read again after a while.
-     */
-    suspend fun animatedEmojis(): Map<String, Int> = emptyMap()
-
-    /**
-     * A new, stopped drawable of the animation [name] of the instance, decoded at most [px] on its long side, for one
-     * play; null when it cannot be read or the system cannot play it (before Android 9). The caller stops it and lets it go.
-     */
-    suspend fun emojiAnimation(name: String, px: Int): Drawable? = null
 
     /**
      * A new, stopped drawable of the animated decoration at [path] (a server path, versioned), decoded at most [px] on its
@@ -156,6 +146,11 @@ internal class ChatMediaLoader @Inject constructor(
         override fun sizeOf(key: String, value: ByteArray): Int = value.size
     }
 
+    /** The avatars, decoded: they are on every row, and come back with every screen. */
+    private val avatars = object : LruCache<String, ChatPicture.Still>(AVATAR_BYTES) {
+        override fun sizeOf(key: String, value: ChatPicture.Still): Int = value.bitmap.width * value.bitmap.height * 4
+    }
+
     /** Under `attachments/` of the cache, which the mail reader's FileProvider serves and a sign-out erases. */
     private val opened = File(context.cacheDir, "attachments/chat")
 
@@ -170,8 +165,8 @@ internal class ChatMediaLoader @Inject constructor(
     override fun reset() {
         generation++
         bytes.evictAll()
+        avatars.evictAll()
         pictures.deleteRecursively()
-        emojiIndex.reset()
     }
 
     private suspend fun fetch(path: String): PictureInput {
@@ -245,42 +240,14 @@ internal class ChatMediaLoader @Inject constructor(
         ChatPicture.Refused
     }
 
-    override suspend fun picture(path: String, maxPx: Int, animate: Boolean): ChatPicture? = picture(maxPx, animate) { fetch(path) }
-
-    private val emojiIndex = EmojiIndexCache(read = {
-        withContext(Dispatchers.IO) { api.download("${EMOJI_ANIM_BASE}index.json").bodyOrThrow().use { it.string() } }
-    })
-
-    override suspend fun animatedEmojis(): Map<String, Int> = emojiIndex.get()
-
-    override suspend fun emojiAnimation(name: String, px: Int): Drawable? {
-        // The same rule as [canDecodeAnimatedWebp], spelt out so that lint sees the guard.
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return null
-        return try {
-            val path = emojiAnimationPath(name)
-            val mine = generation
-            val data = bytes.get(path) ?: withContext(Dispatchers.IO) {
-                // Public, without the session: a page answered with a 200 is not a file and is never kept.
-                api.download(path).bodyOrThrow().use { body ->
-                    val source = body.source()
-                    if (source.request(MAX_EMOJI_BYTES + 1L)) ByteArray(0) else source.readByteArray()
-                }
-            }.also { if (mine == generation && looksLikeWebp(it)) bytes.put(path, it) }
-            if (mine != generation || !looksLikeWebp(data)) return null
-            withContext(Dispatchers.Default) {
-                val drawable = (decode(PictureInput.InMemory(data), px, animate = true) as? ChatPicture.Animated)?.drawable
-                // The file plays its turns and stops, whatever loop count it carries.
-                if (drawable is AnimatedImageDrawable) drawable.repeatCount = EMOJI_TURNS - 1
-                drawable
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            null
-        } catch (_: OutOfMemoryError) {
-            null
-        }
+    override suspend fun picture(path: String, maxPx: Int, animate: Boolean): ChatPicture? {
+        if (animate || maxPx > AVATAR_PX) return picture(maxPx, animate) { fetch(path) }
+        pictureNow(path, maxPx)?.let { return it }
+        val mine = generation
+        return picture(maxPx, animate = false) { fetch(path) }.also { if (it is ChatPicture.Still && mine == generation) avatars.put("$maxPx $path", it) }
     }
+
+    override fun pictureNow(path: String, maxPx: Int): ChatPicture? = avatars.get("$maxPx $path")
 
     override suspend fun decorationAnimation(path: String, px: Int): Drawable? {
         // The same rule as [canPlayDecoration], spelt out so that lint sees the guard.
@@ -332,9 +299,10 @@ internal class ChatMediaLoader @Inject constructor(
 
     companion object {
         private const val CACHE_BYTES = 24 * 1024 * 1024
+        private const val AVATAR_PX = 256
+        private const val AVATAR_BYTES = 12 * 1024 * 1024
         private const val MAX_IN_MEMORY = 2 * 1024 * 1024
         private const val MAX_ON_DISK = 100L * 1024 * 1024
-        private const val MAX_EMOJI_BYTES = 512 * 1024
 
         /** Throws when the canvas is too large or the bytes are no picture. */
         internal fun decode(input: PictureInput, maxPx: Int, animate: Boolean): ChatPicture? {
@@ -427,7 +395,7 @@ internal fun ChatImage(
     onRefused: () -> Unit = {},
 ) {
     val media = LocalChatMedia.current
-    var picture by remember(path) { mutableStateOf<ChatPicture?>(null) }
+    var picture by remember(path) { mutableStateOf(if (path == null || local || animate) null else media.pictureNow(path, maxPx)) }
     LaunchedEffect(path, animate, maxPx, local) {
         picture = path?.let { if (local) media.localPicture(it, maxPx) else media.picture(it, maxPx, animate) }
         if (picture == ChatPicture.Refused) onRefused()

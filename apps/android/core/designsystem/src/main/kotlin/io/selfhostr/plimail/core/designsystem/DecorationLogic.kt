@@ -15,8 +15,11 @@ val DECORATION_IDS: List<String> = listOf(
 /** Below this diameter (dp) a frame is a smudge: none is drawn. */
 const val DECORATION_MIN_SIZE = 24
 
-/** The share of the avatar's box the photo keeps when it is decorated; the frame takes the room around it. */
-const val DECORATION_PHOTO_SHARE = 0.75f
+/**
+ * How far a frame may go sideways from the centre of the photo, as a share of the photo's diameter: what a place keeps free
+ * around an avatar for the frame to be whole and over no text. A wider ring is drawn smaller, over the edge of the photo.
+ */
+const val DECORATION_REACH = 1.05f
 
 /** The hole of a ring as a share of the image's width when none is measured. */
 const val DECORATION_DEFAULT_HOLE = 0.41f
@@ -30,21 +33,29 @@ private val RING_HOLE: Map<String, Float> = mapOf(
     "faucheuse" to 0.38f, "inferno" to 0.38f, "ocean" to 0.31f, "phenix" to 0.43f,
 )
 
+/** How far each ring is drawn sideways from its centre, in radii of its hole, measured on the real images. */
+private val RING_WIDTH: Map<String, Float> = mapOf(
+    "amethyste" to 2.28f, "argent" to 2.17f, "cosmos" to 2.21f, "cuivre" to 1.78f, "cyber" to 2.80f,
+    "diamant" to 2.21f, "emeraude" to 1.67f, "faucheuse" to 2.18f, "foudre" to 1.79f, "inferno" to 2.14f,
+    "mythique" to 1.91f, "ocean" to 2.47f, "or" to 2.44f, "phenix" to 1.96f, "samourai" to 2.40f,
+)
+
 fun ringHole(id: String): Float = RING_HOLE[id] ?: DECORATION_DEFAULT_HOLE
 
 /** Whether an avatar of [sizeDp] gets a frame at all. */
 fun showsDecoration(sizeDp: Float): Boolean = sizeDp >= DECORATION_MIN_SIZE
 
-/** The diameter (dp) the image is drawn at for an avatar box of [sizeDp]: the photo's share of the box over the hole. */
-fun decorationDiameter(sizeDp: Float, id: String, share: Float = DECORATION_PHOTO_SHARE): Float =
-    sizeDp * share / ringHole(id)
+/**
+ * The diameter (dp) the image is drawn at around a photo of [sizeDp]: its hole is the photo, which keeps its size and its
+ * place, unless the ring would then go further than [DECORATION_REACH].
+ */
+fun decorationDiameter(sizeDp: Float, id: String): Float {
+    val reach = RING_WIDTH[id] ?: (1f / ringHole(id))
+    return sizeDp / ringHole(id) * minOf(1f, 2 * DECORATION_REACH / reach)
+}
 
 /** The 480 px image (true) or the small one: the web's rule, which measures with the default hole. */
-fun usesBigImage(sizeDp: Float, share: Float = DECORATION_PHOTO_SHARE): Boolean =
-    sizeDp * share / DECORATION_DEFAULT_HOLE >= BIG_FROM
-
-/** How far (dp) the status dot moves in, so that it sits on the corner of the shrunk photo and not of the box. */
-fun statusDotInset(sizeDp: Float, share: Float = DECORATION_PHOTO_SHARE): Float = sizeDp * (1f - share) / 2f
+fun usesBigImage(sizeDp: Float): Boolean = sizeDp / DECORATION_DEFAULT_HOLE >= BIG_FROM
 
 fun decorationFile(id: String, big: Boolean): String = "$id${if (big) "" else "-small"}.webp"
 

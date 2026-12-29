@@ -17,8 +17,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** A conversation of the list with its last message, when the server sent one. */
-data class ConversationRow(val conversation: ChatConversation, val preview: String? = null)
+/** A conversation of the list with its last message, when the server sent one; [bot]: the bot channel, under the name of one of its bots. */
+data class ConversationRow(val conversation: ChatConversation, val preview: String? = null, val bot: ChatBot? = null) {
+    val key: String get() = bot?.let { "bot:" + it.id } ?: conversation.id
+}
 
 internal data class ChatListUiState(
     val loading: Boolean = true,
@@ -49,11 +51,16 @@ internal data class ChatListUiState(
     val roomsEnabled: Boolean = false,
     /** `chat.me` says `createChannels: false` (an external user): no group and no voice room is offered. */
     val canCreateChannels: Boolean = true,
+    /** An administrator of the organisation: manages every channel. */
+    val admin: Boolean = false,
+    /** The bots of the organisation; empty when there is none or they could not be read. */
+    val bots: List<ChatBot> = emptyList(),
 ) {
     val sections: ChatSections get() = ChatSections.of(rows, order)
     val teams: List<ConversationRow> get() = sections.teams
     val directs: List<ConversationRow> get() = sections.directs
     val hidden: List<ConversationRow> get() = sections.hidden
+    val botRows: List<ConversationRow> get() = botRows(sections.bots, bots)
     val unread: Int get() = badgeCount(rows.map { it.conversation })
     /** The lines of « Personnes »: the conversations with a person, then the members who have none. */
     val people: List<PersonEntry> get() = sections.let { peopleEntries(it.directs, it.hidden.filter { r -> !r.conversation.isTeam }, members, myId) }
@@ -151,6 +158,7 @@ internal class ChatListViewModel @Inject constructor(
                 val conversations = repository.conversations()
                 val preferences = if (light) null else repository.listPreferences()
                 val members = if (light) null else repository.membersOrNull()
+                val bots = if (light || conversations.none { it.bots }) null else repository.bots()?.bots
                 // A list read before a tap was written is older than the screen: it waits for the tap's own read.
                 if (repository.settingsPending.get() > 0) {
                     _state.update { it.copy(loading = false, refreshing = false) }
@@ -171,6 +179,8 @@ internal class ChatListViewModel @Inject constructor(
                         myId = seat.userId,
                         roomsEnabled = seat.features.rooms,
                         canCreateChannels = seat.createChannels,
+                        admin = seat.isAdmin,
+                        bots = bots ?: it.bots,
                         error = null,
                         rows = conversations.map { c -> ConversationRow(c, previewFor(c, seat.userId)) },
                         presence = directory.presence,
@@ -218,6 +228,26 @@ internal class ChatListViewModel @Inject constructor(
                 }
             }
             // Another tap still being written: its own end reads the list.
+            if (repository.settingsPending.get() == 0) reload(refreshing = false)
+        }
+    }
+
+    /** « Marquer comme lu »: the count goes at once and the mark is sent; refused, it comes back with a notice. */
+    fun markRead(conversation: ChatConversation) {
+        fun show(change: (ChatConversation) -> ChatConversation) = _state.update { st ->
+            st.copy(rows = st.rows.map { if (it.conversation.id == conversation.id) it.copy(conversation = change(it.conversation)) else it })
+                .let { it.copy(unreadTotal = it.unread) }
+        }
+        show { it.read() }
+        viewModelScope.launch {
+            try {
+                repository.markReadFromList(conversation)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                show { conversation }
+                _state.update { it.copy(notice = e.toChatError(ChatError.Settings)) }
+            }
             if (repository.settingsPending.get() == 0) reload(refreshing = false)
         }
     }

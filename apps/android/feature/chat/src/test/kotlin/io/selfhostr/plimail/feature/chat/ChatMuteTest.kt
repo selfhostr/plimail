@@ -99,6 +99,26 @@ class ChatMuteTest {
     }
 
     @Test
+    fun `the bot channel is no channel among the others`() {
+        val s = ChatSections.of(rows(team("b").copy(bots = true), team("a")), ChatOrder())
+        assertEquals(listOf("a"), s.teams.map { it.conversation.id })
+        assertEquals(listOf("b"), s.bots.map { it.conversation.id })
+    }
+
+    @Test
+    fun `each enabled bot is a person who opens the bot channel, and what waits is said once`() {
+        val channel = ConversationRow(team("b", unread = 2).copy(bots = true, mentioned = true), "DJ : Lecture lancée.")
+        val shown = botRows(listOf(channel), listOf(ChatBot("1", "DJ", "!"), ChatBot("2", "Old", "?", enabled = false), ChatBot("3", "Veille", "/")))
+        assertEquals(listOf("DJ", "Veille"), shown.map { it.conversation.name })
+        assertEquals(listOf("b", "b"), shown.map { it.conversation.id })
+        assertEquals(listOf(2, 0), shown.map { it.conversation.unread })
+        assertEquals(2, shown.map { it.key }.toSet().size)
+        // Bots not read: the channel itself.
+        assertEquals(listOf(channel), botRows(listOf(channel), emptyList()))
+        assertEquals(emptyList<ConversationRow>(), botRows(emptyList(), listOf(ChatBot("1", "DJ", "!"))))
+    }
+
+    @Test
     fun `the directs are not reordered by the teams' order`() {
         val s = ChatSections.of(rows(direct("d1", "p1"), direct("d2", "p2")), ChatOrder(teams = listOf("d2", "d1")))
         assertEquals(listOf("d1", "d2"), s.directs.map { it.conversation.id })
@@ -121,13 +141,6 @@ class ChatMuteTest {
     }
 
     @Test
-    fun `the menu marks the default choice only when the server has one`() {
-        assertEquals("Ordinateur · Par défaut", markedLabel("Ordinateur", NOTIFY_COMPUTER, NOTIFY_COMPUTER, "Par défaut"))
-        assertEquals("Aucune", markedLabel("Aucune", NOTIFY_NONE, NOTIFY_COMPUTER, "Par défaut"))
-        assertEquals("Ordinateur", markedLabel("Ordinateur", NOTIFY_COMPUTER, null, "Par défaut"))
-    }
-
-    @Test
     fun `a refused mute gives back its choice and what it counted`() {
         val old = team("a", unread = 3).copy(mentioned = true)
         val shown = old.withSettings(notifications = NOTIFY_NONE)
@@ -143,13 +156,15 @@ class ChatMuteTest {
 
 /** The menu of a conversation and the bell of its top bar. */
 class ChatBellTest {
-    private fun c(bots: Boolean = false, hidden: Boolean = false) = ChatConversation("a", "team", "a", bots = bots, hidden = hidden)
+    private fun c() = ChatConversation("a", "team", "a")
 
     @Test
-    fun `the menu holds the four choices and hide, the bot channel only the choices`() {
-        assertEquals(listOf(NOTIFY_CHOICES, listOf("hide")), settingsMenuOf(c()))
-        assertEquals(listOf(NOTIFY_CHOICES), settingsMenuOf(c(bots = true)))
-        assertEquals(listOf(NOTIFY_CHOICES, listOf("show")), settingsMenuOf(c(hidden = true)))
+    fun `there is something to mark as read only with a message to read, or in a channel never opened`() {
+        assertFalse(c().canBeRead)
+        assertTrue(c().copy(unread = 1).canBeRead)
+        assertTrue(c().copy(hasNew = true).canBeRead)
+        assertTrue(c().copy(isNew = true).canBeRead)
+        assertFalse(c().copy(unread = 2, mentioned = true, hasNew = true, isNew = true).read().canBeRead)
     }
 
     @Test

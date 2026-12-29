@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
@@ -65,7 +66,7 @@ class ChatLinkPreviewsScreenTest {
         }
         show(message(text), ME, actions)
         compose.onNodeWithTag("linkPreview-t").performTouchInput { longClick() }
-        compose.onNodeWithTag("removePreview-t").performClick()
+        compose.onNodeWithText("Retirer l’aperçu").performClick()
         assertEquals(listOf("m1/t"), removed)
     }
 
@@ -74,7 +75,7 @@ class ChatLinkPreviewsScreenTest {
         var pressed = 0
         show(message(text), LEA, onLongPress = { pressed++ })
         compose.onNodeWithTag("linkPreview-t").performTouchInput { longClick() }
-        compose.onNodeWithTag("removePreview-t").assertDoesNotExist()
+        compose.onNodeWithText("Retirer l’aperçu").assertDoesNotExist()
         // The link does not open: the long press is the message's own.
         assertTrue(opened.isEmpty())
         assertEquals(1, pressed)

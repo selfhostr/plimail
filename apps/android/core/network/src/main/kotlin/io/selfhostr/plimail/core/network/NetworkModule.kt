@@ -71,6 +71,19 @@ object NetworkModule {
 
     @Provides
     @Singleton
+    @Background
+    fun backgroundContactsApi(@Background client: OkHttpClient): ContactsApi = limited(client).create(ContactsApi::class.java)
+
+    @Provides
+    @Singleton
+    @Background
+    fun backgroundAddressBooksApi(@Background client: OkHttpClient): AddressBooksApi = limited(client).create(AddressBooksApi::class.java)
+
+    private fun limited(client: OkHttpClient): Retrofit =
+        PlimailHttp.retrofit(client.newBuilder().addInterceptor(AnswerLimitInterceptor(MAX_BACKGROUND_ANSWER)).build())
+
+    @Provides
+    @Singleton
     fun pictures(@ApplicationContext context: Context): PictureCache = PictureCache(File(context.cacheDir, PictureCache.FOLDER))
 
     @Provides

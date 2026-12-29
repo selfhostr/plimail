@@ -105,7 +105,7 @@ struct AgendaView: View {
             .task(id: LoadKey(start: range.start, end: range.end)) { await load(afterScroll: true) }
             .onChange(of: visibleYear) { if showsYear { readAhead() } }
             .modifier(AgendaReturn(active: tabActive && scenePhase == .active, revision: store.agendaRevision) { changed in
-                await load(afterScroll: !changed, remindersChanged: changed)
+                await load(remindersChanged: changed, afterScroll: !changed)
             })
     }
 

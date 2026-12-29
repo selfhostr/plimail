@@ -573,7 +573,7 @@ class ReadViewModelTest {
         val sheet = vm.state.value.move!!
         assertEquals(listOf(FolderChoice("Archives", "Archives")), sheet.folders)
         assertEquals(
-            listOf(AccountFolders(OTHER_ACCOUNT, "Perso · perso@exemple.ch", listOf(FolderChoice("INBOX", "INBOX"), FolderChoice("Famille", "Famille")))),
+            listOf(AccountFolders(OTHER_ACCOUNT, "Perso · perso@exemple.ch", listOf(FolderChoice("INBOX", "INBOX", special = true), FolderChoice("Famille", "Famille")))),
             sheet.others,
         )
         vm.events.test {

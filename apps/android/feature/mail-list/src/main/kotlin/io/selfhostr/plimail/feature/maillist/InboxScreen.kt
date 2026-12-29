@@ -106,6 +106,7 @@ import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.designsystem.SearchCapsule
 import io.selfhostr.plimail.core.designsystem.Symbols
 import io.selfhostr.plimail.core.designsystem.reportsScroll
+import io.selfhostr.plimail.feature.maillist.data.FolderKind
 import io.selfhostr.plimail.feature.maillist.data.FaviconSource
 
 /** A message the list opens: the reader takes the row's id, and its thread when it has several messages. */
@@ -672,13 +673,11 @@ private fun MoveSheet(picker: MovePicker, actions: InboxActions) {
                         }
                         val shape = RoundedCornerShape(14.dp)
                         Column(Modifier.fillMaxWidth().clip(shape).background(colors.surfaceRaised).border(1.dp, colors.line, shape)) {
-                            section.targets.forEach { target ->
-                                Column(Modifier.fillMaxWidth().clickable(role = Role.Button) { actions.moveTo(target) }) {
-                                    Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 14.dp), contentAlignment = Alignment.CenterStart) {
-                                        Text(folderLabel(target.kind), style = TextStyle(fontSize = 16.sp), color = colors.ink)
-                                    }
-                                    RowDivider()
-                                }
+                            val choices = section.targets.map {
+                                PickFolder(it.path, it.delimiter, folderLabel(it.kind), special = it.kind !is FolderKind.Other)
+                            }
+                            FolderPickerTree(choices, Modifier.padding(vertical = 4.dp)) { picked ->
+                                section.targets.firstOrNull { it.path == picked.path }?.let(actions::moveTo)
                             }
                         }
                     }

@@ -37,6 +37,26 @@ struct LockView: View {
     private var canSubmit: Bool { pin.count >= 4 && !checking && (length == nil || pin.count == length) }
 
     var body: some View {
+        // Scrolls when the screen is too short for the keys (the phone on its side, large text).
+        GeometryReader { proxy in
+            ScrollView { page.frame(minHeight: proxy.size.height) }
+                .scrollBounceBehavior(.basedOnSize)
+        }
+        .background(Color.canvas.ignoresSafeArea())
+        .foregroundStyle(Color.ink)
+        .task {
+            await promptBiometrics()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            switch phase {
+            case .active: Task { await promptBiometrics() }
+            case .background: prompted = false
+            default: break
+            }
+        }
+    }
+
+    private var page: some View {
         VStack(spacing: 0) {
             InitialAvatar(initial: String(user.name.prefix(1)).uppercased(), size: 56, background: .lineStrong)
             Text("Plimail est verrouillé")
@@ -68,19 +88,7 @@ struct LockView: View {
         .padding(.horizontal, 40)
         .padding(.top, 72)
         .padding(.bottom, 24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.canvas.ignoresSafeArea())
-        .foregroundStyle(Color.ink)
-        .task {
-            await promptBiometrics()
-        }
-        .onChange(of: scenePhase) { _, phase in
-            switch phase {
-            case .active: Task { await promptBiometrics() }
-            case .background: prompted = false
-            default: break
-            }
-        }
+        .frame(maxWidth: .infinity)
     }
 
     /// One box per digit: the PIN's length when known, else at least four and one more per digit typed.

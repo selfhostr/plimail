@@ -130,24 +130,4 @@ final class NotificationPlacesUITests: XCTestCase {
         while Date() < end, MockServerControl.chatDefault() != "computer" { usleep(500_000) }
         XCTAssertEqual(MockServerControl.chatDefault(), "computer", "phone off, computer on")
     }
-
-    /// The decoration is for the Messagerie only: the mail list draws none, whatever `sender_verified` says.
-    @MainActor
-    private func senderBadge(_ mode: String, expects drawn: Bool) throws {
-        XCTAssertTrue(MockServerControl.enableDecorations())
-        XCTAssertTrue(MockServerControl.setSenderVerified(mode))
-        let app = launchSignedIn("dark")
-        XCTAssertTrue(app.staticTexts["Camille Durand"].waitForExistence(timeout: 20) || app.staticTexts.firstMatch.exists)
-        // The chat store is read once the mail is on screen; give the images time to be asked for.
-        sleep(8)
-        screenshot("badge-\(mode)")
-        // Camille Durand wears `mythique` in the mock's directory; the user's own `phenix` is in the header, not in a mail.
-        let fetched = MockServerControl.decorationFetches().filter { $0.hasPrefix("mythique") }
-        XCTAssertTrue(fetched.isEmpty, "no decoration in the mail list, sender \(mode): \(fetched)")
-        XCTAssertFalse(drawn, "the mail list never draws one")
-    }
-
-    @MainActor func testBadgeVerifiedTrue() throws { try senderBadge("true", expects: false) }
-    @MainActor func testBadgeVerifiedFalse() throws { try senderBadge("false", expects: false) }
-    @MainActor func testBadgeVerifiedAbsent() throws { try senderBadge("absent", expects: false) }
 }

@@ -557,6 +557,8 @@ internal class ChatThreadViewModel @Inject constructor(
         if (key == markedHead) return
         try {
             val newest = repository.messages(id, limit = 1).messages.lastOrNull() ?: return
+            // Left meanwhile: said on the way back.
+            if (!following) return
             repository.markRead(id, newest.seq)
             markedHead = key
         } catch (e: CancellationException) {
@@ -1590,12 +1592,12 @@ internal class ChatThreadViewModel @Inject constructor(
         runCatching { repository.markRead(id, seq) }.isSuccess
     }
 
-    /** Moves the read mark to the newest message shown; a failure is silent (the next tick tries again). */
+    /** Moves the read mark to the newest message shown, while the screen is on the front; a failure is silent (the next tick tries again). */
     private suspend fun markRead() {
         // A post's replies are not the whole channel: only the posts list (and a thread) mark it read.
         if (postId != null || postsList || _state.value.detached) return
-        // The mark of a new channel waits for the screen to be on the front: read again on the way back, and said then.
-        if (!following && _state.value.own?.isNew == true) return
+        // A read under way when the app leaves shows nobody anything: [follow] reads again on the way back, and it is said then.
+        if (!following) return
         val last = _state.value.messages.lastOrNull() ?: return markNew()
         if (last.order <= markedSeq) return
         val before = markedSeq

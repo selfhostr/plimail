@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import io.selfhostr.plimail.core.testing.MainDispatcherExtension
 import io.selfhostr.plimail.core.testing.MockServer
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -129,6 +130,31 @@ class NewChannelTest {
             routes.awaitCalls("POST $base/read", before + 1)
             front.cancel()
         }
+    }
+
+    @Test
+    fun `a read under way when the app goes away marks nothing, and is marked once on the way back`() = runTest {
+        val m9 = message("m9", 9, OMAR, "Omar", "Salut")
+        server(channel(""), m9)
+        val vm = thread()
+        val front = opened(vm)
+        routes.awaitCalls("POST $base/read")
+        settle()
+        assertEquals(1, marks().size)
+        val read = routes.calls("GET $base/messages").size
+        routes.reset("GET $base/messages")
+        routes.on("GET $base/messages", 200, page(m9, message("m10", 10, OMAR, "Omar", "Encore")), lateMs = 500)
+        vm.sync()
+        routes.awaitCalls("GET $base/messages", read + 1)
+        front.cancelAndJoin()
+        vm.state.until { it.messages.size == 2 }
+        settle()
+        assertEquals(1, marks().size)
+        val again = backgroundScope.launch { vm.follow() }
+        assertEquals("""{"seq":"10"}""", routes.awaitCalls("POST $base/read", 2).last().body.readUtf8())
+        settle()
+        assertEquals(2, marks().size)
+        again.cancel()
     }
 
     @Test

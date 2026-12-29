@@ -76,6 +76,23 @@ class PostsViewModelTest {
     }
 
     @Test
+    fun `a list left while its newest message is read is marked on the way back`() = runTest {
+        common()
+        routes.on("GET $base/posts", 200, postsPage(summary("p1", "2026-12-23T10:00:00Z")))
+        routes.reset("GET $base/messages")
+        routes.on("GET $base/messages", 200, page(message("m9", 9, OMAR, "Omar", "Salut")), lateMs = 500)
+        val vm = vm()
+        val front = backgroundScope.launch { vm.follow() }
+        routes.awaitCalls("GET $base/messages")
+        front.cancelAndJoin()
+        withContext(Dispatchers.Default) { delay(1_000) }
+        assertTrue(routes.calls("POST $base/read").isEmpty())
+        val again = backgroundScope.launch { vm.follow() }
+        routes.awaitCalls("POST $base/read")
+        again.cancel()
+    }
+
+    @Test
     fun `a list that is not on the front reads again but marks nothing read`() = runTest {
         common()
         routes.on("GET $base/posts", 200, postsPage(summary("p1", "2026-12-23T10:00:00Z")))

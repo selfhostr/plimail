@@ -72,11 +72,42 @@ The PIN is checked by the server, so a phone without Face ID or a fingerprint is
 
 ## What must disappear
 
-- Sign-out, a refused session, a removed account: everything of it, attachments included.
+- Sign-out, a refused session, a removed account: everything of it, attachments included. One exception, at a refused
+  session: [what is being moved](#an-event-being-moved).
 - A message deleted, or moved to junk or trash, here or elsewhere: at the next refresh that shows it gone.
 - Files are out of the backups and in the app's private storage. iOS: `NSFileProtectionComplete`, or
   `CompleteUnlessOpen` where a background download writes while the phone is locked; nothing weaker. An attachment
   opened by another app goes through a temporary copy or a content URI, never the kept file's path.
+
+## An event being moved
+
+An event (Android: a contact too) that goes to another account is deleted where it was and created where it is wanted: the
+server cannot move it. In between it exists only on the phone, and a kill, a lost network or a refused session must not
+lose it.
+
+- **Before the delete**, the phone writes a record: what is to be created, the person and the server, the id of the
+  original and the key that made it, the [create key](api/calendar.md#create-keys) of the creation to come, the time, the
+  step. Not written: nothing is deleted, and the save says so. The step moves on before the creation is sent. The record goes
+  once the creation is known done, or the delete was refused.
+- App storage, out of the backups, written whole or not at all, protected as the messages being written, never logged. A
+  record that cannot be read is left alone.
+- **At a launch, a return, an unlock or a new connection**, for the same person on the same server, with the lock open, and
+  never while a form or a save has the move in hand:
+  - the original is there: nothing is deleted or created, and the person is told;
+  - it is gone: the creation is sent with the kept key and content, which makes no second event and no second invitation;
+  - no answer, a 5xx, `busy`, a refused session: nothing is concluded, the next occasion asks again.
+- **Gone** is a 404 of the id *and* `create_gone` for the key that made it. The 404 alone also comes after a sync gave the
+  event another id, or when its reminders cannot be read.
+- **Nothing is created by itself**, and a notice opens the form filled in, when the server refuses, says `create_gone` or
+  `create_changed`, takes no keys (`createKeys` of `auth.me`, asked each time), or may have forgotten the key (29 days). The
+  notice says that the event may be there when a creation had been sent. Once told, only the person decides, at the next
+  launches too: they may have made the event again by hand. The same goes for an original said to be there that is gone
+  later. The form opened again carries the kept key while it is usable.
+- The record stays until the event is created, saved from that form, or given up by the person.
+- **Sign-out asked for**: five seconds at most to end the moves, then a question: try again, sign out and lose them, or
+  stay. On the lock screen nothing is sent, and the question names no event.
+- **Session refused by the server**: the record stays, shown to nobody. The same person on the same server finds it;
+  the sign-in of anybody else, or on another server, erases it unread.
 
 ## Must be tested
 
@@ -92,3 +123,5 @@ The PIN is checked by the server, so a phone without Face ID or a fingerprint is
 7. Limits: 500 MB reached, large file on a metered network, `later`, `429`.
 8. Sign-out during a download: nothing is written after the erase.
 9. Upgrade from the current version: still signed in, the mail already kept is still there.
+10. A move killed before the delete, after it, and after the creation: one event at the end, in one calendar. The same with
+    somebody else signed in meanwhile: nothing of it is left, shown or sent.

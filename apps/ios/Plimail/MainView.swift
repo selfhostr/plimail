@@ -233,6 +233,8 @@ struct MainView: View {
             content()
                 .environment(chrome.page(which))
                 .environment(\.shellTabActive, tab == which)
+                // Never wider than the screen: the tabs lie one over the other, and the widest would push the others off it.
+                .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
                 .opacity(tab == which ? 1 : 0)
                 .allowsHitTesting(tab == which)
                 .accessibilityHidden(tab != which)

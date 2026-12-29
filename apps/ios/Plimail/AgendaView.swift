@@ -200,12 +200,16 @@ struct AgendaView: View {
         VStack(alignment: .leading, spacing: 8) {
             titleRow
             if !showsYear {
-                switch mode {
-                case .month: weekdayLetters
-                case .threeDays: threeDayHeads
-                case .day: AgendaWeekStrip(day: $selected)
-                case .list: EmptyView()
+                Group {
+                    switch mode {
+                    case .month: weekdayLetters
+                    case .threeDays: threeDayHeads
+                    case .day: AgendaWeekStrip(day: $selected)
+                    case .list: EmptyView()
+                    }
                 }
+                // Seven discs on a line: at the accessibility sizes they took nearly twice the width of the screen.
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             }
         }
         .padding(.horizontal, 16)

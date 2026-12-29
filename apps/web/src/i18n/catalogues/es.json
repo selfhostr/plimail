@@ -423,8 +423,6 @@
   "shell.folderActions.favorites": "Favoritos",
   "shell.folderActions.hide": "Ocultar",
   "shell.folderActions.markAllRead": "Marcar todo como leído",
-  "shell.folderActions.moveDown": "Mover abajo",
-  "shell.folderActions.moveUp": "Mover arriba",
   "shell.folderActions.newFolder": "Nueva carpeta",
   "shell.folderActions.rename": "Renombrar",
   "shell.folderActions.renameSubmit": "Renombrar",

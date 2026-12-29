@@ -428,8 +428,6 @@
   "shell.folderActions.favorites": "Oblíbené",
   "shell.folderActions.hide": "Skrýt",
   "shell.folderActions.markAllRead": "Označit vše jako přečtené",
-  "shell.folderActions.moveDown": "Posunout dolů",
-  "shell.folderActions.moveUp": "Posunout nahoru",
   "shell.folderActions.newFolder": "Nová složka",
   "shell.folderActions.rename": "Přejmenovat",
   "shell.folderActions.renameSubmit": "Přejmenovat",

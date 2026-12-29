@@ -439,8 +439,6 @@
   "shell.folderActions.favorites": "즐겨찾기",
   "shell.folderActions.hide": "숨기기",
   "shell.folderActions.markAllRead": "모두 읽음으로 표시",
-  "shell.folderActions.moveDown": "아래로 이동",
-  "shell.folderActions.moveUp": "위로 이동",
   "shell.folderActions.newFolder": "새 폴더",
   "shell.folderActions.rename": "이름 바꾸기",
   "shell.folderActions.renameSubmit": "이름 바꾸기",

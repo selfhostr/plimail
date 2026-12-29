@@ -428,8 +428,6 @@
   "shell.folderActions.favorite": "Adicionar aos favoritos",
   "shell.folderActions.hide": "Ocultar",
   "shell.folderActions.markAllRead": "Marcar todas como lidas",
-  "shell.folderActions.moveDown": "Mover para baixo",
-  "shell.folderActions.moveUp": "Mover para cima",
   "shell.folderActions.newFolder": "Nova pasta",
   "shell.folderActions.rename": "Renomear",
   "shell.folderActions.renameSubmit": "Renomear",

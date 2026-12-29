@@ -681,7 +681,7 @@ describe('folders', () => {
           .getByRole('button', { name: new RegExp(`^${name}`) })
           .closest('[data-folder-drop=""]') as HTMLElement;
       expect(fireEvent.dragOver(header('Perso'), { dataTransfer: dt })).toBe(true);
-      expect(header('Perso').hasAttribute('data-drop-refused')).toBe(true);
+      await waitFor(() => expect(header('Perso').hasAttribute('data-drop-refused')).toBe(true));
       expect(fireEvent.dragOver(header('Association'), { dataTransfer: dt })).toBe(false);
       fireEvent.drop(header('Association'), { dataTransfer: dt });
       fireEvent.dragEnd(row('Rénovation'), { dataTransfer: dt });

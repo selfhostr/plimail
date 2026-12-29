@@ -10,8 +10,9 @@ the phone to the server.
   them. « Carnets affichés » leaves out any of them once there is an address book; a new one shows by itself.
 - Name, organisation, phones, emails, postal addresses, birthday, and the photo at 256 px at most. Never the notes. The server's
   own contacts have no address nor birthday in the API: nothing of these for them.
-- Two contacts of the same person (one of theirs, one of Plimail's) show as one in most Contacts apps: Android joins them on
-  screen, each stays as it was.
+- Someone in two of Plimail's books is written once, by the iPhone's rule (specs/mobile-phone-contacts.md): the same name, and
+  nothing the other one does not say; the fuller one stays, else the address book's.
+- Someone who is also in the person's own contacts shows as one in most Contacts apps: Android joins the two on screen, each stays as it was.
 
 ## How
 

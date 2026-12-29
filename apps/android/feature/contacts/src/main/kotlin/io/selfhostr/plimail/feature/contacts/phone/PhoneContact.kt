@@ -18,6 +18,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
+import java.text.Normalizer
 import java.util.Base64
 
 /** A contact as it is written in the phone. */
@@ -101,6 +102,28 @@ internal data class PhoneContact(
         if (value.isNotEmpty()) put(key, value)
     }
 }
+
+/**
+ * The contacts (key, book, content) that another book says too: the same name, no address, number or organisation the other does
+ * not have. The fuller one stays, else the first. Android joins what several accounts say of someone, not what one account does.
+ */
+internal fun repeated(contacts: List<Triple<String, String, PhoneContact>>): Set<String> = buildSet {
+    contacts.filter { it.third.name.isNotEmpty() }.groupBy { it.third.name.folded() }.values.filter { it.size > 1 }.forEach { same ->
+        val kept = mutableListOf<Triple<String, String, PhoneContact>>()
+        same.sortedByDescending { it.third.values().size }.forEach { one ->
+            val (key, book, contact) = one
+            val said = kept.any { (_, other, fuller) ->
+                other != book && fuller.values().containsAll(contact.values()) &&
+                    (contact.organization.isEmpty() || contact.organization.folded() == fuller.organization.folded())
+            }
+            if (said) add(key) else kept += one
+        }
+    }
+}
+
+private fun String.folded() = Normalizer.normalize(this, Normalizer.Form.NFD).filter { it.isLetterOrDigit() }.lowercase()
+
+private fun PhoneContact.values(): Set<String> = emails.map { it.value.lowercase() }.toSet() + phones.map { p -> p.value.filter { it.isDigit() || it == '+' } }
 
 internal fun sha256(text: String): String =
     MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }

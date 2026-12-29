@@ -44,6 +44,20 @@ class PhoneContactTest {
     }
 
     @Test
+    fun `someone in two books is written once, the fuller one`() {
+        fun one(key: String, name: String, vararg numbers: String, org: String = "") =
+            Triple(key, key.substringBefore(':'), PhoneContact(name = name, organization = org, phones = numbers.map { PhoneContact.Labeled(it) }))
+        assertEquals(setOf("local:1"), repeated(listOf(one("b:1", "Léa Martin", "+41 79 1", "2"), one("local:1", "lea  martin", "+41791"))))
+        assertEquals(setOf("b:1"), repeated(listOf(one("b:1", "Ann", "1"), one("local:1", "Ann", "1", "2"))))
+        assertEquals(setOf("local:1"), repeated(listOf(one("b:1", "Ann", "1"), one("local:1", "Ann", "1"))))
+        // Another number, another organisation, twice in one book, no name: each stays.
+        assertEquals(emptySet<String>(), repeated(listOf(one("b:1", "Ann", "1"), one("local:1", "Ann", "2"))))
+        assertEquals(emptySet<String>(), repeated(listOf(one("b:1", "Ann", "1", org = "A"), one("local:1", "Ann", "1", org = "B"))))
+        assertEquals(emptySet<String>(), repeated(listOf(one("b:1", "Ann", "1"), one("b:2", "Ann", "1"))))
+        assertEquals(emptySet<String>(), repeated(listOf(one("b:1", "", "1"), one("local:1", "", "1"))))
+    }
+
+    @Test
     fun `an empty contact is not written, the same content has the same digest`() {
         assertTrue(PhoneContact().isEmpty)
         val one = PhoneContact(name = "Ann", phones = listOf(PhoneContact.Labeled("1")))

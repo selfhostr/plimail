@@ -143,19 +143,21 @@ class PhoneContacts internal constructor(
             val shown = (known + ContactSource.LOCAL_KEY).toSet() - now.hidden
             delete(now.written.keys.filter { bookOf(it) !in shown })
         }
-        (listOf(ContactSource.LOCAL_KEY) + known).forEach { book ->
-            if (writing(owner) { book in it.hidden }) return@forEach
-            val listing = if (book == ContactSource.LOCAL_KEY) listSaved() else listBook(book)
-            show(owner, book, listing)
-        }
+        val hidden = writing(owner) { it.hidden }
+        // The CardDAV books first: of a contact that is the same in two places, theirs is kept.
+        val listings = (known + ContactSource.LOCAL_KEY).filter { it !in hidden }
+            .associateWith { if (it == ContactSource.LOCAL_KEY) listSaved() else listBook(it) }
+        val twice = repeated(listings.values.flatMap { it.items }.map { Triple(it.key, bookOf(it.key), it.basic) })
+        writing(owner) { now -> delete(now.written.keys.filter { it in twice }) }
+        listings.forEach { (book, listing) -> show(owner, book, Listing(listing.items.filter { it.key !in twice }, listing.whole)) }
         writing(owner) { save(it.copy(lastPass = clock.millis())) }
     }
 
     /** [whole]: the list says everything, so that what is not in it is gone. */
     private class Listing(val items: List<Item>, val whole: Boolean)
 
-    /** [read]: the whole contact, asked of the server; null when it is gone meanwhile. */
-    private class Item(val key: String, val stamp: String, val read: suspend () -> PhoneContact?)
+    /** [basic]: what the list says. [read]: the whole contact, asked of the server; null when it is gone meanwhile. */
+    private class Item(val key: String, val basic: PhoneContact, val stamp: String, val read: suspend () -> PhoneContact?)
 
     /** The server's own contacts, without those it collected from the mail sent: nobody chose those. */
     private suspend fun listSaved(): Listing {
@@ -168,7 +170,7 @@ class PhoneContacts internal constructor(
             page.contacts.forEach { row ->
                 val basic = row.toPhoneContact()
                 val key = keyOf(ContactSource.LOCAL_KEY, row.id)
-                rows[key] = Item(key, stampOf(basic, row.updatedAt, row.hasContactPhoto)) {
+                rows[key] = Item(key, basic, stampOf(basic, row.updatedAt, row.hasContactPhoto)) {
                     if (row.hasContactPhoto) orGone { basic.copy(photo = smallPhoto(contacts.contactsGet(row.id).bodyOrThrow().photoData)) } else basic
                 }
             }
@@ -183,7 +185,7 @@ class PhoneContacts internal constructor(
         return Listing(
             page.contacts.map { row ->
                 val basic = row.toPhoneContact()
-                Item(keyOf(book, row.id), stampOf(basic, row.etag.orEmpty(), row.hasPhoto)) {
+                Item(keyOf(book, row.id), basic, stampOf(basic, row.etag.orEmpty(), row.hasPhoto)) {
                     orGone { basic.with(books.addressBooksGetContact(row.id).bodyOrThrow()) }
                 }
             },

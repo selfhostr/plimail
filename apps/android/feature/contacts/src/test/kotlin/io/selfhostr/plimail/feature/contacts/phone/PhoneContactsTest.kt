@@ -98,6 +98,19 @@ class PhoneContactsTest {
         }
     }
 
+    /** A pass whose process ends at the moment [at] sets: what it remembers is what was on the disk then, whatever runs after. */
+    private suspend fun killed(app: PhoneContacts, at: (() -> Unit) -> Unit) {
+        val file = java.io.File(context.noBackupFilesDir, "phone-contacts.json")
+        var disk = ByteArray(0)
+        at {
+            disk = file.readBytes()
+            throw NoClassDefFoundError("killed")
+        }
+        assertTrue(runCatching { app.pass() }.exceptionOrNull() is NoClassDefFoundError)
+        at {}
+        file.writeBytes(disk)
+    }
+
     @Test
     fun `off by default, and every field is written, read-only and under Plimail's account`() = runBlocking {
         val app = app()
@@ -112,9 +125,9 @@ class PhoneContactsTest {
         assertEquals(1, phone.visible())
         assertEquals(3, mine().size)
         assertTrue(phone.readOnly())
-        assertEquals(listOf("Paul Plimail", "Léa Martin", "Ann Roux"), names())
-        assertEquals(listOf("+41 21 000 00 00", "${CommonDataKinds.Phone.TYPE_WORK}"), phone.values(CommonDataKinds.Phone.CONTENT_ITEM_TYPE, "data1", "data2")[0])
-        assertEquals(listOf("+41 79 123 45 67", "${CommonDataKinds.Phone.TYPE_MOBILE}"), phone.values(CommonDataKinds.Phone.CONTENT_ITEM_TYPE, "data1", "data2")[1])
+        assertEquals(listOf("Léa Martin", "Ann Roux", "Paul Plimail"), names())
+        assertEquals(listOf("+41 21 000 00 00", "${CommonDataKinds.Phone.TYPE_WORK}"), phone.values(CommonDataKinds.Phone.CONTENT_ITEM_TYPE, "data1", "data2")[2])
+        assertEquals(listOf("+41 79 123 45 67", "${CommonDataKinds.Phone.TYPE_MOBILE}"), phone.values(CommonDataKinds.Phone.CONTENT_ITEM_TYPE, "data1", "data2")[0])
         assertEquals(listOf("c1@exemple.ch", "${CommonDataKinds.Email.TYPE_HOME}"), phone.values(CommonDataKinds.Email.CONTENT_ITEM_TYPE, "data1", "data2")[0])
         assertEquals(listOf("Atelier"), phone.values(CommonDataKinds.Organization.CONTENT_ITEM_TYPE, "data1")[0])
         assertEquals(listOf("Rue du Lac 1", "Lausanne", "1003", "Suisse"), phone.values(CommonDataKinds.StructuredPostal.CONTENT_ITEM_TYPE, "data4", "data7", "data9", "data10")[0])
@@ -143,34 +156,29 @@ class PhoneContactsTest {
         assertEquals(listOf("Paul Plimail", "New Local", "Léa Nouveau").sorted(), names().sorted())
         assertEquals(reads + 1, routes.requests.count { "/address-books/contacts/" in it.path!! })
         // The same row of the phone: still a favourite.
-        assertEquals(before[1].take(6), mine()[1].take(6))
-        assertTrue(mine()[1], "Léa Nouveau" in mine()[1] && ",1,1," in mine()[1])
+        assertEquals(before[0].take(6), mine()[0].take(6))
+        assertTrue(mine()[0], "Léa Nouveau" in mine()[0] && ",1,1," in mine()[0])
     }
 
     @Test
     fun `a run killed in the middle of a write heals, without a contact twice or forgotten`() = runBlocking {
         val app = app()
         assertTrue(app.turnOn())
-        phone.committed = { throw NoClassDefFoundError("killed") }
-        assertTrue(runCatching { app.pass() }.exceptionOrNull() is NoClassDefFoundError)
-        phone.committed = {}
-        assertEquals("in the phone, unknown to the app", 1, mine().size)
+        killed(app) { phone.committed = it }
+        assertEquals("in the phone, unknown to the app", 2, mine().size)
 
         // Deleted on the server before the next run: it must still be found.
         saved()
+        cards("b1", card("c2", "Ann Roux"))
         assertTrue(app().pass())
-        assertEquals(listOf("Léa Martin", "Ann Roux"), names())
+        assertEquals(listOf("Ann Roux"), names())
 
         saved(local("l1", "Paul Plimail"))
-        phone.before = { throw NoClassDefFoundError("killed") }
-        runCatching { app().pass() }
-        phone.before = {}
-        phone.committed = { throw NoClassDefFoundError("killed") }
-        runCatching { app().pass() }
-        phone.committed = {}
+        killed(app()) { phone.before = it }
+        killed(app()) { phone.committed = it }
         assertTrue(app().pass())
-        assertEquals(listOf("Léa Martin", "Ann Roux", "Paul Plimail"), names())
-        assertEquals(3, mine().size)
+        assertEquals(listOf("Ann Roux", "Paul Plimail"), names())
+        assertEquals(2, mine().size)
     }
 
     @Test
@@ -256,6 +264,17 @@ class PhoneContactsTest {
     }
 
     @Test
+    fun `someone added in Plimail who is in an address book too shows once, and again alone`() = runBlocking {
+        on()
+        saved(local("l1", "Léa Martin").replace("+41 21 000 00 00", "+41791234567"))
+        assertTrue(app().pass())
+        assertEquals(listOf("Léa Martin", "Ann Roux").sorted(), names().sorted())
+        cards("b1", card("c2", "Ann Roux"))
+        assertTrue(app().pass())
+        assertEquals(listOf("Ann Roux", "Léa Martin"), names().sorted())
+    }
+
+    @Test
     fun `an answer that is missing, partial or not ours removes nothing`() = runBlocking {
         on()
         val before = mine()
@@ -282,14 +301,14 @@ class PhoneContactsTest {
         own = phone.lines(type, not = true)
         cards("b1", card("c1", "Léa Nouveau", version = 2), card("c2", "Ann Roux"))
         assertTrue(app().pass())
-        assertEquals(listOf("Paul Plimail", "Léa Nouveau", "Ann Roux"), names())
+        assertEquals(listOf("Ann Roux", "Léa Nouveau", "Paul Plimail"), names().sorted())
     }
 
     @Test
     fun `a row that is no longer ours is not written over`() = runBlocking {
         on()
         // Only this one is gone (another app deleted it), and changed on the server.
-        val lea = mine()[1].substringBefore(',')
+        val lea = mine()[0].substringBefore(',')
         phone.delete(
             ContactsContract.RawContacts.CONTENT_URI.buildUpon().appendQueryParameter(ContactsContract.CALLER_IS_SYNCADAPTER, "true").build(),
             "_id=?", arrayOf(lea),

@@ -113,7 +113,8 @@ class InboxViewModelTest {
         val url = routes.take("GET /api/mail/messages").requestUrl!!
         assertEquals(ACCOUNT_A, url.queryParameter("accountId"))
         assertEquals("Projets/2026", url.queryParameter("folder"))
-        val s = vm.state.await { it.rows.isNotEmpty() }
+        // The accounts come by a request of their own, before or after the list.
+        val s = vm.state.await { it.rows.isNotEmpty() && (it.title as? InboxTitle.Folder)?.account != null }
         assertNull(s.rows[0].accountColor)
         val title = s.title as InboxTitle.Folder
         assertEquals(FolderKind.Other("Projets/2026"), title.kind)
@@ -252,7 +253,7 @@ class InboxViewModelTest {
         val vm = vm()
         vm.state.await { it.rows.size == 1 }
         repo.select(Mailbox.Label(LABEL_BILLS, "Factures"))
-        val s = vm.state.await { it.title == InboxTitle.Label("Factures") }
+        val s = vm.state.await { it.title == InboxTitle.Label("Factures") && it.accounts.isNotEmpty() }
         assertEquals(1, s.accounts.size)
         var request = routes.take("GET /api/mail/messages")
         while (request.requestUrl!!.queryParameter("label") == null) request = routes.take("GET /api/mail/messages")

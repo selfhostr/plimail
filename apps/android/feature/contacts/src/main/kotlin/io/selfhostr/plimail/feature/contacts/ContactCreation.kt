@@ -1,6 +1,10 @@
 package io.selfhostr.plimail.feature.contacts
 
 import io.selfhostr.plimail.core.network.ApiException
+import io.selfhostr.plimail.core.network.CreateKeys
+import io.selfhostr.plimail.core.network.CreateOnce
+import io.selfhostr.plimail.core.network.CreateTimes
+import io.selfhostr.plimail.core.network.Created
 import io.selfhostr.plimail.core.network.LookFailedException
 import io.selfhostr.plimail.core.network.SentWithoutAnswer
 import io.selfhostr.plimail.core.network.meansNoServer
@@ -11,26 +15,38 @@ internal data class WantedContact(val target: ContactSource, val draft: ContactD
 
 /**
  * The creation of one contact, from the first "save" of its form until the server has it as the form says. A creation
- * whose answer was lost is looked for before another one goes; one that arrived with what the form said then is brought
- * to what it says now.
+ * whose answer was lost never makes a second contact ([CreateOnce]); one that arrived with what the form said then is
+ * brought to what it says now.
  */
-internal class ContactCreation(private val repository: ContactsRepository, settleMs: Long) {
-    /** On the server. [has]: what it is there, null when a change of it had no answer. */
+internal class ContactCreation(
+    private val repository: ContactsRepository,
+    keys: CreateKeys,
+    times: CreateTimes,
+) {
+    /** On the server. [has]: what it is there, null when that is not known. [source]: where, or another address book. */
     private class Made(val id: String, val source: ContactSource, var has: ContactDraft?)
 
     private var made: Made? = null
-    private val tries = SentWithoutAnswer<WantedContact>(settleMs) { repository.idsOf(it.target, it.draft) }
+    private val tries: CreateOnce<WantedContact, ContactCard> =
+        CreateOnce(keys, times, SentWithoutAnswer(times.settleMs) { repository.idsOf(it.target, it.draft) }, idOf = { it.id }) { wanted, key ->
+            repository.create(wanted.target, wanted.draft, key)
+        }
 
     /** The server has the contact, or may have it. */
     val mayBeThere: Boolean get() = made != null || tries.inDoubt
 
+    suspend fun prepare() = tries.prepare()
+
     suspend fun save(target: ContactSource, draft: ContactDraft): ContactCard {
-        if (made == null) {
-            made = tries.arrived()?.let { Made(it.id, it.content.target, it.content.draft) }?.also { tries.forget() }
-        }
         made?.let { there -> finish(there, target, draft)?.let { return it } }
         made = null
-        return tries.send(WantedContact(target, draft)) { repository.create(target, draft) }
+        return when (val created = tries.create(WantedContact(target, draft))) {
+            is Created.Now -> created.value
+            is Created.Before -> {
+                made = Made(created.id, created.asked.target, created.asked.draft.takeIf { created.exact })
+                save(target, draft)
+            }
+        }
     }
 
     /** The contact as the form says; null when it is not there any more and is to be created. */
@@ -44,7 +60,7 @@ internal class ContactCreation(private val repository: ContactsRepository, settl
             if (e is ApiException && e.status == 404) return null
             throw if (e.meansNoServer()) LookFailedException(e) else e
         }
-        if (there.source != target) {
+        if (card.source != target) {
             // No route moves a contact.
             repository.delete(card)
             return null

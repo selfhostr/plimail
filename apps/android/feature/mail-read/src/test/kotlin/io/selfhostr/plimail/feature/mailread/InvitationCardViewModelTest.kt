@@ -72,6 +72,17 @@ class InvitationCardViewModelTest {
     }
 
     @Test
+    fun `an answer kept without its mail to the organizer says so`() {
+        val vm = vm { json(200, """{"ok":true,"inviteError":"Sending is off","inviteErrorCode":"smtp_disabled"}""") }
+        vm.settled { it.invitation != null }
+        val s = vm.send(CalendarReplyInvitationRequest.Status.ACCEPTED)
+        assertTrue(s.untold)
+        assertFalse(s.failed)
+        routes.routes[reply] = { json(200, """{"ok":true}""") }
+        assertFalse(vm.send(CalendarReplyInvitationRequest.Status.ACCEPTED).untold)
+    }
+
+    @Test
     fun `an answer that went into an agenda says nothing more`() {
         val vm = vm { json(200, """{"ok":true,"eventId":"11111111-1111-4111-8111-111111111111","calendarId":"c"}""") }
         vm.settled { it.invitation != null }
@@ -104,6 +115,26 @@ class InvitationCardViewModelTest {
         assertFalse(done.failed || done.unchecked)
         assertEquals("ACCEPTED", done.invitation!!.status.value)
         assertEquals(1, routes.calls(reply).size)
+    }
+
+    @Test
+    fun `an answer met by one still being sent says so, reads again, and is looked for before the next`() {
+        val vm = vm { json(409, """{"error":"An answer is being sent","code":"busy"}""") }
+        vm.settled { it.invitation != null }
+        val s = vm.send(CalendarReplyInvitationRequest.Status.ACCEPTED)
+        assertTrue(s.sending)
+        assertFalse(s.failed || s.gone)
+        val end = System.nanoTime() + 5_000_000_000
+        while (routes.calls("GET /api/calendar/invitations/by-message/$MESSAGE").size < 2 && System.nanoTime() < end) Thread.sleep(5)
+        assertEquals(2, routes.calls("GET /api/calendar/invitations/by-message/$MESSAGE").size)
+        routes["GET /api/calendar/invitations/by-message/$MESSAGE"] = json(200, INVITATION.replace("NEEDS-ACTION", "ACCEPTED"))
+        val done = vm.send(CalendarReplyInvitationRequest.Status.ACCEPTED)
+        assertFalse(done.sending || done.failed)
+        assertEquals("ACCEPTED", done.invitation!!.status.value)
+        assertEquals(1, routes.calls(reply).size)
+        // Another answer than the one met goes at once.
+        vm.send(CalendarReplyInvitationRequest.Status.DECLINED)
+        assertEquals(2, routes.calls(reply).size)
     }
 
     @Test

@@ -132,10 +132,17 @@ class SentOnceInterceptor(private val connections: ConnectionPool, private val n
     }
 
     private fun repeats(request: okhttp3.Request) =
-        request.header("X-Idempotency-Key") != null || REPEATED.any { request.url.encodedPath.endsWith(it) }
+        REPEATED.any { request.url.encodedPath.endsWith(it) } ||
+            (request.header("X-Idempotency-Key") != null && request.url.encodedPath.endsWith(KEYED))
 
     private companion object {
         const val SLEPT_MS = 5_000L
+
+        /**
+         * Its key is known to every server. Not so the key of a creation (event, contact), which an older one ignores: only
+         * [CreateOnce] sends those again, after it asked the server.
+         */
+        const val KEYED = "/api/mail/send"
 
         val REPEATED = listOf(
             // Its body has a key of its own (`clientKey`).

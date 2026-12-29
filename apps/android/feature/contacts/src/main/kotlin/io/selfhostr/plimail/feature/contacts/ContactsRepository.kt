@@ -61,10 +61,11 @@ class ContactsRepository @Inject constructor(
         is ContactSource.Book -> books.addressBooksGetContact(id).bodyOrThrow().toCard(book)
     }
 
-    suspend fun create(source: ContactSource, draft: ContactDraft): ContactCard {
+    /** [key]: that of this creation, the same for each of its tries, on a server that takes one ([ContactCreation]). */
+    suspend fun create(source: ContactSource, draft: ContactDraft, key: String? = null): ContactCard {
         val card = when (source) {
-            ContactSource.Local -> contacts.contactsCreate(draft.toLocalInput()).bodyOrThrow().toCard()
-            is ContactSource.Book -> books.addressBooksCreateContact(source.bookId, draft.toRemoteInput(null)).bodyOrThrow().toCard(null)
+            ContactSource.Local -> contacts.contactsCreate(draft.toLocalInput(), key).bodyOrThrow().toCard()
+            is ContactSource.Book -> books.addressBooksCreateContact(source.bookId, draft.toRemoteInput(null), key).bodyOrThrow().toCard(null)
         }
         _changes.update { it + 1 }
         return card

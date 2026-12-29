@@ -27,7 +27,14 @@
     <string name="agenda_error_too_many">Il y a trop d\'événements sur cette période : ils ne sont pas tous affichés.</string>
     <string name="agenda_error_event_unchecked">Impossible de joindre le serveur pour vérifier si l\'événement a déjà été ajouté. Rien n\'a été envoyé de nouveau et votre saisie est conservée. Réessayez une fois la connexion revenue.</string>
     <string name="agenda_error_event_cannot_tell">Le premier envoi est resté sans réponse et Plimail ne peut pas vérifier si l\'événement est déjà dans cet agenda, par exemple parce que l\'agenda est masqué. Enregistrez de nouveau pour l\'ajouter quand même.</string>
+    <string name="agenda_error_event_no_answer">Le serveur ne donne toujours pas de réponse. L\'événement a peut-être déjà été ajouté. Votre saisie est conservée : enregistrez de nouveau, il ne sera pas ajouté deux fois.</string>
+    <string name="agenda_error_event_deleted">Cet événement a été ajouté lors d\'un premier envoi, puis supprimé. Enregistrez de nouveau pour le recréer.</string>
+    <string name="agenda_notice_guests_untold">« %1$s » : l\'agenda est à jour, mais l\'e-mail qui prévient les autres participants n\'est pas parti. Prévenez-les vous-même si besoin.</string>
+    <string name="agenda_notice_guests_unsure">« %1$s » : l\'agenda est à jour, mais l\'invitation n\'est peut-être pas partie. Vérifiez vos messages envoyés ou demandez aux invités.</string>
+    <string name="agenda_notice_save_failed">L\'enregistrement de « %1$s » a échoué après la fermeture du formulaire. Rien n\'a été modifié dans l\'agenda.</string>
+    <string name="agenda_notice_save_unsure">L\'enregistrement de « %1$s » n\'a pas abouti après la fermeture du formulaire. Il a peut-être été fait, en tout ou en partie : vérifiez dans l\'agenda avant de recommencer.</string>
     <string name="agenda_error_answer_unchecked">Impossible de joindre le serveur pour vérifier si votre réponse est déjà partie. Rien n\'a été envoyé de nouveau. Réessayez une fois la connexion revenue.</string>
+    <string name="agenda_error_answer_busy">Votre réponse est déjà en cours d\'envoi. Vérifiez dans un instant.</string>
     <string name="agenda_error_attendee">Adresse e-mail invalide.</string>
     <string name="agenda_retry">Réessayer</string>
     <string name="calendars_done">OK</string>

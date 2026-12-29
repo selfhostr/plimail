@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -64,6 +65,20 @@ class PlanningScreenTest {
         assertEquals(true, compose.onAllNodesWithTag("planningBar").fetchSemanticsNodes().size >= 7)
         compose.onNodeWithTag("event-e-jeudi").assertIsDisplayed()
         compose.assertAccessible()
+    }
+
+    @Test
+    fun `what a write left to say names its event and goes when it is closed`() {
+        var notices by mutableStateOf(listOf(AgendaNotice(AgendaNotice.Kind.GuestsUntold, "Point projet"), AgendaNotice(AgendaNotice.Kind.SaveFailed, "")))
+        compose.setContent {
+            PlimailTheme {
+                AgendaScreen(state.copy(notices = notices), object : AgendaActions { override fun dismissNotice(notice: AgendaNotice) { notices = notices - notice } })
+            }
+        }
+        compose.onNodeWithText("« Point projet »", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("(Sans titre)", substring = true).assertIsDisplayed()
+        compose.onAllNodesWithContentDescription("Fermer")[0].performClick()
+        assertEquals(listOf(AgendaNotice.Kind.SaveFailed), notices.map { it.kind })
     }
 
     @Test

@@ -126,6 +126,7 @@ interface AgendaActions {
     fun undo() {}
     fun retry() {}
     fun dismissError() {}
+    fun dismissNotice(notice: AgendaNotice) {}
     fun showCalendars(show: Boolean) {}
     fun toggleCalendar(id: String) {}
     fun setWorkingHours(hours: WorkingHours) {}
@@ -180,6 +181,7 @@ fun AgendaRoute(onTab: (MainTab) -> Unit = {}, viewModel: AgendaViewModel = hilt
             override fun undo() = viewModel.undo()
             override fun retry() = viewModel.refresh()
             override fun dismissError() = viewModel.dismissError()
+            override fun dismissNotice(notice: AgendaNotice) = viewModel.dismissNotice(notice)
             override fun showCalendars(show: Boolean) = viewModel.showCalendars(show)
             override fun toggleCalendar(id: String) = viewModel.toggleCalendar(id)
             override fun setWorkingHours(hours: WorkingHours) = viewModel.setWorkingHours(hours)
@@ -264,6 +266,7 @@ fun AgendaHome(state: AgendaUiState, actions: AgendaActions, onTab: (MainTab) ->
             Column(Modifier.weight(1f).fillMaxWidth()) {
                 Column(Modifier.statusBarsPadding().background(colors.canvas)) {
                     Header(state, actions)
+                    state.notices.forEach { Banner(noticeText(it)) { CloseButton { actions.dismissNotice(it) } } }
                     state.error?.let { ErrorBanner(it, actions) }
                 }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -642,12 +645,35 @@ internal fun errorText(error: AgendaError): String = stringResource(
         AgendaError.TooMany -> R.string.agenda_error_too_many
         AgendaError.EventUnchecked -> R.string.agenda_error_event_unchecked
         AgendaError.EventCannotTell -> R.string.agenda_error_event_cannot_tell
+        AgendaError.EventNoAnswer -> R.string.agenda_error_event_no_answer
+        AgendaError.EventDeleted -> R.string.agenda_error_event_deleted
         AgendaError.AnswerUnchecked -> R.string.agenda_error_answer_unchecked
+        AgendaError.AnswerBusy -> R.string.agenda_error_answer_busy
     },
 )
 
 @Composable
-private fun ErrorBanner(error: AgendaError, actions: AgendaActions) {
+internal fun noticeText(notice: AgendaNotice): String = stringResource(
+    when (notice.kind) {
+        AgendaNotice.Kind.GuestsUntold -> R.string.agenda_notice_guests_untold
+        AgendaNotice.Kind.GuestsUnsure -> R.string.agenda_notice_guests_unsure
+        AgendaNotice.Kind.SaveFailed -> R.string.agenda_notice_save_failed
+        AgendaNotice.Kind.SaveUnsure -> R.string.agenda_notice_save_unsure
+    },
+    notice.event.ifEmpty { stringResource(R.string.event_untitled) },
+)
+
+@Composable
+private fun ErrorBanner(error: AgendaError, actions: AgendaActions) = Banner(errorText(error)) {
+    if (error == AgendaError.Load || error == AgendaError.Network) {
+        TextButton(onClick = actions::retry) { Text(stringResource(R.string.agenda_retry)) }
+    } else {
+        CloseButton(actions::dismissError)
+    }
+}
+
+@Composable
+private fun Banner(text: String, button: @Composable () -> Unit) {
     val colors = PlimailTheme.colors
     Row(
         modifier = Modifier
@@ -657,14 +683,15 @@ private fun ErrorBanner(error: AgendaError, actions: AgendaActions) {
             .padding(start = Space.s6),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(errorText(error), modifier = Modifier.weight(1f).padding(vertical = Space.s5), fontSize = FontSize.md, color = colors.warningInk)
-        if (error == AgendaError.Load || error == AgendaError.Network) {
-            TextButton(onClick = actions::retry) { Text(stringResource(R.string.agenda_retry)) }
-        } else {
-            IconButton(onClick = actions::dismissError, modifier = Modifier.size(Size.touch)) {
-                Icon(AgendaIcons.Close, contentDescription = stringResource(R.string.agenda_close), tint = colors.ink2, modifier = Modifier.size(18.dp))
-            }
-        }
+        Text(text, modifier = Modifier.weight(1f).padding(vertical = Space.s5), fontSize = FontSize.md, color = colors.warningInk)
+        button()
+    }
+}
+
+@Composable
+private fun CloseButton(onClick: () -> Unit) {
+    IconButton(onClick = onClick, modifier = Modifier.size(Size.touch)) {
+        Icon(AgendaIcons.Close, contentDescription = stringResource(R.string.agenda_close), tint = PlimailTheme.colors.ink2, modifier = Modifier.size(18.dp))
     }
 }
 

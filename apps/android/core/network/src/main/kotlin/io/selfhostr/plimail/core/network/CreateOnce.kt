@@ -1,0 +1,187 @@
+package io.selfhostr.plimail.core.network
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.util.UUID
+import javax.inject.Inject
+
+/**
+ * Whether the server takes the key of a creation (`createKeys` of `auth.me`, specs/api/calendar.md#create-keys). Asked
+ * each time and never kept: an older server ignores the key without a word, and the server may be replaced by one.
+ * Throws as the API calls do.
+ */
+fun interface CreateKeys {
+    suspend fun taken(): Boolean
+}
+
+/** The waits of a creation; tests shorten them. */
+class CreateTimes(
+    /** How long after it was sent a try may still appear on a server that takes no key. */
+    val settleMs: Long,
+    /** Between the tries of one "save", on a server that takes one. */
+    val pausesMs: List<Long>,
+) {
+    @Inject
+    constructor() : this(settleMs = 8_000, pausesMs = listOf(2_000, 5_000))
+}
+
+/** Several tries had no answer: the thing may be there. Asked again, it goes with the same key and is not made twice. */
+class StillNoAnswerException(cause: Exception) : Exception(cause)
+
+/** An earlier try made the thing, which was deleted since. Asked again, it is made anew. */
+class CreatedThenDeletedException : Exception()
+
+sealed interface Created<out C, out T> {
+    /** Made as asked, by this try or by an earlier one of the same key. */
+    data class Now<T>(val value: T) : Created<Nothing, T>
+
+    /**
+     * Made by an earlier try, and left as it was: to be brought to what is wanted now. It says what [asked] does when
+     * [exact]; else it is one of [tried], and only of the same kind as [asked].
+     */
+    data class Before<C>(val id: String, val asked: C, val exact: Boolean, val tried: List<C>) : Created<C, Nothing>
+}
+
+/**
+ * The creation of one thing, however many times it is asked. On a server that takes a key, each try carries the same one
+ * and goes again by itself a few times; on another, an earlier try is looked for before the next ([looks]).
+ *
+ * The server is asked which it is before the first try, and again before each one that follows a try without an answer:
+ * one that was replaced meanwhile by an older one is never sent the same thing twice on the strength of the key.
+ *
+ * [call] sends the content, with the key when there is one; [idOf] reads the id in its answer.
+ */
+class CreateOnce<C : Any, T>(
+    private val keys: CreateKeys,
+    private val times: CreateTimes,
+    private val looks: SentWithoutAnswer<C>,
+    private val idOf: (T) -> String,
+    private val call: suspend (C, String?) -> T,
+) {
+    private val asking = Mutex()
+    private var known = false
+
+    /** Null when the server takes none. */
+    private var key: String? = null
+
+    /** Whether a try had no answer. */
+    val inDoubt: Boolean get() = looks.inDoubt
+
+    /** Asks the server ahead, when the form opens; a failure leaves it to the first [create]. */
+    suspend fun prepare() {
+        try {
+            learn()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Asked again by the first try.
+        }
+    }
+
+    private suspend fun learn() = asking.withLock {
+        if (known) return@withLock
+        val taken = try {
+            keys.taken()
+        } catch (e: ApiException) {
+            // It answers, but does not say it: as one that does not take them.
+            false
+        }
+        key = if (taken) UUID.randomUUID().toString() else null
+        known = true
+    }
+
+    suspend fun create(content: C): Created<C, T> {
+        learn()
+        if (key != null) withKey(content)?.let { return it }
+        looks.arrived()?.let {
+            looks.forget()
+            return Created.Before(it.id, it.content, exact = true, tried = listOf(it.content))
+        }
+        return Created.Now(looks.send(content) { call(content, null) })
+    }
+
+    /** Null when the server takes no key any more: what went without an answer is then to be looked for. */
+    private suspend fun withKey(content: C): Created<C, T>? {
+        var last: Exception? = null
+        for (pause in listOf(0L) + times.pausesMs) {
+            delay(pause)
+            try {
+                if (looks.inDoubt && !keys.taken()) {
+                    key = null
+                    return null
+                }
+                return sendWithKey(content)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (!looks.inDoubt || (e is ApiException && !e.leavesDoubt() && !e.isBusy)) throw e
+                last = e
+            }
+        }
+        throw StillNoAnswerException(checkNotNull(last))
+    }
+
+    private suspend fun sendWithKey(content: C): Created<C, T> = try {
+        val made = call(content, key)
+        settled()
+        Created.Now(made)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        if (e.leavesDoubt() || e.isBusy) looks.unanswered(content)
+        val code = (e as? ApiException)?.payload?.code
+        if (code == GONE) {
+            settled()
+            throw CreatedThenDeletedException()
+        }
+        if (code != CHANGED) throw e
+        val earlier = looks.sent - content
+        val id = e.payload?.id
+        when {
+            id != null -> Created.Before(id, content, exact = false, tried = earlier).also { settled() }
+            else -> otherKind(earlier) ?: run {
+                settled()
+                // Never made under this key, nor any other: a first try, with a new one.
+                if (earlier.isEmpty()) throw e
+                sendWithKey(content)
+            }
+        }
+    }
+
+    /**
+     * The key made, or is making, a thing of another kind (a contact, now wanted in an address book), and the server does
+     * not say which: that earlier try sent again says it. Null when there is none.
+     */
+    private suspend fun otherKind(earlier: List<C>): Created.Before<C>? {
+        for (content in earlier.asReversed()) {
+            try {
+                val made = call(content, key)
+                settled()
+                return Created.Before(idOf(made), content, exact = true, tried = listOf(content))
+            } catch (e: ApiException) {
+                when (e.payload?.code) {
+                    GONE -> return null
+                    CHANGED -> e.payload?.id?.let {
+                        settled()
+                        return Created.Before(it, content, exact = false, tried = earlier)
+                    }
+                    else -> throw e
+                }
+            }
+        }
+        return null
+    }
+
+    /** The key did its work: whatever is created next is another thing. */
+    private fun settled() {
+        looks.forget()
+        key = UUID.randomUUID().toString()
+    }
+
+    companion object {
+        private const val CHANGED = "create_changed"
+        private const val GONE = "create_gone"
+    }
+}

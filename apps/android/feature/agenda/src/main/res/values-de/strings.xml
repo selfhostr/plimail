@@ -26,7 +26,14 @@
     <string name="agenda_error_too_many">In diesem Zeitraum gibt es zu viele Termine: Nicht alle werden angezeigt.</string>
     <string name="agenda_error_event_unchecked">Der Server ist nicht erreichbar, um zu prüfen, ob der Termin bereits hinzugefügt wurde. Es wurde nichts erneut gesendet, Ihre Eingaben bleiben erhalten. Versuchen Sie es erneut, sobald die Verbindung wieder besteht.</string>
     <string name="agenda_error_event_cannot_tell">Der erste Versuch blieb ohne Antwort und Plimail kann nicht prüfen, ob der Termin bereits in diesem Kalender steht, zum Beispiel weil der Kalender ausgeblendet ist. Speichern Sie erneut, um ihn trotzdem hinzuzufügen.</string>
+    <string name="agenda_error_event_no_answer">Der Server antwortet weiterhin nicht. Der Termin wurde möglicherweise bereits hinzugefügt. Ihre Eingaben bleiben erhalten: Speichern Sie erneut, er wird nicht doppelt hinzugefügt.</string>
+    <string name="agenda_error_event_deleted">Dieser Termin wurde bei einem früheren Versuch hinzugefügt und dann gelöscht. Speichern Sie erneut, um ihn neu zu erstellen.</string>
+    <string name="agenda_notice_guests_untold">„%1$s“: Der Kalender ist aktuell, aber die E-Mail an die anderen Teilnehmenden wurde nicht gesendet. Informieren Sie sie bei Bedarf selbst.</string>
+    <string name="agenda_notice_guests_unsure">„%1$s“: Der Kalender ist aktuell, aber die Einladung wurde möglicherweise nicht gesendet. Prüfen Sie Ihre gesendeten Nachrichten oder fragen Sie die Gäste.</string>
+    <string name="agenda_notice_save_failed">Das Speichern von „%1$s“ ist nach dem Schließen des Formulars fehlgeschlagen. Im Kalender wurde nichts geändert.</string>
+    <string name="agenda_notice_save_unsure">Das Speichern von „%1$s“ wurde nach dem Schließen des Formulars nicht abgeschlossen. Möglicherweise ist es ganz oder teilweise erfolgt: Prüfen Sie den Kalender, bevor Sie es erneut versuchen.</string>
     <string name="agenda_error_answer_unchecked">Der Server ist nicht erreichbar, um zu prüfen, ob Ihre Antwort bereits gesendet wurde. Es wurde nichts erneut gesendet. Versuchen Sie es erneut, sobald die Verbindung wieder besteht.</string>
+    <string name="agenda_error_answer_busy">Ihre Antwort wird bereits gesendet. Prüfen Sie es in Kürze.</string>
     <string name="agenda_error_attendee">Ungültige E-Mail-Adresse.</string>
     <string name="agenda_retry">Erneut versuchen</string>
     <string name="calendars_done">OK</string>

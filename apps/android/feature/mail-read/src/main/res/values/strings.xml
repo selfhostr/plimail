@@ -116,6 +116,8 @@
     <string name="invite_no_calendar">Aucun agenda ne permet d\'ajouter l\'événement : rien n\'a été mis dans un agenda. Un compte d\'agenda s\'ajoute dans Plimail sur le web.</string>
     <string name="invite_failed">La réponse n\'a pas pu être envoyée.</string>
     <string name="invite_unchecked">Impossible de joindre le serveur pour vérifier si votre réponse est déjà partie. Rien n\'a été envoyé de nouveau. Réessayez une fois la connexion revenue.</string>
+    <string name="invite_sending">Votre réponse est déjà en cours d\'envoi. Vérifiez dans un instant.</string>
+    <string name="invite_untold">Votre réponse est enregistrée, mais l\'e-mail à l\'organisateur n\'est pas parti. Prévenez-le vous-même si besoin.</string>
     <string name="read_promo_filed">Rangé ici comme promotion.</string>
     <string name="read_promo_not">Ce n’est pas une promotion</string>
     <string name="read_promo_back">Remis dans Réception. Les prochains mails de cet expéditeur y resteront.</string>

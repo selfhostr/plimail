@@ -4,7 +4,8 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
-import io.selfhostr.plimail.core.network.SentWithoutAnswer
+import io.selfhostr.plimail.core.network.CreateKeys
+import io.selfhostr.plimail.core.network.CreateTimes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -39,14 +40,14 @@ internal fun ContactDraft.isSaveable(target: ContactSource): Boolean {
 class ContactEditViewModel @Inject constructor(
     handle: SavedStateHandle,
     private val repository: ContactsRepository,
+    createKeys: CreateKeys = CreateKeys { false },
+    createTimes: CreateTimes = CreateTimes(),
 ) : ViewModel() {
     // The fields of [ContactEditDestination], read by name (see ContactDetailViewModel).
     private val id: String? = handle["id"]
     private var original: ContactCard? = null
 
-    /** How long a contact sent without an answer may still appear; tests shorten it. */
-    internal var settleMs = SentWithoutAnswer.SETTLE_MS
-    private val creation by lazy { ContactCreation(repository, settleMs) }
+    private val creation = ContactCreation(repository, createKeys, createTimes)
 
     private val _state = MutableStateFlow(
         ContactEditUiState(isNew = id == null, target = ContactSource.of(handle.get<String>("source") ?: ContactSource.LOCAL_KEY)),
@@ -54,7 +55,12 @@ class ContactEditViewModel @Inject constructor(
     val state: StateFlow<ContactEditUiState> = _state.asStateFlow()
 
     init {
-        if (id == null) loadBooks() else loadContact(id)
+        if (id == null) {
+            loadBooks()
+            viewModelScope.launch { creation.prepare() }
+        } else {
+            loadContact(id)
+        }
     }
 
     private fun loadBooks() {

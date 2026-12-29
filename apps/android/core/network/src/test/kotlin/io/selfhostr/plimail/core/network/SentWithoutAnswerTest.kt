@@ -17,7 +17,7 @@ import java.net.UnknownHostException
 class SentWithoutAnswerTest {
     private val server = mutableMapOf<String, String>()
     private var answer: () -> Unit = {}
-    private val tries = SentWithoutAnswer<String> { content ->
+    private val tries = SentWithoutAnswer<String>(settleMs = 8_000) { content ->
         answer()
         server.filterValues { it == content }.keys
     }

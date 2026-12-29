@@ -2,6 +2,7 @@ package io.selfhostr.plimail.feature.agenda
 
 import io.selfhostr.plimail.api.endpoints.AuthApi
 import io.selfhostr.plimail.api.endpoints.CalendarApi
+import io.selfhostr.plimail.core.network.CreateTimes
 import io.selfhostr.plimail.core.testing.MainDispatcherExtension
 import io.selfhostr.plimail.core.testing.MockServer
 import kotlinx.serialization.json.Json
@@ -66,7 +67,7 @@ class TwoEditorsTest {
     }
 
     private val vm by lazy {
-        AgendaViewModel(mock.api<CalendarApi>(), Fixtures.clock, InMemoryAgendaViewStore(), {}, ServerWorkingHoursRepository(mock.api<AuthApi>())).also { it.settleMs = 0 }
+        AgendaViewModel(mock.api<CalendarApi>(), Fixtures.clock, InMemoryAgendaViewStore(), {}, ServerWorkingHoursRepository(mock.api<AuthApi>()), createTimes = CreateTimes(0, listOf(0)))
     }
     private val state get() = vm.state.value
 
@@ -130,6 +131,7 @@ class TwoEditorsTest {
         assertEquals(editor, state.editor)
         assertEquals(detail, state.detail?.id)
         assertEquals(LocalDate.of(2026, 12, 20), state.selected)
+        assertEquals(if (fails) listOf(AgendaNotice(AgendaNotice.Kind.SaveFailed, "Premier")) else emptyList(), state.notices)
 
         // What the second one opened with, and its creation, are still its own.
         if (second == null) second = save(2)
@@ -140,6 +142,27 @@ class TwoEditorsTest {
         eventually("the second closes") { state.editor == null }
         assertNull(state.detail)
         assertEquals(2, writes.size)
+    }
+
+    @ParameterizedTest
+    @CsvSource("create", "edit")
+    fun `a save without an answer after its form was closed is said as unsure`(kind: String) {
+        eventually("loaded") { state.loaded != null && !state.loading && state.calendars.isNotEmpty() }
+        openEditor(kind, second = false)
+        val first = save(1)
+        vm.closeEditor()
+        first.answer.complete(502 to "")
+        eventually("said") { state.notices == listOf(AgendaNotice(AgendaNotice.Kind.SaveUnsure, "Premier")) }
+        assertNull(state.editor)
+    }
+
+    @Test
+    fun `a save that fails in its open form is said there only`() {
+        eventually("loaded") { state.loaded != null && !state.loading && state.calendars.isNotEmpty() }
+        openEditor("create", second = false)
+        save(1).answer.complete(400 to """{"error":"Invalid dates"}""")
+        eventually("said") { state.editor?.error == AgendaError.Save }
+        assertEquals(emptyList<AgendaNotice>(), state.notices)
     }
 
     @Test

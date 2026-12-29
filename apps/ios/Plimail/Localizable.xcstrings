@@ -1573,29 +1573,6 @@
         }
       }
     },
-    "Actions du salon %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Actions for the room %@"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aktionen für den Raum %@"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Azioni per la sala %@"
-          }
-        }
-      }
-    },
     "Actions pour %@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -24560,6 +24537,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Impossibile cambiare l'impostazione."
+          }
+        }
+      }
+    },
+    "1 personne" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 person"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 Person"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 persona"
           }
         }
       }

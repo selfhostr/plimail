@@ -181,7 +181,7 @@ sealed interface ReadEvent {
 
     /** The mail that asks the sender to stop, to write from the address that received theirs. */
     data class PrepareMail(val mailto: String, val accountId: String, val recipients: List<String>) : ReadEvent
-    data class OpenFile(val file: File, val type: String, val share: Boolean = false) : ReadEvent
+    data class OpenFile(val file: File, val type: String) : ReadEvent
 }
 
 private fun List<MailAddress>?.addresses() = orEmpty().map { Address(it.name, it.email) }

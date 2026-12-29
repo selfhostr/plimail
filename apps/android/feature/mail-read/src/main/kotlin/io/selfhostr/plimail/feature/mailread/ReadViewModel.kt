@@ -616,12 +616,12 @@ class ReadViewModel @Inject constructor(
 
     fun dismissLink() = _state.update { it.copy(pendingLink = null) }
 
-    /** Downloads the attachment, or opens it (or hands it to the share sheet) when it is already here. */
-    fun openAttachment(id: String, attachment: Attachment, share: Boolean = false) {
+    /** Downloads the attachment, or opens it when it is already here. */
+    fun openAttachment(id: String, attachment: Attachment) {
         val key = AttachmentKey(id, attachment.part)
         val current = _state.value.downloads[key]
         if (current is DownloadState.Done && current.file.isFile) {
-            _events.trySend(ReadEvent.OpenFile(current.file, attachment.type, share))
+            _events.trySend(ReadEvent.OpenFile(current.file, attachment.type))
             return
         }
         if (downloads[key]?.isActive == true) return
@@ -632,7 +632,7 @@ class ReadViewModel @Inject constructor(
                 val kept = quietly { cache.attachment(id, attachment.part)?.let { downloader.copyOf(it, id, attachment.part, attachment.filename) } }
                 if (kept != null) {
                     setDownload(key, DownloadState.Done(kept))
-                    _events.trySend(ReadEvent.OpenFile(kept, attachment.type, share))
+                    _events.trySend(ReadEvent.OpenFile(kept, attachment.type))
                     return@launch
                 }
                 if (!network.online.value && !downloader.isHere(id, attachment.part, attachment.filename)) throw IOException("no network")
@@ -644,7 +644,7 @@ class ReadViewModel @Inject constructor(
                         )
                         is DownloadProgress.Done -> {
                             setDownload(key, DownloadState.Done(progress.file))
-                            _events.trySend(ReadEvent.OpenFile(progress.file, attachment.type, share))
+                            _events.trySend(ReadEvent.OpenFile(progress.file, attachment.type))
                             quietly { cache.adoptAttachment(id, attachment.part, progress.file) }
                         }
                     }

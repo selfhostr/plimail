@@ -33,8 +33,8 @@ fun ReadRoute(
     val context = LocalContext.current
     val back by rememberUpdatedState(onBack)
     val compose by rememberUpdatedState(onCompose)
-    // A PDF no app reads, shown in Plimail; a file no app opens, offered to be saved; the file being saved.
-    var pdf by remember { mutableStateOf<ReadEvent.OpenFile?>(null) }
+    // The attachment shown over the mail; a file no app opens, offered to be saved; the file being saved.
+    var preview by remember { mutableStateOf<Pair<ReadEvent.OpenFile, PreviewKind>?>(null) }
     var noApp by remember { mutableStateOf<ReadEvent.OpenFile?>(null) }
     var saving by remember { mutableStateOf<File?>(null) }
     val scope = rememberCoroutineScope()
@@ -49,6 +49,13 @@ fun ReadRoute(
         saving = event.file
         saver.launch(SaveRequest(event.file.name, attachmentMime(event.type, event.file.name)))
     }
+    val open = { event: ReadEvent.OpenFile, share: Boolean, elsewhere: Boolean ->
+        when (val outcome = context.openAttachment(event.file, event.type, share, elsewhere)) {
+            OpenOutcome.Chooser -> Unit
+            is OpenOutcome.Preview -> preview = event to outcome.kind
+            OpenOutcome.OfferSave -> noApp = event
+        }
+    }
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             when (event) {
@@ -56,11 +63,7 @@ fun ReadRoute(
                 is ReadEvent.Compose -> compose(event.mode, event.messageId, event.text)
                 is ReadEvent.PrepareMail -> prepareMail(event.mailto, event.accountId, event.recipients)
                 is ReadEvent.OpenLink -> if (!context.openLink(event.url)) viewModel.noApp()
-                is ReadEvent.OpenFile -> when (context.openAttachment(event.file, event.type, event.share)) {
-                    OpenOutcome.Chooser -> Unit
-                    OpenOutcome.PdfPreview -> pdf = event
-                    OpenOutcome.OfferSave -> noApp = event
-                }
+                is ReadEvent.OpenFile -> open(event, false, false)
             }
         }
     }
@@ -72,7 +75,6 @@ fun ReadRoute(
             override fun retryBody(id: String) = viewModel.retryBody(id)
             override fun showImages(id: String) = viewModel.showImages(id)
             override fun openAttachment(id: String, attachment: Attachment) = viewModel.openAttachment(id, attachment)
-            override fun shareAttachment(id: String, attachment: Attachment) = viewModel.openAttachment(id, attachment, share = true)
             override fun archive() = viewModel.archive()
             override fun delete() = viewModel.delete()
             override fun openMove() = viewModel.openMove()
@@ -100,7 +102,9 @@ fun ReadRoute(
     }
     val renderBody: BodyRenderer = { id, body -> MessageBodyView(id, body, viewModel.bodyResources, onLink = viewModel::onLink) }
     ReadScreen(state, actions, renderBody, viewModel.favicons, invitationCard = { id -> InvitationCard(id) })
-    pdf?.let { event -> PdfPreviewDialog(event.file, onSave = { save(event) }, onDismiss = { pdf = null }) }
+    preview?.let { (event, kind) ->
+        FilePreviewDialog(event.file, kind, onOpenWith = { open(event, false, true) }, onShare = { open(event, true, false) }, onDismiss = { preview = null })
+    }
     noApp?.let { event ->
         NoAppDialog(event.file.name, onSave = { noApp = null; save(event) }, onDismiss = { noApp = null })
     }

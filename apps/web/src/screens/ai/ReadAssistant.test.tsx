@@ -251,9 +251,10 @@ describe('the assistant in the reading pane', () => {
     await user.click(within(panel).getByRole('button', { name: 'Créer 2 tâches' }));
     expect((await within(panel).findByRole('status')).textContent).toBe('2 tâches créées.');
     const created = allTasks().slice(before);
-    expect(created.map((t) => t.summary)).toEqual([
-      'Répondre aux remarques sur le rôle en lecture seule',
+    // They are created side by side: either can be first.
+    expect(created.map((t) => t.summary).toSorted()).toEqual([
       'Lancer le shadow run G3',
+      'Répondre aux remarques sur le rôle en lecture seule',
     ]);
     expect(runs[0]).toMatchObject({
       action: 'tasks',
@@ -261,13 +262,7 @@ describe('the assistant in the reading pane', () => {
       options: { timeZone: 'Europe/Zurich' },
     });
     const messageId = `<${thread}@selfhostr.test>`;
-    expect(taskBodies).toEqual([
-      {
-        summary: 'Répondre aux remarques sur le rôle en lecture seule',
-        description: null,
-        due: { value: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), dateOnly: true, tzid: null },
-        messageId,
-      },
+    expect(taskBodies.toSorted((a, b) => (String(a.summary) < String(b.summary) ? -1 : 1))).toEqual([
       {
         summary: 'Lancer le shadow run G3',
         description: 'Sur la VM de build, en lecture seule.',
@@ -276,6 +271,12 @@ describe('the assistant in the reading pane', () => {
           dateOnly: false,
           tzid: null,
         },
+        messageId,
+      },
+      {
+        summary: 'Répondre aux remarques sur le rôle en lecture seule',
+        description: null,
+        due: { value: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), dateOnly: true, tzid: null },
         messageId,
       },
     ]);

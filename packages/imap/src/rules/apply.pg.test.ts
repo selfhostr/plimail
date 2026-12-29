@@ -262,7 +262,8 @@ describe.skipIf(!url)('inbox rules applied (postgres)', () => {
           'INBOX',
           ids.map((id) => ({ id })),
         );
-      expect((await run(answer)).remaining).toEqual(ids);
+      // the rows come from the database in no order of their own
+      expect((await run(answer)).remaining.toSorted()).toEqual(ids.toSorted());
       expect(moves()).toHaveLength(0);
       expect(onRuleProblem.mock.calls).toEqual([[{ accountId, ruleId, kind, detail: null }]]);
       // nothing is reserved: a later run forwards them, then files them

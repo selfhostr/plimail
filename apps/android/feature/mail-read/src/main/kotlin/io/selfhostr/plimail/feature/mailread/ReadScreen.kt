@@ -351,7 +351,6 @@ private fun Header(message: ReaderMessage?, actions: ReadActions, onAssistant: (
 @Composable
 private fun Avatar(message: ReaderMessage) {
     val initial = message.senderLabel.trim().firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString() ?: "?"
-    // No decoration beside a mail's sender: it shows in the Messagerie only.
     SenderAvatar(
         initial = initial,
         background = PlimailTheme.colors.selected,

@@ -151,7 +151,6 @@ final class ChatStore {
         isSample = sample
         // The pictures of the chat are fetched with this session; those of another account must not show.
         ChatMedia.shared.use(sample ? nil : client)
-        DecorationStore.shared.use(sample ? nil : client)
         if sample { seedSample() }
     }
 
@@ -215,7 +214,6 @@ final class ChatStore {
             await loadMembers()
             await refreshRooms()
             await refreshBots()
-            await DecorationStore.shared.reload(enabled: features.decorations)
         } catch is CancellationError {
             return
         } catch {
@@ -330,8 +328,6 @@ final class ChatStore {
         guard let client, !isSample else { return }
         guard let me = try? await client.chatMe() else { return }
         self.me = me
-        // The decorations of the mail list's senders need the directory before the Messagerie tab is ever opened.
-        await DecorationStore.shared.reload(enabled: me.features.decorations)
     }
 
     /// What the chat knows of a person: the member list's entry, else the peer of a direct message.
@@ -375,35 +371,6 @@ final class ChatStore {
         guard let client, let id = userId else { return }
         try await client.chatDeletePhoto()
         update(member: id) { $0.photoUrl = nil }
-    }
-
-    // MARK: Decoration (specs/api/chat-decorations.md)
-
-    /// The decorations the user may choose among: empty (no entry in the profile) without the feature, or when the server
-    /// has none of its images.
-    var decorationChoices: [String] { features.decorations ? features.decorationIds : [] }
-
-    /// The decoration the user wears now, from the directory.
-    var myDecoration: String? { userId.flatMap { DecorationStore.shared.directory.byUser[$0] } }
-
-    /// Wears a decoration, or none (nil). The directory is read again whatever happens: after a 409 the one worn is kept
-    /// and the list shows who has the other; the `profile` event then keeps an open picker up to date.
-    func wearDecoration(_ id: String?) async -> DecorationPicker.Outcome {
-        guard let client, !isSample else { return .failed }
-        var outcome = DecorationPicker.Outcome.failed
-        do {
-            let worn = try await client.chatWearDecoration(id)
-            outcome = .worn(worn)
-        } catch {
-            outcome = DecorationPicker.outcome(of: error)
-        }
-        // Another account signed in meanwhile: the directory is no longer this one's.
-        guard DecorationStore.shared.isUsed(by: client) else { return outcome }
-        if let userId, outcome == .worn(id) { DecorationStore.shared.wore(id, userId: userId) }
-        // The server lost this image, or all of them: `chat.me` says which are left.
-        if outcome == .unavailable { await refreshBadge() }
-        await DecorationStore.shared.reload(enabled: features.decorations)
-        return outcome
     }
 
     /// What the server says of the user's profile, in the member list (and so in the headers and rows).

@@ -260,7 +260,7 @@ private fun MemberRow(
         horizontalArrangement = Arrangement.spacedBy(AvatarRow.gap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ChatAvatar(initialOf(member.label), size = AvatarRow.avatar.value.toInt(), photoPath = member.photoUrl, status = member.presence, userId = member.id)
+        ChatAvatar(initialOf(member.label), size = AvatarRow.avatar.value.toInt(), photoPath = member.photoUrl, status = member.presence)
         Column(Modifier.weight(1f).heightIn(min = 60.dp).padding(vertical = Space.s2), verticalArrangement = Arrangement.Center) {
             Text(member.label, style = TextStyle(fontSize = 15.sp), color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             member.username.takeIf { it != member.label }?.let {

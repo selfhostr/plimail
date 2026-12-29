@@ -19,6 +19,7 @@ import io.selfhostr.plimail.core.auth.SessionRepository
 import io.selfhostr.plimail.core.network.AppOnScreen
 import io.selfhostr.plimail.core.network.MailNews
 import io.selfhostr.plimail.core.network.PushedMail
+import io.selfhostr.plimail.core.network.PictureCache
 import io.selfhostr.plimail.core.push.NewMailListener
 import io.selfhostr.plimail.core.push.PushCheck
 import io.selfhostr.plimail.core.push.PushFirebase
@@ -69,6 +70,9 @@ class PlimailApplication : Application() {
     lateinit var recentChats: RecentChats
 
     @Inject
+    lateinit var pictures: PictureCache
+
+    @Inject
     lateinit var forgetPerson: ForgetPerson
 
     @Inject
@@ -81,6 +85,8 @@ class PlimailApplication : Application() {
         super.onCreate()
         // Push only in a build with a Firebase project (plimail.fcm.*); before a push can wake the app.
         PushFirebase.initialize(this)
+        // What an earlier version kept of the avatar decorations leaves the phone.
+        scope.launch(Dispatchers.IO) { runCatching { pictures.forgetDecorations() } }
         // Before the first frame: signed in or not, from the encrypted store.
         sessions.restore()
         // Before anything reads the session: a sign-out, or a fifth wrong PIN, that a kill cut short.

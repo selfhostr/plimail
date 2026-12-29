@@ -374,7 +374,7 @@ struct InboxView: View {
                 // The same row as the Agenda's and the Messagerie's: the avatar (the profile sheet), then the title.
                 HStack(spacing: 4) {
                     ProfileAvatarButton().padding(.leading, -6)
-                    TabHeaderTitle(text: String(localized: "Courrier"), identifier: "mailTitle").padding(.leading, 8)
+                    TabHeaderTitle(text: String(localized: "Courrier"), identifier: "mailTitle").padding(.leading, 2)
                     Spacer(minLength: 0)
                 }
                 .frame(height: 44)

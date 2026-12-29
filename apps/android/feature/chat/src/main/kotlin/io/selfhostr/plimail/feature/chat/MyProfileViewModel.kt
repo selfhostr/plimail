@@ -5,8 +5,6 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.selfhostr.plimail.api.endpoints.AuthApi
 import io.selfhostr.plimail.api.models.AuthUpdateProfileRequest
-import io.selfhostr.plimail.core.designsystem.DECORATION_IDS
-import io.selfhostr.plimail.core.network.ApiException
 import io.selfhostr.plimail.core.network.bodyOrThrow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -31,25 +29,9 @@ data class MyChat(
     val effective: ChatStatus? = null,
     val calendarDnd: Boolean = true,
     val photo: String? = null,
-    /** The decoration worn around the photo (specs/api/chat-decorations.md); null: none. */
-    val decoration: String? = null,
     /** A change is on its way to the server. */
     val busy: Boolean = false,
     val error: ChatError? = null,
-)
-
-/**
- * What the decoration picker shows (specs/api/chat-decorations.md): [available] are the ones the server has, [members]
- * and [taken] tell which are worn by others. The state is null (no entry in Profil) when the server offers none.
- */
-data class DecorationsUi(
-    val version: String,
-    val available: List<String>,
-    val members: List<ChatMember> = emptyList(),
-    val taken: Set<String> = emptySet(),
-    /** A choice is on its way to the server. */
-    val busy: Boolean = false,
-    val notice: DecorationNotice? = null,
 )
 
 /**
@@ -62,8 +44,6 @@ data class MyProfileState(
     val displayName: String? = null,
     val chatOn: Boolean = false,
     val mine: MyChat = MyChat(),
-    /** The decoration picker; null when the server has no decoration (or the user no chat): no entry at all. */
-    val decorations: DecorationsUi? = null,
     /** The new name is on its way to the server. */
     val nameBusy: Boolean = false,
     val nameFailed: Boolean = false,
@@ -109,7 +89,6 @@ class MyProfileViewModel @Inject internal constructor(
                     displayName = if (user != null) user.displayName else it.displayName,
                     chatOn = chatOn,
                     mine = if (it.mine.busy) it.mine else mineFrom(seat?.userId?.takeIf { chatOn }, settings, profile, it.mine),
-                    decorations = decorationsFrom(seat?.features?.decorations?.takeIf { chatOn }, it.decorations),
                 )
             }
         }
@@ -135,84 +114,7 @@ class MyProfileViewModel @Inject internal constructor(
         effective = settings?.effective?.let { ChatStatus.of(it.status) } ?: before.effective,
         calendarDnd = settings?.calendarDnd ?: before.calendarDnd,
         photo = if (profile != null) profile.photoUrl else before.photo,
-        decoration = if (profile != null) profile.decoration else before.decoration,
     )
-
-    /** The picker as `chat.me` offers it: what was read of the others stays while the feature does. */
-    private fun decorationsFrom(feature: DecorationsFeature?, before: DecorationsUi?): DecorationsUi? {
-        if (feature == null || feature.available.none { it in DECORATION_IDS }) return null
-        return before?.copy(version = feature.version, available = feature.available) ?: DecorationsUi(feature.version, feature.available)
-    }
-
-    /** The picker opens: who wears what is read again (the app has no `profile` event here), the user's own choice with it. */
-    fun openDecorations() {
-        if (_state.value.decorations == null) return
-        viewModelScope.launch { readDecorations() }
-    }
-
-    private var decorationReads = 0
-
-    private suspend fun readDecorations() {
-        val seq = ++decorationReads
-        val (members, directory) = coroutineScope {
-            val m = async { repository.membersOrNull() }
-            val d = async { repository.decorationDirectory() }
-            m.await() to d.await()
-        }
-        // A later read was started meanwhile (the picker opened again, a choice was made): this answer may be older, drop it.
-        if (seq != decorationReads) return
-        _state.update { s ->
-            val ui = s.decorations ?: return@update s
-            val mineId = s.mine.userId
-            val own = if (members != null && mineId != null) members.firstOrNull { it.id.equals(mineId, ignoreCase = true) }?.decoration else null
-            val worn = if (members != null && mineId != null && !ui.busy) own else s.mine.decoration
-            s.copy(
-                mine = s.mine.copy(decoration = worn),
-                decorations = ui.copy(
-                    members = members ?: ui.members,
-                    taken = directory?.let { d -> (d.taken ?: d.entries.map { it.decoration }).toSet() } ?: ui.taken,
-                ),
-            )
-        }
-    }
-
-    /** Wears [id] (null: none). Someone else's is refused (409): the worn one stays, the lists are read again and the picker says who took it. */
-    fun wearDecoration(id: String?) {
-        val ui = _state.value.decorations ?: return
-        if (ui.busy || _state.value.mine.decoration == id) return
-        // The choice shows at once; a refusal or a failure puts the worn one back.
-        val before = _state.value.mine.decoration
-        _state.update { it.copy(mine = it.mine.copy(decoration = id), decorations = it.decorations?.copy(busy = true, notice = null)) }
-        viewModelScope.launch {
-            try {
-                when (val result = repository.wearDecoration(id)) {
-                    is DecorationWear.Worn -> {
-                        _state.update { it.copy(mine = it.mine.copy(decoration = result.id), decorations = it.decorations?.copy(busy = false)) }
-                        readDecorations()
-                    }
-                    is DecorationWear.Taken -> {
-                        _state.update { it.copy(mine = it.mine.copy(decoration = before), decorations = it.decorations?.copy(busy = false)) }
-                        readDecorations()
-                        _state.update { s ->
-                            s.copy(decorations = s.decorations?.copy(busy = false, notice = DecorationNotice.JustTaken(takenByName(result.by, s.decorations.members))))
-                        }
-                    }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: ApiException) {
-                if (e.status == 404 && e.payload?.code == "decorations_unavailable") {
-                    _state.update { it.copy(mine = it.mine.copy(decoration = before), decorations = null) }
-                } else {
-                    _state.update { it.copy(mine = it.mine.copy(decoration = before), decorations = it.decorations?.copy(busy = false, notice = DecorationNotice.Failed)) }
-                }
-            } catch (_: Exception) {
-                _state.update { it.copy(mine = it.mine.copy(decoration = before), decorations = it.decorations?.copy(busy = false, notice = DecorationNotice.Failed)) }
-            }
-        }
-    }
-
-    fun dismissDecorationNotice() = _state.update { it.copy(decorations = it.decorations?.copy(notice = null)) }
 
     /** Sets the display name; blank clears it (the username shows then). */
     fun saveName(name: String) {

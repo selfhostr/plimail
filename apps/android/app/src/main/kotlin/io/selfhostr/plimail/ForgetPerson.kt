@@ -13,7 +13,6 @@ import io.selfhostr.plimail.core.auth.AuthState
 import io.selfhostr.plimail.core.auth.KeptMoves
 import io.selfhostr.plimail.core.auth.MoveResumer
 import io.selfhostr.plimail.core.auth.shareOwner
-import io.selfhostr.plimail.core.designsystem.DecorationSource
 import io.selfhostr.plimail.core.network.PictureCache
 import io.selfhostr.plimail.core.push.PushRegistrar
 import io.selfhostr.plimail.core.ui.SecretClipboard
@@ -21,6 +20,7 @@ import io.selfhostr.plimail.core.ui.UndoCenter
 import io.selfhostr.plimail.feature.agenda.AgendaOpenRequests
 import io.selfhostr.plimail.feature.agenda.AgendaViewStore
 import io.selfhostr.plimail.feature.agenda.AlarmReminderScheduler
+import io.selfhostr.plimail.feature.chat.ChatPictures
 import io.selfhostr.plimail.feature.chat.RecentChats
 import io.selfhostr.plimail.feature.chat.ShareWork
 import io.selfhostr.plimail.feature.compose.RecipientCache
@@ -60,7 +60,7 @@ class ForgetPerson @Inject constructor(
     private val recipients: RecipientCache,
     private val searches: RecentSearches,
     private val recentChats: RecentChats,
-    private val decorations: DecorationSource,
+    private val chatPictures: ChatPictures,
     private val favicons: FaviconCache,
     private val undo: UndoCenter,
     private val clipboard: SecretClipboard,
@@ -120,7 +120,7 @@ class ForgetPerson @Inject constructor(
         step("scheduled mails") { scheduled.forget() }
         step("chat") { recentChats.clear() }
         // The pictures and files of the chat with them.
-        step("chat pictures") { decorations.reset() }
+        step("chat pictures") { chatPictures.reset() }
         step("senders' icons") { favicons.clear() }
         step("agenda") {
             agendaRequests.forget()

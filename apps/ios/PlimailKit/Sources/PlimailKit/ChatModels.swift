@@ -67,18 +67,10 @@ public struct ChatFeatures: Codable, Equatable, Sendable {
     public var voiceNotes: Bool
     /// Voice rooms are set up on the server (`features.rooms`, specs/api/chat-rooms.md); false when absent.
     public var rooms: Bool
-    /// The server has decorations (`features.decorations` is an object, not null or absent): false otherwise.
-    public var decorations: Bool
-    /// The decorations the server has images for (`features.decorations.available`), in the server's order, an id outside
-    /// the fifteen left out. Empty when the server says none, or sends an object without the list.
-    public var decorationIds: [String]
-
     public init(
         gifs: Bool = false, maxAttachmentBytes: Int = 25 * 1024 * 1024, voiceTranscription: Bool = false,
-        voiceNotes: Bool? = nil, rooms: Bool = false, decorations: Bool = false, decorationIds: [String] = []
+        voiceNotes: Bool? = nil, rooms: Bool = false
     ) {
-        self.decorations = decorations || !decorationIds.isEmpty
-        self.decorationIds = decorationIds
         self.rooms = rooms
         self.gifs = gifs
         self.maxAttachmentBytes = maxAttachmentBytes
@@ -86,7 +78,7 @@ public struct ChatFeatures: Codable, Equatable, Sendable {
         self.voiceNotes = voiceNotes ?? voiceTranscription
     }
 
-    private enum CodingKeys: String, CodingKey { case gifs, maxAttachmentBytes, voiceTranscription, rooms, decorations }
+    private enum CodingKeys: String, CodingKey { case gifs, maxAttachmentBytes, voiceTranscription, rooms }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -96,14 +88,6 @@ public struct ChatFeatures: Codable, Equatable, Sendable {
         voiceTranscription = transcription ?? false
         voiceNotes = transcription != nil
         rooms = try c.decodeIfPresent(Bool.self, forKey: .rooms) ?? false
-        decorations = c.contains(.decorations) && ((try? c.decodeNil(forKey: .decorations)) == false)
-        let listed = (try? c.decodeIfPresent(DecorationsFeature.self, forKey: .decorations)) ?? nil
-        decorationIds = (listed?.available ?? []).filter { ChatDecorations.isKnown($0) }
-    }
-
-    private struct DecorationsFeature: Codable {
-        var version: String?
-        var available: [String]?
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -112,11 +96,6 @@ public struct ChatFeatures: Codable, Equatable, Sendable {
         try c.encode(maxAttachmentBytes, forKey: .maxAttachmentBytes)
         if voiceNotes { try c.encode(voiceTranscription, forKey: .voiceTranscription) }
         if rooms { try c.encode(true, forKey: .rooms) }
-        if !decorationIds.isEmpty {
-            try c.encode(DecorationsFeature(version: nil, available: decorationIds), forKey: .decorations)
-        } else if decorations {
-            try c.encode(true, forKey: .decorations)
-        }
     }
 }
 
@@ -814,14 +793,11 @@ public struct ChatAPIError: Error, Equatable, Sendable {
     public var code: String?
     /// The server's English text; never shown, the app says it in its own words (`text`).
     public var message: String?
-    /// For `decoration_taken` (409): the user who wears the decoration, when the server says (`takenBy.userId`).
-    public var takenBy: String?
 
-    public init(status: Int, code: String?, message: String? = nil, takenBy: String? = nil) {
+    public init(status: Int, code: String?, message: String? = nil) {
         self.status = status
         self.code = code
         self.message = message
-        self.takenBy = takenBy
     }
 
     /// What the app tells the user.

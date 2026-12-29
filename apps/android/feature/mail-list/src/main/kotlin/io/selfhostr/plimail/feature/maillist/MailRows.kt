@@ -178,7 +178,7 @@ private fun ThreadCount(count: Int) {
 
 /**
  * The sender's circle (iOS `SenderAvatar`): a check when the row is selected, else the domain's icon, else the
- * initial. Never a decoration: it shows in the Messagerie only, and a mail's sender is whoever the headers say. While the row is on screen, a failed icon is asked again once its retry delay has passed.
+ * initial. While the row is on screen, a failed icon is asked again once its retry delay has passed.
  */
 @Composable
 fun SenderAvatar(

@@ -246,9 +246,8 @@ struct ChatPersonSheet: View {
         ScrollView {
             VStack(spacing: 6) {
                 ChatPerson(initial: person.initial, userId: person.id, size: 96, showsStatus: false)
-                    // Room for a decoration.
-                    .padding(.top, 48)
-                    .padding(.bottom, 26)
+                    .padding(.top, 28)
+                    .padding(.bottom, 8)
                 HStack(spacing: 8) {
                     Text(person.name).plimailFont(22, weight: .semibold).foregroundStyle(Color.ink)
                         .multilineTextAlignment(.center)

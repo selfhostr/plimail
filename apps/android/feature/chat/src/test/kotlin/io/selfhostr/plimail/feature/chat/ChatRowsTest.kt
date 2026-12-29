@@ -1,16 +1,9 @@
 package io.selfhostr.plimail.feature.chat
 
-import android.graphics.Bitmap
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getBoundsInRoot
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
@@ -19,18 +12,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.unit.dp
-import io.selfhostr.plimail.core.designsystem.DecorationBook
-import io.selfhostr.plimail.core.designsystem.DecorationEntry
-import io.selfhostr.plimail.core.designsystem.DecorationSource
-import io.selfhostr.plimail.core.designsystem.LocalDecorationHost
-import io.selfhostr.plimail.core.designsystem.MessagerieDecorations
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
-import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -38,7 +21,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** The rows of Messagerie: their order, their menu, the search, and the decoration that moves no head. */
+/** The rows of Messagerie: their order, their menu, and the search. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "fr-rFR-w390dp-h844dp-xxhdpi")
@@ -61,18 +44,8 @@ class ChatRowsTest {
         bots = listOf(ChatBot("dj", "DJ", "!")),
     )
 
-    /** The images are in memory: nothing is read, so what shows is there from the first drawing. */
-    private class Kept : DecorationSource {
-        private val ring = Bitmap.createBitmap(40, 40, Bitmap.Config.ARGB_8888).asImageBitmap()
-        override val book: StateFlow<DecorationBook> = MutableStateFlow(DecorationBook.of("v1", listOf(DecorationEntry(LEA, "cyber"))))
-        override fun imageNow(id: String, big: Boolean, version: String): ImageBitmap = ring
-        override suspend fun image(id: String, big: Boolean, version: String): ImageBitmap? = awaitCancellation()
-        override suspend fun refresh(force: Boolean) = Unit
-        override fun reset() = Unit
-    }
-
     private fun show(actions: ChatListActions = object : ChatListActions {}) = compose.setContent {
-        PlimailTheme { CompositionLocalProvider(LocalDecorationHost provides Kept()) { MessagerieDecorations { ChatListScreen(state, actions) } } }
+        PlimailTheme { ChatListScreen(state, actions) }
     }
 
     private fun top(tag: String) = compose.onNodeWithTag(tag).getBoundsInRoot().top
@@ -84,23 +57,6 @@ class ChatRowsTest {
         assertEquals(tops.sorted(), tops)
         compose.onNodeWithText("DJ").assertIsDisplayed()
         compose.onNodeWithText("bots").assertDoesNotExist()
-    }
-
-    @Test
-    fun `a decoration is there at once, moves no head and stays between the edge and the name`() {
-        show()
-        fun head(row: String) = compose.onNode(hasTestTag("avatarHead") and hasAnyAncestor(hasTestTag(row)), useUnmergedTree = true).getBoundsInRoot()
-        val worn = head("conversation-d1")
-        val plain = head("conversation-d2")
-        assertEquals(plain.left, worn.left)
-        assertEquals(plain.right, worn.right)
-        assertEquals((plain.top - top("conversation-d2")).value, (worn.top - top("conversation-d1")).value, 0.1f)
-        val ring = compose.onNodeWithTag("avatarFrame", useUnmergedTree = true).getUnclippedBoundsInRoot()
-        assertEquals(((worn.left + worn.right) / 2).value, ((ring.left + ring.right) / 2).value, 0.6f)
-        // Of the image, « cyber » is drawn on 2.8 x 0.34 of its half width.
-        val reach = (ring.right - ring.left) / 2 * 2.80f * 0.34f
-        assertTrue((worn.left + worn.right) / 2 - reach >= 0.dp)
-        assertTrue((worn.left + worn.right) / 2 + reach <= compose.onNodeWithText("Léa Martin", useUnmergedTree = true).getBoundsInRoot().left + 0.5.dp)
     }
 
     @Test

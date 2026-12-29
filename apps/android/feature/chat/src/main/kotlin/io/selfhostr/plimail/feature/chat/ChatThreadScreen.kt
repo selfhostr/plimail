@@ -500,7 +500,6 @@ private fun BarTitle(state: ChatThreadUiState, modifier: Modifier, onPerson: () 
                         size = BAR_AVATAR,
                         photoPath = state.peerId?.let { state.photos[it] },
                         status = state.peerId?.let { state.presence[it] },
-                        userId = state.peerId,
                     )
                 }
             }
@@ -522,7 +521,7 @@ private fun BarTitle(state: ChatThreadUiState, modifier: Modifier, onPerson: () 
     }
 }
 
-/** The photo of the bar (dp): a decoration around it stays clear of the back button and of the name. */
+/** The photo of the bar (dp). */
 private const val BAR_AVATAR = 30
 
 /** The person one writes to: their photo, name, job title and status. */
@@ -542,9 +541,8 @@ internal fun PersonSheet(state: ChatThreadUiState, onDismiss: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            // A decoration goes well under the photo.
-            Box(Modifier.padding(bottom = if (person?.decoration != null) 52.dp else 12.dp)) {
-                ChatAvatar(initialOf(state.title), size = 80, photoPath = state.peerId?.let { state.photos[it] }, status = status, userId = state.peerId, playDecoration = true)
+            Box(Modifier.padding(bottom = 12.dp)) {
+                ChatAvatar(initialOf(state.title), size = 80, photoPath = state.peerId?.let { state.photos[it] }, status = status)
             }
             Text(state.title, style = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center), color = colors.ink, modifier = Modifier.semantics { heading() })
             person?.jobTitle?.takeIf { it.isNotBlank() }?.let { Text(it, style = TextStyle(fontSize = 15.sp, textAlign = TextAlign.Center), color = colors.ink2) }
@@ -763,7 +761,7 @@ private fun BubbleRow(
             Box(Modifier.width(38.dp)) {
                 // Opened from a notification, it may still prove to be a posts channel, which shows nobody's picture: wait.
                 if (item.showTime && state.kindResolved) {
-                    ChatAvatar(initialOf(message.authorName), size = 24, photoPath = message.authorId?.let { state.photos[it] }, glyph = if (message.fromBot) BotIcons.Bot else null, userId = message.authorId.takeUnless { message.fromBot })
+                    ChatAvatar(initialOf(message.authorName), size = 24, photoPath = message.authorId?.let { state.photos[it] }, glyph = if (message.fromBot) BotIcons.Bot else null)
                 }
             }
         }

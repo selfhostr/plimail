@@ -12,11 +12,11 @@ class ChatDecodingTest {
     private val json = PlimailHttp.json
 
     @Test
-    fun `chat me lists the decorations that have an animation, an older server does not`() {
-        fun me(decorations: String) = json.decodeFromString<ChatMe>("""{"userId":"u1","features":{"decorations":$decorations}}""").features.decorations!!
-        assertEquals(listOf("or", "cyber"), me("""{"version":"v1","available":["or","cyber","argent"],"animated":["or","cyber"]}""").animated)
-        assertNull(me("""{"version":"v1","available":["or"]}""").animated)
-        assertNull(me("""{"version":"v1","available":["or"],"animated":null}""").animated)
+    fun `an older server still sends decorations, which are ignored`() {
+        val me = json.decodeFromString<ChatMe>("""{"userId":"u1","features":{"gifs":true,"decorations":{"version":"v1","available":["or"],"animated":["or"]}}}""")
+        assertTrue(me.features.gifs)
+        assertEquals("lea", json.decodeFromString<ChatMember>("""{"id":"u1","username":"lea","decoration":"or"}""").username)
+        assertEquals("u1", json.decodeFromString<ChatProfile>("""{"userId":"u1","decoration":"or"}""").userId)
     }
 
     @Test

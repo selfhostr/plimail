@@ -75,10 +75,6 @@ class MainActivity : FragmentActivity() {
     @Inject
     lateinit var undo: UndoCenter
 
-    /** The decorations around the photos, from the chat module. */
-    @Inject
-    lateinit var decorations: io.selfhostr.plimail.core.designsystem.DecorationSource
-
     private lateinit var cover: LockCover
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -114,7 +110,7 @@ class MainActivity : FragmentActivity() {
                 SideEffect { window.setBackgroundDrawable(ColorDrawable(canvas.toArgb())) }
                 val signedIn by app.auth.collectAsStateWithLifecycle()
                 val account = (signedIn as? AuthState.SignedIn)?.session?.let { "${it.serverUrl}|${it.deviceId}|${it.username}" }
-                ProvideDecorations(decorations, account) { PlimailApp(undo, cover::lockShown) }
+                PlimailApp(undo, cover::lockShown)
             }
         }
     }

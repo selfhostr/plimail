@@ -140,25 +140,4 @@ class ChatMediaLoaderTest {
         val body = "WEBP".toByteArray() + vp8x + anim + ByteArray(0).let { _ -> (1..frames).fold(ByteArray(0)) { acc, _ -> acc + frame } }
         return "RIFF".toByteArray() + le32(body.size) + body
     }
-
-    @Test
-    fun `an animated decoration is read once, plays one turn, and is cached by the client`() = runBlocking {
-        files["/api/chat/decorations/images/or-anim.webp"] = animatedWebp()
-        val drawable = media.decorationAnimation("/api/chat/decorations/images/or-anim.webp?v=1", 400)
-        assertTrue(drawable is android.graphics.drawable.AnimatedImageDrawable)
-        assertEquals(0, (drawable as android.graphics.drawable.AnimatedImageDrawable).repeatCount)
-        assertFalse(drawable.isRunning)
-    }
-
-    @Test
-    fun `an animated decoration that is too heavy, too wide, still or no picture is only missing`() = runBlocking {
-        files["/api/chat/decorations/images/a.webp"] = animatedWebp(side = 16_383)
-        files["/api/chat/decorations/images/b.webp"] = animatedWebp() + ByteArray(3 * 1024 * 1024)
-        files["/api/chat/decorations/images/c.webp"] = "<html>login</html>".toByteArray()
-        files["/api/chat/decorations/images/d.webp"] = png(40, 40)
-        listOf("a", "b", "c", "d", "none").forEach { assertNull(it, media.decorationAnimation("/api/chat/decorations/images/$it.webp?v=1", 400)) }
-        // A good one after the bad ones still plays.
-        files["/api/chat/decorations/images/e.webp"] = animatedWebp()
-        assertNotNull(media.decorationAnimation("/api/chat/decorations/images/e.webp?v=1", 160))
-    }
 }

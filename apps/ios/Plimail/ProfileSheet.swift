@@ -117,7 +117,6 @@ struct ProfileCard: View {
     @State private var choosing = false
     @State private var item: PhotosPickerItem?
     @State private var busy = false
-    @State private var choosingDecoration = false
     @State private var name = ""
     @FocusState private var nameFocused: Bool
 
@@ -172,10 +171,6 @@ struct ProfileCard: View {
                 if inOrganisation {
                     RowDivider()
                     statusRow
-                    if fromChat, !chat.decorationChoices.isEmpty {
-                        RowDivider()
-                        decorationRow
-                    }
                     RowDivider()
                     Toggle(
                         "Ne pas déranger pendant mes événements",
@@ -198,7 +193,6 @@ struct ProfileCard: View {
             name = store.user.displayName ?? ""
         }
         .photosPicker(isPresented: $picking, selection: $item, matching: .images)
-        .sheet(isPresented: $choosingDecoration) { DecorationPickerSheet() }
         .themedConfirmation(String(localized: "Photo de profil"), isPresented: $choosing) {
             var actions = [
                 MenuAction(
@@ -251,28 +245,6 @@ struct ProfileCard: View {
         .accessibilityLabel(String(localized: "Statut"))
         .accessibilityValue(current)
         .accessibilityIdentifier("profileStatusRow")
-    }
-
-    /// "Décoration", the one worn (or none) and a chevron: opens the choice. Only where the server has decorations.
-    private var decorationRow: some View {
-        let current = chat.myDecoration.map(DecorationNames.name) ?? String(localized: "Aucune")
-        return Button {
-            choosingDecoration = true
-        } label: {
-            HStack(spacing: 8) {
-                Text("Décoration").plimailFont(16).foregroundStyle(Color.ink)
-                Spacer(minLength: 8)
-                Text(current).plimailFont(15).foregroundStyle(Color.ink2).lineLimit(1)
-                Image(systemName: "chevron.right").plimailFont(13, weight: .semibold).foregroundStyle(Color.ink2)
-            }
-            .padding(.horizontal, 14)
-            .frame(minHeight: 52)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(String(localized: "Décoration"))
-        .accessibilityValue(current)
-        .accessibilityIdentifier("profileDecorationRow")
     }
 
     /// The name the others read, beside the photo; empty falls back to the username.

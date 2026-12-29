@@ -35,10 +35,6 @@ import dagger.Module
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
-import io.selfhostr.plimail.core.designsystem.DECORATION_ANIM_MAX_BYTES
-import io.selfhostr.plimail.core.designsystem.DECORATION_ANIM_MAX_PIXELS
-import io.selfhostr.plimail.core.designsystem.DECORATION_ANIM_MAX_SIDE
-import io.selfhostr.plimail.core.designsystem.decorationAnimAccepted
 import io.selfhostr.plimail.core.network.bodyOrThrow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -66,8 +62,14 @@ internal sealed interface ChatPicture {
     data object Refused : ChatPicture
 }
 
+/** The chat's pictures kept by the app, for whoever forgets the person who leaves. */
+interface ChatPictures {
+    /** Another account or server: what was read for the last one is dropped, and its answers still on the way are ignored. */
+    fun reset()
+}
+
 /** Where the chat gets its pictures and files from: the server, through the signed-in client. */
-internal interface ChatMedia {
+internal interface ChatMedia : ChatPictures {
     /** The picture at [path] (a server path), at most [maxPx] on its long side; null when it cannot be read. */
     suspend fun picture(path: String, maxPx: Int, animate: Boolean): ChatPicture?
 
@@ -80,15 +82,7 @@ internal interface ChatMedia {
     /** The file at [path] saved under the cache, for the app that opens it. */
     suspend fun file(path: String, name: String): File
 
-    /**
-     * A new, stopped drawable of the animated decoration at [path] (a server path, versioned), decoded at most [px] on its
-     * long side, for one play. Read through the pictures' disk cache; refused from its header when it is too large in bytes
-     * or canvas, or no animated WebP. Null then, and before Android 9. The caller stops it and lets it go.
-     */
-    suspend fun decorationAnimation(path: String, px: Int): Drawable? = null
-
-    /** Another account or server: what was read for the last one is dropped, and its answers still on the way are ignored. */
-    fun reset() {}
+    override fun reset() {}
 }
 
 /** No picture: previews, and screens whose pictures are not the point. */
@@ -249,32 +243,6 @@ internal class ChatMediaLoader @Inject constructor(
 
     override fun pictureNow(path: String, maxPx: Int): ChatPicture? = avatars.get("$maxPx $path")
 
-    override suspend fun decorationAnimation(path: String, px: Int): Drawable? {
-        // The same rule as [canPlayDecoration], spelt out so that lint sees the guard.
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return null
-        return try {
-            val mine = generation
-            // Through the client's picture cache (on disk, as long as the server said): the bytes are not kept here.
-            val data = withContext(Dispatchers.IO) {
-                api.download(path).bodyOrThrow().use { body ->
-                    val known = body.contentLength()
-                    if (known > DECORATION_ANIM_MAX_BYTES) return@use null
-                    val source = body.source()
-                    if (source.request(DECORATION_ANIM_MAX_BYTES + 1L)) null else source.readByteArray()
-                }
-            }
-            // A page answered with a 200, a still file, a huge canvas: refused before any decoder sees it.
-            if (mine != generation || data == null || !decorationAnimAccepted(data)) return null
-            withContext(Dispatchers.Default) { decodeDecoration(data, px) }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            null
-        } catch (_: OutOfMemoryError) {
-            null
-        }
-    }
-
     override suspend fun localPicture(uri: String, maxPx: Int): ChatPicture? =
         picture(maxPx, animate = false) { PictureInput.FromApp(context.contentResolver, Uri.parse(uri)) }
 
@@ -337,21 +305,6 @@ internal class ChatMediaLoader @Inject constructor(
             }
         }
 
-        /** One new, stopped, single-turn drawable, at most [px] on its long side, or null when it is not an animation. */
-        @RequiresApi(Build.VERSION_CODES.P)
-        internal fun decodeDecoration(data: ByteArray, px: Int): Drawable? {
-            val sized = ImageDecoder.OnHeaderDecodedListener { decoder, info, _ ->
-                val (width, height) = info.size.width to info.size.height
-                if (!info.isAnimated || width > DECORATION_ANIM_MAX_SIDE || height > DECORATION_ANIM_MAX_SIDE ||
-                    width.toLong() * height > DECORATION_ANIM_MAX_PIXELS
-                ) throw CanvasTooLarge(true)
-                val long = max(width, height)
-                if (px in 1 until long) decoder.setTargetSize(scaled(width, px, long), scaled(height, px, long))
-            }
-            val drawable = ImageDecoder.decodeDrawable(ImageDecoder.createSource(ByteBuffer.wrap(data)), sized)
-            return (drawable as? AnimatedImageDrawable)?.apply { repeatCount = 0 }
-        }
-
         private fun scaled(side: Int, maxPx: Int, long: Int): Int = max(1, (side.toLong() * maxPx / long).toInt())
 
         private fun decodeStill(input: PictureInput, maxPx: Int): ChatPicture? {
@@ -375,6 +328,9 @@ internal class ChatMediaLoader @Inject constructor(
 internal abstract class ChatMediaModule {
     @dagger.Binds
     abstract fun media(loader: ChatMediaLoader): ChatMedia
+
+    @dagger.Binds
+    abstract fun pictures(impl: ChatMediaLoader): ChatPictures
 }
 
 /**

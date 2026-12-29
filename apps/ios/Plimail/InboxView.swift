@@ -194,7 +194,7 @@ struct InboxView: View {
             }
             .overlay(alignment: .bottomTrailing) {
                 if selection == nil, !searching {
-                    FloatingButton(symbol: "plus", title: String(localized: "Nouveau message"), label: String(localized: "Nouveau message")) {
+                    FloatingButton(label: String(localized: "Nouveau message")) {
                         store.write()
                     }
                     .accessibilityIdentifier("composeButton")

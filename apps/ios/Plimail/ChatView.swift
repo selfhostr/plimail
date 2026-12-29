@@ -190,12 +190,10 @@ struct ChatView: View {
         .padding(.bottom, 8)
     }
 
-    /// The big button of Courrier and Agenda ("Nouveau message", shrinking on scroll). Any member may create a group
+    /// The round button of Courrier and Agenda. Any member may create a group
     /// (and manages their own), so it offers a message or a group; without that right it opens a message straight away.
     private var composeButton: some View {
-        FloatingButton(
-            symbol: "plus", title: String(localized: "Nouveau message"), label: String(localized: "Nouveau message")
-        ) {
+        FloatingButton(label: String(localized: "Nouveau message")) {
             if chat.canCreateGroups { choosingNew = true } else { sheet = .direct }
         }
         .accessibilityIdentifier("newDirectButton")

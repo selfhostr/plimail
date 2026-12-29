@@ -2,10 +2,13 @@ package io.selfhostr.plimail.feature.contacts
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.testing.AtFontScale
 import io.selfhostr.plimail.core.testing.assertAccessible
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -57,5 +60,22 @@ class ContactsA11yTest {
         }
         compose.onNodeWithText("Ce contact n’existe plus.").assertIsDisplayed()
         compose.assertAccessible()
+    }
+
+    @Test
+    fun `a contact in neither place is said over the list, and can be closed`() {
+        val notice = ContactNotice(ContactNotice.Kind.Removed, "Lina Morel")
+        val closed = mutableListOf<ContactNotice>()
+        compose.setContent {
+            PlimailTheme {
+                AtFontScale {
+                    ContactsListScreen(ContactsListUiState(loading = false), object : ContactsListActions { override fun dismissNotice(notice: ContactNotice) { closed += notice } }, notices = listOf(notice))
+                }
+            }
+        }
+        compose.onNodeWithText("Le contact « Lina Morel » a été retiré", substring = true).assertIsDisplayed()
+        compose.assertAccessible()
+        compose.onNodeWithContentDescription("Fermer").performClick()
+        assertEquals(listOf(notice), closed)
     }
 }

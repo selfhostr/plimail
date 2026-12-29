@@ -47,6 +47,7 @@ import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.designsystem.Size
 import io.selfhostr.plimail.core.designsystem.Space
 import io.selfhostr.plimail.core.designsystem.Symbols
+import io.selfhostr.plimail.core.network.Removed
 
 interface ContactEditActions {
     fun edit(change: (ContactDraft) -> ContactDraft) {}
@@ -108,6 +109,19 @@ fun ContactEditScreen(state: ContactEditUiState, actions: ContactEditActions) {
     }
 }
 
+/** Why the save failed, then what became of the contact when it is no longer where it was. */
+@Composable
+internal fun saveErrorText(state: ContactEditUiState): String? {
+    val removed = when (state.removed) {
+        Removed.NotMade -> stringResource(R.string.contacts_error_removed)
+        Removed.Unsure -> stringResource(R.string.contacts_error_removed_unsure)
+        null -> null
+    }
+    // It says there was no answer by itself, and what to do then.
+    val reason = state.error?.takeUnless { removed != null && it == ContactError.NoAnswer }?.let { stringResource(it.message) }
+    return listOfNotNull(reason, removed).joinToString(" ").ifEmpty { null }
+}
+
 @Composable
 private fun Form(state: ContactEditUiState, actions: ContactEditActions) {
     val colors = PlimailTheme.colors
@@ -116,10 +130,10 @@ private fun Form(state: ContactEditUiState, actions: ContactEditActions) {
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.s8, vertical = Space.s4),
         verticalArrangement = Arrangement.spacedBy(Space.s10),
     ) {
-        state.error?.let {
+        saveErrorText(state)?.let {
             ContactsCard {
                 Text(
-                    stringResource(it.message),
+                    it,
                     modifier = Modifier.padding(horizontal = Space.s7, vertical = Space.s6),
                     style = TextStyle(fontSize = 14.sp),
                     color = colors.warningInk,

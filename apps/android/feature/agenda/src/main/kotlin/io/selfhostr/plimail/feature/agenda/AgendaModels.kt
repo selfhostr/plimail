@@ -1,5 +1,6 @@
 package io.selfhostr.plimail.feature.agenda
 
+import io.selfhostr.plimail.core.network.Removed
 import io.selfhostr.plimail.core.ui.dateFormat
 import io.selfhostr.plimail.core.ui.appLocale
 import io.selfhostr.plimail.core.ui.clockText
@@ -195,6 +196,8 @@ data class EditorState(
     val attendeeInput: String = "",
     val saving: Boolean = false,
     val error: AgendaError? = null,
+    /** The event was deleted from its first account, and is not known to be on the other one ([error] says why). */
+    val removed: Removed? = null,
     val attendeeError: Boolean = false,
     /** The event's own colour (`#rrggbb`), or null: it wears its calendar's. */
     val color: String? = null,
@@ -230,6 +233,12 @@ data class AgendaNotice(val kind: Kind, val event: String) {
 
         /** The same, and it may have been done, or a part of it. */
         SaveUnsure,
+
+        /** The event was deleted from its first account, and could not be created on the other one. */
+        Removed,
+
+        /** The same, and its creation there had no answer. */
+        RemovedUnsure,
     }
 }
 

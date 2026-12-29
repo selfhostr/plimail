@@ -31,7 +31,12 @@ data class ContactsListUiState(
 }
 
 @HiltViewModel
-class ContactsListViewModel @Inject constructor(private val repository: ContactsRepository) : ViewModel() {
+class ContactsListViewModel @Inject constructor(
+    private val repository: ContactsRepository,
+    private val told: ContactNotices = ContactNotices(),
+) : ViewModel() {
+    val notices: StateFlow<List<ContactNotice>> = told.all
+
     private val _state = MutableStateFlow(ContactsListUiState())
     val state: StateFlow<ContactsListUiState> = _state.asStateFlow()
     private var load: Job? = null
@@ -61,6 +66,8 @@ class ContactsListViewModel @Inject constructor(private val repository: Contacts
         _state.update { it.copy(filter = filter, groups = emptyList()) }
         reload(debounce = false)
     }
+
+    fun dismissNotice(notice: ContactNotice) = told.dismiss(notice)
 
     fun retry() = reload(debounce = false)
 

@@ -68,5 +68,11 @@
     <string name="contacts_error_cannot_tell">The first attempt got no answer and Plimail cannot check whether the contact already exists. Save again to add it anyway.</string>
     <string name="contacts_error_no_answer">The server still gives no answer. The contact may already have been added. What you typed is kept: save again, it will not be added twice.</string>
     <string name="contacts_error_deleted">This contact was added by an earlier attempt, then deleted. Save again to create it anew.</string>
+    <string name="contacts_error_removed">The contact was removed from its first address book and is not in the chosen address book yet. Save it again.</string>
+    <string name="contacts_error_removed_unsure">The contact was removed from its first address book, and the server did not confirm that it was added to the chosen one. Check that address book before saving it again.</string>
+    <string name="contacts_notice_removed">The contact “%1$s” was removed from its first address book and is not in the chosen address book yet. Create it again.</string>
+    <string name="contacts_notice_removed_unsure">The contact “%1$s” was removed from its first address book, and the server did not confirm that it was added to the chosen one. Check that address book before creating it again.</string>
+    <string name="contacts_notice_save_unsure">Saving “%1$s” did not complete after the form was closed. It may have been done, fully or in part: check your contacts before trying again.</string>
+    <string name="contacts_notice_close">Close</string>
     <string name="contacts_error_delete">Could not delete the contact.</string>
 </resources>

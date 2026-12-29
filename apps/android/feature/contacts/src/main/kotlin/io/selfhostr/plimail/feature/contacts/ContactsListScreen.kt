@@ -21,8 +21,11 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -56,6 +59,7 @@ import io.selfhostr.plimail.core.designsystem.MainTabBar
 import io.selfhostr.plimail.core.designsystem.FloatingButton
 import io.selfhostr.plimail.core.designsystem.reportsScroll
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
+import io.selfhostr.plimail.core.designsystem.Size
 import io.selfhostr.plimail.core.designsystem.Space
 import io.selfhostr.plimail.core.designsystem.Symbols
 import kotlinx.coroutines.launch
@@ -67,6 +71,7 @@ interface ContactsListActions {
     fun create() {}
     fun retry() {}
     fun refresh() {}
+    fun dismissNotice(notice: ContactNotice) {}
 }
 
 @Composable
@@ -77,6 +82,7 @@ fun ContactsListRoute(
     viewModel: ContactsListViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val notices by viewModel.notices.collectAsStateWithLifecycle()
     ContactsListScreen(
         state,
         object : ContactsListActions {
@@ -90,8 +96,10 @@ fun ContactsListRoute(
             }
             override fun retry() = viewModel.retry()
             override fun refresh() = viewModel.refresh()
+            override fun dismissNotice(notice: ContactNotice) = viewModel.dismissNotice(notice)
         },
         onTab,
+        notices,
     )
 }
 
@@ -101,7 +109,7 @@ fun ContactsListRoute(
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ContactsListScreen(state: ContactsListUiState, actions: ContactsListActions, onTab: (MainTab) -> Unit = {}) {
+fun ContactsListScreen(state: ContactsListUiState, actions: ContactsListActions, onTab: (MainTab) -> Unit = {}, notices: List<ContactNotice> = emptyList()) {
     val colors = PlimailTheme.colors
     var searching by rememberSaveable { mutableStateOf(state.query.isNotEmpty() || state.filter != ContactFilter.All) }
     val focusManager = LocalFocusManager.current
@@ -126,6 +134,7 @@ fun ContactsListScreen(state: ContactsListUiState, actions: ContactsListActions,
                 )
                 if (searching) FilterChips(state, actions)
             }
+            notices.forEach { NoticeBanner(it) { actions.dismissNotice(it) } }
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 val refreshLabel = stringResource(R.string.contacts_refresh)
                 PullToRefreshBox(
@@ -169,6 +178,22 @@ fun ContactsListScreen(state: ContactsListUiState, actions: ContactsListActions,
                 )
             }
             MainTabBar(selected = MainTab.Contacts, onSelect = onTab)
+        }
+    }
+}
+
+/** As the banners of the agenda: it stays until it is closed. */
+@Composable
+private fun NoticeBanner(notice: ContactNotice, onClose: () -> Unit) {
+    val colors = PlimailTheme.colors
+    Row(
+        modifier = Modifier.padding(horizontal = Space.s8, vertical = Space.s2).fillMaxWidth()
+            .background(colors.surface2, RoundedCornerShape(12.dp)).padding(start = Space.s6),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(stringResource(notice.kind.message, notice.name), modifier = Modifier.weight(1f).padding(vertical = Space.s5), fontSize = 14.sp, color = colors.warningInk)
+        IconButton(onClick = onClose, modifier = Modifier.size(Size.touch)) {
+            Icon(Symbols.Close, contentDescription = stringResource(R.string.contacts_notice_close), tint = colors.ink2, modifier = Modifier.size(18.dp))
         }
     }
 }

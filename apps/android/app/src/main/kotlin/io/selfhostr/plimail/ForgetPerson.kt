@@ -4,6 +4,9 @@ import android.app.NotificationManager
 import android.content.Context
 import android.util.Log
 import dagger.hilt.android.qualifiers.ApplicationContext
+import io.selfhostr.plimail.feature.contacts.ContactNotices
+import io.selfhostr.plimail.feature.agenda.AgendaNotices
+import io.selfhostr.plimail.core.network.UnfinishedMoves
 import io.selfhostr.plimail.core.auth.AppLock
 import io.selfhostr.plimail.core.auth.AuthState
 import io.selfhostr.plimail.core.auth.shareOwner
@@ -59,6 +62,9 @@ class ForgetPerson @Inject constructor(
     private val clipboard: SecretClipboard,
     private val sends: SendWatcher,
     private val scheduled: ScheduledSends,
+    private val moves: UnfinishedMoves,
+    private val agendaNotices: AgendaNotices,
+    private val contactNotices: ContactNotices,
 ) {
     /** Follows the session for the whole app. Called once by the application, on the main thread, before any screen. */
     fun follow(auth: StateFlow<AuthState>, scope: CoroutineScope) {
@@ -83,6 +89,12 @@ class ForgetPerson @Inject constructor(
 
     /** Every step runs whatever becomes of the others; what the next screen could show goes first, the network last. */
     suspend fun forget(signedOut: Boolean = true): Unit = coroutineScope {
+        // First: what they were saving never goes to the next account.
+        step("moves") { moves.forget() }
+        step("notices") {
+            agendaNotices.forget()
+            contactNotices.forget()
+        }
         if (signedOut) launch { step("mail") { mail.clear() } }
         step("undo") { undo.forget() }
         // A held send being asked about would tell the next person which mail it was.

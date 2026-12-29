@@ -65,7 +65,13 @@ import io.selfhostr.plimail.feature.widgets.AgendaSnapshot
 import io.selfhostr.plimail.feature.widgets.AgendaWidgetStore
 import io.selfhostr.plimail.feature.widgets.WidgetEvent
 import kotlinx.coroutines.CoroutineScope
+import io.selfhostr.plimail.core.network.UnfinishedMoves
+import io.selfhostr.plimail.feature.agenda.AgendaNotice
+import io.selfhostr.plimail.feature.agenda.AgendaNotices
+import io.selfhostr.plimail.feature.contacts.ContactNotice
+import io.selfhostr.plimail.feature.contacts.ContactNotices
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -113,6 +119,10 @@ class ForgetPersonTest {
     }
     private val takeBacks = PrefsTakeBackStore(context)
     private val sends = SendWatcher({ error("no question is asked") }, undo, CoroutineScope(Job()), 1, 1, heldSends, written)
+    private val movesJob = kotlinx.coroutines.SupervisorJob()
+    private val moves = UnfinishedMoves(CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined + movesJob))
+    private val agendaNotices = AgendaNotices()
+    private val contactNotices = ContactNotices()
     private val forget = ForgetPerson(
         context,
         AppLock(InMemoryLockPrefs(), sessions, mock.api<AuthApi>(), Clock.systemUTC()),
@@ -121,6 +131,7 @@ class ForgetPersonTest {
         reminders, agenda, requests, recipients, searches, RecentChats(), decorations, FaviconCache(mock.api()), undo, SecretClipboard(context),
         sends,
         ScheduledSends(ScheduledRepository(mock.api(), mock.api(), OkHttpClient()), { _, _ -> error("nothing is uploaded") }, TestNetwork(), undo, sends, DraftFinder(mock.api(), mock.api()), takeBacks, context),
+        moves, agendaNotices, contactNotices,
     )
     private val notifications = context.getSystemService(NotificationManager::class.java)
 
@@ -162,6 +173,9 @@ class ForgetPersonTest {
         }
         ShareShortcuts.apply(context, ShortcutPlan.Publish(listOf(RecentChat("c1", MARK))))
         undo.hold(ToastText(0), listOf(MARK)) {}
+        agendaNotices.say(AgendaNotice(AgendaNotice.Kind.Removed, MARK))
+        contactNotices.say(ContactNotice(ContactNotice.Kind.Removed, MARK))
+        CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined).launch { moves.toTheEnd({}) { kotlinx.coroutines.awaitCancellation() } }
         notify("reminder:$MARK", 1)
         notify(null, 7)
         notify("share:share-held", 5)
@@ -175,6 +189,7 @@ class ForgetPersonTest {
     fun `nothing of the person is left`() = runBlocking {
         use()
         assertTrue(traces().size >= 10)
+        assertTrue(movesJob.children.any { it.isActive })
         forget.forget()
         assertEquals(emptyList<String>(), traces())
         assertEquals(0, shadowOf(context.getSystemService(AlarmManager::class.java)).scheduledAlarms.size)
@@ -184,6 +199,9 @@ class ForgetPersonTest {
         assertEquals(emptyList<HeldEntry>(), heldSends.all())
         assertEquals(emptyList<TakeBack>(), takeBacks.all())
         assertNull(requests.pending.value)
+        assertEquals(emptyList<AgendaNotice>(), agendaNotices.all.value)
+        assertEquals(emptyList<ContactNotice>(), contactNotices.all.value)
+        assertTrue(movesJob.children.none { it.isActive })
         assertNull(undo.toast.value)
         assertNull(pushStore.state)
         assertEquals(1, picturesReset)

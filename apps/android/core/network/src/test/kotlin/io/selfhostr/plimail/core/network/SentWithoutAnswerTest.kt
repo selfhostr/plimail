@@ -99,4 +99,15 @@ class SentWithoutAnswerTest {
             ApiException(503, ErrorPayload(error = "off", code = "caldav_read_only")),
         ).forEach { assertFalse(it.leavesDoubt(), "$it") }
     }
+
+    @Test
+    fun `no connection leaves a doubt only when it is for a request sent a second time`() {
+        val refused = java.net.ConnectException()
+        assertFalse(refused.leavesDoubt())
+        assertFalse(java.net.ConnectException().apply { addSuppressed(refused) }.leavesDoubt())
+        for (last in listOf(java.net.ConnectException(), java.net.UnknownHostException())) {
+            last.addSuppressed(java.io.IOException("unexpected end of stream"))
+            assertTrue(last.leavesDoubt())
+        }
+    }
 }

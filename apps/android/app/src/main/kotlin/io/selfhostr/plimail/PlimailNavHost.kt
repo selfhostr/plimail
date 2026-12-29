@@ -103,6 +103,7 @@ fun PlimailNavHost(
         val previous = shownSide
         shownSide = signedIn
         if (previous == signedIn) return@LaunchedEffect
+        if (previous != null) navController.forgetTabs()
         val target: Any = if (signedIn) MailGraph else LoginGraph
         val current = navController.currentDestination ?: return@LaunchedEffect
         if (current.hierarchy.any { it.hasRoute(target::class) }) return@LaunchedEffect

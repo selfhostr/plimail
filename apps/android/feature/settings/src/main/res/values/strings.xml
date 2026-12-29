@@ -20,6 +20,10 @@
     <string name="settings_signin_title">Add a mail account</string>
     <string name="settings_signin_title_google">Add a Google account</string>
     <string name="settings_signin_title_microsoft">Add a Microsoft account</string>
+    <string name="settings_signin_google" translatable="false">Google</string>
+    <string name="settings_signin_google_known" translatable="false">Gmail</string>
+    <string name="settings_signin_microsoft" translatable="false">Microsoft</string>
+    <string name="settings_signin_microsoft_known" translatable="false">Outlook, Hotmail</string>
     <string name="settings_signin_other">Other</string>
     <string name="settings_signin_other_known">Any other address</string>
     <string name="settings_signin_google_refused">Google refused the sign-in. Check the address and the app password, or create a new one.</string>

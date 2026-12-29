@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // Translation check of the Android app (no dependency, no network): node scripts/i18n-check.mjs
 //
-// French (`values`) is the source. It reports:
-//   - a key of `values` missing from values-en, values-de or values-it, or a translation of no key,
+// French (`values-fr`) is the source; English is the default (`values`). It reports:
+//   - a key of `values-fr` missing from values, values-de or values-it, or a translation of no key,
+//   - a `values-en` folder (English is `values`),
 //   - placeholders that differ from the French ones, or several that are not positional,
 //   - a plural without the quantities its language needs,
 //   - an em dash, a "(s)" plural, a translation left in French,
@@ -75,9 +76,9 @@ function checkValue(where, lang, value, source, quantity) {
     problems.push(`${where}: is the French text itself: ${JSON.stringify(value)}`);
 }
 
-function checkResources(valuesFile) {
-  const rel = relative(ROOT, valuesFile);
-  const fr = resources(valuesFile);
+function checkResources(frenchFile) {
+  const rel = relative(ROOT, frenchFile);
+  const fr = resources(frenchFile);
   const check = (lang, map, file) => {
     for (const [name, { kind, values }] of fr) {
       const other = map.get(name);
@@ -98,7 +99,7 @@ function checkResources(valuesFile) {
   };
   check('fr', fr, rel);
   for (const lang of TRANSLATED) {
-    const path = valuesFile.replace('/res/values/', `/res/values-${lang}/`);
+    const path = frenchFile.replace('/res/values-fr/', lang === 'en' ? '/res/values/' : `/res/values-${lang}/`);
     if (!existsSync(path)) {
       if (fr.size) problems.push(`${relative(ROOT, path)}: missing file`);
     } else check(lang, resources(path), relative(ROOT, path));
@@ -144,7 +145,14 @@ function checkKotlin(path) {
 
 const files = walk(ROOT);
 let keys = 0;
-for (const f of files) if (/\/src\/main\/res\/values\/[^/]+\.xml$/.test(f)) keys += checkResources(f);
+for (const f of files) if (/\/src\/main\/res\/values-fr\/[^/]+\.xml$/.test(f)) keys += checkResources(f);
+// A text in the default folder that French does not have would show in English on a French phone.
+for (const f of files) {
+  if (/\/src\/main\/res\/values-en\//.test(f)) problems.push(`${relative(ROOT, f)}: English goes in values`);
+  if (!/\/src\/main\/res\/values\/[^/]+\.xml$/.test(f)) continue;
+  const french = f.replace('/res/values/', '/res/values-fr/');
+  if (!existsSync(french) && resources(f).size) problems.push(`${relative(ROOT, french)}: missing file`);
+}
 for (const f of files) if (/\/src\/main\/.*\.kt$/.test(f)) checkKotlin(f);
 for (const p of problems) console.log(p);
 console.log(`${keys} texts, ${problems.length} problems`);

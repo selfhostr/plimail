@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="app_name" translatable="false">Plimail</string>
     <string name="session_unavailable_title">Session temporarily unreadable</string>
     <string name="session_unavailable_text">The phone cannot open your session right now. It is kept: try again in a moment.</string>
     <string name="session_unavailable_retry">Try again</string>

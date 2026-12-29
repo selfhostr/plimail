@@ -1,5 +1,6 @@
 package io.selfhostr.plimail.core.network
 
+import java.util.Locale
 import okhttp3.ConnectionPool
 import okhttp3.Interceptor
 import okhttp3.RequestBody
@@ -42,6 +43,18 @@ class RequestedWithInterceptor : Interceptor {
         val request = chain.request()
         if (request.header("X-Requested-With") != null) return chain.proceed(request)
         return chain.proceed(request.newBuilder().header("X-Requested-With", "Plimail").build())
+    }
+}
+
+/**
+ * A phone that speaks none of the app's four languages reads English: the server is asked for English too (the mails
+ * and pages it writes itself). Nothing is added for the four, the server's own choice stands.
+ */
+class AcceptLanguageInterceptor : Interceptor {
+    override fun intercept(chain: Interceptor.Chain): Response {
+        val request = chain.request()
+        if (Locale.getDefault().language in setOf("fr", "en", "de", "it")) return chain.proceed(request)
+        return chain.proceed(request.newBuilder().header("Accept-Language", "en").build())
     }
 }
 

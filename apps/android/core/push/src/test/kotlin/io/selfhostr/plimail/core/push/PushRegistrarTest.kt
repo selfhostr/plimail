@@ -295,7 +295,7 @@ class PushRegistrarTest {
     fun `the locale tag keeps language and region only`() {
         assertEquals("fr-CH", PushAppInfo.localeTag(java.util.Locale.forLanguageTag("fr-CH-u-fw-mon")))
         assertEquals("de", PushAppInfo.localeTag(java.util.Locale.GERMAN))
-        assertEquals("fr", PushAppInfo.localeTag(java.util.Locale.ROOT))
+        assertEquals("en", PushAppInfo.localeTag(java.util.Locale.ROOT))
     }
 
     @Test

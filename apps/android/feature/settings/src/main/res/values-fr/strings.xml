@@ -25,10 +25,6 @@
     <string name="settings_signin_title">Ajouter un compte mail</string>
     <string name="settings_signin_title_google">Ajouter un compte Google</string>
     <string name="settings_signin_title_microsoft">Ajouter un compte Microsoft</string>
-    <string name="settings_signin_google" translatable="false">Google</string>
-    <string name="settings_signin_google_known" translatable="false">Gmail</string>
-    <string name="settings_signin_microsoft" translatable="false">Microsoft</string>
-    <string name="settings_signin_microsoft_known" translatable="false">Outlook, Hotmail</string>
     <string name="settings_signin_other">Autre</string>
     <string name="settings_signin_other_known">Toute autre adresse</string>
     <string name="settings_signin_google_refused">Google a refusé la connexion. Vérifiez l’adresse et le mot de passe d’application, ou créez-en un nouveau.</string>

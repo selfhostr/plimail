@@ -25,7 +25,7 @@ data class PushAppInfo(val version: String, val locale: String) {
     companion object {
         /** Language and region only: the contract takes at most four subtags, and extensions are not wording. */
         fun localeTag(locale: Locale = Locale.getDefault()): String {
-            val language = locale.language.takeIf { it.length in 2..3 && it.all(Char::isLetter) } ?: return "fr"
+            val language = locale.language.takeIf { it.length in 2..3 && it.all(Char::isLetter) } ?: return "en"
             val region = locale.country.takeIf { it.isNotEmpty() && it.all(Char::isLetterOrDigit) }
             return if (region != null) "$language-$region" else language
         }

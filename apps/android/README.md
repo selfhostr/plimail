@@ -9,7 +9,9 @@ The mockups in `the mobile mockups/` are the reference, shared with iOS: same sc
 sheets, date pickers). Use the design system: `PlimailTheme.colors.<token>`, `Space`, `Radius`, `FontSize`,
 `Size`, `PrimaryButton` / `SecondaryButton` (52 high, 14 corners), `PlimailTextField` (label above, 50 high,
 12 corners), `RoundIconButton` (44, top bars), `FootNote`, `PlimailIcons`. Touch targets of 44 dp at least.
-Strings live in each module's `res/values/strings.xml` (French, `tools:locale="fr"`).
+Strings live in each module's `res/values-fr/strings.xml` (French, what a text is written in) and
+`res/values/strings.xml` (English, what a phone in a language other than fr, en, de, it reads), with `values-de` and
+`values-it` beside them.
 Icons come from one set, `Symbols` (Material Symbols Rounded, weight 500, Apache-2.0), the closest open match to
 the SF Symbols of iOS: `core/designsystem/symbols/generate.mjs` writes it and holds the map to each SF Symbol. Never
 copy SF Symbols, they may not be redistributed.

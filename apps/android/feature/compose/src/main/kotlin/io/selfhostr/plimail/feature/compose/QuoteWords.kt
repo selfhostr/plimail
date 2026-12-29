@@ -10,7 +10,7 @@ import io.selfhostr.plimail.core.ui.datePattern
 
 /**
  * The words of the head of a quoted message, which goes into the mail that is sent. The app reads them from its
- * resources ([QuoteModule]); the defaults are the French ones of `values`, for code that has no context.
+ * resources ([QuoteModule]); the defaults are the French ones of `values-fr`, for code that has no context.
  */
 data class QuoteWords(
     val replyHead: String = "Le %1\$s, %2\$s a écrit :",

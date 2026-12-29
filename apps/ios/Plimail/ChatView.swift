@@ -848,6 +848,11 @@ struct ChatThreadView: View {
         }
     }
 
+    private var threadTitle: String {
+        if mode == .post { return detail?.title ?? ChatPostWords.noTitle }
+        return conversation?.name ?? ""
+    }
+
     var body: some View {
         content
         .background(Color.canvas.ignoresSafeArea())
@@ -860,7 +865,7 @@ struct ChatThreadView: View {
         .toolbar {
             ToolbarItem(placement: .principal) {
                 VStack(spacing: 0) {
-                    Text(mode == .post ? (detail?.title ?? ChatPostWords.noTitle) : (conversation?.name ?? ""))
+                    Text(threadTitle)
                         .plimailFont(16, weight: .semibold).foregroundStyle(Color.ink).lineLimit(1)
                         .accessibilityIdentifier("chatThreadTitle")
                     if let line = headerLine {
@@ -868,6 +873,9 @@ struct ChatThreadView: View {
                             .accessibilityIdentifier("chatThreadSubtitle")
                     }
                 }
+                // Opened from a notification, the conversation is not known yet: iOS 26 keeps the empty title's size, so the
+                // name that comes later never shows. A new title is a new view, measured again.
+                .id(threadTitle)
             }
             if mode == .post, let detail, mayEdit(detail.post) {
                 ToolbarItem(placement: .topBarTrailing) {

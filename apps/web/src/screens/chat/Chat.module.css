@@ -178,7 +178,7 @@
 .scroller {
   flex: 1;
   min-height: 0;
-  padding: var(--space-12) var(--space-8) var(--space-4) var(--space-12);
+  padding: var(--space-6) var(--space-8) var(--space-4) var(--space-12);
   overflow-y: auto;
 }
 
@@ -2937,8 +2937,7 @@
   justify-self: end;
   box-sizing: border-box;
   width: calc(50% + 1px + var(--space-8) - var(--space-2));
-  height: 15px;
-  margin-bottom: calc(-1 * var(--space-2));
+  height: 11px;
   margin-right: calc(var(--space-2) - var(--space-8));
   border-top: 2px solid var(--c-line-strong);
   border-left: 2px solid var(--c-line-strong);
@@ -2948,11 +2947,6 @@
 
 .groupReply > :first-child {
   grid-area: 1 / 2;
-}
-
-/* A little lower, so that a tall frame around the photo leaves the curve in sight. */
-.groupReply > :nth-child(2) {
-  margin-top: var(--space-2);
 }
 
 .groupHead {
@@ -3053,4 +3047,24 @@
 
 .toLatestN {
   font: 600 var(--fs-sm) var(--font-ui);
+}
+
+/* A photo opened large (PhotoLightbox.tsx): no box, the picture on the dimmed page. */
+.lightboxModal {
+  outline: none;
+}
+
+.lightboxDialog {
+  padding: 0;
+  outline: none;
+}
+
+.lightbox {
+  position: relative;
+  width: min(300px, 80vw);
+  height: min(300px, 80vw);
+}
+
+.lightbox > span {
+  font-size: 6rem;
 }

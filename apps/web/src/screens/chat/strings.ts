@@ -237,6 +237,8 @@ const base = defineStrings('screens.chat.strings.tc', {
     hint: 'Visible dans la messagerie seulement, par les membres de votre organisation. Votre compte n’a pas de photo.',
     pick: 'Choisir une image',
     zoom: 'Zoom',
+    photoOf: (name: string) => `Photo de ${name}`,
+    openCard: (name: string) => `Profil de ${name}`,
     preview: 'Aperçu',
     save: 'Enregistrer la photo',
     formats: 'JPEG ou PNG, 5 Mo au plus.',

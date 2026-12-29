@@ -131,7 +131,6 @@ export async function listOrgMembers(db: Database, viewer: Viewer, online: Prese
     LEFT JOIN chat_org_members m ON m.org_id = p.org_id AND m.user_id = p.user_id
     LEFT JOIN chat_profile_photos ph ON ph.user_id = p.user_id
     LEFT JOIN chat_profile_details d ON d.user_id = p.user_id
-    LEFT JOIN chat_decorations dc ON dc.user_id = p.user_id
     WHERE p.org_id = ${viewer.orgId}::uuid AND ${knownTo(viewer, 'p.user_id')}
     ORDER BY lower(coalesce(nullif(u.display_name, ''), u.username)), u.username`.execute(db);
   return rows.map(member(online, viewer));
@@ -200,7 +199,6 @@ export async function listConversationMembers(
     JOIN users u ON u.id = cm.user_id
     LEFT JOIN chat_profile_photos ph ON ph.user_id = cm.user_id
     LEFT JOIN chat_profile_details d ON d.user_id = cm.user_id
-    LEFT JOIN chat_decorations dc ON dc.user_id = cm.user_id
     WHERE cm.org_id = ${viewer.orgId}::uuid AND cm.conversation_id = ${conversationId}::uuid
     ORDER BY lower(coalesce(nullif(u.display_name, ''), u.username)), u.username`.execute(db);
   return rows.map(member(online, viewer));
@@ -363,7 +361,6 @@ export async function listConversations(
     LEFT JOIN chat_org_members po ON po.org_id = c.org_id AND po.user_id = p.user_id
     LEFT JOIN chat_profile_photos pph ON pph.user_id = pe.user_id
     LEFT JOIN chat_profile_details d ON d.user_id = pe.user_id
-    LEFT JOIN chat_decorations dc ON dc.user_id = pe.user_id
     WHERE m.org_id = ${orgId}::uuid AND m.user_id = ${userId}::uuid
       AND (${only ?? null}::uuid IS NULL OR c.id = ${only ?? null}::uuid)
       AND (c.kind <> 'direct' OR EXISTS (SELECT 1 FROM chat_messages z WHERE z.conversation_id = c.id)
@@ -390,7 +387,6 @@ export async function listConversations(
         status_emoji: r.status_emoji,
         status_expires_at: r.status_expires_at,
         job_title: r.job_title,
-        deco_worn: r.deco_worn,
       });
     }
     // Muted or hidden, it counts nowhere, in an app that knows nothing of it either: only `hasNew` says there is more.

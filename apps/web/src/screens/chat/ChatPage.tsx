@@ -725,7 +725,7 @@ const Days = memo(function Days({
                 <AuthorAvatar name={g.authorName} userId={g.messages[0]?.authorId ?? undefined} />
               )}
               <div className={s.groupBody}>
-                <div className={s.groupHead} data-decoration-zone="">
+                <div className={s.groupHead}>
                   {g.bot ? (
                     <span className={s.author}>{g.authorName}</span>
                   ) : (

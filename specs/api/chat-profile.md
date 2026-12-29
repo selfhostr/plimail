@@ -46,9 +46,9 @@ status and a job title. Server only here; the web and the apps draw them. New in
   when the member has none. `customStatus` is null when there is none or it has expired.
 - `ChatCustomStatus`: `{ text, emoji: string | null, expiresAt: string | null }`. `text` is empty for an emoji
   alone; `expiresAt` is an ISO 8601 instant, null for a status that lasts until it is changed.
-- `decoration`: the id of the decoration worn around the photo, null for none ([chat-decorations.md](chat-decorations.md)); `ChatMember` ([chat.md](chat.md)) carries it too, and the same `customStatus` and `jobTitle`, in `chat.members`, the
-  members of a team and the `peer` of a direct conversation. (Both fields are optional in the schema so that
-  older fixtures stay valid; this server always sends them.)
+- `ChatMember` ([chat.md](chat.md)) carries the same `customStatus` and `jobTitle`, in `chat.members`, the members of a
+  team and the `peer` of a direct conversation. (Both fields are optional in the schema so that older fixtures stay
+  valid; this server always sends them.)
 
 Every route below needs a session (`401` otherwise), and the writes need `X-Requested-With` like every write.
 
@@ -111,7 +111,7 @@ A malformed id is `400`.
 
 `{ "type": "chat", "kind": "profile", "userId" }` ([ws.md](../ws.md#chat)), to every member of the organisation
 (the member's own sockets too), when that member's photo is set, replaced or removed, their custom status or
-job title is changed (`chat.updateProfile`), their decoration is changed (`chat.wearDecoration`), or their display name changes (`auth.updateProfile`). A status
+job title is changed (`chat.updateProfile`), or their display name changes (`auth.updateProfile`). A status
 reaching its `expiresAt` sends nothing. Read `chat.profiles` and `chat.members` again.
 
 An [external person](chat.md#external-people) reads, and is told of, the people they know only: any other photo is `404`.

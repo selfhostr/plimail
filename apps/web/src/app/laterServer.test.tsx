@@ -126,7 +126,7 @@ describe('a value a later server added', () => {
     expect(card.closest('section')?.textContent).not.toContain('undefined');
   });
 
-  it('a decoration, a presence and the status of a card: the posts and the people stay', async () => {
+  it('a presence and the status of a card: the posts and the people stay', async () => {
     const res = await fetch('/api/chat/teams', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -137,15 +137,8 @@ describe('a value a later server added', () => {
     addWebhookPost(team.id, 'Premier rapport', { card: card('warn') });
     addWebhookPost(team.id, 'Second rapport', { card: card('later_status') });
     await later<{ members: Record<string, unknown>[] }>('/api/chat/members', (b) => {
-      for (const m of b.members) Object.assign(m, { decoration: 'later_ring', status: 'later_status' });
+      for (const m of b.members) Object.assign(m, { status: 'later_status' });
     });
-    await later<{ entries: Record<string, unknown>[]; taken: string[] }>(
-      '/api/chat/decorations/directory',
-      (b) => {
-        b.taken.push('later_ring');
-        b.entries.push({ userId: fx.me.id, address: null, decoration: 'later_ring' });
-      },
-    );
     await renderApp(`/chat?c=${team.id}`);
     const list = await screen.findByRole('list', { name: 'Posts' });
     expect(await within(list).findByRole('button', { name: /^Premier rapport, .*Attention/ })).toBeTruthy();

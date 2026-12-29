@@ -94,23 +94,6 @@ const justified: readonly Exemption[] = [
       }),
     ),
   ),
-  // The decorations are images the operator puts on the server: without them the lab answers 404 past its input checks.
-  ...(
-    [
-      ['chat.decorationImage', ['success']],
-      ['chat.decorationDirectory', ['success']],
-      ['chat.wearDecoration', ['success', 409]],
-    ] as const
-  ).flatMap(([route, wants]) =>
-    wants.map(
-      (want): Exemption => ({
-        route,
-        want,
-        reason:
-          'needs the decoration images (PLIMAIL_DECORATIONS_DIR), which are not in the repository (the run answers 404 decorations_unavailable): apps/api routes/chatDecorations.test.ts covers it on small files',
-      }),
-    ),
-  ),
   ...(
     [
       'chat.createTeam',

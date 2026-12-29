@@ -411,36 +411,9 @@
   height: 40%;
 }
 
-/* A decorated avatar: room around the avatar for the whole frame, so that the name below stays clear of it. */
-.tileAvatar:has([data-decoration]) {
-  --p: 0.85;
-  margin: 44px 0 52px;
-}
-
-/* One decoration is enough for every tile to make the same room: the avatars and the names stay in line, and the line
-   at the foot of a bot's tile stays clear of its name. */
-.grid:has([data-decoration]) .tile {
-  padding-bottom: var(--space-16);
-}
-
-.grid:has([data-decoration]) .tileAvatar {
-  margin: 44px 0 52px;
-}
-
-.tileCompact .tileAvatar:has([data-decoration]) {
-  --p: 0.8;
-  margin: 0 var(--space-10) 0 var(--space-8);
-}
-
-/* Who speaks: a ring around the avatar, and the text for screen readers (never the colour alone). It is drawn
-   above the decoration, which starts where the photo ends. */
+/* Who speaks: a ring around the avatar, and the text for screen readers (never the colour alone). */
 .tileAvatar {
   position: relative;
-}
-
-/* The ring goes around the photo, which a decoration shrinks to `--p` of the box. */
-.tileSpeaking .tileAvatar:has([data-decoration])::after {
-  inset: calc(50% * (1 - var(--p)));
 }
 
 .tileSpeaking .tileAvatar::after {

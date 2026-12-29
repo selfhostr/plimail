@@ -417,7 +417,7 @@ describe('admin: audit log', () => {
     const reset = within(list).getByText('2FA réinitialisée').closest('li');
     expect(reset?.textContent).toMatch(/par theo/);
     // What an action on someone's account was about.
-    expect(within(list).getByText(/claire@asso-riviere\.ch · auth_pass, imap_host/)).toBeTruthy();
+    expect(within(list).getByText(/claire@asso-riviere\.example · auth_pass, imap_host/)).toBeTruthy();
     await user.click(screen.getByRole('radio', { name: 'Échecs' }));
     await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(2));
     await user.click(screen.getByRole('radio', { name: 'Actions admin' }));

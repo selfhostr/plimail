@@ -93,7 +93,10 @@ async function world(opts: Options = {}) {
     reconcileMs: opts.reconcileMs,
     busyMs: opts.busyMs,
     joinQueue: opts.joinQueue,
-    api: livekit && opts.timeoutMs ? new LiveKitApi(livekit, { timeoutMs: opts.timeoutMs }) : undefined,
+    // Longer than the 5 s of the app: a machine that stands still meanwhile is no LiveKit that is down.
+    api: livekit
+      ? new LiveKitApi(livekit, { now: opts.now, timeoutMs: opts.timeoutMs ?? 60_000 })
+      : undefined,
     sessionIds: ((): RoomsDeps['sessionIds'] => {
       const own = opts.sessionIds;
       if (own === 'real') return activeSessionIds(deps.sessions, () => t.db);

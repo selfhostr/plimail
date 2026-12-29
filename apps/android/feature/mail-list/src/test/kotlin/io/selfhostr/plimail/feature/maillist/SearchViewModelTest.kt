@@ -155,7 +155,8 @@ class SearchViewModelTest {
         assertEquals(null, s.notice)
         // The server is back: its answer, and nothing said.
         vm.onQuery("")
-        assertFalse(vm.state.await { !it.typed }.fromPhone)
+        // The words and the notice are two flows: the state may be told of the first before the second.
+        vm.state.await { !it.typed && !it.fromPhone }
     }
 
     @Test

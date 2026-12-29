@@ -21,10 +21,10 @@ final class SignInFlowUITests: XCTestCase {
     private func launch(scanning payload: String, extraArguments: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         // Three messages a page: the fixtures then take several pages, as a real mailbox does. The simulator has no
-        // camera: the scanner reads `-qrPayload` instead. A tap can take five seconds here, longer than a toast.
+        // camera: the scanner reads `-qrPayload` instead. A tap can take ten seconds here, longer than a toast.
         app.launchArguments += [
             "-reset", "-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR", "-pageSize", "3", "-qrPayload", payload,
-            "-toastSeconds", "10",
+            "-toastSeconds", "20",
         ] + extraArguments
         app.launch()
         return app

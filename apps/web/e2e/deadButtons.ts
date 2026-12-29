@@ -135,6 +135,18 @@ function collect(args: { selector: string; scope?: string; exclude: string[] }):
         .trim();
       if (text) return text;
     }
+    // What is hidden from a screen reader is not in the name: the extension on a file's icon goes once its first page
+    // is drawn, and the button would not be found again under its first name.
+    if (el.querySelector('[aria-hidden="true"]')) {
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      const parts: string[] = [];
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const parent = node.parentElement;
+        if (parent?.checkVisibility() && !parent.closest('[aria-hidden="true"]')) parts.push(node.textContent ?? '');
+      }
+      const said = parts.join(' ').replace(/\s+/g, ' ').trim();
+      if (said) return said.slice(0, 80);
+    }
     // biome-ignore lint/performance/useDomNodeTextContent: the name a user reads is the rendered text, without hidden parts
     const text = (el as HTMLElement).innerText?.replace(/\s+/g, ' ').trim();
     if (text) return text.slice(0, 80);

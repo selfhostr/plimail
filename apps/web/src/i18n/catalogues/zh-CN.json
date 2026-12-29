@@ -429,8 +429,6 @@
   "shell.folderActions.favorites": "收藏夹",
   "shell.folderActions.hide": "隐藏",
   "shell.folderActions.markAllRead": "全部标为已读",
-  "shell.folderActions.moveDown": "下移",
-  "shell.folderActions.moveUp": "上移",
   "shell.folderActions.newFolder": "新建文件夹",
   "shell.folderActions.rename": "重命名",
   "shell.folderActions.renameSubmit": "重命名",

@@ -447,8 +447,6 @@
   "shell.folderActions.favorites": "Ulubione",
   "shell.folderActions.hide": "Ukryj",
   "shell.folderActions.markAllRead": "Oznacz wszystkie jako przeczytane",
-  "shell.folderActions.moveDown": "Przenieś niżej",
-  "shell.folderActions.moveUp": "Przenieś wyżej",
   "shell.folderActions.newFolder": "Nowy folder",
   "shell.folderActions.rename": "Zmień nazwę",
   "shell.folderActions.renameSubmit": "Zmień nazwę",

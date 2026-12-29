@@ -424,8 +424,6 @@
   "shell.folderActions.favorites": "Избранное",
   "shell.folderActions.hide": "Скрыть",
   "shell.folderActions.markAllRead": "Отметить все как прочитанные",
-  "shell.folderActions.moveDown": "Переместить вниз",
-  "shell.folderActions.moveUp": "Переместить вверх",
   "shell.folderActions.newFolder": "Новая папка",
   "shell.folderActions.rename": "Переименовать",
   "shell.folderActions.renameSubmit": "Переименовать",

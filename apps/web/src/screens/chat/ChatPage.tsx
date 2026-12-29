@@ -615,7 +615,7 @@ function Conversation({
         <ChatModal onClose={() => setSettings(false)} wide>
           <Heading slot="title" className={s.dialogTitle}>
             <ChannelIcon id={conversation.id} posts={conversation.posts} /> {tc.teamSettings} ·{' '}
-              {conversation.name}
+            {conversation.name}
           </Heading>
           {team && (
             <div>

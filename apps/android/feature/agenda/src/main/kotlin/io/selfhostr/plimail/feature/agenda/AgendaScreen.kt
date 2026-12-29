@@ -619,7 +619,6 @@ private fun NewEventButton(actions: AgendaActions, enabled: Boolean, modifier: M
     val label = stringResource(R.string.agenda_new_event)
     FloatingButton(
         AgendaIcons.Plus,
-        title = label,
         label = label,
         onClick = { if (enabled) actions.newEvent() },
         modifier = modifier.alpha(if (enabled) 1f else 0.4f).semantics { if (!enabled) disabled() },

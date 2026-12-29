@@ -342,7 +342,7 @@ private fun ListHeader() {
 private val FLOATING_CLEARANCE = 88.dp
 
 /**
- * « Nouveau message », the shared floating button of Courrier and Agenda at the same place, size and fold; it opens the
+ * « Nouveau message », the shared floating button of Courrier and Agenda at the same place and size; it opens the
  * menu that writes to a person or creates a group.
  */
 @Composable
@@ -351,7 +351,8 @@ private fun NewChatButton(actions: ChatListActions, canCreateGroup: Boolean, mod
     val label = stringResource(R.string.chat_new)
     Box(modifier) {
         FloatingButton(
-            Symbols.Add, title = label, label = label,
+            Symbols.Add,
+            label = label,
             // Without the right to create a group the menu would hold one line: the button writes to a person at once.
             onClick = { if (canCreateGroup) menu = true else actions.newMessage() },
             modifier = Modifier.testTag("newChatButton"),

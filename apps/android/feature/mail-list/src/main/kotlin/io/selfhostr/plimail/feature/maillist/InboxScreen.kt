@@ -209,8 +209,7 @@ fun InboxScreen(
             },
             floatingActionButton = {
                 if (!state.selecting) {
-                    val title = stringResource(R.string.mail_compose)
-                    FloatingButton(Symbols.Add, title, title, actions::compose)
+                    FloatingButton(Symbols.Add, stringResource(R.string.mail_compose), actions::compose)
                 }
             },
         ) { padding ->

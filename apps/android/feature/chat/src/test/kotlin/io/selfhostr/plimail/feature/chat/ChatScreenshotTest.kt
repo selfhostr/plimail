@@ -13,7 +13,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -201,8 +200,7 @@ class ChatScreenshotTest {
         }
         compose.setContent { PlimailTheme { ChatListScreen(list, actions) } }
         compose.onNodeWithTag("newChatButton").performClick()
-        // The button's own label and the menu's entry.
-        assertEquals(2, compose.onAllNodesWithText("Nouveau message").fetchSemanticsNodes().size)
+        compose.onNodeWithText("Nouveau message").assertIsDisplayed()
         compose.onNodeWithText("Nouveau groupe").assertIsDisplayed()
         compose.onNodeWithText("Nouveau groupe").performClick()
         assertEquals(1, newGroup)

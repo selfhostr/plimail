@@ -27,9 +27,8 @@ import org.robolectric.annotation.GraphicsMode
 import java.time.Instant
 
 /**
- * « Nouveau message » of Messagerie is the floating button of Courrier and Agenda: bottom right, folded to its symbol
- * while the list is read downward (a screen reader still hears the label), opening the creation menu, and never over the
- * last row.
+ * « Nouveau message » of Messagerie is the floating button of Courrier and Agenda: a « + » at the bottom right that never
+ * changes (a screen reader hears its label), opening the creation menu, and never over the last row.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -51,10 +50,10 @@ class ChatFloatingButtonTest {
     }
 
     @Test
-    fun theButtonIsThereWithItsLabelAtTheBottomRight() {
+    fun theButtonIsASmallSquareAtTheBottomRight() {
         show()
         compose.onNodeWithTag("newChatButton").assertIsDisplayed()
-        compose.onNodeWithText("Nouveau message").assertIsDisplayed()
+        compose.onNodeWithText("Nouveau message").assertDoesNotExist()
         val button = compose.onNodeWithTag("newChatButton").getBoundsInRoot()
         val tabs = compose.onNodeWithTag("tab-chat").getBoundsInRoot()
         val root = compose.onRoot().getBoundsInRoot()
@@ -62,15 +61,19 @@ class ChatFloatingButtonTest {
         assertTrue("above the bar", button.bottom <= tabs.top)
         // Same height as Courrier's and Agenda's.
         assertEquals(56f, (button.bottom - button.top).value, 0.5f)
+        assertEquals(56f, (button.right - button.left).value, 0.5f)
     }
 
     @Test
-    fun readingDownFoldsItToItsSymbolButTheLabelStaysForTalkBack() {
+    fun readingDownChangesNothingAndTalkBackHearsTheLabel() {
         val chrome = ShellChrome()
         show(chrome = chrome)
+        val before = compose.onNodeWithTag("newChatButton").getBoundsInRoot()
         chrome.scrolledDown = true
         compose.mainClock.advanceTimeBy(500)
-        compose.onNodeWithText("Nouveau message").assertDoesNotExist()
+        val after = compose.onNodeWithTag("newChatButton").getBoundsInRoot()
+        assertEquals(before.left, after.left)
+        assertEquals(before.right, after.right)
         compose.onNode(hasContentDescription("Nouveau message") and hasTestTag("newChatButton")).assertIsDisplayed()
     }
 

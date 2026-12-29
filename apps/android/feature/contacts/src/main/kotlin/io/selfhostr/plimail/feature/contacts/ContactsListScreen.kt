@@ -171,7 +171,6 @@ fun ContactsListScreen(state: ContactsListUiState, actions: ContactsListActions,
                 val newLabel = stringResource(R.string.contacts_new)
                 FloatingButton(
                     icon = Symbols.Add,
-                    title = newLabel,
                     label = newLabel,
                     onClick = actions::create,
                     modifier = Modifier.align(Alignment.BottomEnd).padding(end = Space.s8, bottom = Space.s8),

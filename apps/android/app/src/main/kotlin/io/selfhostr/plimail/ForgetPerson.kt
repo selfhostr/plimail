@@ -98,8 +98,8 @@ class ForgetPerson @Inject constructor(
             contactNotices.forget()
         }
         if (signedOut) launch { step("mail") { mail.clear() } }
-        // The other apps and the incoming calls show them: gone from the phone too.
-        step("phone contacts") { phoneContacts.turnOff() }
+        // The other apps and the incoming calls show them: gone from the phone too, without holding back what follows.
+        launch { step("phone contacts") { phoneContacts.turnOff() } }
         step("undo") { undo.forget() }
         // A held send being asked about would tell the next person which mail it was.
         step("sends") { sends.forget() }

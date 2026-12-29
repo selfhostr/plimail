@@ -93,6 +93,29 @@
         }
       }
     },
+    "« %@ » est trop volumineux : 25 Mo au plus par fichier." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” is too large: 25 MB at most per file."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«%@» ist zu gross: höchstens 25 MB pro Datei."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«%@» è troppo grande: al massimo 25 MB per file."
+          }
+        }
+      }
+    },
     "(expéditeur inconnu)" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -16596,29 +16619,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Condividi"
-          }
-        }
-      }
-    },
-    "Partager %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Share %@"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ teilen"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Condividi %@"
           }
         }
       }

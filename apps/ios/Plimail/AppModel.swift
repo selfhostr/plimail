@@ -726,10 +726,18 @@ final class AppModel {
     private func lockIfAway(since left: Departure?, unlockedSinceReturn: Bool) {
         guard
             LockOnReturn.shouldLock(
-                settings: lockSettings, away: left?.away(), locked: locked, unlockedSinceReturn: unlockedSinceReturn)
+                settings: lockSettings, away: left.map(timeAway), locked: locked, unlockedSinceReturn: unlockedSinceReturn)
         else { return }
         locked = true
         forgetKeysIfLocked()
+    }
+
+    /// UI tests: `-uiTestLocksAtOnce`, any time away is longer than the account's delay (a minute at least).
+    private func timeAway(_ left: Departure) -> TimeInterval {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-uiTestLocksAtOnce") { return .infinity }
+        #endif
+        return left.away()
     }
 
     /// The OpenPGP keys opened on this phone do not outlive the lock.

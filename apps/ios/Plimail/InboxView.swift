@@ -111,6 +111,8 @@ struct InboxView: View {
     @State private var searchPlace: SearchPlace?
     @State private var recents = UserDefaults.standard.stringArray(forKey: AccountTraces.recentSearches) ?? []
     @FocusState private var searchFocused: Bool
+    /// The search was just asked for: its keyboard comes with it.
+    @State private var wantsSearchKeyboard = false
     @State private var assistant = AIAvailability.shared
     @Environment(ShellPage.self) private var page: ShellPage?
     @State private var opening: String?
@@ -221,6 +223,8 @@ struct InboxView: View {
                     .accessibilityIdentifier("composeButton")
                 }
             }
+            // Left to the field, the keyboard opens by itself when the results come back from under the mail.
+            .onChange(of: path.isEmpty) { _, isEmpty in if !isEmpty { searchFocused = false } }
             .coversShellBar(!path.isEmpty || searching || selection != nil || showingContacts || showingNewsletters)
             // No button sets it for now. A sheet: pushed here, the conversation sometimes made the stack lay itself out without end.
             .sheet(isPresented: $showingAI) { AssistantSheet() }
@@ -379,7 +383,7 @@ struct InboxView: View {
                 // shown goes below, small. Pulling the list down syncs, so no sync button.
                 SearchCapsule(
                     prompt: String(localized: "Rechercher dans les mails"), text: $query, active: false,
-                    focus: $searchFocused, onMenu: { showingMailboxes = true }, onOpen: { searching = true },
+                    focus: $searchFocused, onMenu: { showingMailboxes = true }, onOpen: { searching = true; wantsSearchKeyboard = true },
                     onBack: {},
                     trailing: .init(
                         symbol: "person.2", label: String(localized: "Contacts"), identifier: "contactsButton",
@@ -539,7 +543,11 @@ struct InboxView: View {
             .environment(\.defaultMinListRowHeight, 0)
         }
         .background(Color.canvas.ignoresSafeArea())
-        .onAppear { searchFocused = true }
+        // It appears again each time a mail opened from the results is closed.
+        .onAppear {
+            if wantsSearchKeyboard { searchFocused = true }
+            wantsSearchKeyboard = false
+        }
     }
 
     private var searchChips: some View {

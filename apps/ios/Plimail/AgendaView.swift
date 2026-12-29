@@ -232,14 +232,16 @@ struct AgendaView: View {
             titleRow
             staleLine
             if !showsYear {
-                switch mode {
-                case .month: weekdayLetters
-                case .threeDays: threeDayHeads
-                case .day: AgendaWeekStrip(day: $selected)
-                    // Seven days side by side: with a larger text they were wider than the screen, and took every tab with them.
-                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                case .list: EmptyView()
+                Group {
+                    switch mode {
+                    case .month: weekdayLetters
+                    case .threeDays: threeDayHeads
+                    case .day: AgendaWeekStrip(day: $selected)
+                    case .list: EmptyView()
+                    }
                 }
+                // Seven discs on a line: at the accessibility sizes they took nearly twice the width of the screen.
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             }
         }
         .padding(.horizontal, 16)

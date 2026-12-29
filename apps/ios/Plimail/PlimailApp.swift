@@ -63,6 +63,8 @@ struct RootView: View {
         }
         .preferredColorScheme(appearance.colorScheme)
         .tint(Color.ink)
+        // Every screen and sheet of the app: a drag on what scrolls puts the keyboard away, unless a list says otherwise.
+        .scrollDismissesKeyboard(.interactively)
         .onAppear {
             // The app switcher's picture shows no mail of an account with a PIN.
             SecrecyCover.shared.start(
@@ -147,6 +149,8 @@ final class LockWindow {
             }
             return
         }
+        // Left to its field, the keyboard opens by itself once the app is unlocked. Asked while the field's window is still key.
+        Keyboard.close()
         previous = scene.windows.first { $0.isKeyWindow && $0 !== window }
         let host = UIHostingController(
             rootView: LockView(user: user).environment(model).preferredColorScheme(scheme).tint(Color.ink))

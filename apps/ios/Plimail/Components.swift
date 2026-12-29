@@ -190,11 +190,15 @@ struct IconButton: View {
     let label: String
     var size: CGFloat = 20
     var color = Color.ink
+    /// On a round ground, as the editors' cross: what must be seen over anything.
+    var filled = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol).plimailFont(size)
+            Image(systemName: symbol).plimailFont(size, weight: filled ? .semibold : .regular)
+                .frame(width: 36, height: 36)
+                .background(filled ? Color.surface2 : Color.clear, in: Circle())
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
@@ -222,16 +226,35 @@ struct BackButton: View {
     }
 }
 
-/// Keeps the swipe back from the left edge on a screen that hides the navigation bar.
+/// Keeps the swipe back from the left edge on a screen that hides the navigation bar: the system bar that carries
+/// the gesture is hidden, and its own delegate then refuses it.
+/// Only while the screen is there and has a screen under it: a swipe that begins on the last screen of the stack leaves the
+/// whole stack deaf to every touch, until the app is closed.
 struct PopGestureEnabler: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> UIViewController { Probe() }
     func updateUIViewController(_ controller: UIViewController, context: Context) {}
 
-    private final class Probe: UIViewController {
+    private final class Probe: UIViewController, UIGestureRecognizerDelegate {
+        private weak var gesture: UIGestureRecognizer?
+        private weak var stack: UINavigationController?
+        private weak var before: (any UIGestureRecognizerDelegate)?
+
         override func viewDidAppear(_ animated: Bool) {
             super.viewDidAppear(animated)
-            navigationController?.interactivePopGestureRecognizer?.delegate = nil
-            navigationController?.interactivePopGestureRecognizer?.isEnabled = true
+            guard let found = navigationController?.interactivePopGestureRecognizer, found.delegate !== self else { return }
+            (gesture, stack, before) = (found, navigationController, found.delegate)
+            found.delegate = self
+            found.isEnabled = true
+        }
+
+        override func viewDidDisappear(_ animated: Bool) {
+            super.viewDidDisappear(animated)
+            if gesture?.delegate === self { gesture?.delegate = before }
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let stack else { return false }
+            return stack.viewControllers.count > 1 && stack.transitionCoordinator == nil
         }
     }
 }
@@ -727,6 +750,14 @@ struct MenuAction {
     let action: () -> Void
 }
 
+/// The keyboard of whatever field has it, wherever the field is.
+@MainActor
+enum Keyboard {
+    static func close() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
+}
+
 /// Choices that go together: a thin line, or the section's title, sets them apart from the next.
 struct MenuSection {
     var title: String?
@@ -784,7 +815,7 @@ final class MenuPresenter {
         let previous = shown
         // The keyboard's window sits over this one: a sheet from the bottom would hide under it.
         if case .sheet = style {
-            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+            Keyboard.close()
         }
         window.isHidden = false
         withAnimation(.snappy(duration: 0.2)) { shown = Shown(style: style, sections: sections, onDismiss: onDismiss) }

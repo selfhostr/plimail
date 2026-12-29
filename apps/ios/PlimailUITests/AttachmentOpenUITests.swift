@@ -51,7 +51,7 @@ final class AttachmentOpenUITests: XCTestCase {
         screenshot("pdf-ouvert")
         XCTAssertFalse(app.staticTexts["Le serveur a refusé la demande."].exists)
         XCTAssertFalse(app.staticTexts["Impossible d’ouvrir la pièce jointe."].exists)
-        XCTAssertTrue(app.buttons["Parcours-Moléson.pdf"].exists || app.navigationBars.count > 0)
+        XCTAssertTrue(app.buttons["previewClose"].isHittable)
     }
 
     @MainActor

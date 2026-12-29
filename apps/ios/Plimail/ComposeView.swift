@@ -618,9 +618,16 @@ struct ComposeView: View {
         }
         // Said after the loop: a file attached after an unreadable one clears `failure`.
         var unreadable: [String] = []
+        var tooLarge = false
         for url in urls {
             let access = url.startAccessingSecurityScopedResource()
             defer { if access { url.stopAccessingSecurityScopedResource() } }
+            // Before it is read: a film of a few gigabytes would take all the memory iOS leaves the app.
+            guard PickedFile.bytes(of: url) <= Self.maxAttachmentBytes else {
+                tooLarge = true
+                missed.miss(url.lastPathComponent)
+                continue
+            }
             guard let data = try? Data(contentsOf: url) else {
                 unreadable.append(url.lastPathComponent)
                 missed.miss(url.lastPathComponent)
@@ -629,6 +636,7 @@ struct ComposeView: View {
             let type = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
             attach(OutgoingMessage.File(filename: url.lastPathComponent, contentType: type, data: data), named: url.lastPathComponent)
         }
+        if tooLarge { failure = String(localized: "Les pièces jointes dépassent 25 Mo.") }
         if !unreadable.isEmpty {
             failure = String(localized: "Impossible de lire \(unreadable.joined(separator: ", ")).")
         }

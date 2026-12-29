@@ -330,6 +330,19 @@ final class PushCenter {
             })
     }
 
+    /// The mail screen lived on while the server was told of the sign-out: what it scheduled or counted meanwhile goes too.
+    func forgetMeanwhile() {
+        signOut.screensGone()
+        let session = signOut.session
+        UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+        BadgeMemory(Self.previewDefaults).write(0)
+        Task {
+            await ReminderCenter.shared.clear { self.signOut.session == session }
+            guard signOut.session == session else { return }
+            try? await UNUserNotificationCenter.current().setBadgeCount(0)
+        }
+    }
+
     /// A tap opens the message; "Marquer comme lu" marks it without opening the app.
     func respond(_ action: String, to link: MailLink) async {
         switch action {

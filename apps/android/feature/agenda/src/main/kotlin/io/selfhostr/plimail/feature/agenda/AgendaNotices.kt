@@ -18,7 +18,15 @@ class AgendaNotices @Inject constructor() {
     /** Goes up when a save that outlived its agenda ended: the one on screen now reads its events again. */
     val changes: StateFlow<Int> = _changes.asStateFlow()
 
-    fun say(notice: AgendaNotice) = _all.update { it - notice + notice }
+    /** Whose they are: moves when the person leaves. */
+    @Volatile
+    var person = 0
+        private set
+
+    /** [person]: as it was when the write began. One that ends after its person left is told to nobody. */
+    fun say(notice: AgendaNotice, person: Int = this.person) {
+        if (person == this.person) _all.update { it - notice + notice }
+    }
 
     fun dismiss(notice: AgendaNotice) = _all.update { it - notice }
 
@@ -26,6 +34,7 @@ class AgendaNotices @Inject constructor() {
 
     /** The person left: the next one is told nothing of theirs. */
     fun forget() {
+        person++
         _all.value = emptyList()
     }
 }

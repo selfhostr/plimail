@@ -12,6 +12,9 @@ import Foundation
 
     public func signedIn() { session += 1 }
 
+    /// The screens of who left are gone: what they started since `leave` keeps nothing either.
+    public func screensGone() { session += 1 }
+
     /// `forget`: what goes at once. `clear`: what has to ask iOS; it erases nothing more once `isStillOut` says no. `instance` and
     /// `relay` are told of the registration that was there. The task returned ends before the relay is asked.
     @discardableResult

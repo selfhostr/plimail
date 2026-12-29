@@ -1120,6 +1120,26 @@ class LostAnswerTest {
     }
 
     @Test
+    fun `a save refused once its person has left is told to nobody`() {
+        refusesCreation = """{"error":"x"}"""
+        form()
+        assertEquals(listOf(AgendaNotice.Kind.SaveFailed), saveThenClose("POST"))
+        vm.dismissNotice(vm.state.value.notices.single())
+        form()
+        val closed = CountDownLatch(1)
+        meanwhile = "POST" to {
+            closed.await(5, TimeUnit.SECONDS)
+            notices.forget()
+        }
+        vm.save()
+        vm.closeEditor()
+        closed.countDown()
+        eventually { sent("POST").size == 2 }
+        Thread.sleep(300)
+        assertTrue(notices.all.value.isEmpty())
+    }
+
+    @Test
     fun `someone else's delete of the event made anew is the only thing said`() {
         arrivedThenChanged { it.copy(calendarId = "c-home") }
         meanwhile = "DELETE" to { silent.set(3) }

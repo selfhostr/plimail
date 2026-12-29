@@ -96,6 +96,17 @@ import Testing
         #expect(await next.value == false)
     }
 
+    @Test func whatTheLastScreenStartedMeanwhileKeepsNothing() async {
+        let phone = Phone()
+        await phone.leave().value
+        // A badge being counted while the server was told of the sign-out.
+        let started = phone.signOut.session
+        phone.signOut.screensGone()
+        #expect(phone.signOut.session != started)
+        await phone.until("relay OLD")
+        phone.relayAnswers()
+    }
+
     @Test func withoutARegistrationThePhoneIsCleanedAllTheSame() async {
         let phone = Phone()
         await phone.leave(nil).value
@@ -176,7 +187,7 @@ import Testing
         let leave = try body("AppModel.swift", "private func leave(forgetShares: Bool) {")
         for step in [
             "forgetLocalMail()", "AccountTraces.forget(", "VoicePlayback.shared.forgetAll()", "MailtoRoute.forgetWaiting()",
-            "MenuPresenter.shared.dismiss()", "WidgetFeed.shared.clear()", "ShareInbox.shared.signedOut(",
+            "MenuPresenter.shared.dismiss()", "WidgetFeed.shared.clear()", "ShareInbox.shared.signedOut(", "PushCenter.shared.forgetMeanwhile()",
         ] {
             #expect(leave.contains(step), Comment(rawValue: step))
         }

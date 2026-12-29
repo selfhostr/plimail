@@ -839,6 +839,7 @@ final class AppModel {
         unconfirmed = false
         locked = false
         screen = .server
+        PushCenter.shared.forgetMeanwhile()
     }
 
     /// What a mail screen shows for a failed call, or nil: a refused session goes back to sign-in, and a

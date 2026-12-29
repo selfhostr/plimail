@@ -359,9 +359,9 @@ class AgendaViewModel @Inject constructor(
     private fun showNotices() = _state.update { it.copy(notices = notices.all.value) }
 
     /** Says [kind] of an event in the banner of the agenda, which stays whatever is read or opened next. */
-    private fun tell(kind: AgendaNotice.Kind?, event: String) {
+    private fun tell(kind: AgendaNotice.Kind?, event: String, person: Int = notices.person) {
         if (kind == null) return
-        notices.say(AgendaNotice(kind, event.trim()))
+        notices.say(AgendaNotice(kind, event.trim()), person)
         // At once, with what else the end of the write changes.
         showNotices()
     }
@@ -397,6 +397,7 @@ class AgendaViewModel @Inject constructor(
     fun answerInvitation(invitation: PendingInvitation, answer: Answer) {
         if (_state.value.answering != null) return
         _state.update { it.copy(answering = invitation.key, error = null) }
+        val person = notices.person
         viewModelScope.launch {
             try {
                 answerOnce(invitation.key, answer, recorded = { invitationAnswered(invitation.key, answer) }) {
@@ -409,7 +410,7 @@ class AgendaViewModel @Inject constructor(
                             calendarId = invitation.calendarId,
                             timezone = _state.value.zone.id,
                         ),
-                    ).bodyOrThrow().let { tell(mailFailure(it.inviteError, it.inviteErrorCode), invitation.summary) }
+                    ).bodyOrThrow().let { tell(mailFailure(it.inviteError, it.inviteErrorCode), invitation.summary, person) }
                 }
                 forgetLater(invitation.key)
                 _state.update { s -> s.copy(answering = null, invitations = s.invitations.filterNot { it.key == invitation.key }) }
@@ -665,22 +666,24 @@ class AgendaViewModel @Inject constructor(
 
     private suspend fun sendReply(change: PendingChange.Reply) {
         val id = change.event.eventId
+        val person = notices.person
         answerOnce(id, change.answer, recorded = { eventAnswered(change.event, change.answer) }) {
             api.calendarReplyEvent(
                 id,
                 CalendarReplyEventRequest(status = CalendarReplyEventRequest.Status.valueOf(change.answer.wire), lang = appLanguage(), timezone = _state.value.zone.id),
-            ).bodyOrThrow().let { tell(mailFailure(it.inviteError, it.inviteErrorCode), change.event.summary) }
+            ).bodyOrThrow().let { tell(mailFailure(it.inviteError, it.inviteErrorCode), change.event.summary, person) }
         }
     }
 
     private suspend fun sendDelete(change: PendingChange.Delete) {
         val one = change.scope == EditScope.This
+        val person = notices.person
         api.calendarDeleteEvent(
             change.event.eventId,
             CalendarDeleteEventRequest(lang = appLanguage(), timezone = _state.value.zone.id),
             scope = change.scope.wire,
             recurrenceId = if (one) change.event.recurrenceId else null,
-        ).bodyOrThrow().let { tell(mailFailure(it.inviteError, it.inviteErrorCode), change.event.summary) }
+        ).bodyOrThrow().let { tell(mailFailure(it.inviteError, it.inviteErrorCode), change.event.summary, person) }
     }
 
     private fun List<Occurrence>.applying(change: PendingChange?): List<Occurrence> = when (change) {
@@ -856,6 +859,7 @@ class AgendaViewModel @Inject constructor(
         _state.update { s -> s.copy(editor = e.copy(saving = true, error = null)) }
         val made = creation
         val initial = initialEditor ?: e
+        val person = notices.person
         // Closed meanwhile, and maybe another one opened: that one, and the day and the event on screen, stay as they are.
         fun open() = _state.value.editor?.key == e.key
         viewModelScope.launch {
@@ -871,13 +875,13 @@ class AgendaViewModel @Inject constructor(
                 if (open()) {
                     _state.update { s -> s.copy(editor = s.editor?.copy(saving = false, error = writeError(ex), removed = removed)) }
                 } else {
-                    tell(made?.mailFailure, e.title)
-                    tell(lateFailure(removed, unsure || ex is CreatedThenDeletedException), e.title)
+                    tell(made?.mailFailure, e.title, person)
+                    tell(lateFailure(removed, unsure || ex is CreatedThenDeletedException), e.title, person)
                 }
                 if (ex is ApiException && ex.status == 409 || !open() && (unsure || removed != null)) loadEvents()
                 return@launch
             }
-            tell(made?.mailFailure, e.title)
+            tell(made?.mailFailure, e.title, person)
             if (open()) {
                 initialEditor = null
                 creation = null
@@ -942,6 +946,7 @@ class AgendaViewModel @Inject constructor(
     /** Sends only what changed; a cleared field is an explicit `null` ([Patch.Null]). */
     /** [written]: the event is changed, whatever becomes of its reminders. */
     private suspend fun update(event: Occurrence, e: EditorState, initial: EditorState, written: () -> Unit) {
+        val person = notices.person
         val one = e.scope == EditScope.This
         val datesChanged = one || e.allDay != initial.allDay || e.start != initial.start || e.end != initial.end
         val (start, end) = wireDates(e)
@@ -971,7 +976,7 @@ class AgendaViewModel @Inject constructor(
             // Null: the calendar's colour again (an explicit null); unchanged: not sent.
             color = if (e.color != initial.color) Patch.of(e.color) else Patch.Absent,
         )
-        api.calendarUpdateEvent(event.eventId, body).bodyOrThrow().let { tell(mailFailure(it.inviteError, it.inviteErrorCode), e.title) }
+        api.calendarUpdateEvent(event.eventId, body).bodyOrThrow().let { tell(mailFailure(it.inviteError, it.inviteErrorCode), e.title, person) }
         written()
         if (full && e.reminders != initial.reminders) {
             api.calendarSetEventReminders(

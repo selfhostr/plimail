@@ -296,4 +296,20 @@ class CreateOnceTest {
         assertEquals(1, sent.map { it.second }.toSet().size)
         assertEquals(1, made.size)
     }
+
+    @Test
+    fun `made anew after a delete, a try that never left goes again, and a refusal does not`() = runTest {
+        val form = form()
+        repeat(2) { before += UnknownHostException() }
+        assertTrue(form.createAnew("a:1") is Created.Now)
+        assertEquals(7_000, currentTime)
+        assertEquals(1, sent.map { it.second }.toSet().size)
+        repeat(3) { before += UnknownHostException() }
+        assertTrue(runCatching { form.createAnew("a:2") }.exceptionOrNull() is UnknownHostException)
+        assertFalse(form.mayBeThere)
+        sent.clear()
+        before += ApiException(400, ErrorPayload("x", "color_unavailable"))
+        assertEquals(400, (runCatching { form.createAnew("a:2") }.exceptionOrNull() as ApiException).status)
+        assertEquals(1, sent.size)
+    }
 }

@@ -45,6 +45,10 @@ export const tc: Shape<typeof fc> = {
   shortcuts: 'Scorciatoie: t oggi, j successivo, k precedente, w settimana, m mese, l elenco',
   guestsUntold: 'Gli invitati arrivati con un file importato non saranno avvisati.',
   late: {
+    removed: (title: string) =>
+      `L’evento «${title}» è stato rimosso dal suo primo calendario e non è ancora in quello scelto. Crealo di nuovo.`,
+    removedUnsure: (title: string) =>
+      `L’evento «${title}» è stato rimosso dal suo primo calendario e il server non ha confermato l’aggiunta a quello scelto. Controlla quel calendario prima di crearlo di nuovo.`,
     changeFailed: (title: string) =>
       `La modifica di «${title}» non è riuscita. Nel calendario non è cambiato nulla.`,
     changeUnsure: (title: string) =>
@@ -58,6 +62,13 @@ export const tc: Shape<typeof fc> = {
     untoldUnsure: (title: string) =>
       `«${title}»: il calendario è aggiornato, ma l’e-mail agli invitati potrebbe non essere partita. Controlla la cartella Inviati o chiedi agli invitati.`,
   },
+  /** A move to another account, half done: deleted there, not created here. */
+  removed:
+    'L’evento è stato rimosso dal suo primo calendario e non è ancora in quello scelto. Salvalo di nuovo.',
+  removedUnsure:
+    'L’evento è stato rimosso dal suo primo calendario e il server non ha confermato l’aggiunta a quello scelto. Controlla quel calendario prima di salvarlo di nuovo.',
+  cannotTell:
+    'Il primo invio è rimasto senza risposta e Plimail non può verificare se l’evento è già in questo calendario. Salva di nuovo per aggiungerlo comunque.',
   /** An earlier answer to the same invitation has not ended. */
   answerBusy: 'La risposta è già in fase di invio. Controlla tra un momento.',
   invite: {

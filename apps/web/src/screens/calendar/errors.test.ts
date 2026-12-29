@@ -1,7 +1,9 @@
 import { ApiError } from '@plimail/client';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { CreateGoneError } from '../../app/createOnce.ts';
 import { t } from '../../strings.ts';
-import { isConflict, writeError } from './errors.ts';
+import * as toasts from '../../toast/store.ts';
+import { isConflict, sayLate, writeError } from './errors.ts';
 
 const err = (status: number, body: Record<string, unknown>) =>
   new ApiError('calendar.updateEvent', status, body);
@@ -24,5 +26,19 @@ describe('write errors', () => {
     // An English sentence it does not know is never shown.
     expect(writeError(err(502, { error: 'Odd refusal' }))).toBe(t.agenda.errors.generic);
     expect(writeError(new TypeError('offline'))).toBe(t.agenda.errors.network);
+  });
+});
+
+describe('a save that ends once its form is closed', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each([
+    ['was refused', err(400, { error: 'x' }), t.agenda.errors.lateFailed],
+    // Something did change since the form was opened.
+    ['was made, then deleted by somebody', new CreateGoneError('x'), t.agenda.errors.lateUnsure],
+  ])('says what became of an event that %s', (_n, failure, text) => {
+    const shown = vi.spyOn(toasts, 'showToast').mockReturnValue(1);
+    sayLate('save', 'Café', failure, false);
+    expect(JSON.stringify(shown.mock.calls)).toContain(JSON.stringify(text('Café')).slice(1, -1));
   });
 });

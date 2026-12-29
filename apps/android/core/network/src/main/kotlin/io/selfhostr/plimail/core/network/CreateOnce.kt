@@ -4,6 +4,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.io.IOException
+import java.net.ConnectException
+import java.net.UnknownHostException
 import java.util.UUID
 import javax.inject.Inject
 
@@ -45,6 +48,15 @@ class StillNoAnswerException(cause: Exception) : Exception(cause)
 
 /** An earlier try made the thing, which was deleted since. Asked again, it is made anew. */
 class CreatedThenDeletedException : Exception()
+
+/** What was deleted, to be made elsewhere, and is not known to be made there. The delete had its answer. */
+enum class Removed {
+    /** Nothing that was sent since can have made it: it is nowhere. */
+    NotMade,
+
+    /** A creation sent since had no answer. */
+    Unsure,
+}
 
 sealed interface Created<out C, out T> {
     /** Made as asked, by this try or by an earlier one of the same key. */
@@ -116,7 +128,25 @@ class CreateOnce<C : Any, T>(
         known = true
     }
 
-    suspend fun create(content: C): Created<C, T> {
+    /**
+     * [create], for what was deleted to be made here: it is nowhere meanwhile, so that a try that never left the phone goes
+     * again by itself too. It ends with that failure.
+     */
+    suspend fun createAnew(content: C): Created<C, T> {
+        for (pause in times.pausesMs) {
+            try {
+                return create(content)
+            } catch (e: IOException) {
+                if (e !is UnknownHostException && e !is ConnectException || e.leavesDoubt()) throw e
+            }
+            delay(pause)
+        }
+        return create(content)
+    }
+
+    suspend fun create(content: C): Created<C, T> = made(content).also { lost = false }
+
+    private suspend fun made(content: C): Created<C, T> {
         learn()
         if (key != null) withKey(content)?.let { return it }
         madeBy = null

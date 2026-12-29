@@ -6,8 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as fx from '../mocks/fixtures.ts';
 import { server } from '../mocks/server.ts';
 import {
+  CannotTellError,
   CreateGoneError,
   CreateOnce,
+  CreateRemovedError,
   CreateStoppedError,
   createPauses,
   type Earlier,
@@ -210,8 +212,9 @@ describe('a server that takes keys', () => {
     serverTakesKeys(true, true, false);
     const { once, sent, update } = creation(lost(), refused('create_changed', 'e1'));
     update.mockRejectedValueOnce(answer(404));
-    await expect(once.save('a')).rejects.toBeInstanceOf(CreateGoneError);
+    await expect(once.save('a')).rejects.toBeInstanceOf(CannotTellError);
     expect(sent).toHaveLength(2);
+    expect(once.mayBeThere).toBe(true);
   });
 
   it('deletes what cannot be moved, and makes it anew with a new key', async () => {
@@ -262,6 +265,81 @@ describe('a server that takes keys', () => {
   });
 });
 
+describe('what was deleted to be made anew elsewhere', () => {
+  /** « a » was made as e1 on a first try, and cannot be moved to where « b » wants it. The next creations end as `steps`. */
+  const elsewhere = async (...steps: Step[]) => {
+    serverTakesKeys(true);
+    const all = creation(lost(), lost(), lost(), refused('create_changed', 'e1'), ...steps);
+    await expect(all.once.save('a')).rejects.toBeInstanceOf(NoAnswerError);
+    all.update.mockResolvedValueOnce('elsewhere');
+    return all;
+  };
+  const removed = (unsure: boolean) => ({ name: 'CreateRemovedError', unsure });
+
+  it('is created again by itself when the network cuts after the delete, with one key', async () => {
+    const { once, sent, remove } = await elsewhere(offline(), offline(), 'e2');
+    expect(await once.save('b')).toBe('e2');
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(new Set(sent.slice(4).map((s) => s.key)).size).toBe(1);
+    expect(sent.at(-1)?.key).not.toBe(sent[0]?.key);
+  });
+
+  it('is said to be nowhere when it cannot be, and the next save creates it', async () => {
+    const { once, update, remove, sent } = await elsewhere(offline(), offline(), offline(), 'e2');
+    await expect(once.save('b')).rejects.toMatchObject(removed(false));
+    expect(sent).toHaveLength(7);
+    expect(await once.save('b')).toBe('e2');
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(sent.at(-1)?.key).toBe(sent[4]?.key);
+  });
+
+  it('is said so too when the new place refuses it, with the reason, until it is created', async () => {
+    const no = answer(400, { code: 'color_unavailable' });
+    const { once, sent } = await elsewhere(no, no, 'e2');
+    await expect(once.save('b')).rejects.toMatchObject({ ...removed(false), cause: no });
+    expect(sent).toHaveLength(5);
+    expect(once.mayBeThere).toBe(false);
+    await expect(once.save('b')).rejects.toBeInstanceOf(CreateRemovedError);
+    expect(await once.save('c')).toBe('e2');
+  });
+
+  it('may be in the new place when the creation there had no answer', async () => {
+    const { once, sent } = await elsewhere(lost(), lost(), lost(), 'e2');
+    await expect(once.save('b')).rejects.toMatchObject(removed(true));
+    expect(once.mayBeThere).toBe(true);
+    expect(await once.save('b')).toBe('e2');
+    expect(new Set(sent.slice(4).map((s) => s.key)).size).toBe(1);
+  });
+
+  it('is created again where it was first when the person goes back there', async () => {
+    const { once, update } = await elsewhere(offline(), offline(), offline(), 'e2');
+    await expect(once.save('b')).rejects.toMatchObject(removed(false));
+    expect(await once.save('a')).toBe('e2');
+    expect(update).toHaveBeenCalledTimes(1);
+  });
+
+  it('is not known to be deleted when the delete had no answer', async () => {
+    const gone = refused('create_gone');
+    const { once, update, remove } = await elsewhere(gone, 'e2');
+    update.mockResolvedValueOnce('elsewhere').mockResolvedValueOnce('elsewhere');
+    for (let i = 0; i < 3; i++) remove.mockRejectedValueOnce(lost());
+    await expect(once.save('b')).rejects.toBeInstanceOf(NoAnswerError);
+    expect(once.mayBeThere).toBe(true);
+    // Back to the first place, where our own delete did arrive: made anew, without a word.
+    update.mockRejectedValueOnce(answer(404));
+    expect(await once.save('a')).toBe('e2');
+  });
+
+  it('is not taken for deleted by us when the delete was refused, then somebody else deleted it', async () => {
+    const { once, update, remove } = await elsewhere(refused('create_gone'));
+    remove.mockRejectedValueOnce(answer(403));
+    await expect(once.save('b')).rejects.toMatchObject({ status: 403 });
+    update.mockRejectedValueOnce(answer(404));
+    await expect(once.save('a')).rejects.toBeInstanceOf(CreateGoneError);
+  });
+});
+
 describe('a server that may not take keys', () => {
   it('sends no key to an older one, and never repeats by itself', async () => {
     serverTakesKeys(false);
@@ -273,10 +351,13 @@ describe('a server that may not take keys', () => {
 
   it('stops when the server was replaced by an older one between two tries', async () => {
     serverTakesKeys(true, false);
-    const failure = lost();
-    const { once, sent } = creation(failure);
-    await expect(once.save('a')).rejects.toBe(failure);
+    const { once, sent } = creation(lost(), 'e2');
+    await expect(once.save('a')).rejects.toBeInstanceOf(CannotTellError);
     expect(sent).toHaveLength(1);
+    expect(once.mayBeThere).toBe(true);
+    // Asked again, the person has decided.
+    expect(await once.save('a')).toBe('e2');
+    expect(sent.at(-1)?.key).toBeUndefined();
   });
 
   it('sends nothing while it cannot ask', async () => {

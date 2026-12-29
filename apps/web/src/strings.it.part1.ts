@@ -344,6 +344,16 @@ export const part1: Pick<
       `Il salvataggio di «${name}» non è riuscito dopo la chiusura del modulo. Nei tuoi contatti non è cambiato nulla.`,
     lateUnsure: (name: string) =>
       `Il salvataggio di «${name}» non è stato completato dopo la chiusura del modulo. Potrebbe essere stato fatto, in tutto o in parte: controlla i contatti prima di riprovare.`,
+    saveRemoved:
+      'Il contatto è stato rimosso dalla sua prima rubrica e non è ancora in quella scelta. Salvalo di nuovo.',
+    saveRemovedUnsure:
+      'Il contatto è stato rimosso dalla sua prima rubrica e il server non ha confermato l’aggiunta a quella scelta. Controlla quella rubrica prima di salvarlo di nuovo.',
+    lateRemoved: (name: string) =>
+      `Il contatto «${name}» è stato rimosso dalla sua prima rubrica e non è ancora in quella scelta. Crealo di nuovo.`,
+    lateRemovedUnsure: (name: string) =>
+      `Il contatto «${name}» è stato rimosso dalla sua prima rubrica e il server non ha confermato l’aggiunta a quella scelta. Controlla quella rubrica prima di crearlo di nuovo.`,
+    saveCannotTell:
+      'Il primo invio è rimasto senza risposta e Plimail non può verificare se il contatto esiste già. Salva di nuovo per aggiungerlo comunque.',
     saveGone: 'Questo contatto è stato creato, poi eliminato. Riprova per crearlo di nuovo.',
     saveReadOnly: 'Questa rubrica è di sola lettura.',
     saveFailed: 'Salvataggio non riuscito.',

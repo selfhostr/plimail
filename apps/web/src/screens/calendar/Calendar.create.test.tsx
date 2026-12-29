@@ -295,6 +295,109 @@ describe('a new event whose answer is lost', () => {
   });
 });
 
+describe('an event deleted from its account, and not created on the other one', () => {
+  const REMOVED =
+    "L'événement a été retiré de son premier agenda et n'est pas encore dans l'agenda choisi. Enregistrez-le de nouveau.";
+  const UNSURE_THERE =
+    "L'événement a été retiré de son premier agenda, et le serveur n'a pas confirmé son ajout à l'agenda choisi. Vérifiez cet agenda avant de l'enregistrer de nouveau.";
+  const COLOUR = "Cette couleur est déjà celle d'un autre agenda : choisissez-en une autre.";
+  const refused = () => HttpResponse.json({ error: 'x', code: 'color_unavailable' }, { status: 400 });
+
+  /** « Café » was made without an answer, and is now wanted in « Famille », on another account. */
+  async function toFamily(user: ReturnType<typeof userEvent.setup>) {
+    twoAccounts();
+    const { events, keys } = agendaServer({ lose: 3 });
+    const { router } = await renderApp(week);
+    const form = await newForm(user, 'Café');
+    await save(user, form);
+    await within(form).findByRole('alert');
+    await user.selectOptions(within(form).getByLabelText('Agenda'), 'Famille');
+    /** The creation on the other account goes with another key. */
+    const isNew = (request: Request) => request.headers.get('X-Idempotency-Key') !== keys[0];
+    return { events, form, router, isNew };
+  }
+
+  it.each([
+    ['refused', refused, 1, `${COLOUR} ${REMOVED}`],
+    ['without an answer', () => HttpResponse.error(), 3, UNSURE_THERE],
+  ])(
+    'is said in the form when the creation is %s, and the next save creates it',
+    async (_n, no, times, text) => {
+      const user = userEvent.setup();
+      const { events, form, isNew } = await toFamily(user);
+      let asked = 0;
+      server.use(
+        http.post(
+          at('calendar.createEvent'),
+          ({ request }) => (isNew(request) && asked++ < times ? no() : undefined) as never,
+        ),
+      );
+      await save(user, form);
+      await waitFor(() => expect(within(form).getByRole('alert').textContent).toBe(text));
+      expect(asked).toBe(times);
+      expect(events.size).toBe(0);
+      await save(user, form);
+      await closed();
+      expect([...events.values()]).toMatchObject([{ summary: 'Café', calendarId: FAMILY }]);
+    },
+  );
+
+  it.each([
+    [
+      'refused',
+      refused,
+      "L'événement « Café » a été retiré de son premier agenda et n'est pas encore dans l'agenda choisi. Créez-le de nouveau.",
+    ],
+    [
+      'without an answer',
+      () => HttpResponse.error(),
+      "L'événement « Café » a été retiré de son premier agenda, et le serveur n'a pas confirmé son ajout à l'agenda choisi. Vérifiez cet agenda avant de le créer de nouveau.",
+    ],
+  ])('is said on the page the person went to when the creation is %s', async (_n, no, text) => {
+    const user = userEvent.setup();
+    const { events, form, router, isNew } = await toFamily(user);
+    let end = () => {};
+    let asked = 0;
+    server.use(
+      http.post(at('calendar.createEvent'), ({ request }) => {
+        if (!isNew(request)) return;
+        asked++;
+        return new Promise<Response>((resolve) => {
+          end = () => resolve(no());
+        }) as never;
+      }),
+    );
+    await save(user, form);
+    await waitFor(() => expect(asked).toBe(1));
+    router.history.push('/contacts');
+    await screen.findByRole('heading', { name: 'Contacts', level: 1 });
+    end();
+    await screen.findByText(text);
+    expect(events.size).toBe(0);
+  });
+});
+
+it('is not made twice on a server that takes no key any more without the person asking', async () => {
+  const user = userEvent.setup();
+  const { events, keys } = agendaServer({ lose: 3 });
+  await renderApp(week);
+  const form = await newForm(user, 'Café');
+  await save(user, form);
+  await within(form).findByRole('alert');
+  const { createKeys: _, ...old } = fx.me;
+  server.use(http.get(at('auth.me'), () => HttpResponse.json({ user: old })));
+  await save(user, form);
+  await waitFor(() =>
+    expect(within(form).getByRole('alert').textContent).toBe(
+      "Le premier envoi est resté sans réponse et Plimail ne peut pas vérifier si l'événement est déjà dans cet agenda. Enregistrez de nouveau pour l'ajouter quand même.",
+    ),
+  );
+  expect(events.size).toBe(1);
+  await save(user, form);
+  await closed();
+  expect(keys.at(-1)).toBeNull();
+});
+
 describe('« Dupliquer » refused after a try without an answer', () => {
   it('goes on with the same copy when it is asked again', async () => {
     const user = userEvent.setup();

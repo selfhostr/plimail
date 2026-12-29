@@ -1285,25 +1285,36 @@ private struct NewEventSheet: View {
             if opening.isOpen { dismiss() }
         } catch let error where !opening.isOpen {
             // It also ends a session the server no longer knows.
-            _ = model.failure(error)
+            _ = model.failure((error as? CreateRemoved)?.cause ?? error)
             guard let late = opening.late(error) else { return }
             store.show(late.saveText(title, in: .agenda), isError: true, stays: true)
-            if late == .unsure { created() }
+            if late != .failed { created() }
         } catch let problem as CreateProblem {
             failure = problem.text(forContact: false)
             // It may be there already: the agenda under the form shows it.
             created()
-        } catch let error as PlimailError where error.isColorUnavailable {
-            failure = String(localized: "Cette couleur n'est plus disponible pour cet agenda : choisissez-en une autre.")
-            // Another calendar of the user took it meanwhile: the colours offered are read again.
-            if let fresh = try? await store.client.calendars() {
-                let writable = fresh.filter { !$0.readOnly }
-                if !writable.isEmpty { calendars = writable }
-                keepOfferedColor()
-            }
+        } catch let removed as CreateRemoved {
+            // It left the agenda under the form.
+            created()
+            var parts: [String] = []
+            // Why it is refused there tells what to change before the next save.
+            if removed.isRefused, let reason = await refusal(removed.cause) { parts.append(reason) }
+            parts.append(removed.text(forContact: false))
+            failure = parts.joined(separator: " ")
         } catch {
-            failure = model.failure(error)
+            failure = await refusal(error)
         }
+    }
+
+    private func refusal(_ error: any Error) async -> String? {
+        guard let refused = error as? PlimailError, refused.isColorUnavailable else { return model.failure(error) }
+        // Another calendar of the user took it meanwhile: the colours offered are read again.
+        if let fresh = try? await store.client.calendars() {
+            let writable = fresh.filter { !$0.readOnly }
+            if !writable.isEmpty { calendars = writable }
+            keepOfferedColor()
+        }
+        return String(localized: "Cette couleur n'est plus disponible pour cet agenda : choisissez-en une autre.")
     }
 }
 

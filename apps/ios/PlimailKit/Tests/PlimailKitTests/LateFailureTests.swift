@@ -99,7 +99,8 @@ private struct OneAnswer: ClientTransport {
         #expect(opening.late(CreateProblem.noAnswer) == nil)
         opening.isOpen = false
         #expect(opening.late(CreateProblem.noAnswer) == .unsure)
-        #expect(opening.late(CreateProblem.gone) == .failed)
+        // Made by an earlier try, then deleted by somebody: something did change.
+        #expect(opening.late(CreateProblem.gone) == .unsure)
         // Closed before anything was sent.
         #expect(opening.late(CancellationError()) == .failed)
     }
@@ -118,6 +119,23 @@ private struct OneAnswer: ClientTransport {
         let error = await #expect(throws: PlimailError.self) { try await first.save(event) }
         refused.isOpen = false
         #expect(refused.late(try #require(error)) == .failed)
+    }
+
+    @Test func whatWasDeletedAndNotCreatedAgainIsSaidSo() {
+        let opening = OpenForm<NewEvent, MadeEvent>()
+        opening.isOpen = false
+        let refused = PlimailError.rejected("badRequest", message: nil)
+        #expect(opening.late(CreateRemoved(unsure: false, cause: refused)) == .removed)
+        #expect(opening.late(CreateRemoved(unsure: true, cause: CreateProblem.noAnswer)) == .removedUnsure)
+        #expect(
+            LateFailure.removed.saveWords("Café", in: .agenda).fr
+                == "L'événement « Café » a été retiré de son premier agenda et n'est pas encore dans l'agenda choisi. Créez-le de nouveau.")
+        #expect(
+            LateFailure.removedUnsure.saveWords("Léa", in: .contacts).fr
+                == "Le contact « Léa » a été retiré de son premier carnet, et le serveur n'a pas confirmé son ajout au carnet choisi. Vérifiez ce carnet avant de le créer de nouveau.")
+        #expect(
+            CreateRemoved(unsure: false, cause: refused).words(forContact: false).fr
+                == "L'événement a été retiré de son premier agenda et n'est pas encore dans l'agenda choisi. Enregistrez-le de nouveau.")
     }
 
     @Test func theWordsNameWhatItWas() {

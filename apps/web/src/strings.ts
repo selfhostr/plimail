@@ -309,6 +309,16 @@ export const t = defineStrings('shell', {
       `L'enregistrement de « ${name} » a échoué après la fermeture du formulaire. Rien n'a été modifié dans vos contacts.`,
     lateUnsure: (name: string) =>
       `L'enregistrement de « ${name} » n'a pas abouti après la fermeture du formulaire. Il a peut-être été fait, en tout ou en partie : vérifiez dans vos contacts avant de recommencer.`,
+    saveRemoved:
+      "Le contact a été retiré de son premier carnet et n'est pas encore dans le carnet choisi. Enregistrez-le de nouveau.",
+    saveRemovedUnsure:
+      "Le contact a été retiré de son premier carnet, et le serveur n'a pas confirmé son ajout au carnet choisi. Vérifiez ce carnet avant de l'enregistrer de nouveau.",
+    lateRemoved: (name: string) =>
+      `Le contact « ${name} » a été retiré de son premier carnet et n'est pas encore dans le carnet choisi. Créez-le de nouveau.`,
+    lateRemovedUnsure: (name: string) =>
+      `Le contact « ${name} » a été retiré de son premier carnet, et le serveur n'a pas confirmé son ajout au carnet choisi. Vérifiez ce carnet avant de le créer de nouveau.`,
+    saveCannotTell:
+      "Le premier envoi est resté sans réponse et Plimail ne peut pas vérifier si le contact existe déjà. Enregistrez de nouveau pour l'ajouter quand même.",
     saveGone: 'Ce contact a été créé, puis supprimé. Réessayez pour le créer à nouveau.',
     saveReadOnly: 'Ce carnet est en lecture seule.',
     saveFailed: "L'enregistrement a échoué.",

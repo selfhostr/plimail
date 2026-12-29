@@ -6,6 +6,8 @@ public enum CreateProblem: Error, Sendable, Equatable {
     case noAnswer
     /// An earlier try made it, and it was deleted since. Asked again, it is made anew.
     case gone
+    /// An earlier try had no answer, and the server takes no key any more to say what became of it. Asked again, it is made.
+    case cannotTell
 
     public func text(forContact: Bool) -> String { words(forContact: forContact).text }
 
@@ -13,6 +15,7 @@ public enum CreateProblem: Error, Sendable, Equatable {
         switch self {
         case .noAnswer: forContact ? Self.contactNoAnswer : Self.eventNoAnswer
         case .gone: forContact ? Self.contactGone : Self.eventGone
+        case .cannotTell: forContact ? Self.contactCannotTell : Self.eventCannotTell
         }
     }
 
@@ -36,6 +39,56 @@ public enum CreateProblem: Error, Sendable, Equatable {
         en: "This contact was created, then deleted. Try again to create it anew.",
         de: "Dieser Kontakt wurde erstellt und dann gelöscht. Versuchen Sie es erneut, um ihn neu zu erstellen.",
         it: "Questo contatto è stato creato, poi eliminato. Riprova per crearlo di nuovo.")
+    private static let eventCannotTell = Translated(
+        fr: "Le premier envoi est resté sans réponse et Plimail ne peut pas vérifier si l'événement est déjà dans cet agenda. Enregistrez de nouveau pour l'ajouter quand même.",
+        en: "The first attempt got no answer and Plimail cannot check whether the event is already in this calendar. Save again to add it anyway.",
+        de: "Der erste Versuch blieb ohne Antwort und Plimail kann nicht prüfen, ob der Termin bereits in diesem Kalender steht. Speichern Sie erneut, um ihn trotzdem hinzuzufügen.",
+        it: "Il primo invio è rimasto senza risposta e Plimail non può verificare se l'evento è già in questo calendario. Salva di nuovo per aggiungerlo comunque.")
+    private static let contactCannotTell = Translated(
+        fr: "Le premier envoi est resté sans réponse et Plimail ne peut pas vérifier si le contact existe déjà. Enregistrez de nouveau pour l'ajouter quand même.",
+        en: "The first attempt got no answer and Plimail cannot check whether the contact already exists. Save again to add it anyway.",
+        de: "Der erste Versuch blieb ohne Antwort und Plimail kann nicht prüfen, ob der Kontakt bereits existiert. Speichern Sie erneut, um ihn trotzdem hinzuzufügen.",
+        it: "Il primo invio è rimasto senza risposta e Plimail non può verificare se il contatto esiste già. Salva di nuovo per aggiungerlo comunque.")
+}
+
+/// It was deleted where it was, to be made anew where it is wanted, and that is not done, or not known to be. Asked again, it is
+/// created.
+public struct CreateRemoved: Error {
+    /// A creation sent since had no answer: it may be where it is wanted.
+    public let unsure: Bool
+    /// How the last try ended.
+    public let cause: any Error
+
+    /// Whether `cause` is a refusal, which tells what to change before the next save.
+    public var isRefused: Bool { cause is PlimailError }
+
+    public func text(forContact: Bool) -> String { words(forContact: forContact).text }
+
+    func words(forContact: Bool) -> Translated {
+        if forContact { return unsure ? Self.contactUnsure : Self.contactRemoved }
+        return unsure ? Self.eventUnsure : Self.eventRemoved
+    }
+
+    private static let eventRemoved = Translated(
+        fr: "L'événement a été retiré de son premier agenda et n'est pas encore dans l'agenda choisi. Enregistrez-le de nouveau.",
+        en: "The event was removed from its first calendar and is not in the chosen calendar yet. Save it again.",
+        de: "Der Termin wurde aus seinem ersten Kalender entfernt und steht noch nicht im gewählten Kalender. Speichern Sie ihn erneut.",
+        it: "L'evento è stato rimosso dal suo primo calendario e non è ancora in quello scelto. Salvalo di nuovo.")
+    private static let eventUnsure = Translated(
+        fr: "L'événement a été retiré de son premier agenda, et le serveur n'a pas confirmé son ajout à l'agenda choisi. Vérifiez cet agenda avant de l'enregistrer de nouveau.",
+        en: "The event was removed from its first calendar, and the server did not confirm that it was added to the chosen one. Check that calendar before saving it again.",
+        de: "Der Termin wurde aus seinem ersten Kalender entfernt, und der Server hat das Hinzufügen zum gewählten Kalender nicht bestätigt. Prüfen Sie diesen Kalender, bevor Sie ihn erneut speichern.",
+        it: "L'evento è stato rimosso dal suo primo calendario e il server non ha confermato l'aggiunta a quello scelto. Controlla quel calendario prima di salvarlo di nuovo.")
+    private static let contactRemoved = Translated(
+        fr: "Le contact a été retiré de son premier carnet et n'est pas encore dans le carnet choisi. Enregistrez-le de nouveau.",
+        en: "The contact was removed from its first address book and is not in the chosen address book yet. Save it again.",
+        de: "Der Kontakt wurde aus seinem ersten Adressbuch entfernt und steht noch nicht im gewählten Adressbuch. Speichern Sie ihn erneut.",
+        it: "Il contatto è stato rimosso dalla sua prima rubrica e non è ancora in quella scelta. Salvalo di nuovo.")
+    private static let contactUnsure = Translated(
+        fr: "Le contact a été retiré de son premier carnet, et le serveur n'a pas confirmé son ajout au carnet choisi. Vérifiez ce carnet avant de l'enregistrer de nouveau.",
+        en: "The contact was removed from its first address book, and the server did not confirm that it was added to the chosen one. Check that address book before saving it again.",
+        de: "Der Kontakt wurde aus seinem ersten Adressbuch entfernt, und der Server hat das Hinzufügen zum gewählten Adressbuch nicht bestätigt. Prüfen Sie dieses Adressbuch, bevor Sie ihn erneut speichern.",
+        it: "Il contatto è stato rimosso dalla sua prima rubrica e il server non ha confermato l'aggiunta a quella scelta. Controlla quella rubrica prima di salvarlo di nuovo.")
 }
 
 /// What one try of a creation with a key ended in, when it is not an answer to show (specs/api/calendar.md#create-keys).
@@ -102,10 +155,12 @@ public final class CreateOnce<Content: Sendable, Made: Sendable> {
     private var tried: [Content] = []
     /// The id of what an earlier try made, once the server named it.
     private var made: String?
-    /// The thing was asked to be deleted, to be made anew elsewhere.
-    private var replacing = false
-    /// A try without a key had no answer: nothing can tell what became of it.
-    private var lostUnkeyed = false
+    /// The thing was asked to be deleted, to be made anew elsewhere, and that had no answer.
+    private var removing = false
+    /// It was deleted so, and is not known to be made anew.
+    private var removed = false
+    /// A try had no answer, and nothing can tell what became of it: it had no key, or the server takes none any more.
+    private var untold = false
     /// The form is closed: a try under way ends, no other follows.
     fileprivate var closed = false
 
@@ -116,12 +171,23 @@ public final class CreateOnce<Content: Sendable, Made: Sendable> {
 
     /// The thing is there, or may be, in whole or in part. False: nothing that was sent can have made it, whatever the last
     /// failure is (the question before the first try, or no network).
-    var mayBeThere: Bool { lostUnkeyed || begun }
+    var mayBeThere: Bool { untold || begun }
     /// An earlier try with the key made it, or may have.
     private var begun: Bool { made != nil || !tried.isEmpty }
 
-    /// Throws `CreateProblem`, `CancellationError` once the form is closed, or what the server refused.
+    /// Throws `CreateProblem`, `CreateRemoved`, `CancellationError` once the form is closed, or what the server refused.
     public func save(_ content: Content) async throws -> Made {
+        do {
+            let done = try await attempts(content)
+            removed = false
+            return done
+        } catch {
+            guard removed else { throw error }
+            throw CreateRemoved(unsure: mayBeThere, cause: error)
+        }
+    }
+
+    private func attempts(_ content: Content) async throws -> Made {
         var failure: (any Error)?
         for pause in [Duration.zero] + pauses {
             if pause > .zero { try await Task.sleep(for: pause) }
@@ -131,18 +197,18 @@ public final class CreateOnce<Content: Sendable, Made: Sendable> {
                 // What is there already is changed by its id: no key is needed.
                 if made == nil { keyed = try await steps.takesKeys() }
             } catch {
-                guard begun, CreateRefusal.leavesDoubt(error) || CreateRefusal.neverSent(error) else { throw error }
+                guard begun || removed, CreateRefusal.leavesDoubt(error) || CreateRefusal.neverSent(error) else { throw error }
                 failure = error
                 continue
             }
             if closed { throw CancellationError() }
             guard keyed else {
-                // Never a second try by itself on such a server.
-                if let failure { throw failure }
+                // Never a second try on such a server without the person asking: it would make two.
+                guard tried.isEmpty else { throw cannotTell() }
                 do {
                     return try await steps.create(content, nil)
                 } catch {
-                    if LateFailure(error) == .unsure { lostUnkeyed = true }
+                    if LateFailure(error) == .unsure { untold = true }
                     throw error
                 }
             }
@@ -150,8 +216,8 @@ public final class CreateOnce<Content: Sendable, Made: Sendable> {
                 if let made { return try await finish(made, content) }
                 return try await send(content)
             } catch {
-                // Without a network, this try changes nothing to the doubt an earlier one left.
-                let stillInDoubt: Bool = begun && CreateRefusal.neverSent(error)
+                // Without a network, this try changes nothing to the doubt an earlier one left, nor to what was deleted.
+                let stillInDoubt: Bool = (begun || removed) && CreateRefusal.neverSent(error)
                 guard stillInDoubt || CreateRefusal.leavesDoubt(error) else { throw error }
                 failure = error
             }
@@ -165,6 +231,7 @@ public final class CreateOnce<Content: Sendable, Made: Sendable> {
             return try await steps.create(content, key)
         } catch CreateRefusal.gone {
             renew()
+            removed = false
             throw CreateProblem.gone
         } catch CreateRefusal.changed(let named) {
             id = named
@@ -173,32 +240,53 @@ public final class CreateOnce<Content: Sendable, Made: Sendable> {
             throw error
         }
         made = id
+        removed = false
         return try await finish(id, content)
     }
 
     /// Brings what an earlier try made to `content`, by its id. Never by the creation again: an update whose answer was lost may
     /// have changed the item, and the server would still say « created » to the content it was made with.
     private func finish(_ id: String, _ content: Content, again: Bool = false) async throws -> Made {
+        var deleting: Bool = removing
         do {
             if let done = try await change(id, content) {
-                replacing = false
+                removing = false
                 return done
             }
-            replacing = true
-            try await steps.remove(id)
+            deleting = true
+            try await remove(id)
         } catch PlimailError.rejected("notFound", _) where !again {
             // Another id after a sync, or deleted: the server knows by the key.
             if let now = try await idNow(content) {
                 made = now
                 return try await finish(now, content, again: true)
             }
-            let wanted = replacing
-            renew()
-            guard wanted else { throw CreateProblem.gone }
-            return try await send(content)
+            guard deleting else {
+                renew()
+                throw CreateProblem.gone
+            }
         }
+        // Kept until it is made anew: the next tries, and the next saves, create it.
         renew()
+        removed = true
         return try await send(content)
+    }
+
+    private func remove(_ id: String) async throws {
+        do {
+            try await steps.remove(id)
+        } catch {
+            if LateFailure(error) == .unsure { removing = true }
+            throw error
+        }
+    }
+
+    /// Asked again, it is a first try.
+    private func cannotTell() -> CreateProblem {
+        renew()
+        removed = false
+        untold = true
+        return .cannotTell
     }
 
     private func change(_ id: String, _ content: Content) async throws -> Made? {
@@ -214,7 +302,7 @@ public final class CreateOnce<Content: Sendable, Made: Sendable> {
     /// The id of what the key made; nil when it is deleted. Its answer says nothing of what the item holds now.
     private func idNow(_ content: Content) async throws -> String? {
         // Without a key it would be one more.
-        guard try await steps.takesKeys() else { return nil }
+        guard try await steps.takesKeys() else { throw cannotTell() }
         do {
             let there = try await steps.create(content, key)
             return steps.idOf(there)
@@ -230,7 +318,7 @@ public final class CreateOnce<Content: Sendable, Made: Sendable> {
         key = UUID().uuidString
         tried = []
         made = nil
-        replacing = false
+        removing = false
     }
 }
 
@@ -254,6 +342,9 @@ public final class OpenForm<Content: Sendable, Made: Sendable> {
     /// What to say outside the form of a save that failed; nil while the form is open and says it.
     public func late(_ error: any Error) -> LateFailure? {
         if isOpen { return nil }
+        if let removed = error as? CreateRemoved { return removed.unsure ? .removedUnsure : .removed }
+        // Made by an earlier try, then deleted by somebody: never "nothing was changed".
+        if let problem = error as? CreateProblem, problem == .gone { return .unsure }
         // A creation knows better than its last failure what may have arrived.
         guard let kept else { return LateFailure(error) }
         return kept.mayBeThere ? .unsure : .failed

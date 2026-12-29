@@ -112,7 +112,7 @@ fun EventEditorScreen(state: AgendaUiState, editor: EditorState, actions: Agenda
                 modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = Space.s8, vertical = Space.s6),
                 verticalArrangement = Arrangement.spacedBy(Space.s8),
             ) {
-                editor.error?.let { Text(errorText(it), fontSize = FontSize.md, color = colors.warningInk) }
+                editorErrorText(editor)?.let { Text(it, fontSize = FontSize.md, color = colors.warningInk) }
                 if (one) FootNote(stringResource(R.string.editor_this_only))
                 PlimailTextField(
                     value = editor.title,

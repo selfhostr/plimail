@@ -3,7 +3,13 @@ import { Button, EmptyState, IconButton, IconSearch } from '@plimail/ui';
 import { Link, useRouter } from '@tanstack/react-router';
 import { useState } from 'react';
 import { Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
-import { CreateGoneError, leavesDoubt, NoAnswerError } from '../../app/createOnce.ts';
+import {
+  CannotTellError,
+  CreateGoneError,
+  CreateRemovedError,
+  leavesDoubt,
+  NoAnswerError,
+} from '../../app/createOnce.ts';
 import { useCommand } from '../../palette/bus.ts';
 import { LoadError, SkeletonRows } from '../../status/StateViews.tsx';
 import { t } from '../../strings.ts';
@@ -43,9 +49,15 @@ export type ContactsSearch = { group?: string; book?: string; c?: string; new?: 
 
 type Dialog = 'edit' | 'delete' | 'merge' | 'renameGroup' | 'deleteGroup' | null;
 
-const saveMessage = (err: unknown) => {
+const saveMessage = (err: unknown): string => {
+  if (err instanceof CreateRemovedError) {
+    const text = err.unsure ? c.saveRemovedUnsure : c.saveRemoved;
+    // Why it is refused there tells what to change before the next save.
+    return err.cause instanceof ApiError ? `${saveMessage(err.cause)} ${text}` : text;
+  }
   if (err instanceof NoAnswerError) return c.saveNoAnswer;
   if (err instanceof CreateGoneError) return c.saveGone;
+  if (err instanceof CannotTellError) return c.saveCannotTell;
   const kind = saveErrorOf(err);
   return kind === 'conflict' ? c.saveConflict : kind === 'readOnly' ? c.saveReadOnly : c.saveFailed;
 };
@@ -120,9 +132,14 @@ export function ContactsPage({ search }: { search: ContactsSearch }) {
       return null;
     } catch (err) {
       // Closed meanwhile: there is no form to try again from, and its key ended with it.
-      const unsure = edited ? leavesDoubt(err) : form.creation.mayBeThere;
+      const unsure = edited ? leavesDoubt(err) : form.creation.mayBeThere || err instanceof CreateGoneError;
       const name = write.formattedName?.trim() || (edited && displayName(edited)) || c.unnamed;
-      const text = form.isOpen ? saveMessage(err) : unsure ? c.lateUnsure(name) : c.lateFailed(name);
+      const late = () => {
+        if (err instanceof CreateRemovedError)
+          return err.unsure ? c.lateRemovedUnsure(name) : c.lateRemoved(name);
+        return unsure ? c.lateUnsure(name) : c.lateFailed(name);
+      };
+      const text = form.isOpen ? saveMessage(err) : late();
       toasts.push({ text, error: true });
       return text;
     }

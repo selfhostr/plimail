@@ -578,13 +578,15 @@ private struct ContactFormSheet: View {
             if opening.isOpen { dismiss() }
         } catch let error where !opening.isOpen {
             // It also ends a session the server no longer knows.
-            _ = model.failure(error)
+            _ = model.failure((error as? CreateRemoved)?.cause ?? error)
             guard let late = opening.late(error) else { return }
             let typed: String = input.name.trimmingCharacters(in: .whitespaces)
             store.show(late.saveText(typed.isEmpty ? input.email : typed, in: .contacts), isError: true, stays: true)
-            if late == .unsure { unsure() }
+            if late != .failed { unsure() }
         } catch let problem as CreateProblem {
             failure = problem.text(forContact: true)
+        } catch let removed as CreateRemoved {
+            failure = removed.text(forContact: true)
         } catch {
             failure = model.failure(error)
         }

@@ -2,8 +2,12 @@ package io.selfhostr.plimail.feature.agenda
 
 import io.selfhostr.plimail.api.endpoints.AuthApi
 import io.selfhostr.plimail.api.endpoints.CalendarApi
+import io.selfhostr.plimail.api.models.CreateEventBody
 import io.selfhostr.plimail.core.network.CreateTimes
 import io.selfhostr.plimail.core.network.NetworkModule
+import io.selfhostr.plimail.core.network.Removed
+import io.selfhostr.plimail.core.network.UnfinishedMoves
+import androidx.lifecycle.ViewModelStore
 import io.selfhostr.plimail.core.testing.MainDispatcherExtension
 import io.selfhostr.plimail.core.testing.MockServer
 import kotlinx.coroutines.Dispatchers
@@ -36,11 +40,14 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.RegisterExtension
+import java.net.UnknownHostException
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /** A calendar server that keeps what it is sent, and may act without answering, or lose the request. */
@@ -91,6 +98,16 @@ class LostAnswerTest {
     @Volatile
     private var meanwhile: Pair<String, () -> Unit>? = null
 
+    /** An older server refuses a change of account without a code. */
+    private var saysOtherAccount = true
+
+    /** So many creations never leave the phone. */
+    private val offline = AtomicInteger()
+
+    /** The answer to each creation, when it is a refusal. */
+    @Volatile
+    private var refusesCreation: String? = null
+
     /** What each write says of its mail. */
     @Volatile
     private var mail = ""
@@ -104,17 +121,18 @@ class LostAnswerTest {
                 calls += Triple(method, path, body)
                 if (path == "/api/auth/me" && meFails) return json("""{"error":"x"}""", 500)
                 if (method == "GET") return if (reads) json(read(request)) else silence()
-                val now = way
-                if (now == Way.Refuses) return json("""{"error":"Invalid dates"}""", 400)
-                if (now == Way.Loses) return silence()
-                if (now == Way.Busy) return json("""{"error":"An answer is being sent","code":"busy"}""", 409)
                 meanwhile?.takeIf { it.first == method }?.let {
                     meanwhile = null
                     it.second()
                 }
+                val now = way
+                if (now == Way.Refuses) return json("""{"error":"Invalid dates"}""", 400)
+                if (now == Way.Loses) return silence()
+                if (now == Way.Busy) return json("""{"error":"An answer is being sent","code":"busy"}""", 409)
                 val creates = method == "POST" && path == "/api/calendar/events"
                 val key = request.getHeader("X-Idempotency-Key")
                 if (creates) keys += key
+                refusesCreation?.takeIf { creates }?.let { return json(it, 400) }
                 val answer = if (creates && takesKeys && key != null) once(key, body!!) else act(method, path, body)
                 if (path.endsWith("/e-jeudi/reply") && lostReplies.getAndUpdate { maxOf(0, it - 1) } > 0) return silence()
                 val silent = creates && silent.getAndUpdate { maxOf(0, it - 1) } > 0
@@ -206,6 +224,9 @@ class LostAnswerTest {
             }
             method == "PATCH" -> {
                 val old = events[id] ?: return json("""{"error":"Event not found"}""", 404)
+                if (body?.text("calendarId")?.let { (it == "c-home") != (old.text("calendarId") == "c-home") } == true) {
+                    return json("""{"error":"x"${if (saysOtherAccount) ""","code":"other_account"""" else ""}}""", 400)
+                }
                 events[id] = JsonObject(old + if ("allDay" in body!!) stored(id, body) else body.filterKeys(old::containsKey))
                 json("""{"ok":true$mail}""")
             }
@@ -242,12 +263,25 @@ class LostAnswerTest {
         put("myStatus", JsonNull)
     }
 
-    private val vm by lazy {
+    private val sometimesOffline by lazy {
+        val api = mock.api<CalendarApi>()
+        object : CalendarApi by api {
+            override suspend fun calendarCreateEvent(createEventBody: CreateEventBody, xIdempotencyKey: String?) =
+                if (offline.getAndUpdate { maxOf(0, it - 1) } > 0) throw UnknownHostException("off") else api.calendarCreateEvent(createEventBody, xIdempotencyKey)
+        }
+    }
+
+    private val moves by lazy { UnfinishedMoves() }
+    private val notices = AgendaNotices()
+    private val screens = ViewModelStore()
+    private val vm by lazy { agenda().also { screens.put("agenda", it) } }
+
+    private fun agenda(): AgendaViewModel {
         val clock = AgendaClock { Fixtures.now.withZoneSameInstant(zone) }
         val auth = mock.api<AuthApi>()
-        AgendaViewModel(
-            mock.api<CalendarApi>(), clock, InMemoryAgendaViewStore(), { rescheduled++ }, ServerWorkingHoursRepository(auth),
-            createKeys = NetworkModule.createKeys(auth), createTimes = CreateTimes(0, listOf(0, 0)),
+        return AgendaViewModel(
+            sometimesOffline, clock, InMemoryAgendaViewStore(), { rescheduled++ }, ServerWorkingHoursRepository(auth),
+            createKeys = NetworkModule.createKeys(auth), createTimes = CreateTimes(0, listOf(0, 0)), moves = moves, notices = notices,
         ).also { it.undoWindowMs = Long.MAX_VALUE }
     }
 
@@ -861,6 +895,249 @@ class LostAnswerTest {
         save(Way.Answers)
         assertTrue(calls.none { it.first == "DELETE" })
         assertEquals(1, events.size)
+    }
+
+    // ---- An event wanted on another account ----------------------------------------------------------------
+
+    /** "Enregistrer", and the form closed before the end; the answer to the next write of [method] waits for it. */
+    private fun saveThenClose(method: String): List<AgendaNotice.Kind> {
+        val before = meanwhile?.second
+        val closed = CountDownLatch(1)
+        meanwhile = method to {
+            closed.await(5, TimeUnit.SECONDS)
+            before?.invoke()
+        }
+        way = Way.Answers
+        vm.save()
+        vm.closeEditor()
+        closed.countDown()
+        return until { it.notices.isNotEmpty() }.notices.map { it.kind }
+    }
+
+    @Test
+    fun `a creation cut off after the delete goes again by itself, with one key`() {
+        arrivedThenChanged { it.copy(calendarId = "c-home") }
+        // Twice without a network, then once without an answer.
+        meanwhile = "DELETE" to {
+            offline.set(2)
+            silent.set(1)
+            keys.clear()
+        }
+        assertNull(save(Way.Answers))
+        assertEquals("c-home", events.values.single().text("calendarId"))
+        assertEquals(1, calls.count { it.first == "DELETE" })
+        assertEquals(2, keys.size)
+        assertEquals(1, keys.toSet().size)
+    }
+
+    @Test
+    fun `deleted and not created again is said, and the next save creates`() {
+        arrivedThenChanged { it.copy(calendarId = "c-home") }
+        meanwhile = "DELETE" to { offline.set(3) }
+        assertEquals(AgendaError.Network, save(Way.Answers))
+        assertEquals(Removed.NotMade, vm.state.value.editor!!.removed)
+        assertTrue(events.isEmpty())
+        val patches = calls.count { it.first == "PATCH" }
+        assertNull(save(Way.Answers))
+        assertEquals("c-home", events.values.single().text("calendarId"))
+        assertEquals(patches, calls.count { it.first == "PATCH" })
+    }
+
+    @Test
+    fun `a refusal of the creation after the delete keeps its reason, and the key`() {
+        arrivedThenChanged { it.copy(calendarId = "c-home") }
+        meanwhile = "DELETE" to { refusesCreation = """{"error":"x","code":"color_unavailable"}""" }
+        assertEquals(AgendaError.ColorUnavailable, save(Way.Answers))
+        assertEquals(Removed.NotMade, vm.state.value.editor!!.removed)
+        keys.clear()
+        assertEquals(AgendaError.ColorUnavailable, save(Way.Answers))
+        assertEquals(Removed.NotMade, vm.state.value.editor!!.removed)
+        refusesCreation = null
+        assertNull(save(Way.Answers))
+        assertEquals(1, keys.toSet().size)
+        assertEquals(2, keys.size)
+        assertEquals("c-home", events.values.single().text("calendarId"))
+    }
+
+    @Test
+    fun `once the form is closed, an event in no calendar is never said to be unchanged`() {
+        for (failure in listOf({ offline.set(3) }, { refusesCreation = """{"error":"x","code":"color_unavailable"}""" })) {
+            arrivedThenChanged { it.copy(calendarId = "c-home") }
+            meanwhile = "DELETE" to failure
+            assertEquals(listOf(AgendaNotice.Kind.Removed), saveThenClose("DELETE"))
+            assertTrue(events.isEmpty())
+            refusesCreation = null
+            vm.dismissNotice(vm.state.value.notices.single())
+        }
+    }
+
+    @Test
+    fun `a creation without an answer after the delete is said as such, in the form and out of it`() {
+        arrivedThenChanged { it.copy(calendarId = "c-home") }
+        meanwhile = "DELETE" to { silent.set(3) }
+        assertEquals(AgendaError.EventNoAnswer, save(Way.Answers))
+        assertEquals(Removed.Unsure, vm.state.value.editor!!.removed)
+        assertNull(save(Way.Answers))
+        assertEquals("c-home", events.values.single().text("calendarId"))
+        events.clear()
+        arrivedThenChanged { it.copy(calendarId = "c-home") }
+        meanwhile = "DELETE" to { silent.set(3) }
+        assertEquals(listOf(AgendaNotice.Kind.RemovedUnsure), saveThenClose("DELETE"))
+    }
+
+    @Test
+    fun `a delete without an answer is not said to be done`() {
+        arrivedThenChanged { it.copy(calendarId = "c-home") }
+        meanwhile = "DELETE" to { way = Way.Loses }
+        assertEquals(listOf(AgendaNotice.Kind.SaveUnsure), saveThenClose("DELETE"))
+        assertEquals(1, events.size)
+    }
+
+    @Test
+    fun `an event that arrived where it is wanted is not deleted for an earlier try on another account`() {
+        takesKeys = true
+        form { it.copy(attendees = listOf("lea@example.org")) }
+        assertEquals(AgendaError.EventNoAnswer, save(Way.Loses))
+        vm.updateEditor { it.copy(calendarId = "c-home") }
+        assertEquals(AgendaError.EventNoAnswer, save(Way.ActsInSilence))
+        vm.updateEditor { it.copy(title = "Point budget") }
+        assertNull(save(Way.Answers))
+        assertTrue(calls.none { it.first == "DELETE" })
+        assertEquals(setOf("new-0"), events.keys.toSet())
+        assertEquals("Point budget", events.values.single().text("summary"))
+    }
+
+    @Test
+    fun `an older server that gives no code has nothing deleted`() {
+        saysOtherAccount = false
+        arrivedThenChanged { it.copy(calendarId = "c-home") }
+        assertEquals(AgendaError.Save, save(Way.Answers))
+        assertNull(vm.state.value.editor!!.removed)
+        assertTrue(calls.none { it.first == "DELETE" })
+        vm.updateEditor { it.copy(calendarId = "c-work") }
+        assertNull(save(Way.Answers))
+        assertEquals("c-work", events.values.single().text("calendarId"))
+    }
+
+    @Test
+    fun `back to the first account after a delete without an answer, the event is created again`() {
+        for (arrives in listOf(true, false)) {
+            events.clear()
+            arrivedThenChanged { it.copy(calendarId = "c-home") }
+            meanwhile = "DELETE" to { way = if (arrives) Way.ActsInSilence else Way.Loses }
+            assertEquals(AgendaError.Network, save(Way.Answers))
+            assertNull(vm.state.value.editor!!.removed)
+            vm.updateEditor { it.copy(calendarId = "c-work") }
+            assertNull(save(Way.Answers), "$arrives")
+            assertEquals("c-work", events.values.single().text("calendarId"))
+        }
+    }
+
+    @Test
+    fun `an event kept after all, then deleted by someone else, is said to be deleted`() {
+        arrivedThenChanged { it.copy(calendarId = "c-home") }
+        meanwhile = "DELETE" to { way = Way.Loses }
+        save(Way.Answers)
+        failReminders = true
+        vm.updateEditor { it.copy(calendarId = "c-work", reminders = listOf(EventReminder.Before(10), EventReminder.Before(60))) }
+        assertEquals(AgendaError.Save, save(Way.Answers))
+        events.clear()
+        vm.updateEditor { it.copy(title = "Autre") }
+        assertEquals(AgendaError.EventDeleted, save(Way.Answers))
+    }
+
+    // ---- The agenda left in between -----------------------------------------------------------------------
+
+    /** The whole agenda is left while the server is at the next request of [method], which then goes on with [after]. */
+    private fun leaveDuring(method: String, after: () -> Unit = {}) {
+        val there = CountDownLatch(1)
+        val left = CountDownLatch(1)
+        meanwhile = method to {
+            there.countDown()
+            left.await(5, TimeUnit.SECONDS)
+            after()
+        }
+        way = Way.Answers
+        vm.save()
+        assertTrue(there.await(5, TimeUnit.SECONDS))
+        screens.clear()
+        left.countDown()
+    }
+
+    @Test
+    fun `the agenda left between the delete and the creation, the event is created`() {
+        arrivedThenChanged { it.copy(calendarId = "c-home", reminders = listOf(EventReminder.Before(10), EventReminder.Before(60))) }
+        leaveDuring("DELETE") { offline.set(1) }
+        eventually { sent("PUT", "/api/calendar/events/new-0/reminders").isNotEmpty() }
+        assertEquals("c-home", events.values.single().text("calendarId"))
+        eventually { rescheduled == 1 }
+        assertTrue(notices.all.value.isEmpty())
+    }
+
+    @Test
+    fun `left before a failure of the creation, the next agenda says it until it is dismissed, and reads again`() {
+        arrivedThenChanged { it.copy(calendarId = "c-home") }
+        val next = agenda()
+        runBlocking { withContext(Dispatchers.Default) { withTimeout(5_000) { next.state.first { it.loaded != null && !it.loading } } } }
+        val before = calls.count { it.first == "GET" && it.second == "/api/calendar/events" }
+        leaveDuring("DELETE") { offline.set(3) }
+        eventually { next.state.value.notices == listOf(AgendaNotice(AgendaNotice.Kind.Removed, "Point projet")) }
+        eventually { calls.count { it.first == "GET" && it.second == "/api/calendar/events" } > before }
+        next.dismissNotice(next.state.value.notices.single())
+        eventually { next.state.value.notices.isEmpty() }
+    }
+
+    @Test
+    fun `left before a creation without an answer, that is said`() {
+        arrivedThenChanged { it.copy(calendarId = "c-home") }
+        leaveDuring("DELETE") { silent.set(3) }
+        eventually { notices.all.value.map { it.kind } == listOf(AgendaNotice.Kind.RemovedUnsure) }
+    }
+
+    @Test
+    fun `left before a delete without an answer, that is said`() {
+        arrivedThenChanged { it.copy(calendarId = "c-home") }
+        leaveDuring("DELETE") { way = Way.Loses }
+        eventually { notices.all.value.map { it.kind } == listOf(AgendaNotice.Kind.SaveUnsure) }
+    }
+
+    @Test
+    fun `an ordinary creation ends with the agenda`() {
+        takesKeys = true
+        form()
+        leaveDuring("POST") { silent.set(1) }
+        Thread.sleep(300)
+        assertEquals(1, keys.size)
+    }
+
+    @Test
+    fun `after a sign-out nothing more is sent, nor said`() {
+        arrivedThenChanged { it.copy(calendarId = "c-home") }
+        leaveDuring("DELETE") { moves.forget() }
+        Thread.sleep(300)
+        assertTrue(events.isEmpty())
+        assertTrue(notices.all.value.isEmpty())
+    }
+
+    @Test
+    fun `someone else's delete of the event made anew is the only thing said`() {
+        arrivedThenChanged { it.copy(calendarId = "c-home") }
+        meanwhile = "DELETE" to { silent.set(3) }
+        assertEquals(AgendaError.EventNoAnswer, save(Way.Answers))
+        events.clear()
+        assertEquals(AgendaError.EventDeleted, save(Way.Answers))
+        assertNull(vm.state.value.editor!!.removed)
+    }
+
+    @Test
+    fun `a server that cannot tell of the event made anew is the only thing said`() {
+        arrivedThenChanged { it.copy(calendarId = "c-home") }
+        calendars = calendars.replace("\"visible\":true", "\"visible\":false")
+        meanwhile = "DELETE" to { silent.set(3) }
+        assertEquals(AgendaError.EventNoAnswer, save(Way.Answers))
+        takesKeys = false
+        assertEquals(AgendaError.EventCannotTell, save(Way.Answers))
+        assertNull(vm.state.value.editor!!.removed)
     }
 
     private companion object {

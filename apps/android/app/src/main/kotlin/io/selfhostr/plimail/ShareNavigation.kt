@@ -36,6 +36,16 @@ private fun NavController.showTab(tab: MainTab) {
     }
 }
 
+/**
+ * Another person, or nobody: the tabs kept for a return go with their screens. The next person would find the last one's
+ * events there, and a form of theirs to save in their own account.
+ */
+internal fun NavController.forgetTabs() {
+    clearBackStack<AgendaDestination>()
+    clearBackStack<ContactsGraph>()
+    clearBackStack<ChatGraph>()
+}
+
 /** Shows [tab]. [onUnfinished] gets the shares whose screen, or whose mail, had to close for it: they are to open again. */
 internal fun NavController.openTab(tab: MainTab, onUnfinished: (List<String>) -> Unit) {
     val closed = closeShares()

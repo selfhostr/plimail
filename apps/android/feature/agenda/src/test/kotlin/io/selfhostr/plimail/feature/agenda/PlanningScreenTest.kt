@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToKey
 import com.github.takahirom.roborazzi.captureRoboImage
+import io.selfhostr.plimail.core.network.Removed
 import io.selfhostr.plimail.api.models.Occurrence
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.testing.AtFontScale
@@ -79,6 +80,24 @@ class PlanningScreenTest {
         compose.onNodeWithText("(Sans titre)", substring = true).assertIsDisplayed()
         compose.onAllNodesWithContentDescription("Fermer")[0].performClick()
         assertEquals(listOf(AgendaNotice.Kind.SaveFailed), notices.map { it.kind })
+    }
+
+    @Test
+    fun `an event that is in no calendar is said, after the reason of the refusal`() {
+        val texts = mutableListOf<String?>()
+        val e = EditorState(calendarId = "c-home", start = java.time.LocalDateTime.of(2026, 12, 3, 9, 0), end = java.time.LocalDateTime.of(2026, 12, 3, 10, 0))
+        compose.setContent {
+            texts += editorErrorText(e)
+            texts += editorErrorText(e.copy(error = AgendaError.ColorUnavailable, removed = Removed.NotMade))
+            texts += editorErrorText(e.copy(error = AgendaError.EventNoAnswer, removed = Removed.Unsure))
+            texts += noticeText(AgendaNotice(AgendaNotice.Kind.Removed, "Point projet"))
+        }
+        compose.waitForIdle()
+        val removed = "L'événement a été retiré de son premier agenda"
+        assertEquals(null, texts[0])
+        assertEquals(true, removed in texts[1]!! && !texts[1]!!.startsWith(removed))
+        assertEquals(true, texts[2]!!.startsWith(removed))
+        assertEquals(true, texts[3]!!.startsWith("L'événement « Point projet » a été retiré"))
     }
 
     @Test

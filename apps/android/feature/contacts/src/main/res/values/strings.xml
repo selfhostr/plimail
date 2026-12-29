@@ -74,5 +74,11 @@
     <string name="contacts_error_cannot_tell">Le premier envoi est resté sans réponse et Plimail ne peut pas vérifier si le contact existe déjà. Enregistrez de nouveau pour l’ajouter quand même.</string>
     <string name="contacts_error_no_answer">Le serveur ne donne toujours pas de réponse. Le contact a peut-être déjà été ajouté. Votre saisie est conservée : enregistrez de nouveau, il ne sera pas ajouté deux fois.</string>
     <string name="contacts_error_deleted">Ce contact a été ajouté lors d’un premier envoi, puis supprimé. Enregistrez de nouveau pour le recréer.</string>
+    <string name="contacts_error_removed">Le contact a été retiré de son premier carnet et n’est pas encore dans le carnet choisi. Enregistrez-le de nouveau.</string>
+    <string name="contacts_error_removed_unsure">Le contact a été retiré de son premier carnet, et le serveur n’a pas confirmé son ajout au carnet choisi. Vérifiez ce carnet avant de l’enregistrer de nouveau.</string>
+    <string name="contacts_notice_removed">Le contact « %1$s » a été retiré de son premier carnet et n’est pas encore dans le carnet choisi. Créez-le de nouveau.</string>
+    <string name="contacts_notice_removed_unsure">Le contact « %1$s » a été retiré de son premier carnet, et le serveur n’a pas confirmé son ajout au carnet choisi. Vérifiez ce carnet avant de le créer de nouveau.</string>
+    <string name="contacts_notice_save_unsure">L’enregistrement de « %1$s » n’a pas abouti après la fermeture du formulaire. Il a peut-être été fait, en tout ou en partie : vérifiez dans vos contacts avant de recommencer.</string>
+    <string name="contacts_notice_close">Fermer</string>
     <string name="contacts_error_delete">Impossible de supprimer le contact.</string>
 </resources>

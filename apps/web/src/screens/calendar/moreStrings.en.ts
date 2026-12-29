@@ -45,6 +45,10 @@ export const tc: Shape<typeof fc> = {
   shortcuts: 'Shortcuts: t today, j next, k previous, w week, m month, l list',
   guestsUntold: 'Guests that came with an imported file will not be told.',
   late: {
+    removed: (title: string) =>
+      `The event “${title}” was removed from its first calendar and is not in the chosen calendar yet. Create it again.`,
+    removedUnsure: (title: string) =>
+      `The event “${title}” was removed from its first calendar, and the server did not confirm that it was added to the chosen one. Check that calendar before creating it again.`,
     changeFailed: (title: string) => `Changing “${title}” failed. Nothing was changed in the calendar.`,
     changeUnsure: (title: string) =>
       `Changing “${title}” did not complete. It may have been done, fully or in part: check the calendar before trying again.`,
@@ -56,6 +60,13 @@ export const tc: Shape<typeof fc> = {
     untoldUnsure: (title: string) =>
       `“${title}”: the calendar is up to date, but the email to the guests may not have been sent. Check the Sent folder or ask the guests.`,
   },
+  /** A move to another account, half done: deleted there, not created here. */
+  removed:
+    'The event was removed from its first calendar and is not in the chosen calendar yet. Save it again.',
+  removedUnsure:
+    'The event was removed from its first calendar, and the server did not confirm that it was added to the chosen one. Check that calendar before saving it again.',
+  cannotTell:
+    'The first attempt got no answer and Plimail cannot check whether the event is already in this calendar. Save again to add it anyway.',
   /** An earlier answer to the same invitation has not ended. */
   answerBusy: 'Your reply is already being sent. Check again in a moment.',
   invite: {

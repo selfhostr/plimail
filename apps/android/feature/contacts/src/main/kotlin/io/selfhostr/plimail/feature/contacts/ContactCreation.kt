@@ -8,7 +8,10 @@ import io.selfhostr.plimail.core.network.CreateTimes
 import io.selfhostr.plimail.core.network.Created
 import io.selfhostr.plimail.core.network.CreatedThenDeletedException
 import io.selfhostr.plimail.core.network.LookFailedException
+import io.selfhostr.plimail.core.network.Removed
 import io.selfhostr.plimail.core.network.SentWithoutAnswer
+import io.selfhostr.plimail.core.network.UnfinishedMoves
+import io.selfhostr.plimail.core.network.leavesDoubt
 import io.selfhostr.plimail.core.network.meansNoServer
 import kotlinx.coroutines.CancellationException
 
@@ -24,9 +27,13 @@ internal class ContactCreation(
     private val repository: ContactsRepository,
     keys: CreateKeys,
     times: CreateTimes,
+    private val moves: UnfinishedMoves,
 ) {
-    /** On the server. [has]: what it is there, null when that is not known. [source]: where, or another address book. */
-    private class Made(var id: String, val source: ContactSource, var has: ContactDraft?)
+    /**
+     * On the server. [has]: what it is there, null when that is not known. [source]: where, or another address book.
+     * [leaving]: its deletion was asked, to make it elsewhere, and had no answer.
+     */
+    private class Made(var id: String, val source: ContactSource, var has: ContactDraft?, var leaving: Boolean = false)
 
     private var made: Made? = null
     private val tries: CreateOnce<WantedContact, ContactCard> =
@@ -37,41 +44,102 @@ internal class ContactCreation(
     /** The server has the contact, or may have it. */
     val mayBeThere: Boolean get() = made != null || tries.mayBeThere
 
+    private var takenAway = false
+
+    /** The contact was deleted from where it was, and is not known to be where it is wanted yet. */
+    val removed: Removed? get() = if (!takenAway) null else if (tries.mayBeThere) Removed.Unsure else Removed.NotMade
+
     suspend fun prepare() = tries.prepare()
 
-    suspend fun save(target: ContactSource, draft: ContactDraft): ContactCard {
-        made?.let { there -> finish(there, target, draft)?.let { return it } }
-        made = null
-        return when (val created = tries.create(WantedContact(target, draft))) {
-            is Created.Now -> created.value
-            is Created.Before -> {
-                made = Made(created.id, created.asked.target, created.asked.draft.takeIf { created.exact })
-                save(target, draft)
+    /**
+     * [left]: how a save that deleted the contact to make it elsewhere ended (null: well), when its form was left meanwhile.
+     * Any other save ends with its form.
+     */
+    suspend fun save(target: ContactSource, draft: ContactDraft, left: (Exception?) -> Unit = {}): ContactCard {
+        val wanted = WantedContact(target, draft)
+        made?.let { there ->
+            when (val end = finish(there, wanted)) {
+                is End.Done -> return end.card
+                is End.Elsewhere -> return moves.toTheEnd(left) {
+                    takeAway(there, end.card)
+                    createAnew(wanted, left)
+                }
+                End.TakenAway -> takenAway = true
             }
+        }
+        if (takenAway) return moves.toTheEnd(left) { createAnew(wanted, left) }
+        made = null
+        return use(tries.create(wanted), wanted, left)
+    }
+
+    private suspend fun createAnew(wanted: WantedContact, left: (Exception?) -> Unit): ContactCard {
+        made = null
+        takenAway = true
+        val created = try {
+            tries.createAnew(wanted)
+        } catch (e: CreatedThenDeletedException) {
+            // Somebody else's delete, no longer ours.
+            takenAway = false
+            throw e
+        } catch (e: CannotTellException) {
+            takenAway = false
+            throw e
+        }
+        takenAway = false
+        return use(created, wanted, left)
+    }
+
+    private suspend fun use(created: Created<WantedContact, ContactCard>, wanted: WantedContact, left: (Exception?) -> Unit): ContactCard = when (created) {
+        is Created.Now -> created.value
+        is Created.Before -> {
+            made = Made(created.id, created.asked.target, created.asked.draft.takeIf { created.exact })
+            save(wanted.target, wanted.draft, left)
         }
     }
 
-    /** The contact as the form says; null when it was taken away from where it is not wanted and is to be created. */
-    private suspend fun finish(there: Made, target: ContactSource, draft: ContactDraft): ContactCard? {
-        var elsewhere = there.source != target
+    private sealed interface End {
+        data class Done(val card: ContactCard) : End
+
+        /** No route moves a contact: this [card] is to be deleted, and made where it is wanted. */
+        data class Elsewhere(val card: ContactCard) : End
+
+        /** Our own delete did it, whatever was heard of it. */
+        data object TakenAway : End
+    }
+
+    /** The contact as the form says, where it can be changed. */
+    private suspend fun finish(there: Made, wanted: WantedContact): End = onContact(there) {
+        val card = read(there)
+        if (card.source != wanted.target) End.Elsewhere(card) else End.Done(bring(there, card, wanted.draft))
+    } ?: run {
+        made = null
+        if (!there.leaving && there.source == wanted.target) throw CreatedThenDeletedException()
+        End.TakenAway
+    }
+
+    /** Null: it is deleted. */
+    private suspend fun <R : Any> onContact(there: Made, act: suspend () -> R): R? {
         val moved = { id: String ->
             there.id = id
             there.has = null
         }
-        val done = try {
-            tries.onMade(there.id, moved) {
-                val card = read(there)
-                elsewhere = card.source != target
-                // No route moves a contact.
-                if (elsewhere) card.also { repository.delete(it) } else bring(there, card, draft)
-            }
+        return try {
+            tries.onMade(there.id, moved) { act() }
         } catch (e: CannotTellException) {
             made = null
             throw e
         }
-        if (elsewhere) return null
-        if (done == null) made = null
-        return done ?: throw CreatedThenDeletedException()
+    }
+
+    private suspend fun takeAway(there: Made, card: ContactCard) {
+        try {
+            onContact(there) { repository.delete(if (there.id == card.id) card else read(there)) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (e.leavesDoubt()) there.leaving = true
+            throw e
+        }
     }
 
     /** Read again each time: an address book only takes a change of the version it has. */
@@ -84,6 +152,8 @@ internal class ContactCreation(
     }
 
     private suspend fun bring(there: Made, card: ContactCard, draft: ContactDraft): ContactCard {
+        // It is there, and stays.
+        there.leaving = false
         if (there.has == draft || ContactDraft.from(card).trimmed() == draft.trimmed()) {
             repository.changed()
             return card

@@ -69,5 +69,11 @@
     <string name="contacts_error_cannot_tell">Il primo invio è rimasto senza risposta e Plimail non può verificare se il contatto esiste già. Salva di nuovo per aggiungerlo comunque.</string>
     <string name="contacts_error_no_answer">Il server continua a non rispondere. Il contatto potrebbe essere già stato aggiunto. I dati inseriti sono conservati: salva di nuovo, non verrà aggiunto due volte.</string>
     <string name="contacts_error_deleted">Questo contatto è stato aggiunto da un invio precedente, poi eliminato. Salva di nuovo per ricrearlo.</string>
+    <string name="contacts_error_removed">Il contatto è stato rimosso dalla sua prima rubrica e non è ancora in quella scelta. Salvalo di nuovo.</string>
+    <string name="contacts_error_removed_unsure">Il contatto è stato rimosso dalla sua prima rubrica e il server non ha confermato l’aggiunta a quella scelta. Controlla quella rubrica prima di salvarlo di nuovo.</string>
+    <string name="contacts_notice_removed">Il contatto «%1$s» è stato rimosso dalla sua prima rubrica e non è ancora in quella scelta. Crealo di nuovo.</string>
+    <string name="contacts_notice_removed_unsure">Il contatto «%1$s» è stato rimosso dalla sua prima rubrica e il server non ha confermato l’aggiunta a quella scelta. Controlla quella rubrica prima di crearlo di nuovo.</string>
+    <string name="contacts_notice_save_unsure">Il salvataggio di «%1$s» non è stato completato dopo la chiusura del modulo. Potrebbe essere stato fatto, in tutto o in parte: controlla i contatti prima di riprovare.</string>
+    <string name="contacts_notice_close">Chiudi</string>
     <string name="contacts_error_delete">Impossibile eliminare il contatto.</string>
 </resources>

@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPauses } from '../../app/createOnce.ts';
 import * as cx from '../../mocks/contactsFixtures.ts';
 import { createOnceFor, forgetCreated } from '../../mocks/createKeys.ts';
+import * as fx from '../../mocks/fixtures.ts';
 import { server } from '../../mocks/server.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 import { resetToasts } from '../../toast/store.ts';
@@ -31,6 +32,10 @@ const unsure = (name: string) =>
 type User = ReturnType<typeof userEvent.setup>;
 
 const cards = (name: string) => cx.contacts.filter((c) => c.formattedName === name);
+
+/** The creation in the other book goes with another key than the first one. */
+const isNew = (request: Request, keys: (string | null)[]) =>
+  request.headers.get('X-Idempotency-Key') !== keys[0];
 
 /** The address books make the card, then lose the answer, `lose` times. */
 function losing(lose: number) {
@@ -153,6 +158,99 @@ describe('a new contact whose answer is lost', () => {
     expect([...rows.values()]).toMatchObject([{ firstName: 'Paul' }]);
   });
 
+  it.each([
+    [
+      'refused',
+      () => HttpResponse.json({ error: 'x' }, { status: 400 }),
+      1,
+      "L'enregistrement a échoué. Le contact a été retiré de son premier carnet et n'est pas encore dans le carnet choisi. Enregistrez-le de nouveau.",
+    ],
+    [
+      'without an answer',
+      () => HttpResponse.error(),
+      3,
+      "Le contact a été retiré de son premier carnet, et le serveur n'a pas confirmé son ajout au carnet choisi. Vérifiez ce carnet avant de l'enregistrer de nouveau.",
+    ],
+  ])(
+    'says that it is in neither book when its creation in the other one is %s',
+    async (_n, no, times, text) => {
+      const user = userEvent.setup();
+      const keys = losing(3);
+      const rows = appContacts();
+      const { form } = await newForm(user, 'Paul');
+      await save(user, form);
+      await within(form).findByRole('alert');
+      await user.selectOptions(within(form).getByRole('combobox', { name: 'Carnet' }), 'local');
+      let asked = 0;
+      server.use(
+        http.post(
+          '*/api/contacts',
+          ({ request }) => (isNew(request, keys) && asked++ < times ? no() : undefined) as never,
+        ),
+      );
+      await save(user, form);
+      await waitFor(() => expect(within(form).getByRole('alert').textContent).toBe(text));
+      expect(cards('Paul')).toHaveLength(0);
+      await save(user, form);
+      await closed();
+      expect([...rows.values()]).toMatchObject([{ firstName: 'Paul' }]);
+    },
+  );
+
+  it('goes back to its first book once it was deleted there', async () => {
+    const user = userEvent.setup();
+    losing(3);
+    const rows = appContacts();
+    const { form } = await newForm(user, 'Paul');
+    await save(user, form);
+    await within(form).findByRole('alert');
+    const book = within(form).getByRole('combobox', { name: 'Carnet' }) as HTMLSelectElement;
+    const first = book.value;
+    await user.selectOptions(book, 'local');
+    // The delete arrives, its answers do not.
+    server.use(
+      http.delete('*/api/address-books/contacts/:id', ({ params }) => {
+        cx.deleteContact(String(params.id), null);
+        forgetCreated(String(params.id));
+        return HttpResponse.error();
+      }),
+      http.get('*/api/address-books/contacts/:id', ({ params }) =>
+        cx.contacts.some((c) => c.id === params.id)
+          ? undefined
+          : (HttpResponse.json({ error: 'Contact not found' }, { status: 404 }) as never),
+      ),
+    );
+    createPauses.ms = [];
+    await save(user, form);
+    await waitFor(() => expect(cards('Paul')).toHaveLength(0));
+    await waitFor(() =>
+      expect(within(form).getByRole('button', { name: 'Créer' })).toHaveProperty('disabled', false),
+    );
+    await user.selectOptions(book, first);
+    await save(user, form);
+    await closed();
+    expect(cards('Paul')).toHaveLength(1);
+    expect(rows.size).toBe(0);
+  });
+
+  it('is not made twice on a server that takes no key any more without the person asking', async () => {
+    const user = userEvent.setup();
+    const keys = losing(3);
+    const { form } = await newForm(user, 'Paul');
+    await save(user, form);
+    await within(form).findByRole('alert');
+    const { createKeys: _, ...old } = fx.me;
+    server.use(http.get(`*${route('auth.me').path}`, () => HttpResponse.json({ user: old })));
+    await save(user, form);
+    await waitFor(() =>
+      expect(within(form).getByRole('alert').textContent).toBe(
+        "Le premier envoi est resté sans réponse et Plimail ne peut pas vérifier si le contact existe déjà. Enregistrez de nouveau pour l'ajouter quand même.",
+      ),
+    );
+    expect(cards('Paul')).toHaveLength(1);
+    expect(keys).toHaveLength(3);
+  });
+
   it('says that it was deleted meanwhile, then makes a new one', async () => {
     const user = userEvent.setup();
     losing(3);
@@ -239,6 +337,47 @@ describe('a form closed while it saves', () => {
     await screen.findByText(unsure('Paul'));
     expect(within(second).queryByRole('alert')).toBeNull();
     expect(slow.sent()).toBe(1);
+  });
+
+  it('says that it is in neither book once it was deleted from the first one', async () => {
+    const user = userEvent.setup();
+    const keys = losing(3);
+    appContacts();
+    const { form, router } = await newForm(user, 'Paul');
+    await save(user, form);
+    await within(form).findByRole('alert');
+    await user.selectOptions(within(form).getByRole('combobox', { name: 'Carnet' }), 'local');
+    let end = () => {};
+    let asked = 0;
+    server.use(
+      http.post('*/api/contacts', ({ request }) => {
+        if (!isNew(request, keys)) return;
+        asked++;
+        return new Promise<Response>((resolve) => {
+          end = () => resolve(HttpResponse.json({ error: 'x' }, { status: 400 }));
+        }) as never;
+      }),
+    );
+    await save(user, form);
+    await waitFor(() => expect(asked).toBe(1));
+    router.history.push('/calendar');
+    await closed();
+    end();
+    await screen.findByText(
+      "Le contact « Paul » a été retiré de son premier carnet et n'est pas encore dans le carnet choisi. Créez-le de nouveau.",
+    );
+  });
+
+  it('never says that nothing changed when it was made, then deleted by somebody', async () => {
+    const user = userEvent.setup();
+    const slow = slowFirst();
+    const { form, router } = await newForm(user, 'Paul');
+    await save(user, form);
+    await waitFor(() => expect(slow.sent()).toBe(1));
+    router.history.push('/calendar');
+    await closed();
+    slow.end(HttpResponse.json({ error: 'x', code: 'create_gone' }, { status: 409 }));
+    await screen.findByText(unsure('Paul'));
   });
 
   it('says that a refused creation changed nothing, even once the page is left', async () => {

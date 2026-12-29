@@ -3,7 +3,7 @@
 // bots.
 import { Button, cx, IconPlus, IconSearch, NavItem } from '@plimail/ui';
 import { useNavigate, useSearch } from '@tanstack/react-router';
-import { type ReactNode, Suspense, useState } from 'react';
+import { type CSSProperties, type ReactNode, Suspense, useState } from 'react';
 import { Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
 import { lazy } from '../../app/lazyFile.tsx';
 import { showToast } from '../../toast/store.ts';
@@ -47,6 +47,10 @@ const PEOPLE_FIRST = 50;
 
 const nameOf = (m: Pick<ChatMember, 'displayName' | 'username'>) => m.displayName ?? m.username;
 
+/** The band behind a person's name, in the colour of their avatar; none without one (an old server, a bot). */
+const bandOf = (index: number | undefined) =>
+  index === undefined ? undefined : ({ '--band': `var(--a${index})` } as CSSProperties);
+
 /** A bot's row: its name, and that it is a bot. */
 function BotName({ name }: { name: string }) {
   return (
@@ -64,6 +68,7 @@ export function ChatNav() {
   const listed = useConversations(!!me?.org);
   const conversations = listed.data?.conversations ?? [];
   const members = useMembers(!!me?.org).data?.members ?? [];
+  const colorOf = (userId: string | undefined) => members.find((x) => x.id === userId)?.avatarColor;
   const openDirect = useOpenDirect();
   const { openPerson, personMenu } = usePersonMenu();
   const [query, setQuery] = useState('');
@@ -249,7 +254,8 @@ export function ChatNav() {
                 isActive={search.c === c.id}
                 count={c.unread}
                 countLabel={tc.unread}
-                className={cx(n.row, c.unread > 0 && n.unread)}
+                className={cx(n.row, c.unread > 0 && n.unread, bandOf(colorOf(c.peer?.id)) && n.band)}
+                style={bandOf(colorOf(c.peer?.id)) ?? {}}
               >
                 <TypingName conversationId={c.id}>
                   {muted(c, <MarkedName name={c.name} of={c.peer} />)}
@@ -265,7 +271,12 @@ export function ChatNav() {
           ))}
           {people.map((x) => (
             <li key={x.id}>
-              <button type="button" className={cx(n.row, n.person)} onClick={() => startDirect(x.id)}>
+              <button
+                type="button"
+                className={cx(n.row, n.person, bandOf(x.avatarColor) && n.band)}
+                style={bandOf(x.avatarColor)}
+                onClick={() => startDirect(x.id)}
+              >
                 <div className={n.face}>
                   <Avatar name={nameOf(x)} userId={x.id} online={x.online} small bleed={0.1} />
                 </div>

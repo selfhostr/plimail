@@ -24,6 +24,8 @@ struct PlimailApp: App {
 struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
+    /// The first screen has appeared.
+    @State private var started = false
     @AppStorage(Appearance.key) private var appearance = Appearance.system
 
     /// The signed-in user while the app is locked, else nil: what the lock window shows.
@@ -76,6 +78,9 @@ struct RootView: View {
                 locks: { [model] in model.willReturn() })
             // Started in the background by a push, then opened much later: iOS may have said that the app returns before anything
             // listened. The lock is decided again before the first frame.
+            // Once: this comes again each time the screen changes, and asking a server that fails would then never end.
+            guard !started else { return }
+            started = true
             _ = model.willReturn()
         }
         .onChange(of: lockedUser(), initial: true) { _, user in

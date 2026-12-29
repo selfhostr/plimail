@@ -348,11 +348,11 @@ class AgendaViewModel @Inject constructor(
     /** Calendars and events. */
     fun refresh() {
         loadJob?.cancel()
+        calendarsPending = true
         loadJob = viewModelScope.launch {
             _state.update { it.copy(loading = true, error = null) }
             restore()
             try {
-                calendarsPending = true
                 val calendars = api.calendarListCalendars().bodyOrThrow()
                 setCalendars(calendars)
                 loadInvitations()

@@ -69,6 +69,20 @@ final class LaunchUITests: XCTestCase {
         XCTAssertFalse(app.buttons["tab-mail"].exists)
     }
 
+    /// Nothing to open and no server: the first screen comes and stays, the server is not asked again and again behind it.
+    @MainActor
+    func testAServerOutOfReachIsNotAskedForEver() throws {
+        signInAndClose()
+        XCTAssertTrue(MockServerControl.setOnline(false))
+        addTeardownBlock { _ = MockServerControl.setOnline(true) }
+        let app = relaunch(["-signingIn", "YES"])
+        XCTAssertTrue(app.buttons["scanQRButton"].waitForExistence(timeout: 20))
+        for _ in 0..<20 {
+            XCTAssertTrue(app.buttons["scanQRButton"].exists, "the screen went away by itself")
+            usleep(150_000)
+        }
+    }
+
     /// The PIN was set on the web since the last launch: the server's answer locks the app.
     @MainActor
     func testAPinSetElsewhereLocksOnceTheServerSaysSo() throws {

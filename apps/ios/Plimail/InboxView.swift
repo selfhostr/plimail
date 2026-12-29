@@ -200,6 +200,8 @@ struct InboxView: View {
                     .accessibilityIdentifier("composeButton")
                 }
             }
+            // Left to the field, the keyboard opens by itself when the results come back from under the mail.
+            .onChange(of: path.isEmpty) { _, isEmpty in if !isEmpty { searchFocused = false } }
             .coversShellBar(!path.isEmpty || searching || selection != nil || showingContacts || showingNewsletters)
             // No button sets it for now. A sheet: pushed here, the conversation sometimes made the stack lay itself out without end.
             .sheet(isPresented: $showingAI) { AssistantSheet() }

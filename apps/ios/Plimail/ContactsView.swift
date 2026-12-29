@@ -56,6 +56,8 @@ struct ContactsView: View {
             ContactDetailView(contact: contact, onSaved: replace, onUnsure: { Task { await load() } }, onDelete: remove)
         }
         .tint(Color.ink)
+        // Left to the field, the keyboard opens by itself when the list comes back from under the contact.
+        .onChange(of: opened) { _, contact in if contact != nil { searchFocused = false } }
         .task(id: Key(query: query, filter: filter)) {
             // Back from a contact the list is not read again: a contact deleted there is still on the server until
             // its toast has gone, and would reappear. A pull reads it.

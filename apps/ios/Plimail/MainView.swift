@@ -102,6 +102,8 @@ struct MainView: View {
         .onChange(of: tab) { before, next in
             UserDefaults.standard.set(next.rawValue, forKey: "startTab")
             visited.insert(next)
+            // The tab that leaves is kept alive with its field: the keyboard would stay over the next one, where nothing closes it.
+            Keyboard.close()
             chrome.page(before).scrolledDown = false
             chrome.page(next).scrolledDown = false
         }

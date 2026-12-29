@@ -742,6 +742,14 @@ struct MenuAction {
     let action: () -> Void
 }
 
+/// The keyboard of whatever field has it, wherever the field is.
+@MainActor
+enum Keyboard {
+    static func close() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
+}
+
 /// Choices that go together: a thin line, or the section's title, sets them apart from the next.
 struct MenuSection {
     var title: String?
@@ -799,7 +807,7 @@ final class MenuPresenter {
         let previous = shown
         // The keyboard's window sits over this one: a sheet from the bottom would hide under it.
         if case .sheet = style {
-            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+            Keyboard.close()
         }
         window.isHidden = false
         withAnimation(.snappy(duration: 0.2)) { shown = Shown(style: style, sections: sections, onDismiss: onDismiss) }

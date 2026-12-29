@@ -547,7 +547,7 @@ struct ChatThreadView: View {
                             row: row, showsName: conversation?.kind == .team,
                             reply: ChatReplies.shown(for: row.message, among: messages, members: chat.members),
                             openReply: { reply in Task { await openOriginal(reply) } },
-                            openImage: { viewing = ViewedImage(path: $0, title: $1) },
+                            openImage: { view(path: $0, title: $1) },
                             openFile: { attachment in Task { await open(attachment) } },
                             voiceTranscription: chat.features.voiceTranscription,
                             summarize: { attachment in try await chat.summarize(attachment, of: row.message) },
@@ -584,6 +584,8 @@ struct ChatThreadView: View {
             }
             .defaultScrollAnchor(.bottom)
             .scrollDismissesKeyboard(.interactively)
+            // Beside the messages: what can be tapped in the thread keeps its own tap.
+            .onTapGesture { closeKeyboard() }
             .onChange(of: messages.last?.id) {
                 // A page read around an old message stays where the user was brought.
                 guard !chat.detached.contains(conversationId) else { return }
@@ -761,6 +763,7 @@ struct ChatThreadView: View {
                 }
             }
             .scrollDismissesKeyboard(.interactively)
+            .onTapGesture { closeKeyboard() }
             .onChange(of: detail?.replies.last?.id) {
                 withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo("bottom", anchor: .bottom) }
             }
@@ -778,7 +781,7 @@ struct ChatThreadView: View {
     private func bubbleRow(_ row: ChatRow) -> some View {
         BubbleRow(
             row: row, showsName: true,
-            openImage: { viewing = ViewedImage(path: $0, title: $1) },
+            openImage: { view(path: $0, title: $1) },
             openFile: { attachment in Task { await open(attachment) } },
             voiceTranscription: chat.features.voiceTranscription,
             summarize: { attachment in try await chat.summarize(attachment, of: row.message) },
@@ -1686,12 +1689,24 @@ struct ChatThreadView: View {
         }
     }
 
+    /// A picture or a file is looked at: the keyboard does not come back with the thread.
+    private func view(path: String, title: String) {
+        closeKeyboard()
+        viewing = ViewedImage(path: path, title: title)
+    }
+
+    private func closeKeyboard() {
+        focused = false
+        titleFocused = false
+    }
+
     /// A file of a message, downloaded to the temporary folder and shown in QuickLook, as the mail's attachments are.
     private func open(_ attachment: ChatAttachment) async {
         do {
             let data = try await ChatMedia.shared.data(attachment.url)
             let url = try AttachmentFile.writeChatFile(
                 data, named: attachment.filename, id: attachment.id, in: FileManager.default.temporaryDirectory)
+            closeKeyboard()
             shownCopy = url
             openedFile = OpenedFile(url: url)
         } catch {

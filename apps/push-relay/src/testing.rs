@@ -39,3 +39,22 @@ pub async fn fake_provider(answers: &[(u16, &str)]) -> String {
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     url
 }
+
+/// Ce qu'un faux service a reçu : les en-têtes et le corps de chaque requête.
+pub type Seen = std::sync::Arc<std::sync::Mutex<Vec<(axum::http::HeaderMap, serde_json::Value)>>>;
+
+/// Un faux service qui accepte tout et garde ce qu'il reçoit.
+pub async fn recording_provider() -> (String, Seen) {
+    let seen = Seen::default();
+    let kept = seen.clone();
+    let app = axum::Router::new().fallback(
+        move |headers: axum::http::HeaderMap, axum::Json(body): axum::Json<serde_json::Value>| {
+            kept.lock().unwrap().push((headers, body));
+            async { axum::http::StatusCode::OK }
+        },
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (url, seen)
+}

@@ -93,6 +93,8 @@ export type ChatPushDeps = {
     userId: string,
     message: Pick<ChatPushMessage, 'conversationId' | 'messageId' | 'seq'>,
   ) => Promise<boolean>;
+  /** A message of theirs reached a phone, whose icon now shows a number. */
+  onPhone?: (userId: string) => void;
   now?: () => number;
   env?: NodeJS.ProcessEnv;
 };
@@ -274,6 +276,7 @@ export function createChatPusher(deps: ChatPushDeps): ChatPusher {
       seen || chosen?.notifications === 'phone' ? 0 : toBrowsers(message, userId, badge).catch(failed('web')),
     ]);
     if (apps > 0) {
+      deps.onPhone?.(userId);
       shown.delete(key); // reinsert last, so the cap evicts the oldest
       shown.set(key, { messageId: message.messageId, seq: message.seq });
       if (shown.size > COALESCE_CAP) shown.delete(shown.keys().next().value as string);

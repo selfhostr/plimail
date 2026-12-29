@@ -5,7 +5,7 @@ import { isIP } from 'node:net';
 import { isBlockedAddress } from '@plimail/core';
 // web-push 4 is ESM with named exports only: a default import is undefined and every send would throw.
 import { generateRequestDetails, WebPushError } from 'web-push';
-import { isOnRelay, type PushRelay, relayHeaders } from './relay.ts';
+import { APP_BADGE_HEADER, isOnRelay, type PushRelay, relayHeaders } from './relay.ts';
 import { instanceRelayBudget, RELAY_LIMIT_HEADER, type RelayBudget } from './relayBudget.ts';
 import type { Vapid } from './vapid.ts';
 
@@ -28,6 +28,8 @@ export type PushSendOptions = {
   urgency?: 'very-low' | 'low' | 'normal' | 'high';
   /** Collapses a waiting push with the same topic; at most 32 characters of base64url. */
   topic?: string;
+  /** With the relay's `sync` topic: nothing is unread, the iPhone's icon goes to 0. Said to the relay only. */
+  clearBadge?: boolean;
 };
 
 /** How long (seconds) the push service keeps an undelivered message: a day, then it is no longer timely. */
@@ -192,6 +194,7 @@ export function webPushSender(
   const agent = network.allowLocal ? undefined : guardedAgent(network.lookup ?? systemLookup);
   return async (target, body, options) => {
     if (!network.allowLocal) checkEndpoint(target.endpoint);
+    const toRelay = isOnRelay(relay, target.endpoint);
     const details = generateRequestDetails(
       { endpoint: target.endpoint, keys: { p256dh: target.p256dh, auth: target.auth } },
       body,
@@ -200,10 +203,12 @@ export function webPushSender(
         ...(options?.urgency ? { urgency: options.urgency } : {}),
         ...(options?.topic ? { topic: options.topic } : {}),
         vapidDetails: { subject: vapid.subject, publicKey: vapid.publicKey, privateKey: vapid.privateKey },
-        headers: relayHeaders(relay, target.endpoint),
+        headers: {
+          ...relayHeaders(relay, target.endpoint),
+          ...(toRelay && options?.clearBadge ? { [APP_BADGE_HEADER]: '0' } : {}),
+        },
       },
     );
-    const toRelay = isOnRelay(relay, target.endpoint);
     const learn = (headers: Record<string, unknown> | undefined) => {
       if (toRelay) (network.budget ?? instanceRelayBudget).learn(headers?.[RELAY_LIMIT_HEADER]);
     };

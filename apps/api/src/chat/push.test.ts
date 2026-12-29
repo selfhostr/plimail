@@ -1,7 +1,7 @@
 // The chat push rules (specs/api/chat.md#push-notifications): one test per rule, on a fake device table and sender.
 import type { ChatConversationSettings } from '@plimail/contract';
 import type { PushDeviceTarget } from '@plimail/push';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { type ChatPushMessage, chatWebPushBody, createChatPusher } from './push.ts';
 
 const AUTHOR = 'a0000000-0000-4000-8000-000000000001';
@@ -62,7 +62,9 @@ function setup(opts: {
   for (const [u, list] of Object.entries(opts.browsers || {}))
     for (const e of list) subs.set(++n, { userId: u, endpoint: e });
   const live: Array<{ userId: string; json: Record<string, unknown> }> = [];
+  const onPhone = vi.fn();
   const pusher = createChatPusher({
+    onPhone,
     live: {
       any: (userId) => opts.live?.includes(userId) ?? false,
       send: (userId, json) => {
@@ -152,7 +154,7 @@ function setup(opts: {
     now: () => clock,
     env: {},
   });
-  return { pusher, bodies, options, web, live, removed, logs, tick: (ms: number) => (clock += ms) };
+  return { pusher, onPhone, bodies, options, web, live, removed, logs, tick: (ms: number) => (clock += ms) };
 }
 
 const msg = (over: Partial<ChatPushMessage> = {}): ChatPushMessage => ({
@@ -545,6 +547,15 @@ describe('chat read push', () => {
     await s.pusher.notify(msg(), [BOB]);
     expect(await s.pusher.read(BOB, CONVERSATION, '10')).toBe(0);
     expect(s.bodies).toEqual([]);
+  });
+
+  it('says that a phone shows a number now, only when a push reached one', async () => {
+    const s = setup({ devices: phones() });
+    await s.pusher.notify(msg(), [BOB]);
+    expect(s.onPhone.mock.calls).toEqual([[BOB]]);
+    const none = setup({ devices: phones(), attention: { [BOB]: 'foreground' } });
+    await none.pusher.notify(msg(), [BOB]);
+    expect(none.onPhone).not.toHaveBeenCalled();
   });
 
   it('keeps the notification of a message newer than what was read', async () => {

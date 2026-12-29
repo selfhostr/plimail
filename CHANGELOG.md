@@ -4,6 +4,8 @@
 
 - Team chat: each channel's mark has its own colour; a message that is just a link is one block with its preview.
 - Emoji are no longer animated.
+- iPhone: the number on the app icon goes away by itself once everything was read on another device. Update the server
+  and the push relay; the relay first or last, either works.
 - The decorations around the chat photos are removed (their images could not be licensed).
 - The push relay can change its name without losing a phone (`PUSH_RELAY_PREVIOUS_URLS`).
 - Web: a dragged folder or favorite shows where it will land, as a faded row that opens at that place. "Move up" and

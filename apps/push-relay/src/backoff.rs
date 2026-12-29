@@ -127,6 +127,7 @@ mod tests {
             topic: None,
             sandbox: false,
             bundle_id: None,
+            clear_badge: false,
         }
     }
 

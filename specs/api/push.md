@@ -194,7 +194,7 @@ low. The decrypted JSON:
 ```
 
 - iOS (installs with `chat`): a silent push (Topic `sync`), as when mail changed. The app asks `chat.conversations` and
-  removes the notifications of the conversations with nothing unread. Apple delivers a few silent pushes an hour and none
+  removes the notifications of the conversations with nothing unread; [the icon](#the-iphones-icon) follows. Apple delivers a few silent pushes an hour and none
   to an app the user force-quit: the app does the same each time it comes to the front.
 - Android (installs that declared `chat_read`): the app removes the notification `key`, unless it already shows a newer
   message than `messageId`.
@@ -252,6 +252,28 @@ threads, quiet hours, do-not-disturb, « computer only », activity, dedup, budg
 - Calendar reminders have their own event (`calendar_reminder`), which already does this.
 - Voice rooms send no push, so nothing here either.
 - When Web Push works again, the page subscribes at its next load and stops saying `notify`.
+
+## The iPhone's icon
+
+When mail was read, moved or deleted elsewhere, the installs of the iOS app get a silent push (Topic `sync`,
+`{"v":1,"type":"mail_changed"}`, TTL 1 hour, urgency low), at most one in 90 s per user. The app looks its notifications up,
+removes those that are read or gone, and counts its icon again.
+
+Apple does not promise a silent push: two or three an hour, none to an app the user force-quit, few in low power. So once
+**nothing** is unread (`badgeCount` would be 0), the same push carries `X-App-Badge: 0`, and the relay sends it with
+`aps.badge` 0 and `content-available`, no alert and no sound, as the type `alert`: iOS clears the icon by itself, and wakes
+the app when it can.
+
+- When: 4 s after the last mail was read, or the last conversation (`chat.markRead`), without the 90 s. Then not again at once
+  until new mail came or a chat message reached one of the user's phones; the `mail_changed` pushes in between keep the zero,
+  because Apple holds only the last push of an app for a phone that is off. TTL a day; urgency normal, low when repeated.
+- Only zero is ever said outside the encryption. An exact count would tell the relay and Apple how much mail waits, at each
+  read; « nothing unread » is all they learn. With something still unread the count waits for a silent push or the next
+  notification: the icon then says too much, but it is right to say that something waits.
+- The relay takes `X-App-Badge` with the Topic `sync` and the value `0` only, and ignores it otherwise. A relay from before
+  ignores it always: the push is the silent one, as before. An app from before needs no update for the zero.
+- When the count cannot be read, the push is the silent one.
+- Android has no such number: the dot of the icon goes with the notifications.
 
 ## Post-quantum layer
 

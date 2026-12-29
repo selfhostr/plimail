@@ -37,6 +37,7 @@ struct Sent {
     ttl: u64,
     topic: Option<String>,
     sandbox: bool,
+    clear_badge: bool,
 }
 
 #[derive(Default)]
@@ -71,6 +72,7 @@ impl PushSender for Fake {
             ttl: message.ttl_secs,
             topic: message.topic.map(str::to_string),
             sandbox: message.sandbox,
+            clear_badge: message.clear_badge,
         });
         if let Some(answer) = self.queue.lock().unwrap().pop_front() {
             return answer;
@@ -502,8 +504,27 @@ async fn le_chiffre_part_intact_avec_ttl_urgence_et_sujet() {
             ttl: 60,
             topic: Some("inbox".into()),
             sandbox: false,
+            clear_badge: false,
         }]
     );
+}
+
+#[tokio::test]
+async fn seule_une_poussee_sync_met_la_pastille_a_zero_et_seulement_a_zero() {
+    let h = harness().await;
+    let token = register(&h).await;
+    let cases: [(&[(&str, &str)], bool); 5] = [
+        (&[("topic", "sync"), ("x-app-badge", "0")], true),
+        (&[("topic", "sync")], false),
+        // Un compte exact ne regarde ni le relais ni Apple : ignoré, la poussée part quand même.
+        (&[("topic", "sync"), ("x-app-badge", "3")], false),
+        (&[("topic", "inbox"), ("x-app-badge", "0")], false),
+        (&[("x-app-badge", "0")], false),
+    ];
+    for (over, expected) in cases {
+        assert_eq!(push(&h, &token, over).await.0, StatusCode::CREATED);
+        assert_eq!(h.fcm.sent().last().unwrap().clear_badge, expected, "{over:?}");
+    }
 }
 
 #[tokio::test]

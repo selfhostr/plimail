@@ -12,6 +12,7 @@ import {
   loadVapid,
   PushDeviceStore,
   PushStore,
+  readsChat,
   webPushSender,
 } from '@plimail/push';
 import { FLUSH_MS, FORCE_EXIT_MS, flushHeld, flushSends, ScheduledSender, smtpDisabled } from '@plimail/smtp';
@@ -260,10 +261,17 @@ if (relay?.previousOrigins) {
   }
 }
 // A silent push to the iPhone app when mail was read, moved or deleted elsewhere, so it takes the notifications of
-// that mail off the lock screen. Only with a relay (the native apps' path); nothing while PUSH_DISABLED.
+// that mail off the lock screen; once nothing is unread (mail and chat), it clears
+// the icon itself. Only with a relay (the native apps' path); nothing while PUSH_DISABLED.
 const mailChanged =
   vapid && relay
-    ? createMailChangedPusher({ devices: new PushDeviceStore(db), send: webPushSender(vapid, relay), log })
+    ? createMailChangedPusher({
+        devices: new PushDeviceStore(db),
+        send: webPushSender(vapid, relay),
+        log,
+        // Read once things settled, long after the start.
+        badge: (userId) => chatReads.badge(userId),
+      })
     : null;
 // Access tokens of the existing OAuth accounts (Gmail, Microsoft 365), for IMAP and SMTP alike.
 // OAUTH_REFRESH_DISABLED keeps the stored tokens and never calls the providers (read at each call).
@@ -338,7 +346,10 @@ const auth = createAuthServices(
 const users = new PgUserDirectory(db, log);
 const hub = createWsHub({
   onSend: (userId, event) => {
-    if (mailChanged && changesMailState(event) && !pushDisabled()) mailChanged.changed(userId);
+    if (!mailChanged || pushDisabled()) return;
+    if (event.type === 'new_messages') mailChanged.arrived(userId);
+    if (changesMailState(event)) mailChanged.changed(userId);
+    else if (readsChat(event)) mailChanged.chatRead(userId);
   },
   sessions,
   users,
@@ -450,6 +461,7 @@ const chatPush = createChatPusher({
   rules: chatReads.rules,
   badge: chatReads.badge,
   isUnread: chatReads.isUnread,
+  onPhone: (userId) => mailChanged?.arrived(userId),
 });
 // Search by meaning (specs/search-semantic.md): on unless PLIMAIL_SEMANTIC=0; without the model files it stays
 // off by itself (full-text search only).

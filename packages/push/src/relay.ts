@@ -1,6 +1,9 @@
 /** The header that carries the instance token; VAPID already uses Authorization. */
 export const RELAY_TOKEN_HEADER = 'X-Relay-Token';
 
+/** `0`: the relay puts the iPhone's icon at 0 with this push. A relay from before does not read it: a silent push as ever. */
+export const APP_BADGE_HEADER = 'X-App-Badge';
+
 /** The push relay of the native apps, and the token this instance proves itself with to it. */
 export type PushRelay = {
   origin: string;

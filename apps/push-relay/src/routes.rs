@@ -29,6 +29,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
+use crate::apns::SYNC_TOPIC;
 use crate::backoff::{Backoff, send_with_backoff};
 use crate::fcm::{Outgoing, PushSender, SendError};
 use crate::guard::{DEFAULT_FREE, DeletionGuard, most_expired};
@@ -805,6 +806,8 @@ async fn deliver(
         topic,
         sandbox: registration.sandbox,
         bundle_id: registration.bundle_id.as_deref(),
+        // Zéro et rien d'autre : un compte dirait au relais et à Apple combien de courrier attend.
+        clear_badge: topic == Some(SYNC_TOPIC) && header(&headers, "x-app-badge") == Some("0"),
     };
     let outcome = send_with_backoff(&**sender, &message, &relay.backoff).await;
     let failure = match outcome.result {

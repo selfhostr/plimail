@@ -17,6 +17,7 @@ export {
   MAIL_CHANGED_SEND,
   type MailChangedDeps,
   type MailChangedPusher,
+  readsChat,
   SYNC_TOPIC,
 } from './mailChanged.ts';
 export {

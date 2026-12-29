@@ -224,7 +224,7 @@ fun AgendaRoute(onTab: (MainTab) -> Unit = {}, viewModel: AgendaViewModel = hilt
         }
     }
     // Leaving the screen sends what the snackbar was still holding back.
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.commitPending() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.leave() }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         viewModel.tick()
         viewModel.shownAgain()
@@ -274,6 +274,7 @@ fun AgendaHome(state: AgendaUiState, actions: AgendaActions, onTab: (MainTab) ->
                     Header(state, actions)
                     state.notices.forEach { NoticeBanner(it, actions) }
                     state.error?.let { ErrorBanner(it, actions) }
+                    if (state.stale && state.error == null) StaleLine()
                 }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     PullToRefreshBox(isRefreshing = state.syncing, onRefresh = actions::sync, modifier = Modifier.fillMaxSize()) {
@@ -709,6 +710,19 @@ private fun ErrorBanner(error: AgendaError, actions: AgendaActions) = Banner(err
     } else {
         CloseButton(actions::dismissError)
     }
+}
+
+/** As over the mail list (`ListBanner`): the days are those the phone has, the server did not give them again. */
+@Composable
+private fun StaleLine() {
+    val colors = PlimailTheme.colors
+    Text(
+        stringResource(R.string.agenda_stale),
+        modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth().background(colors.surface2, RoundedCornerShape(10.dp))
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        fontSize = 13.sp,
+        color = colors.ink2,
+    )
 }
 
 @Composable

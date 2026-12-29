@@ -16,6 +16,7 @@
     <string name="agenda_maybe">Vielleicht</string>
     <string name="agenda_decline">Ablehnen</string>
     <string name="agenda_error_load">Der Kalender konnte nicht geladen werden.</string>
+    <string name="agenda_stale">Kalender nicht aktualisiert: Der Server konnte ihn nicht liefern. Zum Wiederholen nach unten ziehen.</string>
     <string name="agenda_error_network">Der Server antwortet nicht. Prüfen Sie Ihre Verbindung.</string>
     <string name="agenda_error_save">Speichern fehlgeschlagen.</string>
     <string name="agenda_error_read_only">Dieser Kalender ist schreibgeschützt.</string>

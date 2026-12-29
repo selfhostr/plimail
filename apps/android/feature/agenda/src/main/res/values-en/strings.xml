@@ -16,6 +16,7 @@
     <string name="agenda_maybe">Maybe</string>
     <string name="agenda_decline">Decline</string>
     <string name="agenda_error_load">Couldn\'t load the calendar.</string>
+    <string name="agenda_stale">Calendar not updated: the server couldn’t provide it. Pull to retry.</string>
     <string name="agenda_error_network">The server is not responding. Check your connection.</string>
     <string name="agenda_error_save">Saving failed.</string>
     <string name="agenda_error_read_only">This calendar is read-only.</string>

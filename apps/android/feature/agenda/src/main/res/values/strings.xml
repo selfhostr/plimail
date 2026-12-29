@@ -17,6 +17,7 @@
     <string name="agenda_maybe">Peut-être</string>
     <string name="agenda_decline">Refuser</string>
     <string name="agenda_error_load">Impossible de charger l\'agenda.</string>
+    <string name="agenda_stale">Agenda non mis à jour : le serveur n\'a pas pu le donner. Tirez pour réessayer.</string>
     <string name="agenda_error_network">Le serveur ne répond pas. Vérifiez votre connexion.</string>
     <string name="agenda_error_save">L\'enregistrement a échoué.</string>
     <string name="agenda_error_read_only">Cet agenda est en lecture seule.</string>

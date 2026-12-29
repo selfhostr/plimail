@@ -16,6 +16,7 @@
     <string name="agenda_maybe">Forse</string>
     <string name="agenda_decline">Rifiuta</string>
     <string name="agenda_error_load">Impossibile caricare il calendario.</string>
+    <string name="agenda_stale">Calendario non aggiornato: il server non ha potuto fornirlo. Trascina per riprovare.</string>
     <string name="agenda_error_network">Il server non risponde. Controlla la connessione.</string>
     <string name="agenda_error_save">Salvataggio non riuscito.</string>
     <string name="agenda_error_read_only">Questo calendario è di sola lettura.</string>

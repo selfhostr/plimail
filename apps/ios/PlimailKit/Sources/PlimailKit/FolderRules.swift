@@ -33,7 +33,7 @@ public enum FolderRules {
     }
 
     /// INBOX and its delimiter when every other folder sits under INBOX (Courier), else nothing, as the server.
-    private static func rootPrefix(_ list: [Mailbox], delimiter: String) -> String {
+    static func rootPrefix(_ list: [Mailbox], delimiter: String) -> String {
         guard let inbox = list.first(where: { $0.path.uppercased() == "INBOX" }) else { return "" }
         let others = list.filter { $0.id != inbox.id }
         guard !others.isEmpty else { return "" }

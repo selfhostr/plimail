@@ -53,6 +53,8 @@ pub struct Outgoing<'a> {
     /// APNs : l'application (`apns-topic`) que l'enregistrement a nommée ; `None` pour un
     /// enregistrement qui n'en nomme aucune (l'application par défaut, puis les autres, une fois chacune).
     pub bundle_id: Option<&'a str>,
+    /// APNs : plus rien à lire, la pastille de l'icône passe à zéro (`X-App-Badge: 0`).
+    pub clear_badge: bool,
 }
 
 /// Échec d'une remise, déjà traduit en ce que le relais répond au serveur.
@@ -457,6 +459,7 @@ mod tests {
             topic: None,
             sandbox: false,
             bundle_id: None,
+            clear_badge: false,
         }
     }
 

@@ -72,14 +72,21 @@ pub fn payload(body: &[u8]) -> Value {
 /// changé » (courrier lu, déplacé ou supprimé ailleurs) : APNs la reçoit en `background`, priorité 5.
 pub const SYNC_TOPIC: &str = "sync";
 
-/// Vrai pour une poussée silencieuse.
+/// Vrai pour une poussée silencieuse. Celle qui met la pastille à zéro n'en est pas une.
 pub fn is_background(message: &Outgoing<'_>) -> bool {
-    message.topic == Some(SYNC_TOPIC)
+    message.topic == Some(SYNC_TOPIC) && !message.clear_badge
 }
 
 /// Poussée silencieuse : pas d'alerte, iOS réveille l'application.
 pub fn background_payload(body: &[u8]) -> Value {
     json!({ "aps": { "content-available": 1 }, "p": URL_SAFE_NO_PAD.encode(body) })
+}
+
+/// Pastille à zéro, sans texte ni son. iOS l'applique lui-même, application fermée ou batterie faible comprises, et
+/// Apple ne rationne pas ce type (`alert`) comme les poussées d'arrière-plan (deux ou trois par heure).
+/// `content-available` réveille en plus l'application quand iOS le veut bien : elle retire ses notifications lues.
+pub fn clear_badge_payload(body: &[u8]) -> Value {
+    json!({ "aps": { "badge": 0, "content-available": 1 }, "p": URL_SAFE_NO_PAD.encode(body) })
 }
 
 /// Priorité APNs : 10 remet tout de suite, 5 tient compte de la batterie.
@@ -400,7 +407,9 @@ impl PushSender for ApnsHttp {
     /// `BadDeviceToken`) et que d'autres applications sont servies, chacune est essayée une fois, et celle qui le
     /// prend est rendue pour être gardée. L'appareil n'est perdu que si toutes disent `BadDeviceToken`.
     async fn send_found(&self, message: &Outgoing<'_>) -> Result<Option<String>, SendError> {
-        let body = if is_background(message) {
+        let body = if message.clear_badge {
+            clear_badge_payload(message.body)
+        } else if is_background(message) {
             background_payload(message.body)
         } else {
             payload(message.body)
@@ -521,6 +530,7 @@ mod tests {
             topic,
             sandbox: false,
             bundle_id: None,
+            clear_badge: false,
         };
         assert!(is_background(&out(Some("sync"))));
         assert!(!is_background(&out(Some("inbox"))));
@@ -529,6 +539,38 @@ mod tests {
             background_payload(&[0xfb, 0xff, 0x01]),
             json!({ "aps": { "content-available": 1 }, "p": "-_8B" })
         );
+        // La pastille à zéro n'est pas une poussée d'arrière-plan : Apple ne la rationne pas.
+        let clear = Outgoing { clear_badge: true, ..out(Some("sync")) };
+        assert!(!is_background(&clear));
+        assert_eq!(
+            clear_badge_payload(&[0xfb, 0xff, 0x01]),
+            json!({ "aps": { "badge": 0, "content-available": 1 }, "p": "-_8B" })
+        );
+    }
+
+    #[tokio::test]
+    async fn la_pastille_a_zero_part_en_alerte_sans_texte_ni_son() {
+        let (url, seen) = crate::testing::recording_provider().await;
+        let apns = ApnsHttp { production: url, ..client(&[], &[TAKEN]).await };
+        let clear = Outgoing { topic: Some("sync"), clear_badge: true, ..to(false, None) };
+        let silent = Outgoing { clear_badge: false, ..clear };
+        let later = Outgoing { urgency: "low", ..clear };
+        for message in [&clear, &later, &silent] {
+            assert_eq!(apns.send(message).await, Ok(()));
+        }
+        let seen = seen.lock().unwrap().clone();
+        let head =
+            |at: usize, name: &str| seen[at].0.get(name).unwrap().to_str().unwrap().to_owned();
+        assert_eq!(head(0, "apns-push-type"), "alert");
+        assert_eq!(head(0, "apns-priority"), "10");
+        assert_eq!(head(0, "apns-collapse-id"), "sync");
+        let aps = json!({ "badge": 0, "content-available": 1 });
+        assert_eq!(seen[0].1, json!({ "aps": aps, "p": "AQ" }));
+        assert_eq!(head(1, "apns-push-type"), "alert");
+        assert_eq!(head(1, "apns-priority"), "5");
+        assert_eq!(head(2, "apns-push-type"), "background");
+        assert_eq!(head(2, "apns-priority"), "5");
+        assert_eq!(seen[2].1, json!({ "aps": { "content-available": 1 }, "p": "AQ" }));
     }
 
     fn settings() -> ApnsSettings {
@@ -571,7 +613,17 @@ mod tests {
 
     fn to(sandbox: bool, bundle_id: Option<&'static str>) -> Outgoing<'static> {
         let (token, body) = ("ab", &[1][..]);
-        Outgoing { token, body, urgency: "high", ttl_secs: 60, topic: None, sandbox, bundle_id }
+        let (topic, clear_badge) = (None, false);
+        Outgoing {
+            token,
+            body,
+            urgency: "high",
+            ttl_secs: 60,
+            topic,
+            sandbox,
+            bundle_id,
+            clear_badge,
+        }
     }
 
     const BAD: (u16, &str) = (400, r#"{"reason":"BadDeviceToken"}"#);

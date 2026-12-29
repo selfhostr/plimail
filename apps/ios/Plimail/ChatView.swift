@@ -43,6 +43,9 @@ struct ChatView: View {
     @State private var choosingNew = false
     @State private var roomSheet: RoomSheet?
     @State private var deletingRoom: ChatRoom?
+    @State private var searching = false
+    @State private var query = ""
+    @FocusState private var searchFocused: Bool
     /// « Voir tout le monde » was pressed.
     @State private var everyone = false
     /// The people without a conversation shown before that.
@@ -70,13 +73,14 @@ struct ChatView: View {
     var body: some View {
         NavigationStack(path: $path) {
             VStack(alignment: .leading, spacing: 0) {
-                header
+                if !searching { header }
+                if chat.phase == .ready { searchBar }
                 content
             }
             .background(Color.canvas.ignoresSafeArea())
             .overlay(alignment: .bottomTrailing) {
                 // Not over an open conversation: it would sit on the field.
-                if path.isEmpty, chat.phase == .ready { composeButton }
+                if path.isEmpty, !searching, chat.phase == .ready { composeButton }
             }
             .themedConfirmation(nil, isPresented: $choosingNew) {
                 [
@@ -88,7 +92,7 @@ struct ChatView: View {
                     ) { sheet = .group },
                 ]
             }
-            .coversShellBar(!path.isEmpty)
+            .coversShellBar(!path.isEmpty || searching)
             .toolbar(.hidden, for: .navigationBar)
             .navigationTitle("Messagerie")
             .navigationDestination(for: ChatRoute.self) { route in
@@ -191,7 +195,27 @@ struct ChatView: View {
         .frame(height: 44)
         .padding(.horizontal, 16)
         .padding(.top, 4)
-        .padding(.bottom, 8)
+        .padding(.bottom, 4)
+        .zIndex(1)  // the decoration of the avatar reaches over what is under
+    }
+
+    /// The capsule of Courrier: a person first, then a channel, a room or a bot, among what the list holds.
+    private var searchBar: some View {
+        SearchCapsule(
+            prompt: String(localized: "Rechercher une personne ou un salon"), hasMenu: false,
+            tapIdentifier: "chatSearchButton", fieldIdentifier: "chatSearchField", text: $query, active: searching,
+            focus: $searchFocused, onMenu: {},
+            onOpen: {
+                searching = true
+                searchFocused = true
+            },
+            onBack: {
+                searchFocused = false
+                searching = false
+                query = ""
+            },
+            onSubmit: { searchFocused = false })
+            .padding(.bottom, 8)
     }
 
     /// The round button of Courrier and Agenda. Any member may create a group
@@ -231,7 +255,8 @@ struct ChatView: View {
 
     /// The people first, then the channels, the voice rooms, what is hidden and, at the very end, the bots.
     private var list: some View {
-        let home = chat.home
+        let home = searching ? chat.home.matching(query) : chat.home
+        let found = !(home.people.isEmpty && home.teams.isEmpty && home.rooms.isEmpty && home.botChannel == nil)
         return List {
             peopleSection(home)
             teamsSection(home)
@@ -251,8 +276,11 @@ struct ChatView: View {
         .environment(\.defaultMinListRowHeight, 0)
         .reportsScroll()
         .refreshable { await Task { await chat.refresh() }.value }
+        .scrollDismissesKeyboard(.immediately)
         .overlay {
-            if chat.conversations.isEmpty && home.people.isEmpty && !chat.roomsEnabled {
+            if searching {
+                if !found { EmptyState(text: String(localized: "Aucun résultat."), symbol: "magnifyingglass") }
+            } else if chat.conversations.isEmpty && home.people.isEmpty && !chat.roomsEnabled {
                 EmptyState(
                     text: String(localized: "Aucune discussion. Écrivez à quelqu'un avec le bouton +."),
                     symbol: "bubble.left.and.bubble.right")
@@ -267,7 +295,7 @@ struct ChatView: View {
         if !home.people.isEmpty {
             let written = home.people.filter { $0.conversation?.isHidden == false }
             let others = home.people.filter { $0.conversation?.isHidden != false }
-            let shown = everyone ? others : Array(others.prefix(Self.othersFirst))
+            let shown = everyone || searching ? others : Array(others.prefix(Self.othersFirst))
             SectionLabel(text: String(localized: "Personnes"), top: 4).chatRowStyle()
             ForEach(written + shown) { entry in
                 if let conversation = entry.conversation, !conversation.isHidden {
@@ -301,8 +329,12 @@ struct ChatView: View {
 
     /// Only a server that has voice rooms (`chat.me` says `features.rooms`): any other looks as it always did.
     @ViewBuilder private func roomsSection(_ home: ChatHomeList) -> some View {
-        if chat.roomsEnabled {
-            RoomsHeader { roomSheet = RoomSheet(room: nil) }.chatRowStyle()
+        if chat.roomsEnabled, !searching || !home.rooms.isEmpty {
+            if searching {
+                SectionLabel(text: String(localized: "Salons vocaux"), top: 14).chatRowStyle()
+            } else {
+                RoomsHeader { roomSheet = RoomSheet(room: nil) }.chatRowStyle()
+            }
             if home.rooms.isEmpty {
                 Text("Aucun salon vocal.").plimailFont(14).foregroundStyle(Color.ink3)
                     .padding(.horizontal, ChatRowMetrics.inset).padding(.vertical, 6)

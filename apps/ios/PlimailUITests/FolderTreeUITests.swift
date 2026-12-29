@@ -96,6 +96,22 @@ final class FolderTreeUITests: XCTestCase {
     }
 
     @MainActor
+    func testMovingAMailPicksInTheSameTree() throws {
+        let app = launchSignedIn()
+        openMenu(app)
+        tap(app, "allMailboxes")
+        let mail = app.staticTexts["Dîner samedi ?"].firstMatch
+        XCTAssertTrue(mail.waitForExistence(timeout: 30))
+        mail.tap()
+        tap(app, "moveButton")
+        XCTAssertTrue(app.buttons["moveTo-Clients"].waitForExistence(timeout: 20))
+        XCTAssertFalse(app.buttons["moveTo-Clients/Boulangerie Rey"].exists)
+        tap(app, "moveExpand-Clients")
+        XCTAssertTrue(app.buttons["moveTo-Clients/Boulangerie Rey"].waitForExistence(timeout: 5))
+        shot("4-deplacer-vers")
+    }
+
+    @MainActor
     private func shot(_ name: String) {
         sleep(1)
         let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())

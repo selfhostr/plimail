@@ -306,6 +306,13 @@ final class BodyCoordinator: NSObject, WKNavigationDelegate, WKURLSchemeHandler 
         onHeight(ceil(height))
     }
 
+    /// iOS ended the web view's own process (memory, a long time in the background): the page is blank until it is loaded again.
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        guard let loadedHTML else { return }
+        fitted = false
+        webView.loadHTMLString(loadedHTML, baseURL: BodyDocument.baseURL)
+    }
+
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
         Task { _ = try? await webView.evaluateJavaScript(BodyDarkening.reveal, in: nil, contentWorld: .defaultClient) }
     }

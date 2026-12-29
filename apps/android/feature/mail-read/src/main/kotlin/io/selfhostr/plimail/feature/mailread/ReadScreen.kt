@@ -277,7 +277,7 @@ private fun PromotionBanner(message: ReaderMessage, state: ReadUiState, actions:
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Icon(Symbols.Sell, contentDescription = null, tint = colors.ink2, modifier = Modifier.size(18.dp))
+            Icon(Symbols.Campaign, contentDescription = null, tint = colors.ink2, modifier = Modifier.size(18.dp))
             Text(
                 stringResource(
                     when {

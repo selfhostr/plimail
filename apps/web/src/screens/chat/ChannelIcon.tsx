@@ -19,18 +19,31 @@ export function ChannelIcon({
   muted?: boolean;
   size?: number;
 }) {
-  const sign = posts ? <IconPosts size={size} /> : <IconHash size={size} />;
-  const icon = id ? (
+  // A posts channel says so in words, on the `svg` itself.
+  const said = posts
+    ? ({ role: 'img', 'aria-label': tc.teamPosts } as const)
+    : ({ 'aria-hidden': true } as const);
+  if (!id) {
+    if (!posts) return <IconHash size={size} />;
+    return (
+      <span className={s.channelIcon} {...said} title={tc.teamPosts}>
+        <IconPosts size={size} />
+      </span>
+    );
+  }
+  const colour = channelColorIndex(id);
+  return (
     <svg
+      {...said}
       className={cx(s.channelMark, muted && s.channelMuted)}
       width={size}
       height={size}
       viewBox="0 0 24 24"
-      aria-hidden="true"
       focusable="false"
-      data-channel-color={channelColorIndex(id)}
+      data-channel-color={colour}
     >
-      <rect width="24" height="24" rx="6" fill={avatarVar(channelColorIndex(id))} />
+      {posts && <title>{tc.teamPosts}</title>}
+      <rect width="24" height="24" rx="6" fill={avatarVar(colour)} />
       <g
         transform="translate(3.6 3.6) scale(0.7)"
         fill="none"
@@ -46,13 +59,5 @@ export function ChannelIcon({
         )}
       </g>
     </svg>
-  ) : (
-    sign
-  );
-  if (!posts) return icon;
-  return (
-    <span className={s.channelIcon} role="img" aria-label={tc.teamPosts} title={tc.teamPosts}>
-      {icon}
-    </span>
   );
 }

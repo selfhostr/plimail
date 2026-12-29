@@ -368,6 +368,18 @@ describe('a form closed while it saves', () => {
     );
   });
 
+  it('never says that nothing changed when it was made, then deleted by somebody', async () => {
+    const user = userEvent.setup();
+    const slow = slowFirst();
+    const { form, router } = await newForm(user, 'Paul');
+    await save(user, form);
+    await waitFor(() => expect(slow.sent()).toBe(1));
+    router.history.push('/calendar');
+    await closed();
+    slow.end(HttpResponse.json({ error: 'x', code: 'create_gone' }, { status: 409 }));
+    await screen.findByText(unsure('Paul'));
+  });
+
   it('says that a refused creation changed nothing, even once the page is left', async () => {
     const user = userEvent.setup();
     const slow = slowFirst();

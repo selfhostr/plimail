@@ -343,6 +343,8 @@ public final class OpenForm<Content: Sendable, Made: Sendable> {
     public func late(_ error: any Error) -> LateFailure? {
         if isOpen { return nil }
         if let removed = error as? CreateRemoved { return removed.unsure ? .removedUnsure : .removed }
+        // Made by an earlier try, then deleted by somebody: never "nothing was changed".
+        if let problem = error as? CreateProblem, problem == .gone { return .unsure }
         // A creation knows better than its last failure what may have arrived.
         guard let kept else { return LateFailure(error) }
         return kept.mayBeThere ? .unsure : .failed

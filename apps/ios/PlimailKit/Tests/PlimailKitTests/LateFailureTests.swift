@@ -99,7 +99,8 @@ private struct OneAnswer: ClientTransport {
         #expect(opening.late(CreateProblem.noAnswer) == nil)
         opening.isOpen = false
         #expect(opening.late(CreateProblem.noAnswer) == .unsure)
-        #expect(opening.late(CreateProblem.gone) == .failed)
+        // Made by an earlier try, then deleted by somebody: something did change.
+        #expect(opening.late(CreateProblem.gone) == .unsure)
         // Closed before anything was sent.
         #expect(opening.late(CancellationError()) == .failed)
     }

@@ -55,7 +55,8 @@ export function sayLate(
     change: [tc.late.changeFailed, tc.late.changeUnsure] as const,
     copy: [tc.late.copyFailed, tc.late.copyUnsure] as const,
   }[what];
-  sayAnywhere(mayBeThere ? unsure : failed, title);
+  // Made by an earlier try, then deleted by somebody: never "nothing was changed".
+  sayAnywhere(mayBeThere || err instanceof CreateGoneError ? unsure : failed, title);
 }
 
 /** The write is done, the page left, and its mail to the guests did not leave; `why` null: perhaps. */

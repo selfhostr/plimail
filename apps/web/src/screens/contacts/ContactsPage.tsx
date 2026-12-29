@@ -132,7 +132,7 @@ export function ContactsPage({ search }: { search: ContactsSearch }) {
       return null;
     } catch (err) {
       // Closed meanwhile: there is no form to try again from, and its key ended with it.
-      const unsure = edited ? leavesDoubt(err) : form.creation.mayBeThere;
+      const unsure = edited ? leavesDoubt(err) : form.creation.mayBeThere || err instanceof CreateGoneError;
       const name = write.formattedName?.trim() || (edited && displayName(edited)) || c.unnamed;
       const late = () => {
         if (err instanceof CreateRemovedError)

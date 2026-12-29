@@ -106,6 +106,8 @@ struct AgendaView: View {
         }
         .overlay(alignment: .bottomTrailing) {
             FloatingButton(symbol: "plus", title: String(localized: "Nouvel événement"), label: String(localized: "Nouvel événement")) {
+                // A finger of a pinch that came down on the button is not a tap on it.
+                guard !pinching else { return }
                 creatingAt = nil
                 creating = true
             }

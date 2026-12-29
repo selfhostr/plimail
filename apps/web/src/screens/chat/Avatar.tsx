@@ -77,8 +77,7 @@ export function Avatar({
   ) : (
     initials(name)
   );
-  // A decoration takes the room around the photo: the photo shrinks inside a disc, the frame is drawn around it and
-  // neither leaves the avatar's own box by more than a few pixels (Decoration.module.css).
+  // A decoration takes the room around the photo and no layout room (Decoration.module.css).
   if (decoration && (!small || bleed !== undefined)) {
     return (
       // Its own key: an avatar that loses its decoration is another element, with nothing left of an animation.
@@ -90,6 +89,8 @@ export function Avatar({
           decorationRoot,
           d.decorated,
           bleed !== undefined && d.bleed,
+          // The large ones (a card, a call, the photo alone) keep the photo inside the frame.
+          !bigDecoration && d.behind,
           small && s.avatarSmall,
           fill && s.avatarFill,
         )}

@@ -45,19 +45,25 @@ class DecorationLogicTest {
     }
 
     @Test
-    fun `the frame is drawn as the web draws it`() {
-        // 40 dp box, the photo keeps 75 %, the default hole is 0.41.
-        assertEquals(40f * 0.75f / 0.41f, decorationDiameter(40f, "or"), 0.001f)
-        assertEquals(40f * 0.75f / 0.31f, decorationDiameter(40f, "ocean"), 0.001f)
-        assertEquals(5f, statusDotInset(40f), 0.001f)
+    fun `the photo fills the hole of the ring`() {
+        assertEquals(40f / 0.43f, decorationDiameter(40f, "cuivre"), 0.001f)
+        assertEquals(40f / 0.41f, decorationDiameter(40f, "mythique"), 0.001f)
+    }
+
+    @Test
+    fun `no ring goes further sideways than the room kept around an avatar`() {
+        // A wide ring is drawn smaller: its image is 1 / hole radii wide on each side, 2.8 of them drawn for « cyber ».
+        assertEquals(40f / 0.34f * 2.1f / 2.80f, decorationDiameter(40f, "cyber"), 0.001f)
+        assertEquals(40f / 0.41f * 2.1f / 2.44f, decorationDiameter(40f, "or"), 0.001f)
+        DECORATION_IDS.forEach { assertTrue(decorationDiameter(40f, it) <= 40f / ringHole(it), it) }
     }
 
     @Test
     fun `the small image under 64 dp of frame, the big one from there`() {
-        // The web's rule: size * 0.75 / 0.41 >= 64, so from an avatar of 35 dp.
+        // size / 0.41 >= 64, so from a photo of 27 dp.
+        assertFalse(usesBigImage(24f))
         assertFalse(usesBigImage(26f))
-        assertFalse(usesBigImage(34f))
-        assertTrue(usesBigImage(35f))
+        assertTrue(usesBigImage(27f))
         assertTrue(usesBigImage(72f))
     }
 

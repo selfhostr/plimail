@@ -24,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
@@ -51,6 +52,9 @@ interface DecorationSource {
 
     /** The image, or null when it cannot be read (unknown id, 404, offline): the photo is then drawn as it is. */
     suspend fun image(id: String, big: Boolean, version: String): ImageBitmap?
+
+    /** [image] when it is in memory already: an avatar that comes on screen is drawn with its frame at once, not a moment later. */
+    fun imageNow(id: String, big: Boolean, version: String): ImageBitmap? = null
 
     /** Whether [id] has animated images on the server (`features.decorations.animated`); false for an older server. */
     fun hasAnimation(id: String): Boolean = false
@@ -84,19 +88,18 @@ fun MessagerieDecorations(content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalDecorations provides LocalDecorationHost.current, content = content)
 }
 
-/** A decoration ready to draw around an avatar whose box is [boxDp] wide. */
+/** A decoration ready to draw around an avatar. */
 @Immutable
 class AvatarDecoration(
     val image: ImageBitmap,
     val diameter: Dp,
-    val inset: Dp,
     val id: String = "",
     val big: Boolean = false,
     val version: String = "",
 )
 
 /**
- * The decoration of a member ([userId]) for an avatar box of [sizeDp], once its image is in hand; null for none, an
+ * The decoration of a member ([userId]) for an avatar of [sizeDp], once its image is in hand; null for none, an
  * unknown id, a missing feature (or a screen outside the Messagerie), an image not loaded or a size under the minimum.
  * The avatar is drawn as usual then, without a gap.
  */
@@ -113,19 +116,16 @@ fun rememberAvatarDecoration(sizeDp: Int, userId: String?): AvatarDecoration? {
         value = if (source == null || id == null || version == null) null
         else Triple(id, big, version).let { key -> key to source.image(id, big, version) }
     }
-    val loaded = read?.takeIf { it.first == Triple(id, big, version) }?.second
+    val kept = remember(source, id, big, version) { if (id == null || version == null) null else source?.imageNow(id, big, version) }
+    val loaded = read?.takeIf { it.first == Triple(id, big, version) }?.second ?: kept
     if (id == null || loaded == null || version == null) return null
-    return AvatarDecoration(loaded, decorationDiameter(sizeDp.toFloat(), id).dp, statusDotInset(sizeDp.toFloat()).dp, id, big, version)
+    return AvatarDecoration(loaded, decorationDiameter(sizeDp.toFloat(), id).dp, id, big, version)
 }
 
 private val EMPTY_BOOK = kotlinx.coroutines.flow.MutableStateFlow(DecorationBook.EMPTY)
 
-/** The photo, shrunk to its share of the box, when a decoration is drawn around it. */
-fun Modifier.decoratedPhoto(decoration: AvatarDecoration?): Modifier =
-    if (decoration == null) this else graphicsLayer(scaleX = DECORATION_PHOTO_SHARE, scaleY = DECORATION_PHOTO_SHARE)
-
 /**
- * The frame: centred on the box, larger than it, taking no room and catching no touch (an image has no pointer input),
+ * The frame: centred on the photo, larger than it ([DECORATION_REACH] at most sideways), taking no room and catching no touch (an image has no pointer input),
  * unknown to TalkBack. Put it after the photo and before the status dot.
  */
 @Composable
@@ -136,7 +136,7 @@ fun BoxScope.DecorationFrame(decoration: AvatarDecoration?, playOnOpen: Boolean 
     Image(
         decoration.image,
         contentDescription = null,
-        modifier = Modifier.align(Alignment.Center).requiredSize(decoration.diameter).graphicsLayer { alpha = if (stillShown) 1f else 0f },
+        modifier = Modifier.align(Alignment.Center).requiredSize(decoration.diameter).graphicsLayer { alpha = if (stillShown) 1f else 0f }.testTag("avatarFrame"),
         contentScale = ContentScale.Fit,
     )
     // Only where the caller says so (a person's card): never in a list, a conversation or a call.

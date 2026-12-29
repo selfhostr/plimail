@@ -71,6 +71,9 @@ internal interface ChatMedia {
     /** The picture at [path] (a server path), at most [maxPx] on its long side; null when it cannot be read. */
     suspend fun picture(path: String, maxPx: Int, animate: Boolean): ChatPicture?
 
+    /** A small [picture] (an avatar) still decoded in memory: drawn at once where it comes back on screen, never after a blank. */
+    fun pictureNow(path: String, maxPx: Int): ChatPicture? = null
+
     /** A picture still on the phone (a file picked, not sent yet), at most [maxPx] on its long side. */
     suspend fun localPicture(uri: String, maxPx: Int): ChatPicture?
 
@@ -143,6 +146,11 @@ internal class ChatMediaLoader @Inject constructor(
         override fun sizeOf(key: String, value: ByteArray): Int = value.size
     }
 
+    /** The avatars, decoded: they are on every row, and come back with every screen. */
+    private val avatars = object : LruCache<String, ChatPicture.Still>(AVATAR_BYTES) {
+        override fun sizeOf(key: String, value: ChatPicture.Still): Int = value.bitmap.width * value.bitmap.height * 4
+    }
+
     /** Under `attachments/` of the cache, which the mail reader's FileProvider serves and a sign-out erases. */
     private val opened = File(context.cacheDir, "attachments/chat")
 
@@ -157,6 +165,7 @@ internal class ChatMediaLoader @Inject constructor(
     override fun reset() {
         generation++
         bytes.evictAll()
+        avatars.evictAll()
         pictures.deleteRecursively()
     }
 
@@ -231,7 +240,14 @@ internal class ChatMediaLoader @Inject constructor(
         ChatPicture.Refused
     }
 
-    override suspend fun picture(path: String, maxPx: Int, animate: Boolean): ChatPicture? = picture(maxPx, animate) { fetch(path) }
+    override suspend fun picture(path: String, maxPx: Int, animate: Boolean): ChatPicture? {
+        if (animate || maxPx > AVATAR_PX) return picture(maxPx, animate) { fetch(path) }
+        pictureNow(path, maxPx)?.let { return it }
+        val mine = generation
+        return picture(maxPx, animate = false) { fetch(path) }.also { if (it is ChatPicture.Still && mine == generation) avatars.put("$maxPx $path", it) }
+    }
+
+    override fun pictureNow(path: String, maxPx: Int): ChatPicture? = avatars.get("$maxPx $path")
 
     override suspend fun decorationAnimation(path: String, px: Int): Drawable? {
         // The same rule as [canPlayDecoration], spelt out so that lint sees the guard.
@@ -283,6 +299,8 @@ internal class ChatMediaLoader @Inject constructor(
 
     companion object {
         private const val CACHE_BYTES = 24 * 1024 * 1024
+        private const val AVATAR_PX = 256
+        private const val AVATAR_BYTES = 12 * 1024 * 1024
         private const val MAX_IN_MEMORY = 2 * 1024 * 1024
         private const val MAX_ON_DISK = 100L * 1024 * 1024
 
@@ -377,7 +395,7 @@ internal fun ChatImage(
     onRefused: () -> Unit = {},
 ) {
     val media = LocalChatMedia.current
-    var picture by remember(path) { mutableStateOf<ChatPicture?>(null) }
+    var picture by remember(path) { mutableStateOf(if (path == null || local || animate) null else media.pictureNow(path, maxPx)) }
     LaunchedEffect(path, animate, maxPx, local) {
         picture = path?.let { if (local) media.localPicture(it, maxPx) else media.picture(it, maxPx, animate) }
         if (picture == ChatPicture.Refused) onRefused()

@@ -495,7 +495,7 @@ private fun PersonTile(person: RoomPerson, canManage: Boolean, status: BotStatus
             .testTag("person-${person.identity}"),
     ) {
         Column(Modifier.align(Alignment.Center).padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            RoomAvatar(person.name, size = if (person.bot) 56.dp else 72.dp, speaking = person.speaking, bot = person.bot, userId = person.identity)
+            RoomAvatar(person.name, size = 56.dp, speaking = person.speaking, bot = person.bot, userId = person.identity)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     label,

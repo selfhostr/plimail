@@ -29,10 +29,11 @@ export class CreateStoppedError extends Error {
 export const keyHeaders = (key: string | undefined) => (key ? { headers: { [CREATE_KEY_HEADER]: key } } : {});
 
 /**
- * What an earlier try made: its id, a request of the same kind as it, and every request that was left without an answer,
- * one of which made it.
+ * What an earlier try made: its id, a request of the same kind as it, and every request that was left without an answer:
+ * one of them made it, and it may hold any of them.
  */
-export type Earlier<C> = { id: string; like: C; tried: readonly C[] };
+export type Earlier<C> = Made<C> & { tried: readonly C[] };
+type Made<C> = { id: string; like: C };
 
 type Io<C, T> = {
   create: (content: C, key: string | undefined) => Promise<T>;
@@ -46,7 +47,7 @@ type Io<C, T> = {
 };
 
 /** After this failure the server may have done what was asked, or be doing it: the same request can be sent again. */
-function leavesDoubt(err: unknown): boolean {
+export function leavesDoubt(err: unknown): boolean {
   if (err instanceof NetworkError || err instanceof ResponseMismatchError) return true;
   if (!(err instanceof ApiError)) return false;
   if (err.status === 409) return err.code === 'busy';
@@ -62,8 +63,10 @@ const refusal = (err: unknown) => (err instanceof ApiError && err.status === 409
 export class CreateOnce<C, T> {
   readonly #io: Io<C, T>;
   #key = uuid();
-  /** What was sent under the key without an answer. */
+  /** What was sent without an answer, to create it or to change it. */
   #tried: C[] = [];
+  /** What an earlier try made, once the server named it. */
+  #made: Made<C> | null = null;
   /** The thing was asked to be deleted, to be made anew elsewhere. */
   #replacing = false;
   #stopped = false;
@@ -82,13 +85,20 @@ export class CreateOnce<C, T> {
     this.#stopped = false;
   }
 
+  /** The thing is there, or may be, in whole or in part. */
+  get mayBeThere() {
+    return this.#made !== null || this.#tried.length > 0;
+  }
+
   async save(content: C): Promise<T> {
     let failure: unknown;
     for (const pause of [0, ...createPauses.ms]) {
       if (pause) await new Promise((done) => setTimeout(done, pause));
-      let keyed: boolean;
+      if (this.#stopped) throw new CreateStoppedError();
+      let keyed = true;
       try {
-        keyed = await takesKeys();
+        // What is there already is changed by its id: no key is needed.
+        if (!this.#made) keyed = await takesKeys();
       } catch (err) {
         if (!this.#tried.length || !leavesDoubt(err)) throw err;
         failure = err;
@@ -101,7 +111,7 @@ export class CreateOnce<C, T> {
         return this.#io.create(content, undefined);
       }
       try {
-        return await this.#send(content);
+        return await (this.#made ? this.#finish(this.#made, content) : this.#send(content));
       } catch (err) {
         if (!leavesDoubt(err)) throw err;
         failure = err;
@@ -110,47 +120,83 @@ export class CreateOnce<C, T> {
     throw new NoAnswerError('no answer to a creation', { cause: failure });
   }
 
-  async #send(content: C, again = false): Promise<T> {
-    let made: Earlier<C> | null;
+  async #send(content: C): Promise<T> {
     try {
       return await this.#io.create(content, this.#key);
     } catch (err) {
       if (leavesDoubt(err)) this.#tried.push(content);
       const code = refusal(err);
       if (code === 'create_gone') {
-        const wanted = this.#replacing;
         this.#renew();
-        if (wanted) return this.#send(content);
         throw new CreateGoneError('created, then deleted');
       }
       if (code !== 'create_changed') throw err;
-      made = this.#named(err, content) ?? (await this.#otherKind());
+      this.#made = this.#named(err, content) ?? (await this.#otherKind());
     }
-    if (made) {
-      try {
-        const done = await this.#io.update(made, content);
-        if (done !== 'elsewhere') return done;
-        this.#replacing = true;
-        await this.#io.remove(made);
-      } catch (err) {
-        // The server knows best what became of it (another id after a sync, or deleted).
-        if (err instanceof ApiError && err.status === 404 && !again) return this.#send(content, true);
+    if (this.#made) return this.#finish(this.#made, content);
+    this.#renew();
+    return this.#send(content);
+  }
+
+  /**
+   * Brings what an earlier try made to `content`, by its id. Never by the creation again: an update whose answer was lost
+   * may have changed the item, and the server would still say « created » to the content it was made with.
+   */
+  async #finish(made: Made<C>, content: C, again = false): Promise<T> {
+    const earlier = { ...made, tried: this.#tried };
+    try {
+      const done = await this.#io.update(earlier, content).catch((err) => {
+        // It may hold this too from now on.
+        if (leavesDoubt(err)) this.#tried.push(content);
         throw err;
+      });
+      if (done !== 'elsewhere') {
+        this.#replacing = false;
+        return done;
       }
+      this.#replacing = true;
+      await this.#io.remove(earlier);
+    } catch (err) {
+      if (!(err instanceof ApiError && err.status === 404) || again) throw err;
+      // Another id after a sync, or deleted: the server knows by the key.
+      const id = await this.#idNow(made);
+      if (id !== null) {
+        this.#made = { ...made, id };
+        return this.#finish(this.#made, content, true);
+      }
+      const wanted = this.#replacing;
+      this.#renew();
+      if (!wanted) throw new CreateGoneError('created, then deleted');
+      return this.#send(content);
     }
     this.#renew();
     return this.#send(content);
+  }
+
+  /** The id of what the key made; null when it is deleted. Its answer says nothing of what the item holds now. */
+  async #idNow({ like }: Made<C>): Promise<string | null> {
+    // Without a key it would be one more.
+    if (!(await takesKeys())) return null;
+    try {
+      return this.#io.idOf(await this.#io.create(like, this.#key));
+    } catch (err) {
+      const code = refusal(err);
+      if (code === 'create_gone') return null;
+      const made = code === 'create_changed' ? this.#named(err, like) : null;
+      if (!made) throw err;
+      return made.id;
+    }
   }
 
   /**
    * The key made a thing of another kind (a contact of the app, now wanted in an address book) and the server does not
    * say which: the earlier try sent again says it.
    */
-  async #otherKind(): Promise<Earlier<C> | null> {
+  async #otherKind(): Promise<Made<C> | null> {
     for (const like of [...this.#tried].reverse()) {
       try {
         const id = this.#io.idOf(await this.#io.create(like, this.#key));
-        return { id, like, tried: this.#tried };
+        return { id, like };
       } catch (err) {
         const code = refusal(err);
         if (code === 'create_gone') return null;
@@ -163,15 +209,16 @@ export class CreateOnce<C, T> {
   }
 
   /** The thing a `create_changed` names, in answer to `like`. */
-  #named(err: unknown, like: C): Earlier<C> | null {
+  #named(err: unknown, like: C): Made<C> | null {
     const id = err instanceof ApiError ? (err.body as { id?: unknown } | null)?.id : undefined;
-    return typeof id === 'string' ? { id, like, tried: this.#tried } : null;
+    return typeof id === 'string' ? { id, like } : null;
   }
 
   /** The key did its work: what comes next is another thing. */
   #renew() {
     this.#key = uuid();
     this.#tried = [];
+    this.#made = null;
     this.#replacing = false;
   }
 }

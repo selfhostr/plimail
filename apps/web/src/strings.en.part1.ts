@@ -187,6 +187,13 @@ export const part1: Pick<
       network: 'The server is unreachable.',
       noAnswer: 'The server did not confirm the save. Try again: the event will not be created twice.',
       gone: 'This event was created, then deleted. Try again to create it anew.',
+      lateFailed: (title: string) =>
+        `Saving “${title}” failed after the form was closed. Nothing was changed in the calendar.`,
+      lateUnsure: (title: string) =>
+        `Saving “${title}” did not complete after the form was closed. It may have been done, fully or in part: check the calendar before trying again.`,
+      deleteFailed: (title: string) => `Deleting “${title}” failed. Nothing was changed in the calendar.`,
+      deleteUnsure: (title: string) =>
+        `Deleting “${title}” did not complete. It may have been done, fully or in part: check the calendar before trying again.`,
       inviteUnsure:
         'The event is saved, but the invitation may not have been sent. Check the Sent folder or ask the guests.',
       inviteFailed: (why: string) => `The event is saved, but the invitation was not sent: ${why}`,
@@ -330,6 +337,10 @@ export const part1: Pick<
     truncated: 'The list is truncated: refine your search to see the rest.',
     saveConflict: 'The card changed elsewhere. It has been reloaded, try again.',
     saveNoAnswer: 'The server did not confirm the save. Try again: the contact will not be created twice.',
+    lateFailed: (name: string) =>
+      `Saving “${name}” failed after the form was closed. Nothing was changed in your contacts.`,
+    lateUnsure: (name: string) =>
+      `Saving “${name}” did not complete after the form was closed. It may have been done, fully or in part: check your contacts before trying again.`,
     saveGone: 'This contact was created, then deleted. Try again to create it anew.',
     saveReadOnly: 'This address book is read-only.',
     saveFailed: 'Saving failed.',

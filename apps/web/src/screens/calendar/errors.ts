@@ -1,7 +1,8 @@
 import { ApiError } from '@plimail/client';
-import { CreateGoneError, NoAnswerError } from '../../app/createOnce.ts';
+import { CreateGoneError, leavesDoubt, NoAnswerError } from '../../app/createOnce.ts';
 import { plainMessage } from '../../app/plain/plain.ts';
 import { t } from '../../strings.ts';
+import { showToast } from '../../toast/store.ts';
 import { tc } from './moreStrings.ts';
 
 /** A write the server refused because the event changed under it (the etag no longer matches). */
@@ -17,6 +18,18 @@ export function answerError(err: unknown): string {
   return err instanceof ApiError && err.status === 409 && err.code === 'busy'
     ? tc.answerBusy
     : writeError(err);
+}
+
+/**
+ * A save or a delete that failed once its form was closed, said outside of it until dismissed, on any page. `mayBeThere`:
+ * a part of it is done, or may be, whatever this last failure says.
+ */
+export function sayLate(what: 'save' | 'delete', title: string, err: unknown, mayBeThere = false) {
+  const e = t.agenda.errors;
+  const unsure = mayBeThere || leavesDoubt(err) || err instanceof NoAnswerError;
+  const text =
+    what === 'save' ? (unsure ? e.lateUnsure : e.lateFailed) : unsure ? e.deleteUnsure : e.deleteFailed;
+  showToast({ text: text(title.trim() || t.agenda.untitled), tone: 'error', close: { label: e.dismiss } });
 }
 
 /** What to tell the user about a failed write, in words: a conflict is never shown as a generic failure. */

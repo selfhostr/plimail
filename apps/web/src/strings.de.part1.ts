@@ -188,6 +188,14 @@ export const part1: Pick<
       noAnswer:
         'Der Server hat das Speichern nicht bestätigt. Versuchen Sie es erneut: Der Termin wird nicht zweimal erstellt.',
       gone: 'Dieser Termin wurde erstellt und dann gelöscht. Versuchen Sie es erneut, um ihn neu zu erstellen.',
+      lateFailed: (title: string) =>
+        `Das Speichern von „${title}“ ist nach dem Schliessen des Formulars fehlgeschlagen. Im Kalender wurde nichts geändert.`,
+      lateUnsure: (title: string) =>
+        `Das Speichern von „${title}“ wurde nach dem Schliessen des Formulars nicht abgeschlossen. Möglicherweise ist es ganz oder teilweise erfolgt: Prüfen Sie den Kalender, bevor Sie es erneut versuchen.`,
+      deleteFailed: (title: string) =>
+        `Das Löschen von „${title}“ ist fehlgeschlagen. Im Kalender wurde nichts geändert.`,
+      deleteUnsure: (title: string) =>
+        `Das Löschen von „${title}“ wurde nicht abgeschlossen. Möglicherweise ist es ganz oder teilweise erfolgt: Prüfen Sie den Kalender, bevor Sie es erneut versuchen.`,
       inviteUnsure:
         'Der Termin ist gespeichert, aber die Einladung wurde vielleicht nicht gesendet. Prüfen Sie den Ordner Gesendet oder fragen Sie die Gäste.',
       inviteFailed: (why: string) =>
@@ -335,6 +343,10 @@ export const part1: Pick<
     saveConflict: 'Die Karte wurde anderswo geändert. Sie wurde neu geladen, bitte erneut versuchen.',
     saveNoAnswer:
       'Der Server hat das Speichern nicht bestätigt. Versuchen Sie es erneut: Der Kontakt wird nicht zweimal erstellt.',
+    lateFailed: (name: string) =>
+      `Das Speichern von „${name}“ ist nach dem Schliessen des Formulars fehlgeschlagen. In Ihren Kontakten wurde nichts geändert.`,
+    lateUnsure: (name: string) =>
+      `Das Speichern von „${name}“ wurde nach dem Schliessen des Formulars nicht abgeschlossen. Möglicherweise ist es ganz oder teilweise erfolgt: Prüfen Sie Ihre Kontakte, bevor Sie es erneut versuchen.`,
     saveGone:
       'Dieser Kontakt wurde erstellt und dann gelöscht. Versuchen Sie es erneut, um ihn neu zu erstellen.',
     saveReadOnly: 'Dieses Adressbuch ist schreibgeschützt.',

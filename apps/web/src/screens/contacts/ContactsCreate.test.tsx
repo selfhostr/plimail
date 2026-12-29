@@ -9,6 +9,7 @@ import * as cx from '../../mocks/contactsFixtures.ts';
 import { createOnceFor, forgetCreated } from '../../mocks/createKeys.ts';
 import { server } from '../../mocks/server.ts';
 import { renderApp } from '../../test/renderApp.tsx';
+import { resetToasts } from '../../toast/store.ts';
 
 const pauses = createPauses.ms;
 beforeEach(() => {
@@ -16,10 +17,15 @@ beforeEach(() => {
 });
 afterEach(() => {
   createPauses.ms = pauses;
+  resetToasts();
 });
 
 const UNSURE =
   "Le serveur n'a pas confirmé l'enregistrement. Réessayez : le contact ne sera pas créé deux fois.";
+const failed = (name: string) =>
+  `L'enregistrement de « ${name} » a échoué après la fermeture du formulaire. Rien n'a été modifié dans vos contacts.`;
+const unsure = (name: string) =>
+  `L'enregistrement de « ${name} » n'a pas abouti après la fermeture du formulaire. Il a peut-être été fait, en tout ou en partie : vérifiez dans vos contacts avant de recommencer.`;
 type User = ReturnType<typeof userEvent.setup>;
 
 const cards = (name: string) => cx.contacts.filter((c) => c.formattedName === name);
@@ -228,8 +234,43 @@ describe('a form closed while it saves', () => {
     router.history.push('/contacts?new=1');
     const second = await screen.findByRole('dialog', { name: 'Nouveau contact' });
     slow.end(HttpResponse.error());
-    await new Promise((done) => setTimeout(done, 200));
+    await screen.findByText(unsure('Paul'));
     expect(within(second).queryByRole('alert')).toBeNull();
     expect(slow.sent()).toBe(1);
+  });
+
+  it('says that a refused creation changed nothing, even once the page is left', async () => {
+    const user = userEvent.setup();
+    const slow = slowFirst();
+    const { form, router } = await newForm(user, 'Paul');
+    await save(user, form);
+    await waitFor(() => expect(slow.sent()).toBe(1));
+    router.history.push('/calendar');
+    await closed();
+    slow.end(HttpResponse.json({ error: 'x' }, { status: 400 }));
+    await screen.findByText(failed('Paul'));
+  });
+
+  it('says it of an edit', async () => {
+    const user = userEvent.setup();
+    let end: (r: Response) => void = () => {};
+    let sent = 0;
+    server.use(
+      http.put('*/api/address-books/contacts/:id', () => {
+        sent++;
+        return new Promise<Response>((resolve) => {
+          end = resolve;
+        }) as never;
+      }),
+    );
+    await renderApp(`/contacts?c=${cards('Léa Dubois')[0]?.id}`);
+    await user.click(await screen.findByRole('button', { name: 'Modifier' }));
+    const form = await screen.findByRole('dialog', { name: 'Modifier le contact' });
+    await user.click(within(form).getByRole('button', { name: 'Enregistrer' }));
+    await waitFor(() => expect(sent).toBe(1));
+    await user.click(within(form).getByRole('button', { name: 'Annuler' }));
+    await closed();
+    end(HttpResponse.error());
+    await screen.findByText(unsure('Léa Dubois'));
   });
 });

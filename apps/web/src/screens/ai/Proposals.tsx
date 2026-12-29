@@ -4,7 +4,7 @@ import { route } from '@plimail/client';
 import type { ProposedEvent, ProposedOverlap, ProposedTask } from '@plimail/contract';
 import { Button, IconCalendar } from '@plimail/ui';
 import { useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-aria-components';
 import { api, useCalendars } from '../../app/api.ts';
 import { CreateGoneError, NoAnswerError } from '../../app/createOnce.ts';
@@ -16,7 +16,7 @@ import {
   useCalendarView,
 } from '../../settings/calendar/calendarPrefs.ts';
 import { newEventCreation } from '../calendar/create.ts';
-import { writeError } from '../calendar/errors.ts';
+import { sayLate, writeError } from '../calendar/errors.ts';
 import { whenText } from '../calendar/whenText.ts';
 import { useTaskLists } from '../tasks/api.ts';
 import { taskRoutes } from '../tasks/contract.ts';
@@ -194,6 +194,15 @@ export function EventProposal({
   const [failure, setFailure] = useState<string | null>(null);
   // One event for this proposal, however many times it is asked.
   const [creation] = useState(() => newEventCreation(qc));
+  const shown = useRef(false);
+  useEffect(() => {
+    shown.current = true;
+    creation.resume();
+    return () => {
+      shown.current = false;
+      creation.stop();
+    };
+  }, [creation]);
   const { defaultCalendarId } = useCalendarPrefs();
   const target = calendarId ?? (pickCalendar(writable, defaultCalendarId, lastCalendarId()) || null);
 
@@ -219,6 +228,7 @@ export function EventProposal({
       setState('added');
       onSettled?.();
     } catch (err) {
+      if (!shown.current) sayLate('save', form.summary, err, creation.mayBeThere);
       const told = err instanceof NoAnswerError || err instanceof CreateGoneError;
       setFailure(told ? writeError(err) : ta.event.failed);
       setState('idle');

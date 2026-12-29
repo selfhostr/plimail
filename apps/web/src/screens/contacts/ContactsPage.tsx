@@ -3,7 +3,7 @@ import { Button, EmptyState, IconButton, IconSearch } from '@plimail/ui';
 import { Link, useRouter } from '@tanstack/react-router';
 import { useState } from 'react';
 import { Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
-import { CreateGoneError, CreateStoppedError, NoAnswerError } from '../../app/createOnce.ts';
+import { CreateGoneError, leavesDoubt, NoAnswerError } from '../../app/createOnce.ts';
 import { useCommand } from '../../palette/bus.ts';
 import { LoadError, SkeletonRows } from '../../status/StateViews.tsx';
 import { t } from '../../strings.ts';
@@ -105,9 +105,11 @@ export function ContactsPage({ search }: { search: ContactsSearch }) {
   };
 
   const submitForm = async (write: ContactWriteT, bookId: string, form: OpenContactForm) => {
+    // Its write has only what changed: the name may not be in it.
+    const edited = dialog === 'edit' ? detail.data : undefined;
     try {
-      if (dialog === 'edit' && detail.data) {
-        await update.mutateAsync({ id: detail.data.id, etag: detail.data.etag, write });
+      if (edited) {
+        await update.mutateAsync({ id: edited.id, etag: edited.etag, write });
         toasts.push({ text: c.saved });
         if (form.isOpen) closeDialog();
       } else {
@@ -117,8 +119,10 @@ export function ContactsPage({ search }: { search: ContactsSearch }) {
       }
       return null;
     } catch (err) {
-      if (err instanceof CreateStoppedError) return null;
-      const text = saveMessage(err);
+      // Closed meanwhile: there is no form to try again from, and its key ended with it.
+      const unsure = form.creation.mayBeThere || leavesDoubt(err);
+      const name = write.formattedName?.trim() || (edited && displayName(edited)) || c.unnamed;
+      const text = form.isOpen ? saveMessage(err) : unsure ? c.lateUnsure(name) : c.lateFailed(name);
       toasts.push({ text, error: true });
       return text;
     }

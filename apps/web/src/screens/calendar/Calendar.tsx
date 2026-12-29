@@ -35,7 +35,7 @@ import {
   updateBody,
 } from './draft.ts';
 import { EventForm } from './EventForm.tsx';
-import { answerError, writeError } from './errors.ts';
+import { answerError, sayLate, writeError } from './errors.ts';
 import { Next, Prev, Printer } from './icons.tsx';
 import { useAgendaKeys } from './keys.ts';
 import { ListView } from './ListView.tsx';
@@ -163,6 +163,19 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
   const patchForm = (id: number, patch: Partial<Form>) =>
     setForm((open) => (open?.id === id ? { ...open, ...patch } : open));
   const closeForm = (id: number) => setForm((open) => (open?.id === id ? null : open));
+  /** The form on screen: null once it is closed, or the page left. */
+  const onScreen = useRef<Form | null>(null);
+  useEffect(() => {
+    onScreen.current = form;
+  }, [form]);
+  useEffect(
+    () => () => {
+      onScreen.current?.creation?.stop();
+      onScreen.current = null;
+    },
+    [],
+  );
+  const isOpen = (id: number) => onScreen.current?.id === id;
   const [pending, setPending] = useState<Pending | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [replying, setReplying] = useState<string | null>(null);
@@ -340,7 +353,8 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
         }
       }
     } catch (err) {
-      patchForm(id, { busy: false, error: writeError(err) });
+      if (isOpen(id)) patchForm(id, { busy: false, error: writeError(err) });
+      else sayLate('save', draft.summary, err, creation?.mayBeThere);
       return;
     }
     // The first relative reminder went with the event; anything more goes by its own route, and its failure is
@@ -356,8 +370,9 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
           scope: followUp,
           recurrenceId: followUp === 'all' ? null : draft.recurrenceId,
         });
-      } catch {
-        setNotice(tr.extraFailed);
+      } catch (err) {
+        if (isOpen(id)) setNotice(tr.extraFailed);
+        else sayLate('save', draft.summary, err, true);
       }
     }
     // The contract's rule carries the step and the end; the weekdays, or "the second Thursday", go by their own
@@ -371,8 +386,9 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
           scope: followUp,
           recurrenceId: followUp === 'all' ? null : draft.recurrenceId,
         });
-      } catch {
-        setNotice(trc.extraFailed);
+      } catch (err) {
+        if (isOpen(id)) setNotice(trc.extraFailed);
+        else sayLate('save', draft.summary, err, true);
       }
     }
     closeForm(id);
@@ -414,7 +430,8 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
       );
       if (fromForm !== null) closeForm(fromForm);
     } catch (err) {
-      if (fromForm !== null) patchForm(fromForm, { busy: false, error: writeError(err) });
+      if (fromForm !== null && !isOpen(fromForm)) sayLate('delete', target.title, err);
+      else if (fromForm !== null) patchForm(fromForm, { busy: false, error: writeError(err) });
       else setNotice(writeError(err));
     }
   }

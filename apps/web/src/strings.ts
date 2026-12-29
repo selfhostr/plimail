@@ -148,6 +148,15 @@ export const t = defineStrings('shell', {
       noAnswer:
         "Le serveur n'a pas confirmé l'enregistrement. Réessayez : l'événement ne sera pas créé deux fois.",
       gone: 'Cet événement a été créé, puis supprimé. Réessayez pour le créer à nouveau.',
+      /** Said once the form is closed. */
+      lateFailed: (title: string) =>
+        `L'enregistrement de « ${title} » a échoué après la fermeture du formulaire. Rien n'a été modifié dans l'agenda.`,
+      lateUnsure: (title: string) =>
+        `L'enregistrement de « ${title} » n'a pas abouti après la fermeture du formulaire. Il a peut-être été fait, en tout ou en partie : vérifiez dans l'agenda avant de recommencer.`,
+      deleteFailed: (title: string) =>
+        `La suppression de « ${title} » a échoué. Rien n'a été modifié dans l'agenda.`,
+      deleteUnsure: (title: string) =>
+        `La suppression de « ${title} » n'a pas abouti. Elle a peut-être été faite, en tout ou en partie : vérifiez dans l'agenda avant de recommencer.`,
       inviteUnsure:
         "L'événement est enregistré, mais l'invitation n'est peut-être pas partie. Vérifiez le dossier Envoyés ou demandez aux participants.",
       inviteFailed: (why: string) =>
@@ -295,6 +304,11 @@ export const t = defineStrings('shell', {
     saveConflict: 'La fiche a changé ailleurs. Elle est rechargée, réessayez.',
     saveNoAnswer:
       "Le serveur n'a pas confirmé l'enregistrement. Réessayez : le contact ne sera pas créé deux fois.",
+    /** Said once the form is closed. */
+    lateFailed: (name: string) =>
+      `L'enregistrement de « ${name} » a échoué après la fermeture du formulaire. Rien n'a été modifié dans vos contacts.`,
+    lateUnsure: (name: string) =>
+      `L'enregistrement de « ${name} » n'a pas abouti après la fermeture du formulaire. Il a peut-être été fait, en tout ou en partie : vérifiez dans vos contacts avant de recommencer.`,
     saveGone: 'Ce contact a été créé, puis supprimé. Réessayez pour le créer à nouveau.',
     saveReadOnly: 'Ce carnet est en lecture seule.',
     saveFailed: "L'enregistrement a échoué.",

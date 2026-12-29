@@ -187,6 +187,14 @@ export const part1: Pick<
       network: 'Il server non è raggiungibile.',
       noAnswer: 'Il server non ha confermato il salvataggio. Riprova: l’evento non verrà creato due volte.',
       gone: 'Questo evento è stato creato, poi eliminato. Riprova per crearlo di nuovo.',
+      lateFailed: (title: string) =>
+        `Il salvataggio di «${title}» non è riuscito dopo la chiusura del modulo. Nel calendario non è cambiato nulla.`,
+      lateUnsure: (title: string) =>
+        `Il salvataggio di «${title}» non è stato completato dopo la chiusura del modulo. Potrebbe essere stato fatto, in tutto o in parte: controlla il calendario prima di riprovare.`,
+      deleteFailed: (title: string) =>
+        `L’eliminazione di «${title}» non è riuscita. Nel calendario non è cambiato nulla.`,
+      deleteUnsure: (title: string) =>
+        `L’eliminazione di «${title}» non è stata completata. Potrebbe essere stata fatta, in tutto o in parte: controlla il calendario prima di riprovare.`,
       inviteUnsure:
         'L’evento è salvato, ma l’invito potrebbe non essere partito. Controlla la cartella Inviati o chiedi agli invitati.',
       inviteFailed: (why: string) => `L’evento è salvato, ma l’invito non è stato inviato: ${why}`,
@@ -332,6 +340,10 @@ export const part1: Pick<
     saveConflict: 'La scheda è stata modificata altrove. È stata ricaricata, riprova.',
     saveNoAnswer:
       'Il server non ha confermato il salvataggio. Riprova: il contatto non verrà creato due volte.',
+    lateFailed: (name: string) =>
+      `Il salvataggio di «${name}» non è riuscito dopo la chiusura del modulo. Nei tuoi contatti non è cambiato nulla.`,
+    lateUnsure: (name: string) =>
+      `Il salvataggio di «${name}» non è stato completato dopo la chiusura del modulo. Potrebbe essere stato fatto, in tutto o in parte: controlla i contatti prima di riprovare.`,
     saveGone: 'Questo contatto è stato creato, poi eliminato. Riprova per crearlo di nuovo.',
     saveReadOnly: 'Questa rubrica è di sola lettura.',
     saveFailed: 'Salvataggio non riuscito.',

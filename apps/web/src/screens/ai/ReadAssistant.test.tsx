@@ -331,6 +331,34 @@ describe('the assistant in the reading pane', () => {
     createPauses.ms = pauses;
   });
 
+  it('says outside of the panel that the event may be there, once it is closed', async () => {
+    let end: (r: Response) => void = () => {};
+    let sent = 0;
+    server.use(
+      http.post(`*${route('calendar.createEvent').path}`, () => {
+        sent++;
+        return new Promise<Response>((resolve) => {
+          end = resolve;
+        }) as never;
+      }),
+    );
+    await renderApp(`/mail?m=${thread}`).then(async ({ router }) => {
+      const user = userEvent.setup();
+      await within(reading()).findByRole('heading', { name: 'Re: shadow run G3' });
+      await user.click(within(reading()).getByRole('button', { name: 'Assistant IA' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Assistant IA' });
+      await user.click(within(dialog).getByRole('menuitem', { name: /Ajouter à l’agenda/ }));
+      const panel = await screen.findByRole('region', { name: 'Événement proposé' });
+      await user.click(await within(panel).findByRole('button', { name: "Ajouter à l'agenda" }));
+      await waitFor(() => expect(sent).toBe(1));
+      router.history.push('/contacts');
+      await waitFor(() => expect(screen.queryByRole('region', { name: 'Événement proposé' })).toBeNull());
+    });
+    end(HttpResponse.error());
+    await screen.findByText(/n'a pas abouti après la fermeture du formulaire/, undefined, { timeout: 4000 });
+    expect(sent).toBe(1);
+  });
+
   it('drops the answer when another message opens', async () => {
     const { user, dialog } = await openMenu();
     await user.click(within(dialog).getByRole('menuitem', { name: /Résumer/ }));

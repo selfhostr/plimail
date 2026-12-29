@@ -10,6 +10,7 @@ import { createOnceFor, forgetCreated } from '../../mocks/createKeys.ts';
 import * as fx from '../../mocks/fixtures.ts';
 import { server } from '../../mocks/server.ts';
 import { renderApp } from '../../test/renderApp.tsx';
+import { resetToasts } from '../../toast/store.ts';
 
 const pauses = createPauses.ms;
 beforeEach(() => {
@@ -20,17 +21,31 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   createPauses.ms = pauses;
+  resetToasts();
 });
 
 const week = '/calendar?week=2026-11-30';
 const at = (id: Parameters<typeof route>[0]) => `*${route(id).path}`;
+const failed = (title: string) =>
+  `L'enregistrement de « ${title} » a échoué après la fermeture du formulaire. Rien n'a été modifié dans l'agenda.`;
+const unsure = (title: string) =>
+  `L'enregistrement de « ${title} » n'a pas abouti après la fermeture du formulaire. Il a peut-être été fait, en tout ou en partie : vérifiez dans l'agenda avant de recommencer.`;
 const UNSURE =
   "Le serveur n'a pas confirmé l'enregistrement. Réessayez : l'événement ne sera pas créé deux fois.";
 
 type Body = Record<string, unknown> & { calendarId: string; summary: string };
 
 /** An agenda server that keeps what it makes, and loses its first `lose` answers to a creation. */
-function agendaServer({ lose = 0, extra = {} }: { lose?: number; extra?: object } = {}) {
+function agendaServer({
+  lose = 0,
+  loseUpdates = 0,
+  extra = {},
+}: {
+  lose?: number;
+  loseUpdates?: number;
+  extra?: object;
+} = {}) {
+  let updatesLeft = loseUpdates;
   const events = new Map<string, Body>();
   const keys: (string | null)[] = [];
   const updates: Body[] = [];
@@ -59,7 +74,7 @@ function agendaServer({ lose = 0, extra = {} }: { lose?: number; extra?: object 
         );
       updates.push(body);
       events.set(id, { ...before, ...body });
-      return HttpResponse.json({ ok: true });
+      return updatesLeft-- > 0 ? HttpResponse.error() : HttpResponse.json({ ok: true });
     }),
     http.delete(at('calendar.deleteEvent'), ({ params }) => {
       events.delete(String(params.eventId));
@@ -124,6 +139,24 @@ describe('a new event whose answer is lost', () => {
     expect(updates).toHaveLength(1);
     // Every field goes: what was taken out of the form is taken out of the event.
     expect(updates[0]).toMatchObject({ location: null, description: null, recurrence: null, color: null });
+  });
+
+  it('is what the form says when it comes back to its first words, after an update without an answer', async () => {
+    const user = userEvent.setup();
+    const { events } = agendaServer({ lose: 3, loseUpdates: 3 });
+    await renderApp(week);
+    const form = await newForm(user, 'Café');
+    await save(user, form);
+    await within(form).findByRole('alert');
+    const title = within(form).getByLabelText('Titre');
+    await user.type(title, ' noir');
+    await save(user, form);
+    await waitFor(() => expect([...events.values()][0]?.summary).toBe('Café noir'));
+    await within(form).findByRole('alert');
+    await user.type(title, '{Backspace>5/}');
+    await save(user, form);
+    await closed();
+    expect([...events.values()]).toMatchObject([{ summary: 'Café' }]);
   });
 
   it('leaves the guests out of the update of an event that never had any', async () => {
@@ -265,8 +298,98 @@ describe('a form closed while it saves', () => {
     await closed();
     const second = await newForm(user, 'Deux');
     slow.end(HttpResponse.error());
-    await new Promise((done) => setTimeout(done, 200));
+    // Said outside, with its name: it was sent and had no answer.
+    await screen.findByText(unsure('Un'));
     expect(within(second).queryByRole('alert')).toBeNull();
     expect(slow.sent()).toBe(1);
+  });
+
+  it('says outside of it that a refused creation changed nothing, until dismissed', async () => {
+    const user = userEvent.setup();
+    const slow = slowFirst();
+    await renderApp(week);
+    const form = await newForm(user, 'Un');
+    await save(user, form);
+    await waitFor(() => expect(slow.sent()).toBe(1));
+    await user.click(within(form).getByRole('button', { name: 'Annuler' }));
+    await closed();
+    slow.end(HttpResponse.json({ error: 'x', code: 'read_only' }, { status: 403 }));
+    const notice = (await screen.findByText(failed('Un'))).closest('[role="alert"]') as HTMLElement;
+    await user.click(within(notice).getByRole('button', { name: 'Fermer ce message' }));
+    expect(screen.queryByText(failed('Un'))).toBeNull();
+  });
+
+  it('says it on the page the person went to', async () => {
+    const user = userEvent.setup();
+    const slow = slowFirst();
+    const { router } = await renderApp(week);
+    await save(user, await newForm(user, 'Un'));
+    await waitFor(() => expect(slow.sent()).toBe(1));
+    router.history.push('/contacts');
+    await screen.findByRole('heading', { name: 'Contacts', level: 1 });
+    slow.end(HttpResponse.error());
+    await screen.findByText(unsure('Un'));
+    expect(slow.sent()).toBe(1);
+  });
+
+  /** Opens the form of « Dentiste »; `end` answers the request it then makes. */
+  async function editing(user: ReturnType<typeof userEvent.setup>, method: 'patch' | 'delete') {
+    let end: (r: Response) => void = () => {};
+    let count = 0;
+    const id = method === 'patch' ? 'calendar.updateEvent' : 'calendar.deleteEvent';
+    server.use(
+      http[method](at(id), () => {
+        count++;
+        return new Promise<Response>((resolve) => {
+          end = resolve;
+        }) as never;
+      }),
+    );
+    await renderApp(week);
+    await user.click(await screen.findByRole('button', { name: /Dentiste/ }));
+    const popover = await screen.findByRole('dialog', { name: 'Dentiste' });
+    await user.click(within(popover).getByRole('button', { name: 'Modifier' }));
+    const form = await screen.findByRole('dialog', { name: "Modifier l'événement" });
+    const leave = async () => {
+      await waitFor(() => expect(count).toBe(1));
+      await user.click(within(form).getByRole('button', { name: 'Annuler' }));
+      await closed();
+    };
+    return { form, leave, end: (r: Response) => end(r) };
+  }
+
+  it.each([
+    ['without an answer', () => HttpResponse.error(), () => unsure('Dentiste bis')],
+    ['refused', () => HttpResponse.json({ error: 'x' }, { status: 409 }), () => failed('Dentiste bis')],
+  ])('says it of an edit %s', async (_name, answer, text) => {
+    const user = userEvent.setup();
+    const { form, leave, end } = await editing(user, 'patch');
+    await user.type(within(form).getByLabelText('Titre'), ' bis');
+    await user.click(within(form).getByRole('button', { name: 'Enregistrer' }));
+    await leave();
+    end(answer());
+    await screen.findByText(text());
+  });
+
+  it.each([
+    [
+      'without an answer',
+      () => HttpResponse.error(),
+      "La suppression de « Dentiste » n'a pas abouti. Elle a peut-être été faite, en tout ou en partie : vérifiez dans l'agenda avant de recommencer.",
+    ],
+    [
+      'refused',
+      () => HttpResponse.json({ error: 'x' }, { status: 409 }),
+      "La suppression de « Dentiste » a échoué. Rien n'a été modifié dans l'agenda.",
+    ],
+  ])('says it of a delete %s', async (_name, answer, text) => {
+    const user = userEvent.setup();
+    const { form, leave, end } = await editing(user, 'delete');
+    await user.click(within(form).getByRole('button', { name: 'Supprimer' }));
+    const ask = await screen.findByRole('alertdialog');
+    await user.click(within(ask).getByRole('button', { name: 'Supprimer' }));
+    await leave();
+    end(answer());
+    await screen.findByText(text);
   });
 });

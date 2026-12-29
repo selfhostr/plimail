@@ -121,11 +121,57 @@ describe('a server that takes keys', () => {
 
   it('updates again after a lost answer to the update', async () => {
     serverTakesKeys(true);
-    const changed = refused('create_changed', 'e1');
-    const { once, update } = creation(lost(), changed, changed);
+    const { once, sent, update } = creation(lost(), refused('create_changed', 'e1'));
     update.mockRejectedValueOnce(lost());
     expect(await once.save('a')).toBe('e1');
     expect(update).toHaveBeenCalledTimes(2);
+    expect(sent).toHaveLength(2);
+  });
+
+  it('goes on by updates when the form comes back to what was created first', async () => {
+    serverTakesKeys(true);
+    // The server would say « created » to a third « a », while the item may hold « b ».
+    const { once, sent, update } = creation(lost(), lost(), lost(), refused('create_changed', 'e1'), 'e1');
+    await expect(once.save('a')).rejects.toBeInstanceOf(NoAnswerError);
+    for (let i = 0; i < 3; i++) update.mockRejectedValueOnce(lost());
+    await expect(once.save('b')).rejects.toBeInstanceOf(NoAnswerError);
+    expect(once.mayBeThere).toBe(true);
+    expect(await once.save('a')).toBe('e1');
+    expect(sent).toHaveLength(4);
+    // The updates without an answer count among what the item may hold: guests, a colour to take off.
+    expect(update).toHaveBeenLastCalledWith(
+      { id: 'e1', like: 'b', tried: ['a', 'a', 'a', 'b', 'b', 'b'] },
+      'a',
+    );
+  });
+
+  it('takes nothing but the id from the creation asked again after a 404', async () => {
+    serverTakesKeys(true);
+    const { once, sent, update } = creation(lost(), refused('create_changed', 'old'), 'new');
+    update.mockRejectedValueOnce(lost()).mockRejectedValueOnce(answer(404));
+    createPauses.ms = [1, 1, 1];
+    expect(await once.save('a')).toBe('new');
+    expect(sent).toHaveLength(3);
+    expect(update).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'new' }), 'a');
+  });
+
+  it('says that it was deleted when the update finds nothing and the server knows no other id', async () => {
+    serverTakesKeys(true);
+    const gone = refused('create_gone');
+    const { once, sent, update } = creation(lost(), refused('create_changed', 'e1'), gone, 'e2');
+    update.mockRejectedValueOnce(answer(404));
+    await expect(once.save('a')).rejects.toBeInstanceOf(CreateGoneError);
+    expect(once.mayBeThere).toBe(false);
+    expect(await once.save('a')).toBe('e2');
+    expect(sent.at(-1)?.key).not.toBe(sent[0]?.key);
+  });
+
+  it('asks nothing by the key of a server replaced by an older one', async () => {
+    serverTakesKeys(true, true, false);
+    const { once, sent, update } = creation(lost(), refused('create_changed', 'e1'));
+    update.mockRejectedValueOnce(answer(404));
+    await expect(once.save('a')).rejects.toBeInstanceOf(CreateGoneError);
+    expect(sent).toHaveLength(2);
   });
 
   it('deletes what cannot be moved, and makes it anew with a new key', async () => {
@@ -142,7 +188,7 @@ describe('a server that takes keys', () => {
     serverTakesKeys(true);
     const changed = refused('create_changed', 'e1');
     const { once, update, remove } = creation(lost(), changed, refused('create_gone'), 'e2');
-    update.mockResolvedValue('elsewhere');
+    update.mockResolvedValueOnce('elsewhere').mockRejectedValueOnce(answer(404));
     remove.mockRejectedValueOnce(lost());
     expect(await once.save('a')).toBe('e2');
   });

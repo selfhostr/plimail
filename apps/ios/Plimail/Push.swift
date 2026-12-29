@@ -58,19 +58,30 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         return await PushCenter.shared.clearStale() ? .newData : .noData
     }
 
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        if let reminder = ReminderNotification.link(userInfo: response.notification.request.content.userInfo) {
-            let (eventId, start) = reminder
-            await MainActor.run { ReminderCenter.shared.open(eventId: eventId, start: start) }
-            return
+    /// With its completion handler, not `async`: UIKit wants to hear the end on the main thread, or it stops the app, and an
+    /// `async` one says it from wherever it ended.
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
+        let action = response.actionIdentifier
+        let userInfo = response.notification.request.content.userInfo
+        let reminder = ReminderNotification.link(userInfo: userInfo)
+        let conversation = ChatMessageNotification.conversationId(userInfo: userInfo)
+        let message = ChatMessageNotification.messageId(userInfo: userInfo)
+        let link = MailLink(userInfo: userInfo)
+        // Called once, on the main actor.
+        nonisolated(unsafe) let done = completionHandler
+        Task { @MainActor in
+            if let reminder {
+                ReminderCenter.shared.open(eventId: reminder.0, start: reminder.1)
+            } else if let conversation {
+                ChatLinkCenter.shared.open(conversation, message: message)
+            } else if let link {
+                await Self.respond(action, to: link)
+            }
+            done()
         }
-        if let conversation = ChatMessageNotification.conversationId(userInfo: response.notification.request.content.userInfo) {
-            let message = ChatMessageNotification.messageId(userInfo: response.notification.request.content.userInfo)
-            await MainActor.run { ChatLinkCenter.shared.open(conversation, message: message) }
-            return
-        }
-        guard let link = MailLink(userInfo: response.notification.request.content.userInfo) else { return }
-        await Self.respond(response.actionIdentifier, to: link)
     }
 
     private static func respond(_ action: String, to link: MailLink) async {

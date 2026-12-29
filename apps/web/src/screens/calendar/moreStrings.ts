@@ -83,6 +83,8 @@ export const tc = defineStrings('screens.calendar.moreStrings.tc', {
     calendar: 'Agenda de destination',
     failed: "La réponse n'a pas pu être envoyée.",
     smtpOff: "L'envoi de courrier est désactivé sur ce serveur : votre réponse n'a pas été envoyée.",
+    untold:
+      "Votre réponse est enregistrée, mais l'e-mail à l'organisateur n'est pas parti. Prévenez-le vous-même si besoin.",
     readOnly: "Cet agenda est en lecture seule : l'invitation n'y a pas été ajoutée.",
     noCalendar: "Aucun agenda ne permet d'ajouter l'événement.",
   },

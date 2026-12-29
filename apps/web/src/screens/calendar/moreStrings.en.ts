@@ -84,6 +84,7 @@ export const tc: Shape<typeof fc> = {
     calendar: 'Destination calendar',
     failed: 'The reply could not be sent.',
     smtpOff: 'Sending mail is turned off on this server: your reply was not sent.',
+    untold: 'Your reply is saved, but the email to the organizer was not sent. Tell them yourself if needed.',
     readOnly: 'This calendar is read-only: the invitation was not added to it.',
     noCalendar: 'No calendar allows adding the event.',
   },

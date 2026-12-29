@@ -132,6 +132,24 @@ describe('invitation card in the mail', () => {
     );
   });
 
+  it.each([
+    [
+      { inviteError: 'x', inviteErrorCode: 'smtp_disabled' },
+      "L'envoi de courrier est désactivé sur ce serveur",
+    ],
+    [{ inviteError: 'The organizer address was refused' }, "l'e-mail à l'organisateur n'est pas parti"],
+  ])('says why the organizer was not told (%o)', async (extra, words) => {
+    server.use(
+      http.post(at('calendar.replyInvitation'), () =>
+        HttpResponse.json({ ok: true, eventId: 'e', ...extra }),
+      ),
+    );
+    card();
+    const user = userEvent.setup({ advanceTimers: () => {} });
+    await user.click(await screen.findByRole('button', { name: 'Accepter' }));
+    expect((await screen.findByRole('alert')).textContent).toContain(words);
+  });
+
   it('adds to the agenda without answering', async () => {
     const sent: Record<string, unknown>[] = [];
     server.use(

@@ -85,6 +85,7 @@ export const tc: Shape<typeof fc> = {
     calendar: 'Calendario di destinazione',
     failed: 'Impossibile inviare la risposta.',
     smtpOff: "L'invio di posta è disattivato su questo server: la risposta non è stata inviata.",
+    untold: "La risposta è salvata, ma l'e-mail all'organizzatore non è partita. Avvisalo tu, se necessario.",
     readOnly: "Questo calendario è in sola lettura: l'invito non è stato aggiunto.",
     noCalendar: "Nessun calendario permette di aggiungere l'evento.",
   },

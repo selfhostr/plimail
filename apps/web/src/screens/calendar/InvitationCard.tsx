@@ -114,7 +114,8 @@ function Card({
       });
       if (r.noCalendar) setNote(tc.invite.noCalendar);
       else if (r.calendarError) setNote(tc.invite.readOnly);
-      if (r.inviteError) setError(tc.invite.smtpOff);
+      if (r.inviteErrorCode === 'smtp_disabled') setError(tc.invite.smtpOff);
+      else if (r.inviteError) setError(tc.invite.untold);
     } catch (err) {
       setError(answerError(err));
     }

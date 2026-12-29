@@ -4,6 +4,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.Serializable
 import java.io.IOException
 import java.net.ConnectException
 import java.net.UnknownHostException
@@ -58,6 +59,27 @@ enum class Removed {
     Unsure,
 }
 
+/** The key of a creation, and when it was made (epoch ms). */
+@Serializable
+data class CreateKey(val value: String, val at: Long) {
+    /**
+     * The server remembers a key for 30 days after its first use: past [LIFE_MS] it no longer says what the key made. Nor does
+     * the age count once the clock of the phone went back.
+     */
+    fun isUsable(now: Long): Boolean = now - at in -DAY_MS..LIFE_MS
+
+    companion object {
+        private const val DAY_MS = 24L * 60 * 60 * 1000
+        const val LIFE_MS = 29 * DAY_MS
+    }
+}
+
+/**
+ * What an earlier process knew of a creation: its [key], what went with it without an answer ([tried]), and what [made] the
+ * thing that was deleted to make this one elsewhere.
+ */
+class EarlierTries<C>(val key: CreateKey?, val tried: List<C>, val made: Pair<CreateKey, C>? = null)
+
 sealed interface Created<out C, out T> {
     /** Made as asked, by this try or by an earlier one of the same key. */
     data class Now<T>(val value: T) : Created<Nothing, T>
@@ -78,23 +100,33 @@ sealed interface Created<out C, out T> {
  *
  * The key that made the thing also says where it is afterwards ([onMade]): a sync may give it another id.
  *
- * [call] sends the content, with the key when there is one; [idOf] reads the id in its answer.
+ * [call] sends the content, with the key when there is one; [idOf] reads the id in its answer. [sending] is told before each
+ * try leaves the phone.
  */
 class CreateOnce<C : Any, T>(
     private val keys: CreateKeys,
     private val times: CreateTimes,
     private val looks: SentWithoutAnswer<C>,
     private val idOf: (T) -> String,
+    private val sending: suspend (C, CreateKey?) -> Unit = { _, _ -> },
+    private val now: () -> Long = System::currentTimeMillis,
     private val call: suspend (C, String?) -> T,
 ) {
     private val asking = Mutex()
     private var known = false
 
     /** Null when the server takes none. */
-    private var key: String? = null
+    private var key: CreateKey? = null
+
+    /** The key of an earlier process, for this creation. */
+    private var kept: CreateKey? = null
+
+    /** An earlier try went with a key the server no longer remembers, or without one: another key would make a second thing. */
+    private var forgotten = false
 
     /** The key that made the last thing, with a request of its kind; null when no key did. */
-    private var madeBy: Pair<String, C>? = null
+    var madeBy: Pair<CreateKey, C>? = null
+        private set
 
     /** The thing was made, and it cannot be known whether it is still there. */
     private var lost = false
@@ -104,6 +136,25 @@ class CreateOnce<C : Any, T>(
 
     /** The thing may be there without its id being known. */
     val mayBeThere: Boolean get() = inDoubt || lost
+
+    /** What was sent without an answer. */
+    val tried: List<C> get() = looks.sent
+
+    /** The key the next creation goes with, null when the server takes none. Throws when it cannot be asked. */
+    suspend fun nextKey(): CreateKey? {
+        learn()
+        return key
+    }
+
+    /** Goes on from what an earlier process left, before anything else is asked of this one. */
+    fun resume(earlier: EarlierTries<C>) {
+        kept = earlier.key?.takeIf { it.isUsable(now()) }
+        earlier.tried.forEach(looks::unanswered)
+        forgotten = earlier.tried.isNotEmpty() && kept == null
+        madeBy = earlier.made?.takeIf { it.first.isUsable(now()) }
+    }
+
+    private fun newKey() = CreateKey(UUID.randomUUID().toString(), now())
 
     /** Asks the server ahead, when the form opens; a failure leaves it to the first [create]. */
     suspend fun prepare() {
@@ -124,7 +175,7 @@ class CreateOnce<C : Any, T>(
             // It answers, but does not say it: as one that does not take them.
             false
         }
-        key = if (taken) UUID.randomUUID().toString() else null
+        key = if (taken) kept ?: newKey() else null
         known = true
     }
 
@@ -148,13 +199,22 @@ class CreateOnce<C : Any, T>(
 
     private suspend fun made(content: C): Created<C, T> {
         learn()
+        if (forgotten && key != null) {
+            // Never found for sure, as what was there before is not known: said once, then the person has decided.
+            looks.arrived()
+            looks.forget()
+            forgotten = false
+        }
         if (key != null) withKey(content)?.let { return it }
         madeBy = null
         looks.arrived()?.let {
             looks.forget()
             return Created.Before(it.id, it.content, exact = true, tried = listOf(it.content))
         }
-        return Created.Now(looks.send(content) { call(content, null) })
+        return Created.Now(looks.send(content) {
+            sending(content, null)
+            call(content, null)
+        })
     }
 
     /** Null when the server takes no key any more: what went without an answer is then to be looked for. */
@@ -207,7 +267,7 @@ class CreateOnce<C : Any, T>(
             throw CannotTellException()
         }
         try {
-            idOf(call(like, key))
+            idOf(call(like, key.value))
         } catch (e: ApiException) {
             when (e.payload?.code) {
                 GONE -> null
@@ -218,7 +278,8 @@ class CreateOnce<C : Any, T>(
     }
 
     private suspend fun sendWithKey(content: C): Created<C, T> = try {
-        val made = call(content, key)
+        sending(content, key)
+        val made = call(content, key?.value)
         settled(content)
         Created.Now(made)
     } catch (e: CancellationException) {
@@ -251,7 +312,7 @@ class CreateOnce<C : Any, T>(
     private suspend fun otherKind(earlier: List<C>): Created.Before<C>? {
         for (content in earlier.asReversed()) {
             try {
-                val made = call(content, key)
+                val made = call(content, key?.value)
                 settled(content)
                 return Created.Before(idOf(made), content, exact = false, tried = listOf(content))
             } catch (e: ApiException) {
@@ -272,7 +333,7 @@ class CreateOnce<C : Any, T>(
     private fun settled(like: C? = null) {
         looks.forget()
         madeBy = key?.let { used -> like?.let { used to it } }
-        key = UUID.randomUUID().toString()
+        key = newKey()
     }
 
     companion object {

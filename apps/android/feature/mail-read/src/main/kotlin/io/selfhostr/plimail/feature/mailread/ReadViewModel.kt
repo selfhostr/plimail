@@ -1,5 +1,8 @@
 package io.selfhostr.plimail.feature.mailread
 
+import io.selfhostr.plimail.feature.maillist.data.kind
+import io.selfhostr.plimail.feature.maillist.data.onTop
+import io.selfhostr.plimail.api.models.MailFolder
 import android.util.Log
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -525,14 +528,14 @@ class ReadViewModel @Inject constructor(
             _state.update { s ->
                 if (s.move == null) return@update s
                 if (folders == null) s.copy(move = MoveSheet(failed = true))
-                else s.copy(move = MoveSheet(folders.filter { !it.noSelect && it.path != message.folder }.map { FolderChoice(it.path, it.name) }))
+                else s.copy(move = MoveSheet(folders.filter { !it.noSelect && it.path != message.folder }.map { it.choice() }))
             }
             if (folders == null) return@launch
             // An account whose folders cannot be read is left out rather than hold up the sheet.
             val accounts = runCatchingApi { accountsApi.accountsList().bodyOrThrow() }.orEmpty()
             for (account in accounts.filter { it.enabled != false && it.id != message.accountId }) {
                 val others = runCatchingApi { mail.mailListFolders(account.id).bodyOrThrow() }
-                    ?.filter { !it.noSelect }?.map { FolderChoice(it.path, it.name) }?.takeIf { it.isNotEmpty() } ?: continue
+                    ?.filter { !it.noSelect }?.map { it.choice() }?.takeIf { it.isNotEmpty() } ?: continue
                 val entry = AccountFolders(account.id, "${account.name.ifBlank { account.emailAddress }} · ${account.emailAddress}", others)
                 _state.update { s -> s.move?.let { s.copy(move = it.copy(others = it.others + entry)) } ?: s }
             }
@@ -719,3 +722,5 @@ internal fun Throwable.toReadError(): ReadError = when {
     meansNoServer() -> ReadError.Network
     else -> ReadError.Unknown
 }
+
+private fun MailFolder.choice() = FolderChoice(path, name, delimiter, special = kind().onTop)

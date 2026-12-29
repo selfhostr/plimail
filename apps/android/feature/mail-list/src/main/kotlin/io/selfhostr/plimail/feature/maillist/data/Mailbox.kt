@@ -47,6 +47,9 @@ private fun MailFolder.isPromotions(): Boolean {
     return (if (inbox != null) own.removePrefix(inbox) else own) == "promotions"
 }
 
+/** It stands at the top of the account in the menu, wherever its path puts it. */
+val FolderKind.onTop: Boolean get() = this !is FolderKind.Other || promotions
+
 private fun FolderKind.rank(): Int = when (this) {
     FolderKind.Inbox -> 0
     FolderKind.Drafts -> 1

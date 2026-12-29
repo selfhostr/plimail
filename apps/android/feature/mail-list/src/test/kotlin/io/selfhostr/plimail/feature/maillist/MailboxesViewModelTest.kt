@@ -271,4 +271,57 @@ class MailboxesViewModelTest {
         assertEquals(MailboxesNotice.FolderFailed(FolderFailure.Offline), vm.state.await { it.notice != null }.notice)
         assertEquals(0, routes.count("POST /api/mail/folders/delete"))
     }
+
+    // ---- The tree of « Boîtes » ---------------------------------------------------------------------------------
+
+    private fun twoAccounts() {
+        routes.on(
+            "GET /api/accounts",
+            200,
+            "[${account(ACCOUNT_A, "Noé", "noe@exemple.ch", "#7da9ff")},${account(ACCOUNT_B, "Hello", "hello@exemple.ch", "#2fd17c")}]",
+        )
+        routes.on(
+            "GET /api/accounts/$ACCOUNT_A/folders",
+            200,
+            "[${folder(ACCOUNT_A, "INBOX", "INBOX", unread = 3)},${folder(ACCOUNT_A, "Clients", "Clients")}," +
+                "${folder(ACCOUNT_A, "Clients/Rey", "Rey", unread = 2)},${folder(ACCOUNT_A, "Clients/Rey/2026", "2026")}]",
+        )
+        routes.on("GET /api/accounts/$ACCOUNT_B/folders", 200, "[${folder(ACCOUNT_B, "INBOX", "INBOX")}]")
+    }
+
+    @Test
+    fun `everything closed, one mailbox opens at a time, and it is remembered`() = runBlocking<Unit> {
+        twoAccounts()
+        val memory = FolderMenuMemory()
+        val vm = MailboxesViewModel(repo, menu = memory)
+        val s = vm.ready()
+        assertEquals(listOf(false, false), s.sections.map { it.open })
+        assertEquals(3, s.sections[0].inboxUnread)
+        vm.toggleAccount(ACCOUNT_A)
+        vm.state.await { it.sections.map { a -> a.open } == listOf(true, false) }
+        vm.toggleAccount(ACCOUNT_B)
+        vm.state.await { it.sections.map { a -> a.open } == listOf(false, true) }
+        vm.toggleFolder(ACCOUNT_A, "Clients")
+        vm.state.await { it.sections[0].openFolders == setOf("Clients") }
+        val again = MailboxesViewModel(repo, menu = memory).ready()
+        assertEquals(listOf(false, true), again.sections.map { it.open })
+        assertEquals(setOf("Clients"), again.sections[0].openFolders)
+    }
+
+    @Test
+    fun `at the arrival the open folder's mailbox is open, down to that folder`() = runBlocking<Unit> {
+        twoAccounts()
+        repo.select(Mailbox.Folder(ACCOUNT_A, "Clients/Rey/2026"))
+        val vm = MailboxesViewModel(repo)
+        val s = vm.state.await { it.sections.firstOrNull()?.openFolders?.size == 2 }
+        assertTrue(s.sections[0].open)
+        assertFalse(s.sections[1].open)
+        assertEquals(setOf("Clients", "Clients/Rey"), s.sections[0].openFolders)
+    }
+
+    @Test
+    fun `a lone mailbox is open`() = runBlocking<Unit> {
+        val vm = projects()
+        assertTrue(vm.state.await { it.sections.firstOrNull()?.open == true }.sections[0].openFolders.isEmpty())
+    }
 }

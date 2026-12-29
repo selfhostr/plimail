@@ -120,7 +120,7 @@ enum class ReadError { NotFound, Network, ServerBusy, Unknown }
  */
 enum class ReadNotice { ActionFailed, DownloadFailed, NotKept, NoApp, Offline, Unsubscribed, UnsubscribeMail, UnsubscribeNone, LabelsFailed, Saved, SaveFailed, PromoFailed }
 
-data class FolderChoice(val path: String, val name: String)
+data class FolderChoice(val path: String, val name: String, val delimiter: String? = "/", val special: Boolean = false)
 
 /** The folders of another account of the user, where the message can be moved too. */
 data class AccountFolders(val accountId: String, val label: String, val folders: List<FolderChoice>)

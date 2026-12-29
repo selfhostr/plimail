@@ -225,4 +225,9 @@
     <string name="news_offline_empty">Für die Liste ist eine Verbindung nötig.</string>
     <string name="news_truncated">Es werden nur %1$d Absender angezeigt.</string>
     <string name="news_account">Postfach %1$s</string>
+    <string name="folder_tree_expanded">Geöffnet</string>
+    <string name="folder_tree_collapsed">Geschlossen</string>
+    <string name="folder_tree_level">Ebene %1$d</string>
+    <string name="folder_tree_open">%1$s öffnen</string>
+    <string name="folder_tree_close">%1$s schliessen</string>
 </resources>

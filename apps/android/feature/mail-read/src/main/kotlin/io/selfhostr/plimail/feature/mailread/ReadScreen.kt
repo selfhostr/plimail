@@ -2,6 +2,8 @@ package io.selfhostr.plimail.feature.mailread
 
 import androidx.compose.ui.platform.LocalDensity
 import io.selfhostr.plimail.core.designsystem.HeaderButton
+import io.selfhostr.plimail.feature.maillist.FolderPickerTree
+import io.selfhostr.plimail.feature.maillist.PickFolder
 import io.selfhostr.plimail.core.designsystem.SecondaryButton
 import io.selfhostr.plimail.core.designsystem.Symbols
 import io.selfhostr.plimail.core.ui.uses24Hour
@@ -771,7 +773,7 @@ private fun MoveSheetView(sheet: MoveSheet, actions: ReadActions) {
                 folders == null -> Box(Modifier.fillMaxWidth().height(96.dp), contentAlignment = Alignment.Center) { Loading(Modifier) }
                 folders.isEmpty() && sheet.others.isEmpty() -> SheetNote(stringResource(R.string.read_move_empty))
                 else -> Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    folders.forEach { folder -> SheetItem(ReadIcons.Folder, folder.name) { actions.moveTo(folder.path) } }
+                    FolderPickerTree(folders.map { it.pick() }, icon = ReadIcons.Folder) { actions.moveTo(it.path) }
                     // A folder of another account: the server copies the mail there, checks the copy, then removes the original.
                     sheet.others.forEach { other ->
                         Text(
@@ -782,8 +784,8 @@ private fun MoveSheetView(sheet: MoveSheet, actions: ReadActions) {
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        other.folders.forEach { folder ->
-                            SheetItem(ReadIcons.Folder, folder.name) { actions.moveToAccount(other.accountId, folder.path) }
+                        FolderPickerTree(other.folders.map { it.pick() }, icon = ReadIcons.Folder) {
+                            actions.moveToAccount(other.accountId, it.path)
                         }
                     }
                 }
@@ -792,19 +794,9 @@ private fun MoveSheetView(sheet: MoveSheet, actions: ReadActions) {
     }
 }
 
+private fun FolderChoice.pick() = PickFolder(path, delimiter, name, special)
+
 @Composable
 private fun SheetNote(text: String) {
     Text(text, modifier = Modifier.padding(horizontal = Space.s8, vertical = Space.s6), color = PlimailTheme.colors.ink2, style = TextStyle(fontSize = FontSize.base))
-}
-
-@Composable
-private fun SheetItem(icon: ImageVector, label: String, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(role = Role.Button, onClick = onClick).padding(horizontal = Space.s8),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Space.s7),
-    ) {
-        Icon(icon, contentDescription = null, tint = PlimailTheme.colors.ink, modifier = Modifier.size(22.dp))
-        Text(label, color = PlimailTheme.colors.ink, style = TextStyle(fontSize = FontSize.input))
-    }
 }

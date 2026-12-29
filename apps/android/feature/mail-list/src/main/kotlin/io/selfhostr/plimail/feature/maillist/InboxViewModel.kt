@@ -113,7 +113,7 @@ data class MessageItem(
 }
 
 /** A folder the selection can move to. */
-data class MoveTarget(val accountId: String, val path: String, val kind: FolderKind)
+data class MoveTarget(val accountId: String, val path: String, val kind: FolderKind, val delimiter: String? = "/")
 
 /** The folders of one account in the move picker; [header] names the account when several are listed. */
 data class MoveSection(val accountId: String, val header: String?, val targets: List<MoveTarget>)
@@ -840,7 +840,7 @@ private fun movePicker(
     val current = (mailbox as? Mailbox.Folder)?.path ?: "INBOX"
     fun targets(accountId: String, skip: String?) = folders[accountId].orEmpty().sortedForDisplay()
         .filter { it.synced != false && !it.noSelect && it.path != skip }
-        .map { MoveTarget(accountId, it.path, it.kind()) }
+        .map { MoveTarget(accountId, it.path, it.kind(), it.delimiter) }
     val others = accounts.orEmpty().filter { it.id != own }.mapNotNull { a ->
         targets(a.id, null).takeIf { it.isNotEmpty() }?.let { MoveSection(a.id, a.header(), it) }
     }

@@ -7,6 +7,7 @@ import io.selfhostr.plimail.api.models.MailFolder
 import io.selfhostr.plimail.core.designsystem.LabelOption
 import io.selfhostr.plimail.core.network.ApiException
 import io.selfhostr.plimail.feature.maillist.data.FolderKind
+import io.selfhostr.plimail.feature.maillist.data.onTop
 import io.selfhostr.plimail.feature.maillist.data.FolderRules
 import io.selfhostr.plimail.feature.maillist.data.MailRepository
 import io.selfhostr.plimail.feature.maillist.data.Mailbox
@@ -14,6 +15,17 @@ import io.selfhostr.plimail.feature.maillist.data.NewslettersRepository
 import io.selfhostr.plimail.feature.maillist.data.PromotionsRepository
 import kotlinx.coroutines.flow.flowOf
 import io.selfhostr.plimail.feature.maillist.data.depth
+import io.selfhostr.plimail.feature.maillist.data.FolderNode
+import io.selfhostr.plimail.feature.maillist.data.TreeEntry
+import io.selfhostr.plimail.feature.maillist.data.chainTo
+import io.selfhostr.plimail.feature.maillist.data.folderTree
+import io.selfhostr.plimail.feature.maillist.data.inboxPrefix
+import io.selfhostr.plimail.feature.maillist.data.openFolder
+import io.selfhostr.plimail.feature.maillist.data.revealFolder
+import io.selfhostr.plimail.feature.maillist.data.toggleFolder
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import io.selfhostr.plimail.feature.maillist.data.kind
 import io.selfhostr.plimail.feature.maillist.data.sortedForDisplay
 import io.selfhostr.plimail.feature.maillist.data.unread
@@ -83,7 +95,40 @@ data class AccountSection(
     val hidden: List<FolderItem>,
     val showHidden: Boolean,
     val loading: Boolean,
-)
+    /** The mailbox is open: its folders show under its row. */
+    val open: Boolean = true,
+    /** The paths of the folders opened in it. */
+    val openFolders: Set<String> = emptySet(),
+    val tree: List<FolderNode<FolderItem>> = folderTree(folders.map { it.entry() }),
+    val hiddenTree: List<FolderNode<FolderItem>> = folderTree(hidden.map { it.entry() }),
+) {
+    /** What the closed mailbox says: the unread of its inbox. */
+    val inboxUnread: Int get() = folders.firstOrNull { it.kind == FolderKind.Inbox }?.unread ?: 0
+}
+
+private fun FolderItem.entry() = TreeEntry(path, delimiter, unread, special = kind.onTop, value = this)
+
+/** An account's folders, sorted and made into trees once per change of the list. */
+private class AccountFolderTree(all: List<MailFolder>) {
+    val folders: List<FolderItem>
+    val hidden: List<FolderItem>
+    val tree: List<FolderNode<FolderItem>>
+    val hiddenTree: List<FolderNode<FolderItem>>
+
+    init {
+        val items = all.sortedForDisplay().map {
+            FolderItem(it.path, it.kind(), it.unread, it.depth, selectable = !it.noSelect, delimiter = it.delimiter)
+        }
+        val hiddenPaths = all.filter { it.synced == false }.mapTo(HashSet()) { it.path }
+        val (out, shown) = items.partition { it.path in hiddenPaths }
+        folders = shown
+        hidden = out
+        // Courier's prefix is read from every folder, so that hiding the inbox does not nest the others under it.
+        val prefix = inboxPrefix(items.map { it.entry() })
+        tree = folderTree(shown.map { it.entry() }, prefix)
+        hiddenTree = folderTree(out.map { it.entry() }, prefix)
+    }
+}
 
 /** A folder whose « Tout marquer comme lu » waits for its confirmation. */
 data class MarkAllFolder(val accountId: String, val path: String, val kind: FolderKind)
@@ -127,6 +172,8 @@ interface MailboxesActions {
     fun showLabel(id: String, name: String) {}
 
     fun toggleHidden(accountId: String) {}
+    fun toggleAccount(accountId: String) {}
+    fun toggleFolder(accountId: String, path: String) {}
     fun retry() {}
     fun askMarkAllRead(accountId: String, folder: FolderItem) {}
     fun confirmMarkAllRead() {}
@@ -149,6 +196,7 @@ class MailboxesViewModel @Inject constructor(
     private val repo: MailRepository,
     private val promotions: PromotionsRepository? = null,
     private val newsletters: NewslettersRepository? = null,
+    private val menu: FolderMenuMemory = FolderMenuMemory(),
 ) : ViewModel() {
     private val expanded = MutableStateFlow<Set<String>>(emptySet())
     private val status = MutableStateFlow(Status())
@@ -162,30 +210,33 @@ class MailboxesViewModel @Inject constructor(
         val notice: MailboxesNotice? = null,
     )
 
+    private val trees = repo.folders.map { folders -> folders.mapValues { AccountFolderTree(it.value) } }
+
     private val folderState = combine(
         repo.accounts,
-        repo.folders,
+        trees,
         combine(repo.unreadTotal, repo.scheduledCount, ::Pair),
-        combine(repo.current, expanded, repo.labels, ::Triple),
+        combine(repo.current, combine(expanded, menu.open, ::Pair), repo.labels, ::Triple),
         status,
-    ) { accounts, folders, (unread, scheduled), (current, open, labels), st ->
-        val inboxes = accounts.orEmpty().mapNotNull { a -> folders[a.id]?.find { it.kind() == FolderKind.Inbox }?.unread }
+    ) { accounts, folders, (unread, scheduled), (current, opened, labels), st ->
+        val (showingHidden, open) = opened
+        val inboxes = accounts.orEmpty().mapNotNull { a -> folders[a.id]?.folders?.find { it.kind == FolderKind.Inbox }?.unread }
         MailboxesUiState(
             unreadTotal = if (inboxes.isEmpty()) unread else inboxes.sum(),
             sections = accounts.orEmpty().map { a ->
-                val all = folders[a.id]?.sortedForDisplay()
-                val items = all.orEmpty().map {
-                    FolderItem(it.path, it.kind(), it.unread, it.depth, selectable = !it.noSelect, delimiter = it.delimiter)
-                }
-                val hiddenPaths = all.orEmpty().filter { it.synced == false }.mapTo(HashSet()) { it.path }
+                val of = folders[a.id]
                 AccountSection(
                     chip = a.toChip(),
                     email = a.emailAddress,
                     error = !a.syncError.isNullOrBlank(),
-                    folders = items.filter { it.path !in hiddenPaths },
-                    hidden = items.filter { it.path in hiddenPaths },
-                    showHidden = a.id in open,
-                    loading = all == null,
+                    folders = of?.folders.orEmpty(),
+                    hidden = of?.hidden.orEmpty(),
+                    showHidden = a.id in showingHidden,
+                    loading = of == null,
+                    open = open.account == a.id,
+                    openFolders = open.folders[a.id].orEmpty(),
+                    tree = of?.tree.orEmpty(),
+                    hiddenTree = of?.hiddenTree.orEmpty(),
                 )
             },
             current = current,
@@ -208,6 +259,35 @@ class MailboxesViewModel @Inject constructor(
 
     init {
         refresh()
+        arrive()
+    }
+
+    /** At each visit the mailbox of the folder shown in the list is open, down to that folder; so is a lone mailbox. */
+    private fun arrive() {
+        val shown = repo.current.value as? Mailbox.Folder
+        viewModelScope.launch {
+            val accounts = repo.accounts.filterNotNull().first { it.isNotEmpty() }
+            val account = shown?.accountId ?: accounts.singleOrNull()?.id ?: return@launch
+            menu.open.update { it.copy(account = account) }
+            if (shown == null) return@launch
+            val section = state.first { s -> s.sections.any { it.chip.id == account && !it.loading } }
+                .sections.first { it.chip.id == account }
+            val tree = if (chainTo(section.tree, shown.path).isEmpty()) section.hiddenTree else section.tree
+            setFolders(account) { revealFolder(tree, it, shown.path) }
+        }
+    }
+
+    private fun setFolders(accountId: String, change: (Set<String>) -> Set<String>) = menu.open.update {
+        it.copy(folders = it.folders + (accountId to change(it.folders[accountId].orEmpty())))
+    }
+
+    /** Opening a mailbox closes the others. */
+    fun toggleAccount(accountId: String) = menu.open.update { it.copy(account = accountId.takeIf { id -> id != it.account }) }
+
+    fun toggleFolder(accountId: String, path: String) {
+        val section = state.value.sections.firstOrNull { it.chip.id == accountId } ?: return
+        val tree = if (chainTo(section.tree, path).isEmpty()) section.hiddenTree else section.tree
+        setFolders(accountId) { toggleFolder(tree, it, path) }
     }
 
     fun refresh() {
@@ -334,6 +414,11 @@ class MailboxesViewModel @Inject constructor(
             try {
                 if (rename == null) {
                     repo.createFolder(m.accountId, name, m.parent?.path)
+                    // A new subfolder is shown: its parent opens.
+                    m.parent?.let { parent ->
+                        val tree = state.value.sections.firstOrNull { it.chip.id == m.accountId }?.tree.orEmpty()
+                        setFolders(m.accountId) { openFolder(tree, revealFolder(tree, it, parent.path), parent.path) }
+                    }
                     show(MailboxesNotice.FolderCreated(name))
                 } else {
                     val newPath = repo.renameFolder(m.accountId, rename.path, name)

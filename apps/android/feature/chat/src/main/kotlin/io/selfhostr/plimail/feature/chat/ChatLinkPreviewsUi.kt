@@ -8,16 +8,16 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -31,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
@@ -46,19 +47,24 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.selfhostr.plimail.core.designsystem.MenuAction
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
+import io.selfhostr.plimail.core.designsystem.Symbols
+import io.selfhostr.plimail.core.designsystem.ThemedMenu
 
 /**
- * The cards of a message's links, under its bubble. A long press offers the author to take one off; for anybody else it is
+ * The cards of a message's links. In a bubble ([ink], the colour of its text) they are its lower part: its ground, its
+ * width, its corners. Under a post, which has no bubble, each is a card of its own. A long press offers the author to take one off; for anybody else it is
  * the message's own ([onLongPress]), never the link opening.
  */
 @Composable
-internal fun LinkPreviewCards(message: ChatMessage, myId: String?, actions: ChatThreadActions, onLongPress: () -> Unit = {}) {
+internal fun LinkPreviewCards(message: ChatMessage, myId: String?, actions: ChatThreadActions, onLongPress: () -> Unit = {}, ink: Color? = null) {
     if (message.previews.isEmpty()) return
     val mine = ChatLinkPreviewRules.canRemove(message, myId)
-    Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        message.previews.forEach { preview ->
-            LinkPreviewCard(preview, onRemove = if (mine) ({ actions.removePreview(message.id, preview.id) }) else null, onLongPress = onLongPress)
+    Column(if (ink == null) Modifier.padding(top = 4.dp) else Modifier, verticalArrangement = Arrangement.spacedBy(if (ink == null) 6.dp else 0.dp)) {
+        message.previews.forEachIndexed { index, preview ->
+            if (ink != null && index > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(ink.copy(alpha = 0.15f)))
+            LinkPreviewCard(preview, onRemove = if (mine) ({ actions.removePreview(message.id, preview.id) }) else null, onLongPress = onLongPress, ink = ink)
         }
     }
 }
@@ -69,20 +75,21 @@ internal fun LinkPreviewCards(message: ChatMessage, myId: String?, actions: Chat
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun LinkPreviewCard(preview: ChatLinkPreview, onRemove: (() -> Unit)?, onLongPress: () -> Unit = {}) {
+internal fun LinkPreviewCard(preview: ChatLinkPreview, onRemove: (() -> Unit)?, onLongPress: () -> Unit = {}, ink: Color? = null) {
     val colors = PlimailTheme.colors
     val uri = LocalUriHandler.current
     var failed by remember(preview.id) { mutableStateOf(false) }
     var menu by remember(preview.id) { mutableStateOf(false) }
     val layout = ChatLinkPreviewLayout.of(preview, imageFailed = failed)
     val remove = stringResource(R.string.chat_preview_remove)
-    val shape = RoundedCornerShape(14.dp)
+    val shape = if (ink == null) RoundedCornerShape(14.dp) else RectangleShape
+    val room = if (ink == null) PaddingValues(10.dp) else PaddingValues(horizontal = 14.dp, vertical = 10.dp)
     Box {
         Surface(
             shape = shape,
-            color = colors.surface2,
-            border = BorderStroke(1.dp, colors.line),
-            modifier = Modifier.testTag("linkPreview-${preview.id}").widthIn(max = 300.dp).clip(shape)
+            color = if (ink == null) colors.surface2 else Color.Transparent,
+            border = if (ink == null) BorderStroke(1.dp, colors.line) else null,
+            modifier = Modifier.testTag("linkPreview-${preview.id}").then(if (ink == null) Modifier.widthIn(max = 300.dp) else Modifier.fillMaxWidth()).clip(shape)
                 .combinedClickable(
                     role = Role.Button,
                     onClick = { if (ChatLinkPreviewRules.opens(preview.url)) runCatching { uri.openUri(preview.url) } },
@@ -96,7 +103,7 @@ internal fun LinkPreviewCard(preview: ChatLinkPreview, onRemove: (() -> Unit)?, 
                 },
         ) {
             when (layout) {
-                ChatLinkPreviewLayout.TextOnly -> PreviewText(preview, Modifier.padding(10.dp))
+                ChatLinkPreviewLayout.TextOnly -> PreviewText(preview, Modifier.padding(room), ink)
                 is ChatLinkPreviewLayout.Large -> Column {
                     // The room is the picture's own ratio: the list does not move when it loads.
                     Box(Modifier.fillMaxWidth().aspectRatio(layout.aspect).background(colors.surfaceRaised)) {
@@ -107,10 +114,10 @@ internal fun LinkPreviewCard(preview: ChatLinkPreview, onRemove: (() -> Unit)?, 
                             }
                         }
                     }
-                    PreviewText(preview, Modifier.padding(10.dp))
+                    PreviewText(preview, Modifier.padding(room), ink)
                 }
-                ChatLinkPreviewLayout.Thumbnail -> Row(Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
-                    PreviewText(preview, Modifier.weight(1f))
+                ChatLinkPreviewLayout.Thumbnail -> Row(Modifier.padding(room), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
+                    PreviewText(preview, Modifier.weight(1f), ink)
                     PreviewPicture(
                         preview.image?.src,
                         Modifier.size(ChatLinkPreviewLayout.THUMBNAIL_DP.dp).clip(RoundedCornerShape(10.dp)).background(colors.surfaceRaised),
@@ -120,27 +127,25 @@ internal fun LinkPreviewCard(preview: ChatLinkPreview, onRemove: (() -> Unit)?, 
             }
         }
         if (onRemove != null) {
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(
-                    text = { Text(remove) },
-                    onClick = { menu = false; onRemove() },
-                    modifier = Modifier.testTag("removePreview-${preview.id}"),
-                )
-            }
+            ThemedMenu(
+                expanded = menu,
+                onDismiss = { menu = false },
+                sections = listOf(listOf(MenuAction(remove, Symbols.Delete, onClick = onRemove))),
+            )
         }
     }
 }
 
 @Composable
-private fun PreviewText(preview: ChatLinkPreview, modifier: Modifier) {
+private fun PreviewText(preview: ChatLinkPreview, modifier: Modifier, ink: Color?) {
     val colors = PlimailTheme.colors
     Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         if (preview.siteName.isNotEmpty()) {
-            Text(preview.siteName, style = TextStyle(fontSize = 12.sp), color = colors.ink3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(preview.siteName, style = TextStyle(fontSize = 12.sp), color = ink?.copy(alpha = 0.7f) ?: colors.ink3, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Text(preview.title, style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold), color = colors.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(preview.title, style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold), color = ink ?: colors.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
         preview.description?.let {
-            Text(it, style = TextStyle(fontSize = 13.sp), color = colors.ink2, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Text(it, style = TextStyle(fontSize = 13.sp), color = ink?.copy(alpha = 0.8f) ?: colors.ink2, maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
     }
 }

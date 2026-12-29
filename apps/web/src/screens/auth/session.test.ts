@@ -5,9 +5,23 @@ import {
   onAuthEvent,
   reportCallError,
   safeRedirect,
+  sectionOf,
   stateToken,
   validateLoginSearch,
 } from './session.ts';
+
+describe('sectionOf', () => {
+  it.each([
+    ['/mail?q=devis', '/mail'],
+    ['/mail/a1/INBOX?m=12', '/mail'],
+    ['/chat?c=c1', '/chat'],
+    ['/compose?to=robin@example.org', '/compose'],
+    ['/calendar#e1', '/calendar'],
+    ['/', '/'],
+  ])('%s', (input, out) => {
+    expect(sectionOf(input)).toBe(out);
+  });
+});
 
 describe('safeRedirect', () => {
   it.each([

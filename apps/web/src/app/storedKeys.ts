@@ -28,6 +28,8 @@ const DEVICE = new Set([
   'plimail-left',
   // And when (`leftAt`).
   'plimail-left-at',
+  // And who, by user id (`leftBy`).
+  'plimail-left-by',
 ]);
 /**
  * By user id, without content, and kept because losing them would show again what was already dealt with: when the
@@ -154,6 +156,26 @@ export function noteHow(how: How): void {
     leftAt();
   } catch {
     // storage blocked: the other tabs hear of nothing anyway
+  }
+}
+
+const LEFT_BY = 'plimail-left-by';
+
+/** Who left this browser last, by user id: the page they were on is given back in full to nobody else. */
+export function noteLeaver(user: string | null): void {
+  try {
+    if (user) localStorage.setItem(LEFT_BY, user);
+  } catch {
+    // storage blocked: the page keeps its address for whoever comes, as for a first visit
+  }
+}
+
+/** Kept after the next sign-in: another tab may still show the sign-in page with the address of whoever left. */
+export function leftBy(): string | null {
+  try {
+    return localStorage.getItem(LEFT_BY);
+  } catch {
+    return null;
   }
 }
 

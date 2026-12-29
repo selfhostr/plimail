@@ -11,12 +11,14 @@ import * as fx from '../mocks/fixtures.ts';
 import { mock } from '../mocks/handlers.ts';
 import { server } from '../mocks/server.ts';
 import { type KV, memoryStore, setOfflineStore } from '../offline/store.ts';
+import { browserNotifyEnv } from '../screens/calendar/reminderNotify.ts';
 import { drafts as chat, holdFiles, takeKept, titleDrafts } from '../screens/chat/drafts.ts';
 import { LOCAL_MS } from '../screens/compose/ComposePane.tsx';
 import { emptyDraft } from '../screens/compose/draft.ts';
 import { useCompose } from '../screens/compose/store.ts';
 import { findFromPicker } from '../test/fromPicker.ts';
 import { renderApp } from '../test/renderApp.tsx';
+import { browserDesktopEnv } from './desktopPush.ts';
 import { page, resetPage } from './leave.ts';
 import { chatDraftsKey, unsentKey } from './storedKeys.ts';
 import { atRiskHere, registerUnsaved, TAB, watchAway } from './unsaved.ts';
@@ -93,6 +95,7 @@ async function leaveTraces(user = fx.me.id) {
 const DEVICE = [
   'plimail-left',
   'plimail-left-at',
+  'plimail-left-by',
   'plimail.language',
   'plimail.mail.listWidth',
   'plimail.seenVersion',
@@ -250,6 +253,110 @@ describe('nothing stays', () => {
     await waitFor(() => expect(loads).toEqual(['reload']));
     await new Promise((resolve) => setTimeout(resolve, 600));
     await expectNothingLeft();
+  });
+});
+
+describe('the notifications the page made itself', () => {
+  type Card = { close: ReturnType<typeof vi.fn>; onclose: (() => void) | null };
+
+  async function withCards() {
+    const cards: Card[] = [];
+    vi.stubGlobal(
+      'Notification',
+      class {
+        static permission = 'granted';
+        onclose: (() => void) | null = null;
+        close = vi.fn(() => this.onclose?.());
+        constructor() {
+          cards.push(this);
+        }
+      },
+    );
+    hold(() => vi.unstubAllGlobals());
+    const app = await renderApp('/mail');
+    await leaveTraces();
+    browserNotifyEnv.show('Rappel', { data: { path: '/calendar' } }, () => {});
+    browserDesktopEnv.show('Message', {}, () => {});
+    return { ...app, cards };
+  }
+
+  it('are closed at a sign-out, one that comes up on the way too', async () => {
+    const { cards } = await withCards();
+    page.reload = () => {
+      browserNotifyEnv.show('En retard', { data: { path: '/calendar' } }, () => {});
+      window.dispatchEvent(new Event('pagehide'));
+      loads.push('reload');
+    };
+    await signOut();
+    await waitFor(() => expect(loads).toEqual(['reload']));
+    expect(cards.map((c) => c.close.mock.calls.length)).toEqual([1, 1, 1]);
+  });
+
+  it('are closed when the session has ended', async () => {
+    const { cards, queryClient } = await withCards();
+    dead();
+    await act(() => queryClient.invalidateQueries({ queryKey: ['accounts.list'] }));
+    await waitFor(() => expect(loads).toEqual(['reload']));
+    expect(cards.map((c) => c.close.mock.calls.length)).toEqual([1, 1]);
+  });
+});
+
+describe('the page to come back to', () => {
+  const other = fx.id(2);
+  const WORDS = '/mail?q=devis';
+
+  async function expireOn(path: string) {
+    const app = await renderApp(path);
+    await waitFor(() => expect(localStorage.getItem(USER)).toBe(fx.me.id));
+    dead();
+    await act(() => app.queryClient.invalidateQueries({ queryKey: ['accounts.list'] }));
+    await waitFor(() => expect(loads).toEqual(['reload']));
+    expect(app.router.state.location.search).toEqual({ notice: 'expired', redirect: path });
+    return app;
+  }
+
+  it('is given back in full to the same person', async () => {
+    const { router } = await expireOn(WORDS);
+    await signIn();
+    await waitFor(() => expect(router.state.location.href).toBe(WORDS));
+  });
+
+  it('is only its section for anybody else', async () => {
+    const { router } = await expireOn(WORDS);
+    const seen: string[] = [];
+    router.subscribe('onBeforeNavigate', (e) => void seen.push(e.toLocation.href));
+    server.use(mock('auth.me', () => ({ user: { ...fx.me, id: other } })));
+    await signIn();
+    await waitFor(() => expect(router.state.location.pathname).toBe('/mail'));
+    expect(seen.filter((href) => href.includes('devis'))).toEqual([]);
+    expect(router.state.location.search).not.toHaveProperty('q');
+  });
+
+  it('is only its section when nobody can say who signed in', async () => {
+    localStorage.setItem('plimail-left-by', fx.me.id);
+    resetMockSession('signedOut');
+    const { router } = await renderApp(`/login?redirect=${encodeURIComponent(WORDS)}`);
+    const seen: string[] = [];
+    router.subscribe('onBeforeNavigate', (e) => void seen.push(e.toLocation.href));
+    server.use(mock('auth.me', () => ({ error: 'x' }), 500));
+    await signIn();
+    await waitFor(() => expect(seen).toContain('/mail'));
+    expect(seen.filter((href) => href.includes('devis'))).toEqual([]);
+  });
+
+  it('is opened in full in a browser nobody has left', async () => {
+    resetMockSession('signedOut');
+    const { router } = await renderApp(`/login?redirect=${encodeURIComponent(WORDS)}`);
+    await signIn();
+    await waitFor(() => expect(router.state.location.href).toBe(WORDS));
+  });
+
+  it('remembers who left by their id alone', async () => {
+    await expireOn(WORDS);
+    expect(localStorage.getItem('plimail-left-by')).toBe(fx.me.id);
+    const kept = Object.values(localStorage).join(' ');
+    expect(kept).not.toContain(fx.me.username);
+    expect(kept).not.toContain('devis');
   });
 });
 

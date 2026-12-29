@@ -90,7 +90,7 @@ export function Avatar({
           d.decorated,
           bleed !== undefined && d.bleed,
           // The large ones (a card, a call, the photo alone) keep the photo inside the frame.
-          !bigDecoration && d.behind,
+          !bigDecoration && d.whole,
           small && s.avatarSmall,
           fill && s.avatarFill,
         )}

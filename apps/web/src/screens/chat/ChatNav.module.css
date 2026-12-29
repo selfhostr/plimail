@@ -342,6 +342,11 @@
   height: var(--size-nav-item);
 }
 
+/* The folded column is hardly wider than a photo: the frame stays small enough not to be cut. */
+[data-compact] .people .face > span {
+  --p: 0.72;
+}
+
 [data-compact] .nav {
   align-self: stretch;
   align-items: center;

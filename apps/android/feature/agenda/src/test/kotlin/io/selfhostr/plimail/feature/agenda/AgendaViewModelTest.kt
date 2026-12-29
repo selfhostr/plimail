@@ -125,6 +125,7 @@ class AgendaViewModelTest {
 
     @Test
     fun `another month asked for before the first answer does not lose the calendars`() = runTest {
+        vm.setView(AgendaView.Month)
         vm.showMonth(LocalDate.of(2027, 2, 1))
         val s = loaded()
         assertEquals(3, s.calendars.size)

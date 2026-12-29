@@ -6,6 +6,7 @@ import { readPrefs } from '../pwa/prefs.ts';
 import { pt } from '../settings/notifications/copy.ts';
 import { notifiesItself, onPushChoice, pushChoice } from '../settings/notifications/pushChoice.ts';
 import { forgetPushSync, startPush } from '../settings/notifications/pushStore.ts';
+import { keepNote } from './pageNotes.ts';
 
 export type WsPush = Extract<WsServerEvent, { type: 'push' }>;
 type Worker = Pick<ServiceWorker, 'postMessage'>;
@@ -29,7 +30,7 @@ export const browserDesktopEnv: DesktopEnv = {
   registration: async () => navigator.serviceWorker?.getRegistration('/'),
   watching: () => document.visibilityState === 'visible' && document.hasFocus(),
   show(title, options, onClick) {
-    const n = new Notification(title, options);
+    const n = keepNote(new Notification(title, options));
     n.onclick = () => {
       window.focus();
       onClick();

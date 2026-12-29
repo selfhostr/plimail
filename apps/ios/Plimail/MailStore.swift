@@ -434,6 +434,13 @@ final class MailStore {
         if let pending = toasts.leave()?.commit { Task { await pending() } }
     }
 
+    /// Before a sign-out: what waits for its toast to go is done while the session still allows it. A slow server holds the
+    /// sign-out for `limit` at most.
+    func finishPending(within limit: Duration = .seconds(3)) async {
+        guard let pending = toasts.leave()?.commit else { return }
+        await Bounded.finish(within: limit, pending)
+    }
+
     /// Follows a held send once its time of « Annuler » is over, while the app runs: says when the mail server takes its time,
     /// and brings the message back if it did not leave.
     /// `held`: the time of « Annuler », counted from now on this phone: the server's clock may say another hour. `key`: the

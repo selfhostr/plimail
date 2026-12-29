@@ -10,7 +10,7 @@ import FoundationNetworking
 /// `openapi-generator-config.yaml`) behind calls that speak in `Models.swift` types.
 public final class PlimailClient: Sendable {
     public let serverURL: URL
-    let store: any CredentialStore
+    let store: ClientSession
     let client: Client
     let refreshGate = RefreshGate()
     let transport: any ClientTransport
@@ -29,6 +29,7 @@ public final class PlimailClient: Sendable {
 
     private init(serverURL: URL, store: any CredentialStore, optionalTransport transport: (any ClientTransport)?) {
         self.serverURL = serverURL
+        let store = ClientSession(store)
         self.store = store
         let session = transport == nil ? Self.urlSession() : nil
         ownSession = session
@@ -84,7 +85,7 @@ public final class PlimailClient: Sendable {
     }
 
     public func login(username: String, password: String) async throws -> LoginResult {
-        store.save(nil)
+        store.start()
         switch try await client.authLogin(body: .json(.init(username: username, password: password))) {
         case .ok(let ok):
             let payload = try ok.body.json
@@ -201,17 +202,19 @@ public final class PlimailClient: Sendable {
 
     /// Ends the session on the server when it can, and forgets the credential in any case.
     public func logout() async {
-        defer { store.save(nil) }
+        defer { store.end() }
         _ = try? await client.authLogout(body: .json(.init()))
     }
 
-    /// A refused credential is forgotten, so that the app goes back to the sign-in screen.
+    /// A refused credential is forgotten, so that the app goes back to the sign-in screen. An answer that comes once somebody else
+    /// has signed in is dropped.
     func signedIn<T>(_ call: () async throws -> T) async throws -> T {
         do {
-            return try await call()
+            let answer = try await call()
+            try store.check()
+            return answer
         } catch PlimailError.unauthorized(let message) {
-            store.save(nil)
-            throw PlimailError.unauthorized(message)
+            throw store.refused(message)
         }
     }
 

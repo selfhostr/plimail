@@ -69,10 +69,39 @@ private final class Sessions: @unchecked Sendable {
         #expect(await wire.requests.count == 1)
     }
 
+    private func who(_ id: String) -> (Int, String) { (200, #"{"user":{"id":"\#(id)"}}"#) }
+
     @Test func aTokenRenewedInBetweenIsReadAgain() async throws {
-        await wire.answer([(401, "{}"), (200, #"{"messages":[{"seq":"7","text":"a"}],"hasMore":true}"#)])
+        await wire.answer([(401, "{}"), who("u1"), (200, #"{"messages":[{"seq":"7","text":"a"}],"hasMore":true}"#)])
         #expect(try await server([session("OLD"), session("NEW")]).shareNewestSeq(conversationId: "c") == "7")
-        #expect(await wire.requests.map { $0.value(forHTTPHeaderField: "Authorization") } == ["Bearer OLD", "Bearer NEW"])
+        #expect(await wire.requests.map { $0.value(forHTTPHeaderField: "Authorization") } == ["Bearer OLD", "Bearer NEW", "Bearer NEW"])
+        #expect(await wire.requests[1].url?.path == "/api/auth/me")
+    }
+
+    @Test func aRefusedShareIsNotSentAgainAsSomebodyElse() async {
+        await wire.answer([(401, "{}"), who("u2"), (201, #"{"message":{"id":"m"}}"#)])
+        await #expect(throws: ShareServerError.signedOut) {
+            try await server([session("OLD"), session("OTHER")]).sharePost(conversationId: "c", text: "Oui", title: nil, attachmentIds: [])
+        }
+        #expect(await wire.requests.map { $0.url?.lastPathComponent } == ["messages", "me"])
+    }
+
+    @Test func theNextStepOfAShareIsNotSentAsSomebodyElse() async throws {
+        let me = #"{"org":{"id":"o"},"userId":"u1"}"#
+        await wire.answer([(200, me), (200, #"{"conversations":[]}"#), who("u2"), (201, #"{"message":{"id":"m"}}"#)])
+        let server = server([session("OLD"), session("OLD"), session("OTHER")])
+        _ = try await server.shareContext()
+        await #expect(throws: ShareServerError.signedOut) {
+            try await server.sharePost(conversationId: "c", text: "Oui", title: nil, attachmentIds: [])
+        }
+        #expect(await wire.requests.allSatisfy { $0.httpMethod == "GET" })
+    }
+
+    @Test func nothingIsInDoubtWhenOnlyTheOwnerCouldNotBeAsked() async {
+        await wire.answer([(401, "{}"), (503, "{}")])
+        await #expect(throws: ShareServerError.offline) {
+            try await server([session("OLD"), session("NEW")]).sharePost(conversationId: "c", text: "Oui", title: nil, attachmentIds: [])
+        }
     }
 
     @Test func onlyAsTheAccountOfTheShare() async throws {

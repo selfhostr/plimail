@@ -20,11 +20,14 @@ public enum DeviceTokenOrigin: String, Sendable, Codable {
 public protocol CredentialStore: Sendable {
     func load() -> Credential?
     func save(_ credential: Credential?)
+    /// The same one for every store over the same place.
+    var session: SessionMark { get }
 }
 
 public final class InMemoryCredentialStore: CredentialStore, @unchecked Sendable {
     private let lock = NSLock()
     private var credential: Credential?
+    public let session = SessionMark()
 
     public init(_ credential: Credential? = nil) { self.credential = credential }
 
@@ -33,10 +36,10 @@ public final class InMemoryCredentialStore: CredentialStore, @unchecked Sendable
 }
 
 /// Puts the credential on every request and keeps the session cookie the server sets. Cookies are handled
-/// here rather than by URLSession, so that the store is the one place that holds them.
+/// here rather than by URLSession, so that the store is the one place that holds them. Nothing leaves for a session that is over.
 struct AuthMiddleware: ClientMiddleware {
     static let sessionCookieName = "connect.sid"
-    let store: any CredentialStore
+    let store: ClientSession
 
     func intercept(
         _ request: HTTPRequest,
@@ -45,6 +48,9 @@ struct AuthMiddleware: ClientMiddleware {
         operationID: String,
         next: @Sendable (HTTPRequest, HTTPBody?, URL) async throws -> (HTTPResponse, HTTPBody?)
     ) async throws -> (HTTPResponse, HTTPBody?) {
+        try store.check()
+        // As the server would answer.
+        if store.isEnded { return Self.refusal }
         var request = request
         switch store.load() {
         case .sessionCookie(let value)?:
@@ -59,10 +65,15 @@ struct AuthMiddleware: ClientMiddleware {
             request.headerFields[.xRequestedWith] = "Plimail"
         }
         let (response, responseBody) = try await next(request, body, baseURL)
+        try store.check()
         if let value = Self.sessionCookie(in: response) {
             store.save(.sessionCookie(value))
         }
         return (response, responseBody)
+    }
+
+    private static var refusal: (HTTPResponse, HTTPBody?) {
+        (HTTPResponse(status: .unauthorized, headerFields: [.contentType: "application/json"]), HTTPBody(#"{"error":"Not authenticated"}"#))
     }
 
     /// The `connect.sid` value of a `Set-Cookie` header, if the response sets one.

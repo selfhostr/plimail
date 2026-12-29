@@ -18,6 +18,7 @@ const DEVICE = [
   'plimail.clock',
   'plimail.mail.listWidth',
   'plimail.compose.size',
+  'plimail-left-by',
 ];
 const draft = (at: number, saved?: true) =>
   JSON.stringify({ draft: { to: [] }, at, ...(saved ? { saved } : {}) });

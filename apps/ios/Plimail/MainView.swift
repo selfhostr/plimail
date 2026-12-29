@@ -120,6 +120,7 @@ struct MainView: View {
         .onChange(of: model.locked, initial: true) { _, locked in
             if !locked { Task { await store.bringBackKept() } }
         }
+        .onAppear { model.finishPending = { [weak store] in await store?.finishPending() } }
         // What other apps shared: sent, or opened in the composer, once the app is in front and unlocked.
         .task(id: scenePhase) { await followShares() }
         .onChange(of: model.locked) { ShareInbox.shared.pump() }
@@ -248,7 +249,7 @@ struct MainView: View {
             chrome.showingProfile = false
             Task {
                 try? await Task.sleep(for: .milliseconds(500))
-                if store.compose == nil { store.write(draft) } else { route.pending = draft }
+                if store.compose == nil { store.write(draft) } else if store.client.hasCredential { route.pending = draft }
             }
         } else {
             store.write(draft)

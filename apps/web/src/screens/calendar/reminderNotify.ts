@@ -3,6 +3,7 @@
 // worker's Web Push (`reminder:<key>`), so a browser that gets both shows one. The page's toast (ReminderToasts)
 // shows the reminder in any case, the only sign when notifications are refused.
 import type { WsServerEvent } from '@plimail/contract';
+import { keepNote } from '../../app/pageNotes.ts';
 import { readPrefs } from '../../pwa/prefs.ts';
 import { tr } from './moreStrings.ts';
 import { reminderWhen } from './reminderText.ts';
@@ -28,7 +29,7 @@ export const browserNotifyEnv: NotifyEnv = {
   hideContent: async () => (await readPrefs()).hideContent,
   show(title, options, onClick) {
     try {
-      const n = new Notification(title, options);
+      const n = keepNote(new Notification(title, options));
       n.onclick = () => {
         window.focus();
         onClick();

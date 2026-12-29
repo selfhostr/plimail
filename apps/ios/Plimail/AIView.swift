@@ -12,7 +12,7 @@ final class AIAvailability {
     private(set) var translateTo = AppLanguage.current
 
     func refresh(client: PlimailClient) async {
-        guard let settings = try? await client.aiSettings() else { return }
+        guard let settings = try? await client.aiSettings(), client.hasCredential else { return }
         ready = settings.isReady
         translateTo = settings.translateTo
     }

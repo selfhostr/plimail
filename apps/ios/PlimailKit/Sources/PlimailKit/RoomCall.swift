@@ -838,6 +838,9 @@ public final class RoomCallController {
         media?.setVolume(clamped, identity: identity)
     }
 
+    /// The people they were given to are those of somebody who left.
+    public func forgetVolumes() { state.volumes = [:] }
+
     /// Watches the shared screen of `identity`, or nothing.
     public func watch(_ identity: String?) {
         guard identity != state.watching else { return }

@@ -16,12 +16,12 @@ import {
   shownUser,
   sweepAtTheEnd,
 } from '../../app/leave.ts';
-import { noteHow } from '../../app/storedKeys.ts';
+import { leftBy, noteHow, noteLeaver } from '../../app/storedKeys.ts';
 import { TRY_MS, unfinishedLock, unfinishedSignOut } from '../../app/unfinished.ts';
 import { lastUser } from '../../offline/offline.ts';
 import { pushChoice, pushWanted, setPushChoice } from '../../settings/notifications/pushChoice.ts';
 import { rememberTheme, toTheme } from '../../theme.ts';
-import { type Notice, safeRedirect, sessionIsOver } from './session.ts';
+import { type Notice, safeRedirect, sectionOf, sessionIsOver } from './session.ts';
 
 export function useRegistrationStatus() {
   return useQuery({
@@ -63,12 +63,14 @@ export function useFinishSignIn() {
     unfinishedLock.clear();
     queryClient.clear();
     const [remembered, shown] = [lastUser(), shownUser()];
+    const target = safeRedirect(redirect);
+    const left = target === sectionOf(target) ? null : leftBy();
     const prefs = queryClient
       .fetchQuery({ ...preferencesQuery(), retry: false })
       .then((p) => rememberTheme(toTheme(p.theme)))
       .catch(() => undefined);
     const me =
-      remembered || shown
+      remembered || shown || left
         ? await queryClient.fetchQuery({ ...meQuery(), retry: false }).then(
             (r) => r.user.id,
             () => null,
@@ -76,7 +78,9 @@ export function useFinishSignIn() {
         : null;
     if (me && remembered && me !== remembered) await forgetUser(remembered, 'drop');
     await Promise.race([prefs, new Promise((resolve) => setTimeout(resolve, THEME_WAIT_MS))]);
-    const next = safeRedirect(redirect);
+    // Where the last person was is theirs: anyone else opens the section, without their words or their messages.
+    const mine = [remembered, shown, left].every((user) => user === null || user === me);
+    const next = mine ? target : sectionOf(target);
     if (shown && shown !== me) page.open(next);
     else await router.navigate({ href: next, replace: true });
   };
@@ -146,6 +150,7 @@ export function useSignOut() {
     setSigningOut(true);
     // Before the server closes the other tabs' connections: they leave the same way.
     noteHow('drop');
+    noteLeaver(user);
     let endSessionUrl: string | null = null;
     // The browser's push of this user stops with the sign-in.
     const pushEndpoint = await endPush(queryClient).catch(() => undefined);

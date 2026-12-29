@@ -140,8 +140,10 @@ private final class Gate: @unchecked Sendable {
         let text = try appSource("AppModel.swift")
         for marker in ["func signOut() async {", "func sessionEnded() {"] {
             let at = try #require(text.range(of: marker))
-            #expect(String(text[at.upperBound...].prefix(700)).contains("Self.forgetLocalMail()"), Comment(rawValue: marker))
+            #expect(String(text[at.upperBound...].prefix(900)).contains("leave(forgetShares:"), Comment(rawValue: marker))
         }
+        let leave = try #require(text.range(of: "private func leave(forgetShares: Bool) {"))
+        #expect(String(text[leave.upperBound...].prefix(200)).contains("Self.forgetLocalMail()"))
         let signedIn = try #require(text.range(of: "private func signedIn(_ user: User) async {"))
         #expect(String(text[signedIn.upperBound...].prefix(300)).contains("Self.pinVerifier.forget()"))
     }

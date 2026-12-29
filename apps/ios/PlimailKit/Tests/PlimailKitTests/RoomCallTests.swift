@@ -275,6 +275,14 @@ final class FakeCallMedia: CallMedia, @unchecked Sendable {
         #expect(s.media.calls.last == "disconnect")
     }
 
+    @Test func theVolumesAreForgottenWithThePerson() async {
+        let s = make(volumes: ["u2": 0.4])
+        await s.controller.start(roomId: "r1", roomName: "Cafe")
+        s.controller.forgetVolumes()
+        await s.controller.leave()
+        #expect(s.controller.state.volumes.isEmpty)
+    }
+
     @Test func endingForASignOutSaysSo() async {
         let s = make()
         await s.controller.start(roomId: "r1", roomName: "Cafe")

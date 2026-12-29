@@ -11,7 +11,8 @@ import { forgetOffline, lastUser } from '../offline/offline.ts';
 import { forgetUnlockedKeys } from '../pgp/session.ts';
 import type { Notice } from '../screens/auth/session.ts';
 import { LoginPage, load } from './lazy.ts';
-import { forgetKeys, type How, howLeft, LAST_USER, noteHow, unsavedKeys } from './storedKeys.ts';
+import { closeNotes } from './pageNotes.ts';
+import { forgetKeys, type How, howLeft, LAST_USER, noteHow, noteLeaver, unsavedKeys } from './storedKeys.ts';
 import { unfinishedLock } from './unfinished.ts';
 import { atRiskHere, keepUnsaved, lookAgain, saveUnsaved, somethingUnsaved } from './unsaved.ts';
 
@@ -74,6 +75,7 @@ const SCREEN_MS = 1_000;
 /** Forgets `user` in this browser. Someone else remembered since is left alone. */
 export async function forgetUser(user: string | null, how: How): Promise<void> {
   forgetUnlockedKeys();
+  closeNotes();
   // The keys before the remembered user, which is what the other tabs watch.
   sweep(user, how);
   const now = lastUser();
@@ -89,6 +91,8 @@ export async function forgetUser(user: string | null, how: How): Promise<void> {
 export function sweepAtTheEnd(user: string | null, how: How) {
   if (lastSweep) window.removeEventListener('pagehide', lastSweep);
   lastSweep = () => {
+    // One that came up since.
+    closeNotes();
     // Signed in again meanwhile, in another tab: it is all theirs.
     if (user === null || lastUser() !== user) sweep(user, how);
   };
@@ -158,7 +162,10 @@ export async function leave(router: Nav, cache: Cache, how: Leaving): Promise<vo
   if (!allKept) notice = 'expiredLost';
   else if (unsaved === 'keep' && user && unsavedKeys(user).length > 0) notice = 'expiredDraft';
   const search = { ...(how.redirect ? { redirect: how.redirect } : {}), ...(notice ? { notice } : {}) };
-  if (user === null || lastUser() === null || lastUser() === user) noteHow(unsaved);
+  if (user === null || lastUser() === null || lastUser() === user) {
+    noteHow(unsaved);
+    noteLeaver(user);
+  }
   let there = true;
   try {
     // Leave first, then forget: the page behind must not ask again and get a storm of 401.

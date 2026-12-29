@@ -28,7 +28,7 @@ final class CallCenter {
     @ObservationIgnored private var client: PlimailClient?
     @ObservationIgnored private var media: (any CallMedia)?
     @ObservationIgnored private var controller: RoomCallController!
-    private static let volumesKey = "callVolumes"
+    private static let volumesKey = AccountTraces.callVolumes
     /// The noise filter switch, remembered on this phone. On unless the user turned it off.
     private static let noiseReductionKey = "callNoiseReduction"
 
@@ -178,6 +178,7 @@ final class CallCenter {
         showsScreen = false
         chat = nil
         client = nil
+        controller.forgetVolumes()
         // Nobody is there to read why: the state is cleared at once.
         Task { await controller.leave() }
     }

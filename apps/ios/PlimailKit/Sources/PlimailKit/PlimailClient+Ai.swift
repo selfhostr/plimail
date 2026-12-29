@@ -160,10 +160,10 @@ extension PlimailClient {
     public func aiSettings() async throws -> AiSettings {
         let request = try aiRequest(method: "GET", path: "settings", body: nil, accept: "application/json")
         let (data, response) = try await Self.aiSession.data(for: request)
+        try store.check()
         guard let http = response as? HTTPURLResponse else { throw AiFailure(code: nil, message: nil) }
         if http.statusCode == 401, (http.value(forHTTPHeaderField: "Content-Type") ?? "").lowercased().contains("json") {
-            store.save(nil)
-            throw PlimailError.unauthorized(nil)
+            throw store.refused()
         }
         guard http.statusCode == 200 else { throw Self.aiFailure(status: http.statusCode, data: data) }
         return try JSONDecoder().decode(AiSettings.self, from: data)
@@ -221,6 +221,7 @@ extension PlimailClient {
         case .deviceToken(let token, _)?:
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         case nil:
+            try store.check()
             throw PlimailError.unauthorized(nil)
         }
         if let body {
@@ -259,8 +260,7 @@ extension PlimailClient {
                         var data = Data()
                         for try await byte in bytes { data.append(byte) }
                         if http.statusCode == 401, (http.value(forHTTPHeaderField: "Content-Type") ?? "").lowercased().contains("json") {
-                            self.store.save(nil)
-                            throw PlimailError.unauthorized(nil)
+                            throw self.store.refused()
                         }
                         throw Self.aiFailure(status: http.statusCode, data: data)
                     }

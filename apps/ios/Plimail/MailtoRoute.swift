@@ -19,6 +19,16 @@ final class MailtoRoute {
         return true
     }
 
+    /// The session is over: a link that waited for its person is not for the next one. One opened from the sign-in page waits.
+    static func forgetWaiting() {
+        shared.pending = nil
+        WidgetRoute.shared.tab = nil
+        ChatLinkCenter.shared.opening = nil
+        ChatLinkCenter.shared.message = nil
+        PushCenter.shared.opening = nil
+        ReminderCenter.shared.opening = nil
+    }
+
     /// Routes any link the app is opened with: mailto to the composer, the rest to the widgets' tab.
     static func handle(_ url: URL) {
         if url.scheme?.lowercased() == "mailto" {

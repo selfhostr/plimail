@@ -94,6 +94,13 @@ final class VoicePlayback: NSObject, AVAudioPlayerDelegate {
         position = 0
     }
 
+    /// Nobody is signed in any more: no note is kept, nor played.
+    func forgetAll() {
+        stop()
+        failedId = nil
+        data = [:]
+    }
+
     func setRate(_ rate: Double, for id: String) {
         guard loadedId == id, let player, player.isPlaying else { return }
         player.rate = Float(rate)

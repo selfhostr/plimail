@@ -73,6 +73,11 @@ export function safeRedirect(target: unknown): string {
   return path.startsWith('//') ? HOME : path;
 }
 
+/** The same page for somebody else than the one who was on it: its section only, with no search, no id and no address. */
+export function sectionOf(path: string): string {
+  return `/${/^\/([\w-]*)/.exec(path)?.[1] ?? ''}`;
+}
+
 export const NOTICES = [
   'expired',
   'expiredDraft',

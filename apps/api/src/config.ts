@@ -163,6 +163,7 @@ export function apiConfigFromEnv(
     encryptionKey,
     vapidPublicKey: vapidPublic && vapidPrivate ? vapidPublic : null,
     pushRelayOrigin: relayOrigin(env.PUSH_RELAY_URL),
+    pushRelayPreviousOrigins: previousRelayOrigins(env),
     deviceLifetimes,
     backupMaxBytes: backupMax,
     chatAttachmentMaxBytes: chatMax,
@@ -172,7 +173,7 @@ export function apiConfigFromEnv(
   };
 }
 
-/** The https origin of PUSH_RELAY_URL, else null (the boot check of `loadPushRelay` refuses anything else). */
+/** The https origin of a relay URL, else null (the boot check of `loadPushRelay` refuses anything else). */
 function relayOrigin(value: string | undefined): string | null {
   const text = value?.trim();
   if (!text) return null;
@@ -182,6 +183,15 @@ function relayOrigin(value: string | undefined): string | null {
   } catch {
     return null;
   }
+}
+
+/** The https origins of PUSH_RELAY_PREVIOUS_URLS, without the present one; checked at boot like `relayOrigin`'s. */
+function previousRelayOrigins(env: Record<string, string | undefined>): string[] {
+  const present = relayOrigin(env.PUSH_RELAY_URL);
+  return (env.PUSH_RELAY_PREVIOUS_URLS ?? '')
+    .split(',')
+    .map(relayOrigin)
+    .filter((origin): origin is string => origin !== null && origin !== present);
 }
 
 /** `CHAT_ATTACHMENT_MAX_BYTES`: a whole number of bytes from 1024 to 100 MiB; unset or blank is 25 MB. */

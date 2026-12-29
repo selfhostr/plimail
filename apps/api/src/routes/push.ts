@@ -2,14 +2,12 @@
 // query is scoped by the session user (INV-24). The app's FCM or APNs token never reaches this instance:
 // the app registers with the relay itself and gives us the relay endpoint and its Web Push keys.
 import { PUSH_DEVICE_FEATURES, pushRoutes } from '@plimail/contract';
-import { isXWingPublicKey, PushDeviceStore, type PushSignIn } from '@plimail/push';
+import { isXWingPublicKey, PushDeviceStore, type PushSignIn, relayEndpoint } from '@plimail/push';
 import type { Context } from 'hono';
 import type { AppDeps, AppEnv } from '../env.ts';
 import type { Api } from '../route.ts';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-/** The relay's endpoint path, `/push/<token>` (apps/push-relay `POST /register`). */
-const RELAY_PATH = /^\/push\/[A-Za-z0-9_-]{16,128}$/;
 
 const stores = new WeakMap<AppDeps, PushDeviceStore>();
 
@@ -44,19 +42,6 @@ export function pushSignIn(session: { id: string | null; deviceId: string | null
 function validKeys(p256dh: string, auth: string): boolean {
   const point = Buffer.from(p256dh, 'base64url');
   return point.length === 65 && point[0] === 0x04 && decodedLength(auth) === 16;
-}
-
-/** Only an endpoint on this instance's relay: anything else would be a browser's or a stranger's URL. */
-function onRelay(endpoint: string, relayOrigin: string): boolean {
-  let url: URL;
-  try {
-    url = new URL(endpoint);
-  } catch {
-    return false;
-  }
-  return (
-    url.protocol === 'https:' && url.origin === relayOrigin && RELAY_PATH.test(url.pathname) && !url.search
-  );
 }
 
 /** push.registerDevice calls per user and minute. */
@@ -107,7 +92,10 @@ export function registerPushRoutes(api: Api): void {
         refused(c, 'no_relay');
         return c.json({ error: 'Native push is not configured on this server.' }, 503);
       }
-      if (!onRelay(body.endpoint, relay)) {
+      const previousOrigins = api.deps.config.pushRelayPreviousOrigins ?? [];
+      // An app that still knows the relay by a former name is kept under the present one: one phone, one row.
+      const endpoint = relayEndpoint({ origin: relay, previousOrigins }, body.endpoint);
+      if (!endpoint) {
         refused(c, 'endpoint_not_on_relay', { relay });
         return c.json({ error: "Push endpoint is not on this instance's relay." }, 400);
       }
@@ -133,7 +121,8 @@ export function registerPushRoutes(api: Api): void {
       }
       const device = await store.upsert(c.get('userId'), {
         platform: body.platform,
-        endpoint: body.endpoint,
+        endpoint,
+        formerEndpoints: previousOrigins.map((origin) => origin + new URL(endpoint).pathname),
         p256dh: body.keys.p256dh,
         auth: body.keys.auth,
         xwing: body.keys.xwing ?? null,

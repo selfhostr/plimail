@@ -169,6 +169,14 @@ describe('push relay origin', () => {
     expect(apiConfigFromEnv({ PUSH_RELAY_URL: 'nope' }, 's').pushRelayOrigin).toBeNull();
     expect(apiConfigFromEnv({}, 's').pushRelayOrigin).toBeNull();
   });
+
+  it('keeps the origins of PUSH_RELAY_PREVIOUS_URLS, without the present one', () => {
+    const former = (PUSH_RELAY_PREVIOUS_URLS?: string) =>
+      apiConfigFromEnv({ PUSH_RELAY_URL: 'https://new.example.org', PUSH_RELAY_PREVIOUS_URLS }, 's')
+        .pushRelayPreviousOrigins;
+    expect(former()).toEqual([]);
+    expect(former('https://old.example.org/, https://new.example.org,')).toEqual(['https://old.example.org']);
+  });
 });
 
 describe('parseOriginUrl (APP_URL, FRONTEND_URL)', () => {

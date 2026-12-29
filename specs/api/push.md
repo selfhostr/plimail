@@ -24,7 +24,8 @@ service account and the APNs key. The instance never sees an FCM or APNs token:
 Configuration: on the instance, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` (as for browser push) and
 `PUSH_RELAY_URL`, `PUSH_RELAY_TOKEN` (both or neither, https, token of 32 characters or more). On the relay,
 `FCM_SERVICE_ACCOUNT_FILE` and the four `APNS_*` (see `apps/push-relay/relay.env.example`). Without a relay,
-`push.config` answers `relayUrl: null` and `push.registerDevice` 503.
+`push.config` answers `relayUrl: null` and `push.registerDevice` 503. `PUSH_RELAY_PREVIOUS_URLS` (optional, https,
+comma separated): the former names of that relay, see [Changing the relay's name](#changing-the-relays-name).
 
 Storage: `push_devices` (migration `0054_push_installs`, a new table the old backend ignores): one row per
 install, at most 20 per user, deleted with the user. Endpoint and keys are capabilities: never listed,
@@ -325,13 +326,47 @@ asks. The rule, for both apps:
   the user does not wait.
 - When it could not be put right, the notification settings say it in one sentence with a button.
 
+### Changing the relay's name
+
+A phone's endpoint is stored with the relay's name in it, and the path `/push/<token>` is the same under every name of
+one relay (or of a new relay that holds a copy of its database). With the new name in `PUSH_RELAY_URL` and the former one
+in `PUSH_RELAY_PREVIOUS_URLS`:
+
+- at each start, before anything is sent, the endpoints under a former name are put under the present one, path and
+  install id unchanged. If that endpoint has a row already, the one registered last stays. The log says how many were
+  `moved` and `replaced`, never an endpoint. If it fails the start goes on, and those phones are still pushed to under
+  the former name;
+- `push.registerDevice` takes an endpoint under a former name and keeps it under the present one;
+- `X-Relay-Token` goes to these names only. Without the setting, a phone left under another name gets nothing (401).
+
+The apps see the new `relayUrl` at their weekly look, register with it, get the same relay token and keep their install.
+Those that never look (Android up to 0.1.32) are reached all the same.
+
+In this order, or phones are lost:
+
+1. The new relay answers under both names (`RELAY_PUBLIC_URL`, `RELAY_OTHER_PUBLIC_URLS`), with the same `RELAY_INSTANCES`,
+   Firebase project and Apple app ids. Try it with one phone.
+2. Update the instance to a version that knows `PUSH_RELAY_PREVIOUS_URLS`, relay settings unchanged.
+3. Stop the former relay, **then** copy its database (`plimail-push-relay backup`), start the new relay on the copy (stopped
+   first, no file of its trial database left), and
+   send the former name to the new relay. The former relay never answers again. A phone that registered with it after the
+   copy is unknown to the new one (404, the instance drops it), and if the former relay still answers, its app takes the
+   loss for a removal by the user and stays off.
+4. On the instance, set `PUSH_RELAY_URL` to the new name and `PUSH_RELAY_PREVIOUS_URLS` to the former one,
+   `PUSH_RELAY_TOKEN` unchanged, and restart. Check `phones moved to the relay` in the log and a real push on each platform.
+5. Keep the former name answering until no app uses it (the relay's counters by name). Then take it out of
+   `PUSH_RELAY_PREVIOUS_URLS`, before giving up the name: whoever gets it next must not be sent the token.
+
+Way back after step 4: swap the two settings and restart, the former name still going to the new relay. To go back to
+the former relay itself, stop the new one and copy its database back first.
+
 ## push.registerDevice
 
 `POST /api/push/devices`. Body:
 
 - `platform`: `android` or `ios`.
 - `endpoint`: what the relay answered, at most 2048 characters. Must be `https` on the configured relay's
-  origin, path `/push/<token>`: any other endpoint is 400 `Push endpoint is not on this instance's relay.`
+  origin (or a [former name](#changing-the-relays-name) of it), path `/push/<token>`: any other endpoint is 400 `Push endpoint is not on this instance's relay.`
   (browsers keep using `auth.pushSubscribe`).
 - `keys`: `{ p256dh, auth, xwing? }`, base64url, the uncompressed P-256 public key (65 bytes, starting 0x04)
   and the 16-byte auth secret; anything else is 400. `xwing` (optional): the install's X-Wing public key,

@@ -59,6 +59,9 @@ public final class PlimailClient: Sendable {
         configuration.httpCookieAcceptPolicy = .never
         configuration.httpCookieStorage = nil
         configuration.timeoutIntervalForRequest = 30
+        if let language = AppLanguage.requestHeader() {
+            configuration.httpAdditionalHeaders = ["Accept-Language": language]
+        }
         return configuration
     }
 

@@ -9,6 +9,8 @@ import Security
 public final class KeychainCredentialStore: CredentialStore {
     /// The app is the only writer, but it makes several stores.
     private static let lock = NSLock()
+    /// They all read the same items.
+    private static let mark = SessionMark()
     private let vault: SessionVault
 
     /// `sharedGroup`: nil keeps everything in the app's own item. `server`: the one the app is signed in to.
@@ -22,6 +24,8 @@ public final class KeychainCredentialStore: CredentialStore {
             },
             server: server)
     }
+
+    public var session: SessionMark { Self.mark }
 
     public func load() -> Credential? { Self.lock.withLock { vault.load() } }
 

@@ -201,7 +201,7 @@ extension PlimailClient {
     /// The first step of `auth.deviceLogin`. A signed-in answer stores the device token.
     public func deviceLogin(username: String, password: String, deviceName: String) async throws -> DeviceLoginResult {
         // A sign-in step refuses a bearer token: whatever was stored goes first.
-        store.save(nil)
+        store.start()
         let body = Components.Schemas.DeviceLoginBody(
             username: username, password: password, deviceName: deviceName, platform: .ios)
         return try await deviceLoginStep(body)
@@ -221,7 +221,7 @@ extension PlimailClient {
         case .ok(let ok):
             let answer = try ok.body.json
             if let signedIn = answer.value1 {
-                store.save(.deviceToken(signedIn.token, origin: .signIn))
+                try store.signedIn(.deviceToken(signedIn.token, origin: .signIn))
                 return .signedIn(User(signedIn.user))
             }
             if let challenge = answer.value3 {
@@ -271,7 +271,7 @@ extension PlimailClient {
         switch try await client.authDeviceEnrollmentEnable(body: .json(.init(enrollmentToken: token, code: code))) {
         case .ok(let ok):
             let enrolled = try ok.body.json
-            store.save(.deviceToken(enrolled.token, origin: .signIn))
+            try store.signedIn(.deviceToken(enrolled.token, origin: .signIn))
             return EnrolledDevice(user: User(enrolled.user), recoveryCodes: enrolled.recoveryCodes)
         case .badRequest(let r):
             // A wrong code leaves the enrolment open; every other 400 means this token is over.
@@ -318,7 +318,7 @@ extension PlimailClient {
 
     /// Claims the pairing code of a scanned QR. The browser then shows this phone and asks to confirm.
     public func claimPairing(code: String, deviceName: String) async throws -> PairingClaim {
-        store.save(nil)
+        store.start()
         let pkce = Pkce()
         let body = Components.Schemas.QrPairClaimBody(
             code: code, codeChallenge: pkce.challenge, codeChallengeMethod: .s256, deviceName: deviceName,
@@ -342,7 +342,7 @@ extension PlimailClient {
         case .ok(let ok):
             let answer = try ok.body.json
             if let completed = answer.value1 {
-                store.save(.deviceToken(completed.token, origin: .pairing))
+                try store.signedIn(.deviceToken(completed.token, origin: .pairing))
                 return .completed(User(completed.user))
             }
             return .waiting(expiresAt: answer.value2.flatMap { Self.instant($0.expiresAt) })
@@ -441,13 +441,11 @@ extension PlimailClient {
         case .unauthorized(let r):
             let answer = try? r.body.json
             if answer?.value1?.signedOut == true {
-                store.save(nil)
+                try store.check()
+                store.end()
                 return .signedOut
             }
-            if answer?.value2?.error == "Not authenticated" {
-                store.save(nil)
-                throw PlimailError.unauthorized(nil)
-            }
+            if answer?.value2?.error == "Not authenticated" { throw store.refused() }
             // A 401 that is not our JSON (nothing readable in it) is not a refused PIN, nor a refused session.
             if answer?.value1 == nil && answer?.value2 == nil { throw URLError(.badServerResponse) }
             return .wrongPin

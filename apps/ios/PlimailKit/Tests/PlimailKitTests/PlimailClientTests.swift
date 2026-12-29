@@ -135,7 +135,7 @@ private func signedInClient() async throws -> (PlimailClient, FixtureTransport, 
         var fields = HTTPFields()
         if let setCookie { fields[.setCookie] = setCookie }
         let response = HTTPResponse(status: .ok, headerFields: fields)
-        _ = try await AuthMiddleware(store: store).intercept(
+        _ = try await AuthMiddleware(store: ClientSession(store)).intercept(
             HTTPRequest(method: method, scheme: "https", authority: "mail.example.org", path: "/api/x"),
             body: nil, baseURL: server, operationID: "x"
         ) { request, _, _ in

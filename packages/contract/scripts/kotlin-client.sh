@@ -30,5 +30,6 @@ task smoke(type: JavaExec) {
 }
 GRADLE
 
+# The generated client outgrew the default heap of the Kotlin compiler (512 MB).
 docker run --rm -u "$(id -u):$(id -g)" -e GRADLE_USER_HOME=/gradle -v "$GRADLE_HOME":/gradle -v "$OUT":/w -w /w \
-  "$JDK_IMAGE" sh -c 'chmod +x gradlew && ./gradlew --no-daemon -q smoke'
+  "$JDK_IMAGE" sh -c 'chmod +x gradlew && ./gradlew --no-daemon -q -Pkotlin.daemon.jvmargs=-Xmx3g smoke'

@@ -169,4 +169,11 @@
     <string name="working_hours_end_earlier">Eine Stunde früher enden</string>
     <string name="working_hours_end_later">Eine Stunde später enden</string>
     <string name="agenda_error_working_hours">Diese Arbeitszeiten wurden nicht angenommen: Der Beginn muss vor dem Ende liegen, in ganzen Stunden von 0 bis 24.</string>
+    <string name="agenda_notice_move_removed">Der Termin „%1$s“ wurde aus seinem ersten Kalender entfernt und ist noch nicht im gewählten Kalender. Speichern Sie ihn erneut.</string>
+    <string name="agenda_notice_move_unsure">Der Termin „%1$s“ wurde aus seinem ersten Kalender entfernt, und der Server hat das Hinzufügen zum gewählten Kalender nicht bestätigt. Prüfen Sie diesen Kalender, bevor Sie ihn erneut speichern.</string>
+    <string name="agenda_notice_move_untouched">„%1$s“ wurde nicht verschoben: Der Termin steht noch in seinem ersten Kalender.</string>
+    <string name="agenda_move_reopen">Erneut öffnen</string>
+    <string name="agenda_move_discard">Verwerfen</string>
+    <string name="agenda_move_discard_title">„%1$s“ verwerfen?</string>
+    <string name="agenda_move_discard_body">Die auf diesem Telefon aufbewahrte Kopie wird gelöscht.</string>
 </resources>

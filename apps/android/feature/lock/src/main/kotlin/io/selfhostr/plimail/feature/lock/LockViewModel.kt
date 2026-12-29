@@ -7,6 +7,7 @@ import io.selfhostr.plimail.api.endpoints.AuthApi
 import io.selfhostr.plimail.api.models.AuthLogoutRequest
 import io.selfhostr.plimail.core.auth.AppLock
 import io.selfhostr.plimail.core.auth.BiometricRequest
+import io.selfhostr.plimail.core.auth.KeptMoves
 import io.selfhostr.plimail.core.auth.SessionRepository
 import io.selfhostr.plimail.core.auth.UnlockResult
 import io.selfhostr.plimail.core.auth.shareOwner
@@ -37,6 +38,8 @@ data class LockUiState(
     val signingOut: Boolean = false,
     /** What other apps shared and is not sent yet: the confirmation says a sign-out deletes it. */
     val waitingShares: Int = 0,
+    /** What is being moved and a sign-out would lose. Only how many: locked, nothing is named, nor sent to end it. */
+    val movesAtStake: Int = 0,
 ) {
     /** The dots shown: the known length, else 4 growing with the digits typed, up to 6. */
     val dots: Int get() = pinLength ?: entered.coerceIn(MIN, MAX)
@@ -64,6 +67,7 @@ class LockViewModel @Inject constructor(
     private val sessions: SessionRepository,
     private val authApi: AuthApi,
     private val shares: ShareStore? = null,
+    private val moves: KeptMoves? = null,
 ) : ViewModel() {
     private val digits = StringBuilder()
     private val _state = MutableStateFlow(LockUiState())
@@ -140,6 +144,11 @@ class LockViewModel @Inject constructor(
     /** The prompt succeeded: the strong kind unlocks only when its cipher, now authenticated, works. */
     fun biometricSucceeded(cipher: Cipher?) {
         appLock.unlockWithBiometric(cipher)
+    }
+
+    /** The question of the sign-out opens. */
+    fun askSignOut() {
+        viewModelScope.launch { moves?.countAtStake()?.let { n -> _state.update { it.copy(movesAtStake = n) } } }
     }
 
     /** "Se déconnecter": revokes the device token when the server answers, then forgets it either way. */

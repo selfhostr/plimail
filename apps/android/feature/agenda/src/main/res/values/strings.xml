@@ -184,4 +184,11 @@
     <string name="working_hours_end_earlier">Finir une heure plus tôt</string>
     <string name="working_hours_end_later">Finir une heure plus tard</string>
     <string name="agenda_error_working_hours">Ces heures de travail n\'ont pas été acceptées : le début doit précéder la fin, en heures entières de 0 à 24.</string>
+    <string name="agenda_notice_move_removed">L’événement « %1$s » a été retiré de son premier agenda et n’est pas encore dans l’agenda choisi. Enregistrez-le de nouveau.</string>
+    <string name="agenda_notice_move_unsure">L’événement « %1$s » a été retiré de son premier agenda, et le serveur n’a pas confirmé son ajout à l’agenda choisi. Vérifiez cet agenda avant de l’enregistrer de nouveau.</string>
+    <string name="agenda_notice_move_untouched">« %1$s » n’a pas changé d’agenda : l’événement est toujours dans son premier agenda.</string>
+    <string name="agenda_move_reopen">Rouvrir</string>
+    <string name="agenda_move_discard">Abandonner</string>
+    <string name="agenda_move_discard_title">Abandonner « %1$s » ?</string>
+    <string name="agenda_move_discard_body">Le contenu gardé sur ce téléphone sera effacé.</string>
 </resources>

@@ -19,4 +19,12 @@
         <item quantity="one">%d ausstehende Sendung wird gelöscht.</item>
         <item quantity="other">%d ausstehende Sendungen werden gelöscht.</item>
     </plurals>
+    <string name="move_under_way">„%1$s“ wird gerade verschoben und ist noch nicht gespeichert.</string>
+    <string name="move_at_stake">„%1$s“ wird gerade verschoben und ist noch nicht gespeichert. Wenn Sie sich jetzt abmelden, geht er verloren.</string>
+    <plurals name="moves_at_stake">
+        <item quantity="one">%d Eintrag wird gerade verschoben und ist noch nicht gespeichert. Wenn Sie sich jetzt abmelden, geht er verloren.</item>
+        <item quantity="other">%d Einträge werden gerade verschoben und sind noch nicht gespeichert. Wenn Sie sich jetzt abmelden, gehen sie verloren.</item>
+    </plurals>
+    <string name="move_try_again">Erneut versuchen</string>
+    <string name="move_sign_out_anyway">Trotzdem abmelden</string>
 </resources>

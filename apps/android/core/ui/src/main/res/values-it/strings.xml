@@ -20,4 +20,13 @@
         <item quantity="many">%d invii in attesa saranno eliminati.</item>
         <item quantity="other">%d invii in attesa saranno eliminati.</item>
     </plurals>
+    <string name="move_under_way">«%1$s» è in fase di spostamento e non è ancora salvato.</string>
+    <string name="move_at_stake">«%1$s» è in fase di spostamento e non è ancora salvato. Se esci ora, andrà perso.</string>
+    <plurals name="moves_at_stake">
+        <item quantity="one">%d elemento è in fase di spostamento e non è ancora salvato. Se esci ora, andrà perso.</item>
+        <item quantity="many">%d elementi sono in fase di spostamento e non sono ancora salvati. Se esci ora, andranno persi.</item>
+        <item quantity="other">%d elementi sono in fase di spostamento e non sono ancora salvati. Se esci ora, andranno persi.</item>
+    </plurals>
+    <string name="move_try_again">Riprova</string>
+    <string name="move_sign_out_anyway">Esci comunque</string>
 </resources>

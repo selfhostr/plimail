@@ -11,6 +11,16 @@ import io.selfhostr.plimail.core.push.PushState
 import io.selfhostr.plimail.api.endpoints.SignaturesApi
 import io.selfhostr.plimail.core.auth.AppLock
 import io.selfhostr.plimail.core.auth.AuthState
+import io.selfhostr.plimail.core.auth.KeptMove
+import io.selfhostr.plimail.core.auth.KeptMoves
+import io.selfhostr.plimail.core.auth.MoveHandler
+import io.selfhostr.plimail.core.auth.MoveKind
+import io.selfhostr.plimail.core.auth.MoveOriginal
+import io.selfhostr.plimail.core.auth.MoveResumer
+import io.selfhostr.plimail.core.network.CreateTimes
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
+import java.net.UnknownHostException
 import io.selfhostr.plimail.core.auth.ConversationGrouping
 import io.selfhostr.plimail.core.auth.InMemoryConversationGroupingPrefs
 import io.selfhostr.plimail.core.auth.PreferencesJsonApi
@@ -27,6 +37,7 @@ import io.selfhostr.plimail.core.ui.share.SharedItem
 import io.selfhostr.plimail.core.network.ServerUrl
 import io.selfhostr.plimail.core.testing.MainDispatcherExtension
 import io.selfhostr.plimail.core.testing.MockServer
+import io.selfhostr.plimail.core.testing.TestNetwork
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -201,6 +212,41 @@ class SettingsViewModelTest {
         sessions.state.until { it is AuthState.SignedOut }
         vm.state.until { !it.signingOut }
         dir.deleteRecursively()
+    }
+
+    @Test
+    fun `what is being moved and cannot end is asked about, and only a sign-out anyway erases it`() = runTest {
+        routes.on("POST /api/auth/logout", 200, """{"ok":true}""")
+        val kept = KeptMoves(owner = { sessions.state.value.shareOwner })
+        val lock = AppLock(InMemoryLockPrefs(), sessions, mock.api<AuthApi>(), Clock.systemUTC(), moves = kept)
+        val offline = object : MoveHandler {
+            override val kind = MoveKind.Event
+            override suspend fun read(original: MoveOriginal) = throw UnknownHostException("off")
+            override suspend fun create(content: JsonElement, key: String, again: Boolean) = error("nothing is known")
+            override fun tell(move: KeptMove) = Unit
+            override fun over(move: String, made: Boolean) = Unit
+        }
+        val resumer = MoveResumer(kept, sessions, lock, { true }, CreateTimes(0, emptyList()), setOf(offline), TestNetwork())
+        assertTrue(kept.hold("m"))
+        assertTrue(kept.put(KeptMove("m", sessions.state.value.shareOwner!!, MoveKind.Event, "Lunch", 1, MoveOriginal("e"), JsonPrimitive("x"), null)))
+        kept.release("m")
+        val vm = SettingsViewModel(
+            sessions, mock.api<AuthApi>(), mock.api<AccountsApi>(), InMemoryAppearanceStore(ThemeMode.Dark), lock, grouping, moves = resumer,
+        )
+        // « Se déconnecter », then « Réessayer ».
+        repeat(2) {
+            vm.signOut()
+            val asked = vm.state.until { it.movesAtStake.isNotEmpty() }
+            assertEquals(listOf("Lunch"), asked.movesAtStake)
+            assertFalse(asked.signingOut)
+        }
+        vm.stay()
+        assertTrue(vm.state.value.movesAtStake.isEmpty())
+        assertTrue(sessions.session != null && routes.calls("POST /api/auth/logout").isEmpty())
+        assertEquals(1, kept.countAtStake())
+        vm.signOut(anyway = true)
+        sessions.state.until { it is AuthState.SignedOut }
+        assertEquals(0, kept.countAtStake())
     }
 
     @Test

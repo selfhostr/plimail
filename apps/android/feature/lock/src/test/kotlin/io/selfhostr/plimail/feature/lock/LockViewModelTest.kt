@@ -5,6 +5,10 @@ import io.selfhostr.plimail.api.endpoints.AuthApi
 import io.selfhostr.plimail.core.auth.AppLock
 import io.selfhostr.plimail.core.auth.AuthState
 import io.selfhostr.plimail.core.auth.InMemoryLockPrefs
+import io.selfhostr.plimail.core.auth.KeptMove
+import io.selfhostr.plimail.core.auth.KeptMoves
+import io.selfhostr.plimail.core.auth.MoveKind
+import io.selfhostr.plimail.core.auth.MoveOriginal
 import io.selfhostr.plimail.core.auth.InMemorySessionStore
 import io.selfhostr.plimail.core.auth.SessionRepository
 import io.selfhostr.plimail.core.auth.StoredSession
@@ -16,6 +20,7 @@ import io.selfhostr.plimail.core.ui.share.SharedItem
 import io.selfhostr.plimail.core.testing.MainDispatcherExtension
 import io.selfhostr.plimail.core.testing.MockServer
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -220,6 +225,23 @@ class LockViewModelTest {
             assertEquals(AuthState.SignedOut, awaitItem())
         }
         dir.deleteRecursively()
+    }
+
+    @Test
+    fun `locked, a sign-out says how many moves it loses, and nothing else of them`() = runTest {
+        val kept = KeptMoves(owner = { sessions.state.value.shareOwner })
+        assertTrue(kept.hold("m"))
+        assertTrue(kept.put(KeptMove("m", sessions.state.value.shareOwner!!, MoveKind.Event, "Lunch", 1, MoveOriginal("e"), JsonPrimitive("x"), null)))
+        val vm = LockViewModel(appLock, sessions, mock.api<AuthApi>(), moves = kept)
+        assertEquals(0, vm.state.value.movesAtStake)
+        vm.state.test {
+            vm.askSignOut()
+            var s = awaitItem()
+            while (s.movesAtStake == 0) s = awaitItem()
+            assertEquals(1, s.movesAtStake)
+            assertFalse("Lunch" in "$s")
+        }
+        assertEquals(0, mock.server.requestCount)
     }
 
     private fun type(vm: LockViewModel, pin: String) = pin.forEach { vm.digit(it.digitToInt()) }

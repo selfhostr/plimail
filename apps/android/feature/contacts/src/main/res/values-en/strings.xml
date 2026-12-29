@@ -75,4 +75,11 @@
     <string name="contacts_notice_save_unsure">Saving “%1$s” did not complete after the form was closed. It may have been done, fully or in part: check your contacts before trying again.</string>
     <string name="contacts_notice_close">Close</string>
     <string name="contacts_error_delete">Could not delete the contact.</string>
+    <string name="contacts_notice_move_removed">The contact “%1$s” was removed from its first address book and is not in the chosen one yet. Save it again.</string>
+    <string name="contacts_notice_move_unsure">The contact “%1$s” was removed from its first address book, and the server did not confirm that it was added to the chosen one. Check that address book before saving it again.</string>
+    <string name="contacts_notice_move_untouched">“%1$s” was not moved: the contact is still in its first address book.</string>
+    <string name="contacts_move_reopen">Open again</string>
+    <string name="contacts_move_discard">Discard</string>
+    <string name="contacts_move_discard_title">Discard “%1$s”?</string>
+    <string name="contacts_move_discard_body">The copy kept on this phone will be erased.</string>
 </resources>

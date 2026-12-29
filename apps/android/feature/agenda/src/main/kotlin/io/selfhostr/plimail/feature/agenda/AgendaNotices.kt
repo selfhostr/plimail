@@ -25,8 +25,14 @@ class AgendaNotices @Inject constructor() {
 
     /** [person]: as it was when the write began. One that ends after its person left is told to nobody. */
     fun say(notice: AgendaNotice, person: Int = this.person) {
-        if (person == this.person) _all.update { it - notice + notice }
+        if (person == this.person) _all.update { all -> all.filterNot { it.replacedBy(notice) } + notice }
     }
+
+    /** One thing at a time is said of a move. */
+    private fun AgendaNotice.replacedBy(next: AgendaNotice) = this == next || move != null && move == next.move
+
+    /** The move [id] is over: nothing is left to do about it. */
+    fun over(id: String) = _all.update { all -> all.filterNot { it.move == id } }
 
     fun dismiss(notice: AgendaNotice) = _all.update { it - notice }
 

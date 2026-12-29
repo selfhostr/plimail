@@ -16,6 +16,16 @@ public struct ShareHTTPServer: ShareServer {
     /// The account the share belongs to (ShareJob.owner): nothing is sent as somebody else.
     let owner: String
     let session: @Sendable () -> ShareSession?
+    private let known = Known()
+
+    /// The last session known to be the owner's.
+    private final class Known: @unchecked Sendable {
+        private let lock = NSLock()
+        private var session: ShareSession?
+        func keep(_ session: ShareSession) { lock.withLock { self.session = session } }
+        /// Another one than the last: whose is it?
+        func isNew(_ other: ShareSession) -> Bool { lock.withLock { session.map { $0 != other } ?? false } }
+    }
 
     public init(
         owner: String, transport: any ShareTransport = ShareURLSession(), session: @escaping @Sendable () -> ShareSession?
@@ -47,6 +57,27 @@ public struct ShareHTTPServer: ShareServer {
         }
     }
 
+    private func isOwner(_ userId: String, on session: ShareSession) -> Bool {
+        guard ShareDirectory.owner(serverURL: session.server, userId: userId) == owner else { return false }
+        known.keep(session)
+        return true
+    }
+
+    /// A session that changed since the last request: the owner's, renewed, or somebody else's? Asked before anything is sent
+    /// with it.
+    private func isStillOwner(_ session: ShareSession) async throws(ShareServerError) -> Bool {
+        struct Reply: Decodable {
+            struct User: Decodable { var id: String }
+            var user: User
+        }
+        guard known.isNew(session) else { return true }
+        let reply: Reply?
+        // No answer: the request it is asked for did not leave.
+        do { reply = try await answer(to: "GET", ["auth", "me"], as: session) } catch { throw .offline }
+        guard let reply else { return false }
+        return isOwner(reply.user.id, on: session)
+    }
+
     private func askLock(_ seconds: Double) async -> Lock {
         struct Reply: Decodable {
             struct User: Decodable { var id: String; var hasLockPin: Bool }
@@ -54,11 +85,11 @@ public struct ShareHTTPServer: ShareServer {
         }
         guard session() != nil else { return .unknown }
         let reply: Reply
-        do { reply = try await call("GET", ["auth", "me"], timeout: seconds) } catch {
+        let used: ShareSession
+        do { (reply, used) = try await callAsAnyone("GET", ["auth", "me"], timeout: seconds) } catch {
             return error == .signedOut ? .signedOut : .unknown
         }
-        guard let server = session()?.server, ShareDirectory.owner(serverURL: server, userId: reply.user.id) == owner
-        else { return .unknown }
+        guard isOwner(reply.user.id, on: used) else { return .unknown }
         return reply.user.hasLockPin ? .on : .off
     }
 
@@ -74,10 +105,8 @@ public struct ShareHTTPServer: ShareServer {
             struct Row: Decodable { var id: String; var posts: Bool? }
             var conversations: [Row]
         }
-        let me: Me = try await call("GET", ["chat", "me"])
-        guard let server = session()?.server, ShareDirectory.owner(serverURL: server, userId: me.userId) == owner else {
-            throw .signedOut
-        }
+        let (me, used): (Me, ShareSession) = try await callAsAnyone("GET", ["chat", "me"])
+        guard isOwner(me.userId, on: used) else { throw .signedOut }
         guard me.org != nil else { return ShareContext(userId: me.userId, hasChat: false, maxFileBytes: 0) }
         let list: List = try await call("GET", ["chat", "conversations"])
         return ShareContext(
@@ -168,43 +197,72 @@ public struct ShareHTTPServer: ShareServer {
         return nil
     }
 
+    /// As the owner only.
     private func call<T: Decodable>(
         _ method: String, _ path: [String], query: [URLQueryItem] = [], json: [String: any Sendable]? = nil, file: URL? = nil,
-        headers: [String: String] = [:], timeout: Double? = nil, progress: @escaping @Sendable (Double) -> Void = { _ in }
+        headers: [String: String] = [:], progress: @escaping @Sendable (Double) -> Void = { _ in }
     ) async throws(ShareServerError) -> T {
         var tried: ShareSession?
         // A second time only when the app renewed the token in between: a 401 did nothing on the server.
         while let session = session(), session != tried {
+            if let tried { known.keep(tried) }
             tried = session
-            var url = session.server
-            for part in ["api"] + path { url.appendPathComponent(part) }
-            if !query.isEmpty, var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) {
-                parts.queryItems = query
-                url = parts.url ?? url
+            guard try await isStillOwner(session) else { throw .signedOut }
+            if let value: T = try await answer(
+                to: method, path, query: query, json: json, file: file, headers: headers, progress: progress, as: session)
+            {
+                known.keep(session)
+                return value
             }
-            var request = URLRequest(url: url)
-            request.httpMethod = method
-            request.timeoutInterval = timeout ?? (file == nil ? 30 : 300)
-            request.setValue("application/json", forHTTPHeaderField: "Accept")
-            if method != "GET" { request.setValue("Plimail", forHTTPHeaderField: "X-Requested-With") }
-            for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
-            request.setValue(session.value, forHTTPHeaderField: session.header)
-            if let json {
-                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-                request.httpBody = try? JSONSerialization.data(withJSONObject: json)
-            }
-            let data: Data
-            let status: Int
-            do { (data, status) = try await transport.send(request, file: file, progress: progress) } catch {
-                throw ShareServerError(error)
-            }
-            if status == 401 { continue }
-            guard (200..<300).contains(status) else { throw .status(status) }
-            // Done, but the answer cannot be read: as good as lost.
-            guard let value = try? JSONDecoder().decode(T.self, from: data) else { throw .lost }
-            return value
         }
         throw .signedOut
+    }
+
+    /// What says who is signed in, and the session that asked: the caller compares.
+    private func callAsAnyone<T: Decodable>(
+        _ method: String, _ path: [String], timeout: Double? = nil
+    ) async throws(ShareServerError) -> (T, ShareSession) {
+        var tried: ShareSession?
+        while let session = session(), session != tried {
+            tried = session
+            if let value: T = try await answer(to: method, path, timeout: timeout, as: session) { return (value, session) }
+        }
+        throw .signedOut
+    }
+
+    /// One request; nil when the server refuses the session.
+    private func answer<T: Decodable>(
+        to method: String, _ path: [String], query: [URLQueryItem] = [], json: [String: any Sendable]? = nil, file: URL? = nil,
+        headers: [String: String] = [:], timeout: Double? = nil, progress: @escaping @Sendable (Double) -> Void = { _ in },
+        as session: ShareSession
+    ) async throws(ShareServerError) -> T? {
+        var url = session.server
+        for part in ["api"] + path { url.appendPathComponent(part) }
+        if !query.isEmpty, var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+            parts.queryItems = query
+            url = parts.url ?? url
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = method
+        request.timeoutInterval = timeout ?? (file == nil ? 30 : 300)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if method != "GET" { request.setValue("Plimail", forHTTPHeaderField: "X-Requested-With") }
+        for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
+        request.setValue(session.value, forHTTPHeaderField: session.header)
+        if let json {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try? JSONSerialization.data(withJSONObject: json)
+        }
+        let data: Data
+        let status: Int
+        do { (data, status) = try await transport.send(request, file: file, progress: progress) } catch {
+            throw ShareServerError(error)
+        }
+        if status == 401 { return nil }
+        guard (200..<300).contains(status) else { throw .status(status) }
+        // Done, but the answer cannot be read: as good as lost.
+        guard let value = try? JSONDecoder().decode(T.self, from: data) else { throw .lost }
+        return value
     }
 }
 

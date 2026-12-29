@@ -33,6 +33,7 @@ export function ChannelIcon({
   }
   const colour = channelColorIndex(id);
   return (
+    // biome-ignore lint/a11y/noSvgWithoutTitle: named for a posts channel (`said`, title), hidden otherwise
     <svg
       {...said}
       className={cx(s.channelMark, muted && s.channelMuted)}

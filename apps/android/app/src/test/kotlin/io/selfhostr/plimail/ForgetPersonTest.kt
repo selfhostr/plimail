@@ -77,6 +77,7 @@ import io.selfhostr.plimail.feature.agenda.AgendaNotice
 import io.selfhostr.plimail.feature.agenda.AgendaNotices
 import io.selfhostr.plimail.feature.contacts.ContactNotice
 import io.selfhostr.plimail.feature.contacts.ContactNotices
+import io.selfhostr.plimail.feature.contacts.phone.PhoneContacts
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -133,6 +134,7 @@ class ForgetPersonTest {
     private val contactNotices = ContactNotices()
     private val keptMoves = AuthModule.keptMoves(context, sessions)
     private val lock = AppLock(InMemoryLockPrefs(), sessions, mock.api<AuthApi>(), Clock.systemUTC(), moves = keptMoves)
+    private val phoneContacts = PhoneContacts(context, sessions, mock.api(), mock.api())
     private val forget = ForgetPerson(
         context,
         lock,
@@ -143,6 +145,7 @@ class ForgetPersonTest {
         ScheduledSends(ScheduledRepository(mock.api(), mock.api(), OkHttpClient()), { _, _ -> error("nothing is uploaded") }, TestNetwork(), undo, sends, DraftFinder(mock.api(), mock.api()), takeBacks, context),
         moves, agendaNotices, contactNotices, keptMoves,
         MoveResumer(keptMoves, sessions, lock, { true }, CreateTimes(0, emptyList()), emptySet(), TestNetwork()),
+        phoneContacts,
     )
     private val notifications = context.getSystemService(NotificationManager::class.java)
 
@@ -291,6 +294,23 @@ class ForgetPersonTest {
         keep()
         lock.leave { }
         gone()
+    }
+
+    @Test
+    fun `the contacts shown in the phone go with the person`() = runBlocking {
+        shadowOf(context).grantPermissions(android.Manifest.permission.WRITE_CONTACTS)
+        val accounts = android.accounts.AccountManager.get(context)
+        // The type the manifest declares, else Android would refuse the account.
+        val type = context.getString(R.string.phone_contacts_account_type)
+        assertEquals(context.packageName, type)
+        sessions.signedIn(StoredSession(mock.server.url("/").toString(), "t1", "d", MARK))
+        assertTrue(phoneContacts.turnOn())
+        assertEquals(listOf(MARK), accounts.getAccountsByType(type).map { it.name })
+        assertTrue(traces().isNotEmpty())
+        forget.forget()
+        assertEquals(0, accounts.getAccountsByType(type).size)
+        assertEquals(emptyList<String>(), traces())
+        assertFalse(phoneContacts.choice.value.on)
     }
 
     @Test

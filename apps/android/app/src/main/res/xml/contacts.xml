@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- No EditSchema: the Contacts app shows these contacts and does not offer to change them. -->
+<ContactsAccountType xmlns:android="http://schemas.android.com/apk/res/android" />

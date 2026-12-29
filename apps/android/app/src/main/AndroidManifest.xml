@@ -5,6 +5,10 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- The fingerprint or face of the lock screen (androidx.biometric declares it too; kept explicit). -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- « Afficher mes contacts dans le téléphone »: Plimail's own contacts are written in the phone, once the user turns it on.
+         Never READ_CONTACTS: the app cannot see the contacts of the person. An app that targets API 38 needs MANAGE_CONTACTS
+         instead (specs/mobile-phone-contacts-android.md). -->
+    <uses-permission android:name="android.permission.WRITE_CONTACTS" />
 
     <!-- No backup: the device token is sealed with a Keystore key that a restore would not bring along. -->
     <application
@@ -83,6 +87,35 @@
                 <data android:mimeType="*/*" />
             </intent-filter>
         </activity>
+
+        <!-- The contacts shown in the phone (feature/contacts, PhoneContacts): the account that carries them, and what makes the
+             Contacts app know it. Exported because that app reads res/xml/contacts.xml through the service; neither gives
+             anything to who binds it. -->
+        <service
+            android:name=".feature.contacts.phone.PhoneContactsAccountService"
+            android:exported="true"
+            tools:ignore="ExportedService">
+            <intent-filter>
+                <action android:name="android.accounts.AccountAuthenticator" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accounts.AccountAuthenticator"
+                android:resource="@xml/contacts_account" />
+        </service>
+        <service
+            android:name=".feature.contacts.phone.PhoneContactsSyncService"
+            android:exported="true"
+            tools:ignore="ExportedService">
+            <intent-filter>
+                <action android:name="android.content.SyncAdapter" />
+            </intent-filter>
+            <meta-data
+                android:name="android.content.SyncAdapter"
+                android:resource="@xml/contacts_sync" />
+            <meta-data
+                android:name="android.provider.CONTACTS_STRUCTURE"
+                android:resource="@xml/contacts" />
+        </service>
 
         <!-- Push (core/push): Firebase is set up by PlimailApplication from the plimail.fcm.* build properties,
              never by its own start-up provider (a

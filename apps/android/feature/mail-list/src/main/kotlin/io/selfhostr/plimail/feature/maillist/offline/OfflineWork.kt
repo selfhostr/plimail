@@ -29,6 +29,7 @@ import io.selfhostr.plimail.core.auth.AuthState
 import io.selfhostr.plimail.core.auth.SessionRepository
 import io.selfhostr.plimail.core.auth.shareOwner
 import io.selfhostr.plimail.core.network.AppOnScreen
+import io.selfhostr.plimail.core.network.BackgroundPass
 import io.selfhostr.plimail.core.network.NetworkMonitor
 import io.selfhostr.plimail.feature.maillist.data.MailRepository
 import kotlinx.coroutines.CancellationException
@@ -90,6 +91,7 @@ internal interface OfflineEntryPoint {
     fun offline(): OfflineMail
     fun mail(): MailRepository
     fun sessions(): SessionRepository
+    fun others(): Set<@JvmSuppressWildcards BackgroundPass>
 }
 
 /**
@@ -182,7 +184,7 @@ class OfflineMailWorker(context: Context, params: WorkerParameters) : CoroutineW
             // A push while it ran; more than that waits for the next work.
             repeat(MORE) { if (offline.newMailWaits) offline.pass() }
             // The server refused the session: erased before the system may end the process, not only by [OfflineWork.follow].
-            if (deps.sessions().state.value is AuthState.SignedOut) deps.mail().clear()
+            if (deps.sessions().state.value is AuthState.SignedOut) deps.mail().clear() else deps.others().forEach { it.run() }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

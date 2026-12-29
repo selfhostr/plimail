@@ -28,6 +28,7 @@ import io.selfhostr.plimail.feature.compose.SendWatcher
 import io.selfhostr.plimail.feature.compose.scheduled.ScheduledSends
 import io.selfhostr.plimail.feature.chat.RecentChats
 import io.selfhostr.plimail.feature.chat.ShareWork
+import io.selfhostr.plimail.feature.contacts.phone.PhoneContactsWork
 import io.selfhostr.plimail.feature.maillist.offline.OfflineWork
 import io.selfhostr.plimail.feature.widgets.AgendaWidgets
 import kotlinx.coroutines.CoroutineScope
@@ -102,6 +103,8 @@ class PlimailApplication : Application() {
         AgendaWidgets.follow(this, sessions.state, scope)
         // The recent mail kept on the phone: in the background too, and erased with the session.
         OfflineWork.follow(this, sessions.state, scope)
+        // The contacts shown in the phone, for who asked for it.
+        PhoneContactsWork.follow(this, sessions.state, scope)
         // What other apps shared: at a sign-out it waits for the same account, never seen nor sent by another; and the direct share.
         ShareWork.follow(this, sessions.state, scope)
         ShareShortcuts.follow(this, sessions, appLock, push, recentChats, scope)
@@ -134,6 +137,7 @@ class PlimailApplication : Application() {
                     // What the app may have changed in the agenda, on the home screen.
                     AgendaWidgets.refresh(this@PlimailApplication)
                     ShareWork.resume(this@PlimailApplication)
+                    PhoneContactsWork.resume(this@PlimailApplication, scope)
                 }
 
                 override fun onStop(owner: LifecycleOwner) {

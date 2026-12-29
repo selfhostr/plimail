@@ -160,6 +160,105 @@
   max-height: 38px;
 }
 
+.people > li + li {
+  margin-top: var(--space-2);
+}
+
+/* The band behind a person's name, in the colour of their avatar (--band, set by the row): stronger under the pointer,
+   stronger still with a bar for the conversation being read. The strengths keep every name at 4.5:1 or more
+   (styles/personBand.test.ts). Bots and channels have none. */
+.band {
+  --from: 32%;
+  --to: 10%;
+  --muted-ink: var(--c-ink-2);
+}
+
+.band:hover,
+.band[data-hovered],
+li:hover > .band {
+  --from: 44%;
+  --to: 20%;
+  --muted-ink: var(--c-ink-soft);
+}
+
+.band[aria-current="page"] {
+  --from: 58%;
+  --to: 34%;
+  --muted-ink: var(--c-ink-soft);
+}
+
+:global(:root[data-theme="light"]) .band {
+  --from: 22%;
+  --to: 6%;
+}
+
+:global(:root[data-theme="light"]) .band:hover,
+:global(:root[data-theme="light"]) .band[data-hovered],
+:global(:root[data-theme="light"]) li:hover > .band {
+  --from: 30%;
+  --to: 12%;
+}
+
+:global(:root[data-theme="light"]) .band[aria-current="page"] {
+  --from: 44%;
+  --to: 26%;
+}
+
+@media (prefers-color-scheme: light) {
+  :global(:root[data-theme="system"]) .band {
+    --from: 22%;
+    --to: 6%;
+  }
+
+  :global(:root[data-theme="system"]) .band:hover,
+  :global(:root[data-theme="system"]) .band[data-hovered],
+  :global(:root[data-theme="system"]) li:hover > .band {
+    --from: 30%;
+    --to: 12%;
+  }
+
+  :global(:root[data-theme="system"]) .band[aria-current="page"] {
+    --from: 44%;
+    --to: 26%;
+  }
+}
+
+/* Twice the class: over the grounds of a row, of its hover and of the current page. */
+.band.band {
+  position: relative;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--band) var(--from), transparent),
+    color-mix(in srgb, var(--band) var(--to), transparent)
+  );
+  color: var(--c-ink-soft);
+}
+
+.band.band.unread,
+.band.band[aria-current="page"] {
+  color: var(--c-ink);
+}
+
+.band[aria-current="page"]::before {
+  content: "";
+  position: absolute;
+  inset: var(--space-4) auto var(--space-4) 0;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--c-ink);
+}
+
+/* The system's colours alone: no band, the bar still marks the current one. */
+@media (forced-colors: active) {
+  .band.band {
+    background: none;
+  }
+
+  .band[aria-current="page"]::before {
+    background: Highlight;
+  }
+}
+
 .clip {
   min-width: 0;
   overflow: hidden;

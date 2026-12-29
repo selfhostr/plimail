@@ -127,7 +127,7 @@ fun List<Occurrence>.byDay(first: LocalDate, last: LocalDate, zone: ZoneId): Map
 }
 
 /** [byDay] from the first event to the last. */
-private fun List<Occurrence>.byDay(zone: ZoneId): Map<LocalDate, List<Occurrence>> =
+internal fun List<Occurrence>.byDay(zone: ZoneId): Map<LocalDate, List<Occurrence>> =
     if (isEmpty()) emptyMap() else byDay(minOf { it.startDate(zone) }, maxOf { it.endDate(zone) }, zone)
 
 private val dayMonthFormat get() = dateFormat("EEEE d MMMM")

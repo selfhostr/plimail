@@ -67,7 +67,11 @@ class AgendaViewModelTest {
     private val hours by lazy { ServerWorkingHoursRepository(mock.api<AuthApi>()) }
     private var rescheduled = 0
     private val scheduler = ReminderScheduler { rescheduled++ }
-    private val vm by lazy { AgendaViewModel(mock.api<CalendarApi>(), Fixtures.clock, store, scheduler, hours).also { it.undoWindowMs = Long.MAX_VALUE } }
+    private val vm by lazy { AgendaViewModel(mock.api<CalendarApi>(), Fixtures.clock, store, scheduler, hours).also {
+        it.undoWindowMs = Long.MAX_VALUE
+        // The tests of the reading ahead turn it on: the others count or name the requests.
+        it.readsAhead = false
+    } }
 
     @AfterEach
     fun close() = mock.close()
@@ -159,7 +163,6 @@ class AgendaViewModelTest {
 
     @Test
     fun `moving inside the loaded range does not reload, leaving it does`() = runTest {
-        vm.readsAhead = false
         loaded()
         val before = requests.count { it.first.requestUrl!!.encodedPath == "/api/calendar/events" }
         vm.shift(forward = true)
@@ -676,6 +679,7 @@ class AgendaViewModelTest {
 
     @Test
     fun `the year before and the year after are read ahead, and scrolling away and back asks for nothing`() = runTest {
+        vm.readsAhead = true
         loaded()
         eventually("a year on both sides") { vm.state.value.loaded!!.run { start.isBefore(LocalDate.of(2025, 12, 3)) && end.isAfter(LocalDate.of(2027, 12, 3)) } }
         val before = eventRequests()
@@ -692,6 +696,7 @@ class AgendaViewModelTest {
 
     @Test
     fun `days read a while ago are shown at once and read again behind`() = runTest {
+        vm.readsAhead = true
         var now = 0L
         vm.elapsed = { now }
         loaded()
@@ -707,7 +712,6 @@ class AgendaViewModelTest {
 
     @Test
     fun `an edited event is on its new day before the server gives it back`() = runTest {
-        vm.readsAhead = false
         loaded()
         vm.open(Fixtures.event("e-sport"))
         vm.edit(EditScope.All)

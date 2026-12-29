@@ -63,7 +63,7 @@ class AgendaA11yTest {
     }
 
     @Test
-    fun `an empty list says so`() = show(base.copy(view = AgendaView.List, events = emptyList()), "Aucun événement dans les 30 prochains jours.")
+    fun `an empty list says so`() = show(base.copy(view = AgendaView.List, events = emptyList(), days = emptyMap()), "Aucun événement dans les 30 prochains jours.")
 
     @Test
     fun `a load error says so and offers a retry`() {

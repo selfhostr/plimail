@@ -14,7 +14,7 @@ import {
 import { Button, cx, IconButton, IconTrash } from '@plimail/ui';
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
-import { BigEmoji, isFresh } from '../../emoji/BigEmoji.tsx';
+import { BigEmoji } from '../../emoji/BigEmoji.tsx';
 import { emojiOnly } from '../../emoji/emojiOnly.ts';
 import { formatDate } from '../../i18n/core.ts';
 import pop from '../mail/Popover.module.css';
@@ -27,7 +27,7 @@ import { ConfirmDialog } from './Dialogs.tsx';
 import { dayLabel } from './dayLabel.ts';
 import { failureText } from './failure.ts';
 import { IconEdit, IconMore, IconPaperclip, IconReplies } from './icons.tsx';
-import { LinkPreviews } from './LinkPreviews.tsx';
+import { LinkPreviews, soleLink } from './LinkPreviews.tsx';
 import menus from './Menus.module.css';
 import { Markdown } from './markdown.tsx';
 import { dayOf } from './model.ts';
@@ -594,8 +594,9 @@ function PostMessage(props: {
     !props.first && !m.deletedAt && !m.card && !m.webhook && m.attachments.length === 0
       ? emojiOnly(m.text)
       : null;
-  const body = big ? (
-    <BigEmoji emoji={big} fresh={isFresh(m.createdAt)} />
+  const link = m.deletedAt || m.card ? null : soleLink(text, m.previews);
+  const body = link ? null : big ? (
+    <BigEmoji emoji={big} />
   ) : filesOnly ? null : m.deletedAt ? (
     <p className={s.deletedText}>{tc.deleted}</p>
   ) : m.card ? (
@@ -611,6 +612,7 @@ function PostMessage(props: {
       conversationId={m.conversationId}
       messageId={m.id}
       own={!m.webhook && !m.botId && m.authorId === props.viewer.userId}
+      link={link}
     />
   );
   const files = !m.deletedAt && (

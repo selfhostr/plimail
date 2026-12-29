@@ -35,9 +35,27 @@
   outline-offset: 2px;
 }
 
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
 .withThumb {
   flex-direction: row;
   align-items: flex-start;
+}
+
+/* The address of a message that says nothing else, on top of its card. */
+.address {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: var(--fs-message);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  text-decoration: underline;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .text {

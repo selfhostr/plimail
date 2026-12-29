@@ -15,7 +15,7 @@ and `apps/api/src/chat/bots.ts`. Storage: migration `0088_chat_bots` (new tables
   channel or of a direct message.
 - The channel is quiet: its messages send no push and no desktop notification, count in no `unread`, `mentioned` nor
   `unreadTotal`, except a message that mentions the reader by name.
-- The web lists the channel under its bots, among the people of the chat, never among the teams: each bot, with its
+- The web lists the channel under its bots, among the people of the chat and after all of them, never among the teams: each bot, with its
   `Bot` tag, opens it. It says so to a person who types a known command elsewhere, before sending; the server does
   nothing special.
 - Quiet means, on every path: no push and no Web Push (the push rules answer `silent` to anyone the message does not

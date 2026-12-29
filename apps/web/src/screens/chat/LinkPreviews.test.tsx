@@ -74,6 +74,23 @@ describe('link previews', () => {
     expect(within(c).getByText(/Livré affûté/)).toBeTruthy();
   });
 
+  it('make one block with a message that is nothing but the link', async () => {
+    await openGeneral();
+    incoming(TOOL);
+    const c = await card(/Rabot/);
+    expect(within(c).getByText(TOOL)).toBeTruthy();
+    expect(within(rowOf(c)).getAllByRole('link')).toHaveLength(1);
+    expect(c.getAttribute('href')).toBe(TOOL);
+  });
+
+  it('keep the text of a message that says more than the link', async () => {
+    await openGeneral();
+    incoming(`Voilà ${TOOL}`);
+    const c = await card(/Rabot/);
+    expect(within(c).queryByText(TOOL)).toBeNull();
+    expect(within(rowOf(c)).getByRole('link', { name: TOOL })).not.toBe(c);
+  });
+
   it('show nothing for a page that gave nothing', async () => {
     await openGeneral();
     incoming('Rien ici https://example.com/inconnu');

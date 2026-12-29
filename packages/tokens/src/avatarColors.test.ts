@@ -1,6 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { avatarColors, avatarText, avatarVar } from './avatarColors.ts';
+import {
+  avatarColors,
+  avatarText,
+  avatarVar,
+  CHANNEL_COLOR_COUNT,
+  channelColorIndex,
+} from './avatarColors.ts';
 import { contrast } from './contrast.ts';
 import { renderCss } from './tokens.ts';
 
@@ -69,5 +75,22 @@ describe('avatarColors', () => {
   it('has the size the database uses to assign an index', () => {
     const source = readFileSync(new URL('../../../apps/api/src/migrations.ts', import.meta.url), 'utf8');
     expect(source).toContain(`export const AVATAR_COLOR_COUNT = ${avatarColors.length};`);
+  });
+});
+
+describe('the colour of a channel', () => {
+  // The same vectors in the iOS and Android tests: the rule is shared by the clients.
+  it.each([
+    ['00000000-0000-4000-8000-000000000001', 2],
+    ['11111111-2222-4333-8444-555555555555', 6],
+    ['ABCDEF00-1234-4ABC-9DEF-0123456789AB', 4],
+  ])('of %s is %i', (id, index) => {
+    expect(channelColorIndex(id)).toBe(index);
+    expect(channelColorIndex(id.toLowerCase())).toBe(index);
+  });
+
+  it('counts twelve colours, all in the palette', () => {
+    expect(CHANNEL_COLOR_COUNT).toBe(12);
+    expect(avatarColors.length).toBeGreaterThanOrEqual(CHANNEL_COLOR_COUNT);
   });
 });

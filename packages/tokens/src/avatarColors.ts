@@ -20,6 +20,21 @@ export const avatarColors = [
   '#55606f', // slate
 ] as const;
 
+/**
+ * The colour of a channel of the Messagerie, from its id: every client computes the same one, so the rule is fixed.
+ * FNV-1a 32-bit (offset 0x811c9dc5, prime 0x01000193, wrapping) over the UTF-8 bytes of the id in lowercase, then
+ * modulo CHANNEL_COLOR_COUNT. The count stays 12 when the list above grows at its end: no channel changes colour.
+ * The mark is a small square of that colour with a white sign on it; a muted channel shows the square at 45 %.
+ */
+export const CHANNEL_COLOR_COUNT = 12;
+
+export function channelColorIndex(id: string): number {
+  let hash = 0x811c9dc5;
+  for (const byte of new TextEncoder().encode(id.toLowerCase()))
+    hash = Math.imul(hash ^ byte, 0x01000193) >>> 0;
+  return hash % CHANNEL_COLOR_COUNT;
+}
+
 /** The text colour on every avatar colour. */
 export const avatarText = '#ffffff';
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Team chat: each channel's mark has its own colour; a message that is just a link is one block with its preview.
+- Emoji are no longer animated.
+
 ## 0.2.0 (2026-12-28)
 
 ### Mail

@@ -56,6 +56,10 @@ describe('the bot channel', () => {
     expect(within(people).getByRole('link', { name: /quizz/ }).getAttribute('href')).toContain(
       BOT_CHANNEL_ID,
     );
+    // Last in the list, after every person.
+    await waitFor(() => expect(within(people).getAllByRole('button').length).toBeGreaterThan(0));
+    const rows = within(people).getAllByRole('listitem');
+    expect(rows.slice(-2).every((row) => within(row).queryByText('Bot'))).toBe(true);
     const teams = screen.getByRole('list', { name: 'Salons' });
     expect(within(teams).getByRole('link', { name: /général/ })).toBeTruthy();
     expect(within(teams).queryByRole('link', { name: /bots|djsnake/ })).toBeNull();

@@ -47,9 +47,20 @@
 }
 
 /* The presence dot sits on the corner of the photo, not of the box. */
-.decorated.decorated :global([data-status]) {
+.decorated.decorated:not(.whole) :global([data-status]) {
   right: calc(50% * (1 - var(--p)) - 2px);
   bottom: calc(50% * (1 - var(--p)) - 2px);
+}
+
+/* In the lists and headers the head of who wears a decoration has the size and the place of any other: the frame keeps
+   its size (rows apart, nothing cut by the column) and goes behind the photo, showing around it. */
+.whole .disc {
+  background: var(--c-line-strong);
+  transform: none;
+}
+
+.whole .decoration {
+  z-index: -1;
 }
 
 /* Around an avatar of the rest of the app (the rail, the mails, the contacts...): same box, the avatar shrunk. */

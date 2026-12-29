@@ -14,6 +14,15 @@
   flex-shrink: 0;
 }
 
+.channelMark {
+  flex-shrink: 0;
+}
+
+/* A muted channel: its colour steps back with its grey name. */
+.channelMuted {
+  opacity: 0.45;
+}
+
 /* Avatars and presence */
 
 .avatar {
@@ -308,6 +317,11 @@
   line-height: 1.5;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* The words of a message with link cards: as wide as the cards under them (LinkPreviews.module.css). */
+.withCards {
+  max-width: 440px;
 }
 
 .mention {

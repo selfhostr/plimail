@@ -9,7 +9,7 @@ import n from './ChatNav.module.css';
 import { IconRoom } from './icons.tsx';
 import { tb } from './moreStrings.ts';
 import q from './mute.module.css';
-import { NewDot, useConversationSettings, useRoomSettings } from './mute.tsx';
+import { isMuted, NewDot, useConversationSettings, useRoomSettings } from './mute.tsx';
 
 export function HiddenNav({
   conversations,
@@ -41,7 +41,7 @@ export function HiddenNav({
               <Avatar name={c.name} userId={c.peer?.id} small plain />
             </div>
           ) : (
-            <ChannelIcon posts={c.posts} />
+            <ChannelIcon id={c.id} posts={c.posts} muted={isMuted(c)} />
           ),
         show: () => conversation.mutate({ id: c.id, hidden: false }),
       })),

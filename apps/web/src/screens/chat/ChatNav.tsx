@@ -1,5 +1,6 @@
 // The top of the left column on the Discussions screen: « Nouveau message » (a menu: message, team, voice room), the search, the text teams with their
-// unread counters, the voice rooms, then the people: the bots, and those the user has a conversation with.
+// unread counters, the voice rooms, then the people: those the user has a conversation with, the others, and last the
+// bots.
 import { Button, cx, IconPlus, IconSearch, NavItem } from '@plimail/ui';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { type ReactNode, Suspense, useState } from 'react';
@@ -202,7 +203,7 @@ export function ChatNav() {
                   <div className={q.holder} {...menuOn((at) => setMenu({ id: c.id, at }))}>
                     <NavItem
                       href={`/chat?c=${c.id}`}
-                      icon={<ChannelIcon posts={c.posts} />}
+                      icon={<ChannelIcon id={c.id} posts={c.posts} muted={isMuted(c)} />}
                       isActive={search.c === c.id}
                       count={c.unread}
                       countLabel={(x) => (c.mentioned ? `${tc.unread(x)}, ${tc.mentioned}` : tc.unread(x))}
@@ -225,27 +226,6 @@ export function ChatNav() {
           {tc.people}
         </h3>
         <ul className={cx(n.list, n.people)} aria-labelledby="chat-people">
-          {channel &&
-            botRows.map((b) => (
-              // biome-ignore lint/a11y/noNoninteractiveElementInteractions: the menu of the link inside
-              <li key={b.id} {...menuOn(openPerson({ name: b.name, userId: null, conversation: channel }))}>
-                <NavItem
-                  href={`/chat?c=${channel.id}`}
-                  icon={
-                    <div className={n.face}>
-                      <BotAvatar small online={b.online} />
-                    </div>
-                  }
-                  isActive={search.c === channel.id && b === shownBot}
-                  onPress={() => setPickedBot(b.id)}
-                  count={b === botRows[0] ? channel.unread : 0}
-                  countLabel={(x) => `${tc.unread(x)}, ${tc.mentioned}`}
-                  className={cx(n.row, b === botRows[0] && channel.unread > 0 && cx(n.unread, n.mention))}
-                >
-                  {(b === botRows[0] ? marked : muted)(channel, <BotName name={b.name} />)}
-                </NavItem>
-              </li>
-            ))}
           {directs.map((c) => (
             // biome-ignore lint/a11y/noNoninteractiveElementInteractions: the menu of the link inside
             <li
@@ -293,6 +273,27 @@ export function ChatNav() {
               </button>
             </li>
           ))}
+          {channel &&
+            botRows.map((b) => (
+              // biome-ignore lint/a11y/noNoninteractiveElementInteractions: the menu of the link inside
+              <li key={b.id} {...menuOn(openPerson({ name: b.name, userId: null, conversation: channel }))}>
+                <NavItem
+                  href={`/chat?c=${channel.id}`}
+                  icon={
+                    <div className={n.face}>
+                      <BotAvatar small online={b.online} />
+                    </div>
+                  }
+                  isActive={search.c === channel.id && b === shownBot}
+                  onPress={() => setPickedBot(b.id)}
+                  count={b === botRows[0] ? channel.unread : 0}
+                  countLabel={(x) => `${tc.unread(x)}, ${tc.mentioned}`}
+                  className={cx(n.row, b === botRows[0] && channel.unread > 0 && cx(n.unread, n.mention))}
+                >
+                  {(b === botRows[0] ? marked : muted)(channel, <BotName name={b.name} />)}
+                </NavItem>
+              </li>
+            ))}
         </ul>
         {!typed && !everyone && people.length < others.length && !listed.isPending && (
           <button type="button" className={n.seeAll} onClick={() => setEveryone(true)}>

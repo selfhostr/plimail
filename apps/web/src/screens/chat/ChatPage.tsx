@@ -23,7 +23,7 @@ import { setActiveConversation } from '../../app/activeConversation.ts';
 import { lazy } from '../../app/lazyFile.tsx';
 import { registerLongList } from '../../app/longLists.ts';
 import { useLookedAt } from '../../app/lookedAt.ts';
-import { BigEmoji, isFresh } from '../../emoji/BigEmoji.tsx';
+import { BigEmoji } from '../../emoji/BigEmoji.tsx';
 import { emojiOnly } from '../../emoji/emojiOnly.ts';
 import { formatDate } from '../../i18n/core.ts';
 import { useLanguage } from '../../i18n/react.ts';
@@ -58,7 +58,7 @@ import { dayLabel } from './dayLabel.ts';
 import { ExternalTag } from './ExternalTag.tsx';
 import { failureText } from './failure.ts';
 import { IconBot, IconEdit, IconHash, IconHelp, IconPeople, IconReply } from './icons.tsx';
-import { LinkPreviews } from './LinkPreviews.tsx';
+import { LinkPreviews, soleLink } from './LinkPreviews.tsx';
 import {
   dayOf,
   groupMessages,
@@ -379,7 +379,7 @@ function Conversation({
               {inBotChannel ? (
                 <IconBot />
               ) : conversation.kind === 'team' ? (
-                <ChannelIcon posts={conversation.posts} />
+                <ChannelIcon id={conversation.id} posts={conversation.posts} size={24} />
               ) : (
                 <Avatar
                   name={conversation.name}
@@ -614,7 +614,8 @@ function Conversation({
       {settings && (
         <ChatModal onClose={() => setSettings(false)} wide>
           <Heading slot="title" className={s.dialogTitle}>
-            <ChannelIcon posts={conversation.posts} /> {tc.teamSettings} · {conversation.name}
+            <ChannelIcon id={conversation.id} posts={conversation.posts} /> {tc.teamSettings} ·{' '}
+            {conversation.name}
           </Heading>
           {team && (
             <div>
@@ -842,7 +843,7 @@ function MessageView({
         {message.editedBy ? tc.editedBy(message.editedBy.name) : tc.edited}
       </span>
     ) : null;
-  // Emoji alone (nothing else on the message): drawn large, and moving when it arrives or is clicked.
+  // Emoji alone (nothing else on the message): drawn large.
   const big =
     !message.webhook &&
     !bot &&
@@ -852,15 +853,16 @@ function MessageView({
     (message.previews ?? []).length === 0
       ? emojiOnly(shown)
       : null;
-  const text = big ? (
+  const link = message.card ? null : soleLink(shown, message.previews);
+  const text = link ? null : big ? (
     <div className={s.text}>
-      <BigEmoji emoji={big} fresh={isFresh(message.createdAt)} />
+      <BigEmoji emoji={big} />
       {editedMark}
     </div>
   ) : shown === '' ? (
     editedMark && <p className={s.text}>{editedMark}</p>
   ) : (
-    <p className={s.text}>
+    <p className={cx(s.text, (message.previews?.length ?? 0) > 0 && s.withCards)}>
       {parts.map((p, i) =>
         p.mention ? (
           // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one text never move
@@ -925,7 +927,9 @@ function MessageView({
         conversationId={conversationId}
         messageId={message.id}
         own={own}
+        link={link}
       />
+      {link && editedMark && <p className={s.text}>{editedMark}</p>}
       <ReactionChips
         reactions={message.reactions}
         selfId={selfId}

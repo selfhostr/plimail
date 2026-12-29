@@ -1,5 +1,4 @@
-/* Emoji alone in a message: 48 px up to three, 32 px up to ten. Each sits in a box that never changes size, and only
-   transform and opacity move, so that the list does not jump. */
+/* Emoji alone in a message: 48 px up to three, 32 px up to ten, each in a box of its own size. */
 .line {
   display: flex;
   flex-wrap: wrap;
@@ -11,11 +10,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 0;
-  border: 0;
-  background: transparent;
   line-height: 1;
-  cursor: pointer;
 }
 
 .huge {
@@ -28,87 +23,4 @@
   width: 40px;
   height: 40px;
   font-size: 32px;
-}
-
-.picture {
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-  user-select: none;
-}
-
-.still {
-  display: block;
-  transform-origin: 50% 80%;
-}
-
-.glyph[data-playing] .still[data-move="bounce"] {
-  animation: bounce 0.9s var(--motion-standard);
-}
-
-.glyph[data-playing] .still[data-move="beat"] {
-  animation: beat 0.9s var(--motion-standard);
-}
-
-.glyph[data-playing] .still[data-move="shake"] {
-  animation: shake 0.9s var(--motion-standard);
-}
-
-@keyframes bounce {
-  0% {
-    transform: translateY(0) scale(1, 1);
-  }
-  20% {
-    transform: translateY(0) scale(1.12, 0.88);
-  }
-  45% {
-    transform: translateY(-22%) scale(0.95, 1.08);
-  }
-  70% {
-    transform: translateY(0) scale(1.06, 0.94);
-  }
-  100% {
-    transform: translateY(0) scale(1, 1);
-  }
-}
-
-@keyframes beat {
-  0%,
-  100% {
-    transform: scale(1);
-  }
-  15% {
-    transform: scale(1.25);
-  }
-  30% {
-    transform: scale(1);
-  }
-  45% {
-    transform: scale(1.2);
-  }
-  60% {
-    transform: scale(1);
-  }
-}
-
-@keyframes shake {
-  0%,
-  100% {
-    transform: rotate(0);
-  }
-  15% {
-    transform: rotate(-12deg) translateY(-4%);
-  }
-  30% {
-    transform: rotate(10deg);
-  }
-  45% {
-    transform: rotate(-8deg) translateY(-3%);
-  }
-  60% {
-    transform: rotate(6deg);
-  }
-  80% {
-    transform: rotate(-3deg);
-  }
 }

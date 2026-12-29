@@ -4,6 +4,7 @@
 import { useSyncExternalStore } from 'react';
 import type { Folder } from '../../app/api.ts';
 import { folderRole } from '../../shell/folders.ts';
+import { resetDrop } from './dropPreview.ts';
 
 type F = Pick<Folder, 'path' | 'delimiter' | 'special_use'>;
 
@@ -89,6 +90,7 @@ let dragged: DraggedFolder | null = null;
 const listeners = new Set<() => void>();
 
 export function startFolderDrag(next: DraggedFolder) {
+  resetDrop();
   dragged = next;
   // The row that started the drag may be gone by its end (the list was refetched): the end still clears it.
   window.addEventListener('dragend', endFolderDrag, { once: true });
@@ -96,6 +98,7 @@ export function startFolderDrag(next: DraggedFolder) {
 }
 
 export function endFolderDrag() {
+  resetDrop();
   if (!dragged) return;
   dragged = null;
   for (const l of listeners) l();

@@ -4,6 +4,8 @@
 
 - Team chat: each channel's mark has its own colour; a message that is just a link is one block with its preview.
 - Emoji are no longer animated.
+- Web: a dragged folder or favorite shows where it will land, as a faded row that opens at that place. "Move up" and
+  "Move down" left the folder menu; Alt + arrows still reorder.
 
 ## 0.2.0 (2026-12-28)
 

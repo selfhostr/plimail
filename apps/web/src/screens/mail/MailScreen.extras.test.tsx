@@ -525,8 +525,6 @@ describe('folders', () => {
       'Nouveau sous-dossier…',
       'Renommer',
       'Déplacer vers…',
-      'Monter',
-      'Descendre',
       'Marquer tout comme lu',
       'Ajouter aux favoris',
       'Masquer',

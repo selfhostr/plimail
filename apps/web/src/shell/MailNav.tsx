@@ -19,6 +19,7 @@ import { useNavigate, useParams, useRouterState } from '@tanstack/react-router';
 import {
   type CSSProperties,
   type DragEvent,
+  Fragment,
   type KeyboardEvent,
   type ReactNode,
   useEffect,
@@ -47,6 +48,14 @@ import { NewButton } from '../screens/compose/NewButton.tsx';
 import { openCompose } from '../screens/compose/store.ts';
 import { DRAG_TYPE as MESSAGES_DRAG, setFolderDragImage } from '../screens/mail/dnd.ts';
 import {
+  currentDrop,
+  type DropIntent,
+  offerDrop,
+  refuseDrop,
+  resetDrop,
+  useDrop,
+} from '../screens/mail/dropPreview.ts';
+import {
   AccountRow,
   FolderNavItem,
   keepFocus,
@@ -54,13 +63,16 @@ import {
   type Reorder,
   useFolderActions,
 } from '../screens/mail/FolderNav.tsx';
-import { splitKey, useFavoriteFolders } from '../screens/mail/favoriteFolders.ts';
+import { placeKey, splitKey, useFavoriteFolders } from '../screens/mail/favoriteFolders.ts';
 import {
+  type DraggedFolder,
   draggedFolder,
   dropCheck,
   endFolderDrag,
   FOLDER_DRAG,
+  isUnder,
   type MoveTarget,
+  movedPath,
   startFolderDrag,
   subfolderCount,
   useDraggedFolder,
@@ -86,6 +98,7 @@ import {
   folderRole,
   folderTree,
   isPromotionsFolder,
+  type TreeRow,
 } from './folders.ts';
 import s from './Shell.module.css';
 
@@ -192,7 +205,30 @@ export function MailNav({ compact = false }: { compact?: boolean }) {
       ) : (
         <NewButton />
       )}
-      <nav aria-label={t.mailboxes} className={s.nav}>
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: the drag is a mouse shortcut */}
+      <nav
+        aria-label={t.mailboxes}
+        className={s.nav}
+        onDragOver={(e) => {
+          // Rows answer for themselves. What reaches here is between them: the preview's own place (the
+          // preview takes no pointer, so the list behind it does) keeps what is shown, anything else drops it.
+          if (!e.dataTransfer.types.includes(FOLDER_DRAG)) return;
+          if (!isDropArea(e.target)) return refuseDrop(e);
+          const shown = currentDrop();
+          if (!shown || shown.kind === 'favorite') return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'move';
+        }}
+        onDragLeave={(e) => {
+          if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
+          resetDrop();
+        }}
+        onDrop={(e) => {
+          if (!e.dataTransfer.types.includes(FOLDER_DRAG) || !isDropArea(e.target)) return;
+          e.preventDefault();
+          takeDrop();
+        }}
+      >
         {!compact && showAll && (
           <NavItem
             href="/mail"
@@ -272,6 +308,65 @@ export function MailNav({ compact = false }: { compact?: boolean }) {
   );
 }
 
+/** A list of the column where a preview opens: the pointer over the preview is over it. */
+function isDropArea(target: EventTarget): boolean {
+  return target instanceof Element && target.hasAttribute('data-drop-area');
+}
+
+/** Ends the folder drag and does what the column was showing. */
+function takeDrop() {
+  const shown = currentDrop();
+  const d = draggedFolder();
+  endFolderDrag();
+  shown?.commit(d);
+}
+
+/** The row that opens where the dragged folder would land. */
+function DropPreview(props: {
+  depth?: number;
+  icon: ReactNode;
+  label: string;
+  /** In Favoris: the mailbox, written as on the favorites themselves. */
+  account?: string | undefined;
+  accountColor?: string | undefined;
+}) {
+  return (
+    <div
+      aria-hidden="true"
+      data-drop-preview
+      data-indent={props.depth || undefined}
+      className={s.dropPreview}
+      style={props.depth ? { marginLeft: indentOf(props.depth) } : undefined}
+    >
+      {props.icon}
+      <span className={s.dropPreviewLabel}>
+        {props.label}
+        {props.account ? (
+          <span className={s.dropPreviewAccount}>
+            {' '}
+            {props.accountColor ? <AccountDot color={props.accountColor} /> : '·'} {props.account}
+          </span>
+        ) : null}
+      </span>
+    </div>
+  );
+}
+
+function FavoritePreview(props: { account: Account; path: string; showColor: boolean }) {
+  const folder = useFolders(props.account.id, true).data?.find((f) => f.path === props.path);
+  const d = draggedFolder();
+  const known = folder ?? (d?.folder.path === props.path ? d.folder : undefined);
+  if (!known) return null;
+  return (
+    <DropPreview
+      icon={folderIcon(known)}
+      label={folderLabel(known)}
+      account={props.account.name}
+      accountColor={props.showColor ? accountColor(props.account) : undefined}
+    />
+  );
+}
+
 const FAVORITE_DRAG = 'application/x-plimail-favorite';
 const FAVORITES_OPEN_KEY = 'plimail.nav.favorites';
 
@@ -285,10 +380,10 @@ function readFavoritesOpen(): boolean {
 
 /**
  * "Favoris": the starred folders under "Toutes les boîtes", with their account, in the order the user set.
- * Folders are added by dragging one from an account tree onto the section, at the place the line shows (never a
+ * Folders are added by dragging one from an account tree onto the section, at the place the preview shows (never a
  * server move), or from the folder's menu; dragging a favorite out of the section removes it. The rows reorder by
- * dragging, or with "Monter" / "Descendre" in their menu and Alt + arrow up or down. Empty, the section shows only as a drop
- * target while a folder is dragged.
+ * dragging or with Alt + arrow up or down. Empty, the section shows only as a drop target while a folder is
+ * dragged.
  */
 function FavoriteFolders(props: {
   accounts: Account[];
@@ -298,9 +393,11 @@ function FavoriteFolders(props: {
 }) {
   const favorites = useFavoriteFolders();
   const dragged = useDraggedFolder();
+  const shown = useDrop((i) => (i?.kind === 'favorite' ? i : null));
   const [open, setOpenState] = useState(readFavoritesOpen);
-  const [over, setOver] = useState<{ key: string; after: boolean } | null>(null);
   const [holding, setHolding] = useState(false);
+  const [moving, setMoving] = useState<string | null>(null);
+  const [announce, setAnnounce] = useState('');
   const section = useRef<HTMLElement>(null);
   const setOpen = (next: boolean) => {
     setOpenState(next);
@@ -316,32 +413,73 @@ function FavoriteFolders(props: {
   });
   if (keys.length === 0 && !dragged) return null;
   const listId = 'favorites-list';
+  // Nothing opens where letting go would change nothing.
+  const landing = shown && placeKey(favorites.list, shown.key, shown.at) !== favorites.list ? shown : null;
+  const target = landing ? splitKey(landing.key) : null;
+  const targetAccount = props.accounts.find((a) => a.id === target?.accountId);
+  const preview =
+    target && targetAccount ? (
+      <FavoritePreview
+        key="drop-preview"
+        account={targetAccount}
+        path={target.path}
+        showColor={props.showColor}
+      />
+    ) : null;
+  const slot = landing ? (landing.at === null ? keys.length : keys.indexOf(landing.at)) : -1;
   return (
     <section
       ref={section}
       aria-label={t.folderActions.favorites}
-      className={cx(s.favorites, holding && s.favHolding, keys.length === 0 && s.favEmpty)}
+      className={cx(
+        s.favorites,
+        holding && !preview && s.favHolding,
+        keys.length === 0 && !preview && s.favEmpty,
+      )}
       data-favorites-drop
+      data-drop-area
       onDragOver={(e) => {
-        if (!e.dataTransfer.types.includes(FOLDER_DRAG)) return;
-        e.preventDefault();
+        const types = e.dataTransfer.types;
+        const folderDrag = types.includes(FOLDER_DRAG);
+        if (!folderDrag && !types.includes(FAVORITE_DRAG)) return;
         e.stopPropagation();
-        e.dataTransfer.dropEffect = 'copy';
-        if (!holding) setHolding(true);
+        if (folderDrag && !holding) setHolding(true);
+        const d = folderDrag ? draggedFolder() : null;
+        const key = folderDrag ? d && hiddenKey(d.accountId, d.folder.path) : moving;
+        const row = (e.target as Element).closest('[data-favorite-key]');
+        let at: string | null | undefined;
+        if (row) {
+          const over = row.getAttribute('data-favorite-key') ?? '';
+          const r = row.getBoundingClientRect();
+          at = e.clientY <= r.top + r.height / 2 ? over : (keys[keys.indexOf(over) + 1] ?? null);
+        } else if (folderDrag && !(isDropArea(e.target) && currentDrop()?.kind === 'favorite')) {
+          at = null;
+        }
+        if (key && at !== undefined) {
+          const place = at;
+          offerDrop({ kind: 'favorite', key, at: place, commit: () => favorites.place(key, place) }, e);
+        }
+        if (currentDrop()?.kind !== 'favorite') return;
+        e.preventDefault();
+        // Starring is not a move: nothing reaches the server.
+        e.dataTransfer.dropEffect = folderDrag ? 'copy' : 'move';
       }}
       onDragLeave={(e) => {
         if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
         setHolding(false);
+        resetDrop();
       }}
       onDrop={(e) => {
         setHolding(false);
-        if (!e.dataTransfer.types.includes(FOLDER_DRAG)) return;
-        // Starring is not a move: nothing reaches the server.
+        const types = e.dataTransfer.types;
+        if (!types.includes(FOLDER_DRAG) && !types.includes(FAVORITE_DRAG)) return;
         e.preventDefault();
         e.stopPropagation();
-        const d = draggedFolder();
-        endFolderDrag();
-        if (d) favorites.setFavorite(d.accountId, d.folder.path, true);
+        if (types.includes(FOLDER_DRAG)) takeDrop();
+        else {
+          currentDrop()?.commit(null);
+          resetDrop();
+        }
       }}
     >
       <button
@@ -360,78 +498,68 @@ function FavoriteFolders(props: {
           className={cx(s.chevron, s.chevronEnd, !open && s.chevronClosed)}
         />
       </button>
-      {keys.length === 0 ? <p className={s.favHint}>{t.folderActions.favoritesDrop}</p> : null}
-      <div id={listId} hidden={!open}>
+      {keys.length === 0 && !preview ? <p className={s.favHint}>{t.folderActions.favoritesDrop}</p> : null}
+      {open ? null : preview}
+      <div id={listId} hidden={!open} className={s.favoritesList} data-drop-area>
         {keys.map((key, i) => {
           const sp = splitKey(key);
           const account = props.accounts.find((a) => a.id === sp?.accountId);
           if (!sp || !account) return null;
-          const before = (e: DragEvent) => {
-            const r = e.currentTarget.getBoundingClientRect();
-            return e.clientY <= r.top + r.height / 2;
-          };
+          const fading =
+            moving === key || (dragged && key === hiddenKey(dragged.accountId, dragged.folder.path));
           return (
-            // biome-ignore lint/a11y/noStaticElementInteractions: dragging is a mouse shortcut, the row's menu and Alt + arrows reorder from the keyboard
-            <div
-              key={key}
-              draggable
-              className={cx(over?.key === key && (over.after ? s.placeAfter : s.placeBefore))}
-              onDragStart={(e) => {
-                e.dataTransfer.setData(FAVORITE_DRAG, key);
-                e.dataTransfer.effectAllowed = 'move';
-              }}
-              onDragEnd={(e) => {
-                // Let go outside the section: the folder leaves the favorites.
-                const r = section.current?.getBoundingClientRect();
-                if (!r || e.dataTransfer.dropEffect !== 'none') return;
-                const inside =
-                  e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
-                if (!inside && (e.clientX !== 0 || e.clientY !== 0))
-                  favorites.setFavorite(sp.accountId, sp.path, false);
-              }}
-              onDragOver={(e) => {
-                const types = e.dataTransfer.types;
-                if (types.includes(FAVORITE_DRAG)) {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  e.dataTransfer.dropEffect = 'move';
-                } else if (!types.includes(FOLDER_DRAG)) return;
-                // A folder from an account tree: the section's own handler takes the drop effect.
-                setOver({ key, after: !before(e) });
-              }}
-              onDragLeave={() => setOver(null)}
-              onDrop={(e) => {
-                setOver(null);
-                // Into the gap the line showed: before this row, or before the next one.
-                const at = before(e) ? key : (keys[i + 1] ?? null);
-                const from = e.dataTransfer.getData(FAVORITE_DRAG);
-                if (from) {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  favorites.place(from, at);
-                  return;
-                }
-                // A folder dropped on a row goes in at that place; the section's handler then finds no drag left.
-                const d = e.dataTransfer.types.includes(FOLDER_DRAG) ? draggedFolder() : null;
-                if (!d) return;
-                endFolderDrag();
-                favorites.place(hiddenKey(d.accountId, d.folder.path), at);
-              }}
-            >
-              <FavoriteRow
-                account={account}
-                path={sp.path}
-                active={props.activeAccount === account.id && props.activeFolder === sp.path}
-                showColor={props.showColor}
-                reorder={{
-                  up: i > 0 ? () => favorites.place(key, keys[i - 1] ?? null) : null,
-                  down: i < keys.length - 1 ? () => favorites.place(key, keys[i + 2] ?? null) : null,
+            <Fragment key={key}>
+              {open && slot === i ? preview : null}
+              {/* biome-ignore lint/a11y/noStaticElementInteractions: dragging is a mouse shortcut, Alt + arrows reorders from the keyboard */}
+              <div
+                draggable
+                data-favorite-key={key}
+                className={cx(fading && s.dragSource)}
+                onDragStart={(e) => {
+                  const label = e.currentTarget.querySelector('[data-folder-label]');
+                  // The link's URL the browser put there would show as a link being dragged.
+                  e.dataTransfer.clearData();
+                  setFolderDragImage(e, label?.getAttribute('data-folder-label') ?? sp.path, null);
+                  e.dataTransfer.setData(FAVORITE_DRAG, key);
+                  e.dataTransfer.effectAllowed = 'move';
+                  resetDrop();
+                  setMoving(key);
                 }}
-              />
-            </div>
+                onDragEnd={(e) => {
+                  setMoving(null);
+                  resetDrop();
+                  // Let go outside the section: the folder leaves the favorites.
+                  const r = section.current?.getBoundingClientRect();
+                  if (!r || e.dataTransfer.dropEffect !== 'none') return;
+                  const inside =
+                    e.clientX >= r.left &&
+                    e.clientX <= r.right &&
+                    e.clientY >= r.top &&
+                    e.clientY <= r.bottom;
+                  if (!inside && (e.clientX !== 0 || e.clientY !== 0))
+                    favorites.setFavorite(sp.accountId, sp.path, false);
+                }}
+              >
+                <FavoriteRow
+                  account={account}
+                  path={sp.path}
+                  active={props.activeAccount === account.id && props.activeFolder === sp.path}
+                  showColor={props.showColor}
+                  reorder={{
+                    up: i > 0 ? () => favorites.place(key, keys[i - 1] ?? null) : null,
+                    down: i < keys.length - 1 ? () => favorites.place(key, keys[i + 2] ?? null) : null,
+                  }}
+                  onMoved={(label, by) => setAnnounce(t.folderActions.placed(label, i + 1 + by, keys.length))}
+                />
+              </div>
+            </Fragment>
           );
         })}
+        {open && slot === keys.length ? preview : null}
       </div>
+      <p role="status" className="sr-only">
+        {announce}
+      </p>
     </section>
   );
 }
@@ -442,23 +570,33 @@ function FavoriteRow(props: {
   active: boolean;
   showColor: boolean;
   reorder: Reorder;
+  onMoved: (label: string, by: -1 | 1) => void;
 }) {
   const folders = useFolders(props.account.id, true);
   const folder = folders.data?.find((f) => f.path === props.path);
   if (!folder || folder.no_select) return null;
+  const { up, down } = props.reorder;
+  const said = (move: (() => void) | null, by: -1 | 1) =>
+    move &&
+    (() => {
+      move();
+      props.onMoved(folderLabel(folder), by);
+    });
   return (
-    <FolderNavItem
-      folder={folder}
-      accountName={props.account.name}
-      accountColor={props.showColor ? accountColor(props.account) : undefined}
-      reorder={props.reorder}
-      href={folderHref(props.account.id, folder.path)}
-      icon={roleIcon[folderRole(folder)]}
-      count={folderCount(folder)}
-      countLabel={t.unread}
-      countUnconfirmed={folderCountUnconfirmed(folder)}
-      isActive={props.active}
-    />
+    <div data-folder-label={folderLabel(folder)}>
+      <FolderNavItem
+        folder={folder}
+        accountName={props.account.name}
+        accountColor={props.showColor ? accountColor(props.account) : undefined}
+        reorder={{ up: said(up, -1), down: said(down, 1) }}
+        href={folderHref(props.account.id, folder.path)}
+        icon={roleIcon[folderRole(folder)]}
+        count={folderCount(folder)}
+        countLabel={t.unread}
+        countUnconfirmed={folderCountUnconfirmed(folder)}
+        isActive={props.active}
+      />
+    </div>
   );
 }
 
@@ -629,6 +767,7 @@ function AccountFolders(props: {
     <div
       draggable
       data-account-row={account.id}
+      data-drop-area
       className={cx(
         acc.group,
         drag === 'dragging' && acc.dragging,
@@ -664,8 +803,9 @@ function AccountFolders(props: {
           )}
         </AccountRow>
       </FolderDropZone>
+      {isOpen ? null : <FoldedDropPreview accountId={account.id} />}
       {isOpen && (
-        <div id={panelId} className={s.folders}>
+        <div id={panelId} className={s.folders} data-drop-area>
           {folders.isPending ? (
             <Skeleton height={14} className={s.skeletonRow} />
           ) : folders.isError ? (
@@ -677,6 +817,58 @@ function AccountFolders(props: {
       )}
     </div>
   );
+}
+
+/** A folded account takes a folder on its header, back to the top: the preview opens right under it. */
+function FoldedDropPreview({ accountId }: { accountId: string }) {
+  const under = useDrop((i) => i?.kind === 'into' && i.accountId === accountId && i.target === null);
+  const d = useDraggedFolder();
+  return under && d ? <DropPreview icon={folderIcon(d.folder)} label={folderLabel(d.folder)} /> : null;
+}
+
+/**
+ * Where the preview goes among the rows shown: before row `at`, `depth` levels in. A move under a folder is run
+ * through the column's own sorting, so the preview opens where the folder will really be listed.
+ */
+function landingSpot(
+  intent: DropIntent,
+  d: DraggedFolder,
+  rows: TreeRow<Folder>[],
+  siblings: Map<string | null, string[]>,
+  tree: (list: Folder[]) => TreeRow<Folder>[],
+  folders: Folder[],
+): { at: number; depth: number } | null {
+  const indexOf = (path: string) => rows.findIndex((r) => r.folder.path === path);
+  if (intent.kind === 'place') {
+    const group = siblings.get(intent.parent) ?? [];
+    const from = group.indexOf(d.folder.path);
+    // Back where it is: the faded row already says so.
+    if (from < 0 || slotIndex(group, d.folder.path, intent.slot) === from) return null;
+    const depth = rows[indexOf(d.folder.path)]?.depth ?? 0;
+    const next = group[intent.slot];
+    if (next !== undefined) return { at: indexOf(next), depth };
+    let at = indexOf(group.at(-1) ?? '') + 1;
+    while ((rows[at]?.depth ?? -1) > depth) at++;
+    return { at, depth };
+  }
+  if (intent.kind !== 'into') return null;
+  const path = movedPath(d.list, d.folder, intent.target);
+  if (path === null) return null;
+  const moved = tree(
+    folders.map((f) =>
+      isUnder(f.path, d.folder.path, d.folder.delimiter)
+        ? { ...f, path: path + f.path.slice(d.folder.path.length) }
+        : f,
+    ),
+  );
+  const k = moved.findIndex((r) => r.folder.path === path);
+  if (k < 0) {
+    // Under a folded folder.
+    const at = indexOf(intent.target ?? '');
+    return { at: at + 1, depth: (rows[at]?.depth ?? -1) + 1 };
+  }
+  const above = moved[k - 1]?.folder.path;
+  return { at: above === undefined ? 0 : indexOf(above) + 1, depth: moved[k]?.depth ?? 0 };
 }
 
 function FolderRows(props: { accountId: string; folders: Folder[]; activeFolder: string | undefined }) {
@@ -699,11 +891,9 @@ function FolderRows(props: { accountId: string; folders: Folder[]; activeFolder:
   const isHiddenRow = (f: Folder) =>
     hiding.isHidden(accountId, f.path) && f.path !== activeFolder && folderRole(f) !== 'inbox';
   const hiddenFolders = folders.filter((f) => !f.no_select && isHiddenRow(f));
-  const rows = folderTree(
-    folders.filter((f) => !isHiddenRow(f)),
-    paths(collapsed),
-    order.of(accountId),
-  );
+  const visible = folders.filter((f) => !isHiddenRow(f));
+  const tree = (list: Folder[]) => folderTree(list, paths(collapsed), order.of(accountId));
+  const rows = tree(visible);
   const siblings = new Map<string | null, string[]>();
   for (const r of rows) siblings.set(r.parent, [...(siblings.get(r.parent) ?? []), r.folder.path]);
   /** Shows `folder` at index `to` among its siblings: the column's order only, the server is not asked. */
@@ -713,7 +903,11 @@ function FolderRows(props: { accountId: string; folders: Folder[]; activeFolder:
     if (order.place(accountId, group, folder.path, to, known))
       setAnnounce(t.folderActions.placed(folderLabel(folder), to + 1, group.length));
   };
-  const treeRows = rows.map(({ folder: f, depth, expandable, parent }) => {
+  const drag = useDraggedFolder();
+  const intent = useDrop((i) => (i && i.kind !== 'favorite' && i.accountId === accountId ? i : null));
+  const spot =
+    intent && drag?.accountId === accountId ? landingSpot(intent, drag, rows, siblings, tree, visible) : null;
+  const treeRows: ReactNode[] = rows.map(({ folder: f, depth, expandable, parent }) => {
     const folded = expandable && collapsed.has(key(f.path));
     const group = siblings.get(parent) ?? [];
     const index = group.indexOf(f.path);
@@ -733,6 +927,7 @@ function FolderRows(props: { accountId: string; folders: Folder[]; activeFolder:
           index,
           // Below an open folder come its subfolders, not its next sibling: no gap to drop into there.
           after: !expandable || folded,
+          parent,
           onPlace: (path, slot) => {
             const moved = folders.find((x) => x.path === path);
             if (moved) place(moved, parent, slotIndex(group, path, slot));
@@ -808,6 +1003,18 @@ function FolderRows(props: { accountId: string; folders: Folder[]; activeFolder:
       </FolderDropZone>
     );
   });
+  if (spot && drag) {
+    treeRows.splice(
+      spot.at,
+      0,
+      <DropPreview
+        key="drop-preview"
+        depth={spot.depth}
+        icon={folderIcon(drag.folder)}
+        label={folderLabel(drag.folder)}
+      />,
+    );
+  }
   return (
     <>
       {treeRows}
@@ -858,7 +1065,8 @@ type Zone = 'before' | 'after' | 'into';
  * account). Dropped in the middle of a row, the folder goes under it, on the server (a move, with "Annuler").
  * A row of the same parent (`placing`) also takes it in the gap above or below, its top and bottom thirds: that
  * only changes the order the column shows, nothing reaches the server. While a folder is dragged, the places
- * that would refuse it are greyed, a line marks the gap and a lit row the move. A folder row is also what is
+ * that would refuse it are greyed, a preview row opens where it would land (FolderRows), and a move also lights
+ * the folder that would take it. A folder row is also what is
  * dragged (`source`). Hovering a folded folder for LINGER_OPEN_MS opens it (`onLinger`), for folders and messages
  * alike.
  */
@@ -873,6 +1081,7 @@ function FolderDropZone(props: {
         index: number;
         /** Whether the gap below the row takes a folder. */
         after: boolean;
+        parent: string | null;
         /** `slot`: the gap the folder was dropped into, 0 above the first sibling. */
         onPlace: (path: string, slot: number) => void;
       }
@@ -887,7 +1096,10 @@ function FolderDropZone(props: {
   const { accountId, target, label, source, placing, onLinger } = props;
   const drag = useDraggedFolder();
   const actions = useFolderActions(accountId);
-  const [over, setOver] = useState<Zone | null>(null);
+  const row = target ?? '';
+  const over = useDrop((i) =>
+    i && i.kind !== 'favorite' && i.accountId === accountId && i.row === row ? i.zone : null,
+  );
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const disarm = () => {
     if (timer.current) clearTimeout(timer.current);
@@ -917,18 +1129,49 @@ function FolderDropZone(props: {
     if (y > 1 - edge) return placing.after ? 'after' : into ? 'into' : 'before';
     return into ? 'into' : 'before';
   };
+  const intentFor = (zone: Zone): DropIntent => {
+    if (zone !== 'into' && placing) {
+      const slot = zone === 'before' ? placing.index : placing.index + 1;
+      // Display order only: never a rename or a move on the server.
+      return {
+        kind: 'place',
+        accountId,
+        row,
+        zone,
+        parent: placing.parent,
+        slot,
+        commit: (d) => {
+          if (d) placing.onPlace(d.folder.path, slot);
+        },
+      };
+    }
+    return {
+      kind: 'into',
+      accountId,
+      row,
+      zone: 'into',
+      target,
+      commit: (d) => {
+        if (d && dropCheck(d, accountId, target) === 'ok')
+          void actions.move(d.folder, target, `« ${label} »`, d.list);
+      },
+    };
+  };
   const check = dropCheck(drag, accountId, target);
   const refused = !!drag && check !== 'ok' && !canPlace(drag);
-  const isSource = !!drag && drag.accountId === accountId && drag.folder.path === source?.folder.path;
+  // The subfolders go with it: they fade too.
+  const isSource =
+    !!drag &&
+    !!source &&
+    drag.accountId === accountId &&
+    isUnder(source.folder.path, drag.folder.path, drag.folder.delimiter);
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: dragging is a mouse shortcut for the menu's "Déplacer vers…", "Monter" and "Descendre"
+    // biome-ignore lint/a11y/noStaticElementInteractions: dragging is a mouse shortcut for the menu's "Déplacer vers…" and Alt + arrows
     <div
       className={cx(
         props.className,
         refused && s.dropNo,
         over === 'into' && s.dropOver,
-        over === 'before' && s.placeBefore,
-        over === 'after' && s.placeAfter,
         isSource && s.dragSource,
       )}
       style={
@@ -982,32 +1225,22 @@ function FolderDropZone(props: {
         if (!folderDrag) return;
         e.stopPropagation();
         const zone = zoneOf(e);
-        if (zone !== over) setOver(zone);
-        if (!zone) return;
+        if (!zone) return refuseDrop(e);
+        offerDrop(intentFor(zone), e);
+        if (!currentDrop()) return;
         e.preventDefault();
         e.dataTransfer.dropEffect = 'move';
       }}
       onDragLeave={(e) => {
         if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
         disarm();
-        setOver(null);
       }}
       onDrop={(e) => {
         disarm();
-        setOver(null);
         if (!e.dataTransfer.types.includes(FOLDER_DRAG)) return;
         e.preventDefault();
         e.stopPropagation();
-        const zone = zoneOf(e);
-        const d = draggedFolder();
-        endFolderDrag();
-        if (!d || !zone) return;
-        if (zone !== 'into') {
-          // Display order only: never a rename or a move on the server.
-          placing?.onPlace(d.folder.path, zone === 'before' ? placing.index : placing.index + 1);
-          return;
-        }
-        void actions.move(d.folder, target, `« ${label} »`, d.list);
+        takeDrop();
       }}
     >
       {props.children}

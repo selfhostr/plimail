@@ -628,8 +628,6 @@ export const t = defineStrings('shell', {
     unfavorite: 'Retirer des favoris',
     favorites: 'Favoris',
     favoritesDrop: 'Glissez un dossier ici pour l’ajouter aux favoris.',
-    moveUp: 'Monter',
-    moveDown: 'Descendre',
     placed: (folder: string, pos: number, total: number) => `« ${folder} » en position ${pos} sur ${total}.`,
     hide: 'Masquer',
     unhide: 'Réafficher',

@@ -18,8 +18,10 @@ final class DecorationStore {
     @ObservationIgnored private var asked = 0
     @ObservationIgnored private var shownFrom = 0
 
-    /// Set by the chat store once signed in; the decorations of another account must not show.
+    /// Set by the chat store once signed in; the decorations of another account must not show. The same session again changes
+    /// nothing (see `ChatMedia.use`): the rings went, and came back once the directory was read again.
     func use(_ next: PlimailClient?) {
+        guard next == nil || next !== client else { return }
         client = next
         shownFrom = asked
         directory = .empty

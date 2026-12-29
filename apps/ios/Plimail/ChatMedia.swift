@@ -20,8 +20,10 @@ final class ChatMedia {
         return cache
     }()
     /// The profile photos and their decorations: small, on every row, and wanted at once. The system empties an `NSCache`
-    /// when the app goes behind another one; these stay until memory runs short.
+    /// when the app goes behind another one, and often says then that memory is short: these stay, unless they have grown
+    /// (a large organisation) past `heldLimit`.
     private var held: [String: UIImage] = [:]
+    private static let heldLimit = 32 << 20
     private var loading: [String: Task<UIImage?, Never>] = [:]
     /// Set by the store once signed in; nil in the previews, which show the placeholder.
     var client: PlimailClient?
@@ -30,11 +32,19 @@ final class ChatMedia {
         NotificationCenter.default.addObserver(
             forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main
         ) { _ in
-            MainActor.assumeIsolated { ChatMedia.shared.held = [:] }
+            MainActor.assumeIsolated { ChatMedia.shared.memoryIsShort() }
         }
     }
 
+    private func memoryIsShort() {
+        let size = held.values.reduce(0) { $0 + Self.cost(of: $1) }
+        if size > Self.heldLimit { held = [:] }
+    }
+
+    /// The same session again changes nothing: SwiftUI makes a store it then drops each time the app comes back to the front
+    /// (`MainView.init`), and what is on screen must not be emptied by it.
     func use(_ next: PlimailClient?) {
+        guard next == nil || next !== client else { return }
         client = next
         held = [:]
         cache.removeAllObjects()

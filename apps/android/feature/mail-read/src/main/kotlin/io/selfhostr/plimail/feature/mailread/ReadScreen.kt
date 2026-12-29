@@ -1,5 +1,6 @@
 package io.selfhostr.plimail.feature.mailread
 
+import io.selfhostr.plimail.core.designsystem.HeaderButton
 import io.selfhostr.plimail.core.designsystem.SecondaryButton
 import io.selfhostr.plimail.core.designsystem.Symbols
 import io.selfhostr.plimail.core.ui.uses24Hour
@@ -307,11 +308,7 @@ private fun Header(message: ReaderMessage?, actions: ReadActions, onAssistant: (
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val back = stringResource(R.string.read_back)
-        Box(
-            Modifier.padding(start = 2.dp).size(48.dp).clickable(role = Role.Button, onClick = actions::back)
-                .semantics { contentDescription = back },
-            contentAlignment = Alignment.Center,
-        ) { Icon(ReadIcons.Back, contentDescription = null, tint = colors.ink, modifier = Modifier.size(22.dp)) }
+        HeaderButton(ReadIcons.Back, back, actions::back, Modifier.padding(start = 2.dp))
         if (message != null) {
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Avatar(message)

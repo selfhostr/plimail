@@ -15,6 +15,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -509,6 +510,22 @@ fun EditorHeader(
             }
         }
     }
+}
+
+/** A button of a screen's top bar, the same in Courrier, Agenda and Messagerie: the symbol in ink, no ground, on a 48 dp target. */
+@Composable
+fun HeaderButton(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    HeaderButton(label, onClick, modifier) { Icon(icon, contentDescription = null, tint = PlimailTheme.colors.ink, modifier = Modifier.size(22.dp)) }
+}
+
+/** [HeaderButton] with a symbol of its own (a bell with a count or struck through). */
+@Composable
+fun HeaderButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, symbol: @Composable BoxScope.() -> Unit) {
+    Box(
+        modifier.size(48.dp).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+        content = symbol,
+    )
 }
 
 /** The title in the middle of an editor's bar: 17 sp semibold. */

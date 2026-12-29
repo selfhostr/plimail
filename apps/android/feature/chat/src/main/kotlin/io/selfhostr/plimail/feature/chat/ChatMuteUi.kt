@@ -17,6 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -26,8 +27,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.selfhostr.plimail.core.designsystem.HeaderButton
 import io.selfhostr.plimail.core.designsystem.MenuAction
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.designsystem.Symbols
@@ -35,14 +38,12 @@ import io.selfhostr.plimail.core.designsystem.ThemedMenu
 
 /** The bell struck through of a muted conversation. */
 @Composable
-internal fun MutedBell(modifier: Modifier = Modifier) {
-    val colors = PlimailTheme.colors
+internal fun MutedBell(size: Dp = 14.dp, tint: Color = PlimailTheme.colors.ink3) {
     val label = stringResource(R.string.chat_muted)
-    Box(modifier.size(14.dp).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
-        Icon(Symbols.Notifications, contentDescription = null, tint = colors.ink3, modifier = Modifier.size(14.dp))
-        val line = colors.ink3
-        Canvas(Modifier.size(14.dp)) {
-            drawLine(line, Offset(size.width * 0.12f, size.height * 0.1f), Offset(size.width * 0.88f, size.height * 0.9f), strokeWidth = 1.5.dp.toPx(), cap = StrokeCap.Round)
+    Box(Modifier.size(size).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
+        Icon(Symbols.Notifications, contentDescription = null, tint = tint, modifier = Modifier.size(size))
+        Canvas(Modifier.size(size)) {
+            drawLine(tint, Offset(this.size.width * 0.12f, this.size.height * 0.1f), Offset(this.size.width * 0.88f, this.size.height * 0.9f), strokeWidth = 1.5.dp.toPx(), cap = StrokeCap.Round)
         }
     }
 }
@@ -109,14 +110,10 @@ internal fun HiddenRow(name: String, hasNew: Boolean, id: String, onOpen: () -> 
 @Composable
 internal fun ThreadBell(c: ChatConversation, usual: String?, actions: ChatThreadActions) {
     var open by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-    val colors = PlimailTheme.colors
-    val label = stringResource(R.string.chat_notifications)
     Box {
-        Box(
-            Modifier.size(48.dp).clickable(role = Role.Button) { open = true }.semantics { contentDescription = label }.testTag("notifyButton"),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (c.muted) MutedBell(Modifier.size(22.dp)) else Icon(Symbols.Notifications, contentDescription = null, tint = colors.ink2, modifier = Modifier.size(22.dp))
+        HeaderButton(stringResource(R.string.chat_notifications), { open = true }, Modifier.testTag("notifyButton")) {
+            if (c.muted) MutedBell(size = 22.dp, tint = PlimailTheme.colors.ink)
+            else Icon(Symbols.Notifications, contentDescription = null, tint = PlimailTheme.colors.ink, modifier = Modifier.size(22.dp))
         }
         ConversationSettingsMenu(c, open, usual, { open = false }) { n, h -> actions.setSettings(n, h) }
     }

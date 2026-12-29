@@ -1,5 +1,6 @@
 package io.selfhostr.plimail.feature.chat
 
+import io.selfhostr.plimail.core.designsystem.HeaderButton
 import io.selfhostr.plimail.core.ui.byteUnits
 import io.selfhostr.plimail.core.ui.oneDecimal
 import io.selfhostr.plimail.core.ui.capitalizedFor
@@ -118,8 +119,6 @@ import io.selfhostr.plimail.core.designsystem.ThemedConfirmation
 import io.selfhostr.plimail.core.designsystem.ThemedMenu
 import java.time.LocalDate
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 /** What a conversation asks of its owner. */
 internal interface ChatThreadActions : VoiceActions, RecorderActions {
@@ -445,13 +444,8 @@ internal fun ChatThreadScreen(state: ChatThreadUiState, actions: ChatThreadActio
 private fun ThreadBar(state: ChatThreadUiState, actions: ChatThreadActions, menuOpen: Boolean, setMenu: (Boolean) -> Unit, onDeletePost: () -> Unit) {
     val colors = PlimailTheme.colors
     Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            val back = stringResource(R.string.chat_back)
-            Box(
-                Modifier.size(Size.touch).clickable(role = Role.Button, onClick = actions::back).semantics { contentDescription = back }
-                    .testTag("chatBackButton"),
-                contentAlignment = Alignment.Center,
-            ) { Icon(Symbols.ArrowBack, contentDescription = null, tint = colors.ink, modifier = Modifier.size(24.dp)) }
+        Row(Modifier.fillMaxWidth().padding(start = 2.dp, end = Space.s2).heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
+            HeaderButton(Symbols.ArrowBackIosNew, stringResource(R.string.chat_back), actions::back, Modifier.testTag("chatBackButton"))
             if (state.postId == null) {
                 ChatAvatar(
                     if (state.direct) initialOf(state.title) else "#",
@@ -480,19 +474,11 @@ private fun ThreadBar(state: ChatThreadUiState, actions: ChatThreadActions, menu
             val post = state.post
             if (state.postId != null) {
                 if (post != null && state.canEdit(post)) {
-                    val edit = stringResource(R.string.chat_post_edit)
-                    Box(
-                        Modifier.size(Size.touch).clickable(role = Role.Button, onClick = actions::startPostEdit).semantics { contentDescription = edit }.testTag("postEditButton"),
-                        contentAlignment = Alignment.Center,
-                    ) { Icon(Symbols.Edit, contentDescription = null, tint = colors.ink2, modifier = Modifier.size(22.dp)) }
+                    HeaderButton(Symbols.Edit, stringResource(R.string.chat_post_edit), actions::startPostEdit, Modifier.testTag("postEditButton"))
                 }
                 if (post != null && state.deletePrompt(post) != null) {
-                    val more = stringResource(R.string.chat_post_menu)
                     Box {
-                        Box(
-                            Modifier.size(Size.touch).clickable(role = Role.Button) { setMenu(true) }.semantics { contentDescription = more }.testTag("postMenuButton"),
-                            contentAlignment = Alignment.Center,
-                        ) { Icon(Symbols.MoreVert, contentDescription = null, tint = colors.ink2, modifier = Modifier.size(22.dp)) }
+                        HeaderButton(Symbols.MoreHoriz, stringResource(R.string.chat_post_menu), { setMenu(true) }, Modifier.testTag("postMenuButton"))
                         ThemedMenu(
                             expanded = menuOpen,
                             onDismiss = { setMenu(false) },
@@ -504,11 +490,7 @@ private fun ThreadBar(state: ChatThreadUiState, actions: ChatThreadActions, menu
                 state.own?.takeIf { bellShown(it, state.postId) }?.let { ThreadBell(it, state.usual, actions) }
             }
             if (state.postId == null && !state.direct && state.kindResolved) {
-                val info = stringResource(R.string.chat_group_info)
-                Box(
-                    Modifier.size(Size.touch).clickable(role = Role.Button, onClick = actions::openGroup).semantics { contentDescription = info }.testTag("groupInfoButton"),
-                    contentAlignment = Alignment.Center,
-                ) { Icon(Symbols.Group, contentDescription = null, tint = colors.ink2, modifier = Modifier.size(22.dp)) }
+                HeaderButton(Symbols.Group, stringResource(R.string.chat_group_info), actions::openGroup, Modifier.testTag("groupInfoButton"))
             }
         }
         RowDivider()

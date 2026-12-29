@@ -2,11 +2,13 @@ import PlimailKit
 import SwiftUI
 import UIKit
 
-/// The card of a link in a message (specs/api/chat.md#link-previews). What the page says is plain text; the picture is
-/// loaded from this instance with the session, through the chat's own loader and cache. The decisions (which card, which
-/// layout, who may remove it) are PlimailKit's (`ChatLinkPreview`, `ChatLinkPreviewLayout`).
+/// The card of a link, in the bubble of its message and under its text (specs/api/chat.md#link-previews). What the page says
+/// is plain text; the picture is loaded from this instance with the session, through the chat's own loader and cache. The
+/// decisions (which card, which layout, who may remove it) are PlimailKit's (`ChatLinkPreview`, `ChatLinkPreviewLayout`).
 struct LinkPreviewCard: View {
     let preview: ChatLinkPreview
+    /// On the ground of the user's own messages.
+    var isMine = false
     /// Set for the author of the message: a long press offers « Retirer l'aperçu ».
     var remove: (() -> Void)?
     @Environment(\.openURL) private var openURL
@@ -18,7 +20,10 @@ struct LinkPreviewCard: View {
         Group {
             switch layout {
             case .textOnly:
-                text.padding(10)
+                VStack(spacing: 0) {
+                    line
+                    text.padding(Self.inside)
+                }
             case .large(let aspect, let video):
                 VStack(alignment: .leading, spacing: 0) {
                     // The room is the picture's own ratio: the list does not move when it loads.
@@ -35,23 +40,23 @@ struct LinkPreviewCard: View {
                             }
                         }
                         .clipped()
-                    text.padding(10)
+                    text.padding(Self.inside)
                 }
             case .thumbnail:
-                HStack(alignment: .top, spacing: 10) {
-                    text
-                    PreviewPicture(path: preview.image?.src ?? "", failed: $imageFailed)
-                        .frame(width: ChatLinkPreviewLayout.thumbnailSide, height: ChatLinkPreviewLayout.thumbnailSide)
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                VStack(spacing: 0) {
+                    line
+                    HStack(alignment: .top, spacing: 10) {
+                        text
+                        PreviewPicture(path: preview.image?.src ?? "", failed: $imageFailed)
+                            .frame(width: ChatLinkPreviewLayout.thumbnailSide, height: ChatLinkPreviewLayout.thumbnailSide)
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+                    .padding(Self.inside)
                 }
-                .padding(10)
             }
         }
-        .frame(maxWidth: 300, alignment: .leading)
-        .background(Color.surface2, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.line, lineWidth: 1))
-        .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
         .onTapGesture { if let url = preview.link { openURL(url) } }
         .themedContextMenu(isEnabled: remove != nil) {
             [
@@ -69,13 +74,22 @@ struct LinkPreviewCard: View {
         .accessibilityIdentifier("linkPreview-\(preview.id)")
     }
 
+    /// The text's own margins in the bubble.
+    private static let inside = EdgeInsets(top: 9, leading: 14, bottom: 11, trailing: 14)
+
+    private var ink: Color { isMine ? Color.onPrimary : Color.ink }
+
+    /// Between the text of the message and a card that no picture sets apart.
+    private var line: some View { Rectangle().fill(ink.opacity(0.14)).frame(height: 1) }
+
     private var text: some View {
         VStack(alignment: .leading, spacing: 2) {
             // A long name gives way at its start: the real host, at the end, always shows.
-            Text(verbatim: preview.place).plimailFont(12).foregroundStyle(Color.ink3).lineLimit(1).truncationMode(.head)
-            Text(verbatim: preview.title).plimailFont(15, weight: .semibold).foregroundStyle(Color.ink).lineLimit(2)
+            Text(verbatim: preview.place).plimailFont(12).foregroundStyle(ink.opacity(0.72)).lineLimit(1)
+                .truncationMode(.head)
+            Text(verbatim: preview.title).plimailFont(15, weight: .semibold).foregroundStyle(ink).lineLimit(2)
             if let description = preview.description {
-                Text(verbatim: description).plimailFont(13).foregroundStyle(Color.ink2).lineLimit(3)
+                Text(verbatim: description).plimailFont(13).foregroundStyle(ink.opacity(0.78)).lineLimit(3)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

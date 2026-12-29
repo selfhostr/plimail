@@ -29,9 +29,9 @@ private struct ChatSightReport: ViewModifier {
     }
 }
 
-/// The fourth tab, Messagerie (the mobile mockup Chat): the conversations of the user's organisation, its
-/// teams then the direct messages, each with its last message and its unread count; a conversation opens on its
-/// thread. A user in no organisation sees why the chat is closed to them.
+/// The Messagerie tab: the people of the user's organisation, its channels, its voice rooms and its bots, under a search. A
+/// conversation shows its last message and its unread count, and opens on its thread. A user in no organisation sees why
+/// the chat is closed to them.
 struct ChatView: View {
     @Environment(MailStore.self) private var store
     @Environment(AppModel.self) private var model
@@ -43,6 +43,16 @@ struct ChatView: View {
     @State private var choosingNew = false
     @State private var roomSheet: RoomSheet?
     @State private var deletingRoom: ChatRoom?
+    /// The conversation whose notifications, or whose name and people, are open over the list.
+    @State private var settling: ConversationTarget?
+    @State private var managing: ConversationTarget?
+    @State private var searching = false
+    @State private var query = ""
+    @FocusState private var searchFocused: Bool
+    /// « Voir tout le monde » was pressed.
+    @State private var everyone = false
+    /// The people without a conversation shown before that.
+    private static let othersFirst = 10
     private let call = CallCenter.shared
 
     /// The sheet that makes a room (`room` nil) or changes one.
@@ -57,6 +67,8 @@ struct ChatView: View {
         var id: String { rawValue }
     }
 
+    private struct ConversationTarget: Identifiable { let id: String }
+
     private var chat: ChatStore { store.chat }
 
     private var sight: ChatSight {
@@ -66,13 +78,14 @@ struct ChatView: View {
     var body: some View {
         NavigationStack(path: $path) {
             VStack(alignment: .leading, spacing: 0) {
-                header
+                if !searching { header }
+                if chat.phase == .ready { searchBar }
                 content
             }
             .background(Color.canvas.ignoresSafeArea())
             .overlay(alignment: .bottomTrailing) {
                 // Not over an open conversation: it would sit on the field.
-                if path.isEmpty, chat.phase == .ready { composeButton }
+                if path.isEmpty, !searching, chat.phase == .ready { composeButton }
             }
             .themedConfirmation(nil, isPresented: $choosingNew) {
                 [
@@ -84,7 +97,7 @@ struct ChatView: View {
                     ) { sheet = .group },
                 ]
             }
-            .coversShellBar(!path.isEmpty)
+            .coversShellBar(!path.isEmpty || searching)
             .toolbar(.hidden, for: .navigationBar)
             .navigationTitle("Messagerie")
             .navigationDestination(for: ChatRoute.self) { route in
@@ -140,6 +153,14 @@ struct ChatView: View {
             }
             .environment(store)
         }
+        .sheet(item: $settling) { target in
+            ChatNotificationsSheet(conversationId: target.id).environment(store)
+        }
+        .sheet(item: $managing) { target in
+            if let conversation = chat.conversation(target.id) {
+                ChatGroupSheet(conversation: conversation) {}.environment(store)
+            }
+        }
         .sheet(item: $roomSheet) { target in
             RoomEditorSheet(room: target.room).environment(store)
         }
@@ -181,21 +202,39 @@ struct ChatView: View {
     private var header: some View {
         HStack(spacing: 4) {
             ProfileAvatarButton(showsPhoto: true).padding(.leading, -6)
-            TabHeaderTitle(text: String(localized: "Messagerie"), identifier: "chatTitle").padding(.leading, 2)
+            TabHeaderTitle(text: String(localized: "Messagerie"), identifier: "chatTitle").padding(.leading, 8)
             Spacer(minLength: 8)
         }
         .frame(height: 44)
         .padding(.horizontal, 16)
         .padding(.top, 4)
-        .padding(.bottom, 8)
+        .padding(.bottom, 4)
+        .zIndex(1)  // the decoration of the avatar reaches over what is under
     }
 
-    /// The big button of Courrier and Agenda ("Nouveau message", shrinking on scroll). Any member may create a group
+    /// The capsule of Courrier: a person first, then a channel, a room or a bot, among what the list holds.
+    private var searchBar: some View {
+        SearchCapsule(
+            prompt: String(localized: "Rechercher une personne ou un salon"), hasMenu: false,
+            tapIdentifier: "chatSearchButton", fieldIdentifier: "chatSearchField", text: $query, active: searching,
+            focus: $searchFocused, onMenu: {},
+            onOpen: {
+                searching = true
+                searchFocused = true
+            },
+            onBack: {
+                searchFocused = false
+                searching = false
+                query = ""
+            },
+            onSubmit: { searchFocused = false })
+            .padding(.bottom, 8)
+    }
+
+    /// The round button of Courrier and Agenda. Any member may create a group
     /// (and manages their own), so it offers a message or a group; without that right it opens a message straight away.
     private var composeButton: some View {
-        FloatingButton(
-            symbol: "plus", title: String(localized: "Nouveau message"), label: String(localized: "Nouveau message")
-        ) {
+        FloatingButton(label: String(localized: "Nouveau message")) {
             if chat.canCreateGroups { choosingNew = true } else { sheet = .direct }
         }
         .accessibilityIdentifier("newDirectButton")
@@ -227,62 +266,115 @@ struct ChatView: View {
         }
     }
 
+    /// The people first, then the channels, the voice rooms, what is hidden and, at the very end, the bots.
     private var list: some View {
-        let home = chat.home
+        let home = searching ? chat.home.matching(query) : chat.home
+        let found = !(home.people.isEmpty && home.teams.isEmpty && home.rooms.isEmpty && home.botChannel == nil)
         return List {
-            if !home.teams.isEmpty {
-                SectionLabel(text: String(localized: "Salons"), top: 4).listRowStyle()
-                ForEach(home.teams) { row($0) }
-            }
-            // Only a server that has voice rooms (`chat.me` says `features.rooms`): any other looks as it always did.
-            if chat.roomsEnabled {
-                RoomsHeader { roomSheet = RoomSheet(room: nil) }.listRowStyle()
-                if home.rooms.isEmpty {
-                    Text("Aucun salon vocal.").plimailFont(14).foregroundStyle(Color.ink3)
-                        .padding(.horizontal, 20).padding(.vertical, 6)
-                        .accessibilityIdentifier("roomsEmpty")
-                        .listRowStyle()
-                }
-                ForEach(home.rooms) { room in
-                    RoomRow(
-                        room: room, isCurrent: call.isActive && call.state.roomId == room.id, open: { join(room) },
-                        edit: { roomSheet = RoomSheet(room: room) }, delete: { deletingRoom = room },
-                        extraSections: ChatHomeMenu.roomSections(room, store: store)
-                    )
-                    .listRowStyle()
-                }
-            }
-            // Every member of the organisation: the conversations the user has first, then the others by name.
-            if !home.people.isEmpty {
-                SectionLabel(text: String(localized: "Personnes"), top: home.teams.isEmpty && !chat.roomsEnabled ? 4 : 14).listRowStyle()
-                ForEach(home.people) { entry in
-                    if let conversation = entry.conversation, !conversation.isHidden {
-                        row(conversation)
-                    } else {
-                        ChatPersonRow(member: entry.member) { open(entry.member) }.listRowStyle()
-                    }
-                }
-            }
+            peopleSection(home)
+            teamsSection(home)
+            roomsSection(home)
             if home.hiddenCount > 0 {
                 ChatHiddenSection(
                     conversations: home.hiddenConversations, rooms: home.hiddenRooms,
                     open: { path.append(.conversation($0)) }
                 )
-                .listRowStyle()
+                .chatRowStyle()
             }
-            Color.clear.frame(height: 100).listRowStyle()
+            botsSection(home)
+            Color.clear.frame(height: 150).chatRowStyle()  // the last row stops above the round button
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .environment(\.defaultMinListRowHeight, 0)
         .reportsScroll()
         .refreshable { await Task { await chat.refresh() }.value }
+        .scrollDismissesKeyboard(.immediately)
         .overlay {
-            if chat.conversations.isEmpty && home.people.isEmpty && !chat.roomsEnabled {
+            if searching {
+                if !found { EmptyState(text: String(localized: "Aucun résultat."), symbol: "magnifyingglass") }
+            } else if chat.conversations.isEmpty && home.people.isEmpty && !chat.roomsEnabled {
                 EmptyState(
-                    text: String(localized: "Aucune discussion. Écrivez à quelqu'un avec « Nouveau message »."),
+                    text: String(localized: "Aucune discussion. Écrivez à quelqu'un avec le bouton +."),
                     symbol: "bubble.left.and.bubble.right")
                 .accessibilityIdentifier("chatEmpty")
+            }
+        }
+    }
+
+    /// Every member of the organisation: the conversations the user has first, then the others by name, the first ones only
+    /// while they are many (the channels come after them).
+    @ViewBuilder private func peopleSection(_ home: ChatHomeList) -> some View {
+        if !home.people.isEmpty {
+            let written = home.people.filter { $0.conversation?.isHidden == false }
+            let others = home.people.filter { $0.conversation?.isHidden != false }
+            let shown = everyone || searching ? others : Array(others.prefix(Self.othersFirst))
+            SectionLabel(text: String(localized: "Personnes"), top: 4).chatRowStyle()
+            ForEach(written + shown) { entry in
+                if let conversation = entry.conversation, !conversation.isHidden {
+                    row(conversation)
+                } else {
+                    ChatPersonRow(member: entry.member) { open(entry.member) }.chatRowStyle()
+                }
+            }
+            if shown.count < others.count {
+                Button { everyone = true } label: {
+                    Text("Voir tout le monde (\(others.count))")
+                        .plimailFont(14, weight: .medium)
+                        .foregroundStyle(Color.info)
+                        .padding(.horizontal, ChatRowMetrics.inset)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("chatEveryone")
+                .chatRowStyle()
+            }
+        }
+    }
+
+    @ViewBuilder private func teamsSection(_ home: ChatHomeList) -> some View {
+        if !home.teams.isEmpty {
+            SectionLabel(text: String(localized: "Salons"), top: home.people.isEmpty ? 4 : 14).chatRowStyle()
+            ForEach(home.teams) { row($0) }
+        }
+    }
+
+    /// Only a server that has voice rooms (`chat.me` says `features.rooms`): any other looks as it always did.
+    @ViewBuilder private func roomsSection(_ home: ChatHomeList) -> some View {
+        if chat.roomsEnabled, !searching || !home.rooms.isEmpty {
+            if searching {
+                SectionLabel(text: String(localized: "Salons vocaux"), top: 14).chatRowStyle()
+            } else {
+                RoomsHeader { roomSheet = RoomSheet(room: nil) }.chatRowStyle()
+            }
+            if home.rooms.isEmpty {
+                Text("Aucun salon vocal.").plimailFont(14).foregroundStyle(Color.ink3)
+                    .padding(.horizontal, ChatRowMetrics.inset).padding(.vertical, 6)
+                    .accessibilityIdentifier("roomsEmpty")
+                    .chatRowStyle()
+            }
+            ForEach(home.rooms) { roomRow($0) }
+        }
+    }
+
+    private func roomRow(_ room: ChatRoom) -> some View {
+        RoomRow(
+            room: room, isCurrent: call.isActive && call.state.roomId == room.id, open: { join(room) },
+            edit: { roomSheet = RoomSheet(room: room) }, delete: { deletingRoom = room },
+            extraSections: ChatHomeMenu.roomSections(room, store: store)
+        )
+        .chatRowStyle()
+    }
+
+    /// The bots, each a person of the list, as on the web: they share one conversation, whose last message and count are said
+    /// once, on the first.
+    @ViewBuilder private func botsSection(_ home: ChatHomeList) -> some View {
+        if let channel = home.botChannel {
+            SectionLabel(text: String(localized: "Bots"), top: 14).chatRowStyle()
+            row(channel, title: home.bots.first?.name)
+            ForEach(home.bots.dropFirst()) { bot in
+                ChatBotRow(name: bot.name) { path.append(.conversation(channel.id)) }.chatRowStyle()
             }
         }
     }
@@ -299,38 +391,65 @@ struct ChatView: View {
         }
     }
 
-    private func row(_ conversation: ChatConversation) -> some View {
-        ChatRowView(conversation: conversation, me: chat.userId)
+    private func row(_ conversation: ChatConversation, title: String? = nil) -> some View {
+        ChatRowView(conversation: conversation, title: title ?? conversation.name, me: chat.userId)
             .contentShape(Rectangle())
             .onTapGesture { path.append(.conversation(conversation.id)) }
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isButton)
             .accessibilityIdentifier("chat-\(conversation.name)")
-            .themedContextMenu { ChatHomeMenu.sections(conversation, store: store) }
-            .listRowStyle()
+            .themedContextMenu {
+                ChatHomeMenu.sections(
+                    conversation, store: store,
+                    notifications: { settling = ConversationTarget(id: conversation.id) },
+                    manage: { managing = ConversationTarget(id: conversation.id) })
+            }
+            .chatRowStyle()
     }
 }
 
-/// The round mark of a conversation: a `#` for a team, the person's photo or initial with their status dot.
+/// The measures every row of the Messagerie shares: a person, a channel, a voice room, a bot.
+enum ChatRowMetrics {
+    static let inset: CGFloat = 16
+    static let disc: CGFloat = 44
+    /// Between the disc and the text: a decoration reaches out of the disc, and stops before the name.
+    static let gap: CGFloat = 16
+    static let height: CGFloat = 64
+}
+
+/// The disc of a channel or a voice room: its sign, white on the colour its id gives (`ChannelColor`), the same on every
+/// client. Paler when the channel is muted.
+struct ChannelDisc<Sign: View>: View {
+    let id: String
+    var size: CGFloat = ChatRowMetrics.disc
+    var pale = false
+    @ViewBuilder let sign: Sign
+
+    var body: some View {
+        sign
+            .foregroundStyle(.white)
+            .frame(width: size, height: size)
+            .background(Color(uiColor: UIColor(hex: ChannelColor.hex(of: id))), in: Circle())
+            .opacity(pale ? 0.45 : 1)
+            .accessibilityHidden(true)
+    }
+}
+
+/// The round mark of a conversation: a `#` on its colour for a channel, the person's photo or initial with their status
+/// dot.
 struct ChatAvatar: View {
     let conversation: ChatConversation
-    var size: CGFloat = 44
+    var size: CGFloat = ChatRowMetrics.disc
 
     var body: some View {
         Group {
             switch conversation.kind {
             case .team where conversation.isBotChannel:
-                Image(systemName: "terminal")
-                    .font(.system(size: size * 0.4, weight: .medium))
-                    .foregroundStyle(Color.ink2)
-                    .frame(width: size, height: size)
-                    .background(Color.surface2, in: Circle())
+                BotDisc(size: size)
             case .team:
-                Text("#")
-                    .font(.system(size: size * 0.42, weight: .semibold))
-                    .foregroundStyle(Color.ink)
-                    .frame(width: size, height: size)
-                    .background(Color.lineStrong, in: Circle())
+                ChannelDisc(id: conversation.id, size: size, pale: conversation.isMuted) {
+                    Text("#").font(.system(size: size * 0.42, weight: .semibold))
+                }
             case .direct:
                 ChatPerson(
                     initial: conversation.peer?.initial ?? "?", userId: conversation.peer?.id, size: size,
@@ -341,8 +460,24 @@ struct ChatAvatar: View {
     }
 }
 
+/// The disc of a bot: it has no photo.
+struct BotDisc: View {
+    var size: CGFloat = ChatRowMetrics.disc
+
+    var body: some View {
+        Image(systemName: "terminal")
+            .font(.system(size: size * 0.4, weight: .medium))
+            .foregroundStyle(Color.ink2)
+            .frame(width: size, height: size)
+            .background(Color.surface2, in: Circle())
+            .accessibilityHidden(true)
+    }
+}
+
 private struct ChatRowView: View {
     let conversation: ChatConversation
+    /// The conversation's name, or the bot's for the channel of the bots.
+    let title: String
     let me: String?
     @Environment(\.timeFormat) private var timeFormat
     @Environment(MailStore.self) private var store
@@ -352,11 +487,11 @@ private struct ChatRowView: View {
     private var quiet: Bool { conversation.isBotChannel }
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: ChatRowMetrics.gap) {
             ChatAvatar(conversation: conversation)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(conversation.name)
+                    Text(title)
                         .plimailFont(16, weight: unread > 0 ? .semibold : .regular)
                         .foregroundStyle((quiet || conversation.isMuted) && unread == 0 ? Color.ink2 : Color.ink)
                         .lineLimit(1)
@@ -385,10 +520,10 @@ private struct ChatRowView: View {
                     }
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, minHeight: ChatRowMetrics.height, alignment: .leading)
         }
-        .padding(.horizontal, 16)
-        .background(Color.canvas)
+        .padding(.horizontal, ChatRowMetrics.inset)
     }
 
     private var previewText: String {
@@ -396,12 +531,41 @@ private struct ChatRowView: View {
             return conversation.lastMessageAt == nil ? String(localized: "Aucun message") : ""
         }
         let text = preview.excerpt
-        // A team's preview names the author; a direct message's does not repeat the person's name.
-        guard conversation.kind == .team else {
+        // A team's preview names the author; a direct message's, or a bot's own, does not repeat the name above it.
+        guard conversation.kind == .team, preview.authorName != title else {
             return preview.authorId == me ? String(localized: "Vous : \(text)") : text
         }
         let who = preview.authorId == me && preview.authorId != nil ? String(localized: "Vous") : preview.authorName
         return "\(who) : \(text)"
+    }
+}
+
+/// A bot after the first: another way into the conversation they share.
+private struct ChatBotRow: View {
+    let name: String
+    let open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: ChatRowMetrics.gap) {
+                BotDisc()
+                Text(name).plimailFont(16).foregroundStyle(Color.ink2).lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, ChatRowMetrics.inset)
+            .frame(maxWidth: .infinity, minHeight: ChatRowMetrics.height, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("chatBot-\(name)")
+    }
+}
+
+extension View {
+    /// A row of the Messagerie's lists: like `listRowStyle`, without a ground of its own, so that the decoration of a
+    /// neighbour which reaches over it is not cut.
+    func chatRowStyle() -> some View {
+        listRowInsets(EdgeInsets()).listRowSeparator(.hidden).listRowBackground(Color.clear)
     }
 }
 
@@ -442,6 +606,8 @@ struct ChatThreadView: View {
     @State private var actions: ChatMessage?
     @State private var editing: ChatMessage?
     @State private var managing = false
+    @State private var settling = false
+    @State private var showingPerson = false
     @State private var misplaced: ChatBotMatch?
     @State private var misplacedText = ""
     @State private var reactionNames: ChatReaction?
@@ -848,85 +1014,107 @@ struct ChatThreadView: View {
         }
     }
 
+    /// The top line, as the one of an open mail: the way back, who or what the conversation is, and its buttons.
+    private var header: some View {
+        HStack(spacing: 0) {
+            BackButton(identifier: "chatBackButton") { leave() }
+                .padding(.leading, 4)
+            if let conversation {
+                avatar(conversation).padding(.leading, 6).padding(.trailing, 14)
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                Text(threadTitle)
+                    .plimailFont(16, weight: .semibold).foregroundStyle(Color.ink).lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("chatThreadTitle")
+                if let line = headerLine {
+                    Text(line).plimailFont(13).foregroundStyle(Color.ink2).lineLimit(1)
+                        .accessibilityIdentifier("chatThreadSubtitle")
+                }
+            }
+            .contentShape(Rectangle())
+            .onTapGesture { if conversation?.peer != nil { showingPerson = true } }
+            Spacer(minLength: 8)
+            headerButtons.padding(.trailing, 4)
+        }
+        .frame(minHeight: 52)
+    }
+
+    /// The person's photo opens their profile; a channel has its disc.
+    @ViewBuilder private func avatar(_ conversation: ChatConversation) -> some View {
+        if let peer = conversation.peer {
+            Button { showingPerson = true } label: { ChatAvatar(conversation: conversation, size: 36) }
+                .buttonStyle(.plain)
+                .accessibilityLabel(String(localized: "Profil de \(peer.name)"))
+                .accessibilityIdentifier("chatThreadAvatar")
+        } else {
+            ChatAvatar(conversation: conversation, size: 36)
+        }
+    }
+
+    @ViewBuilder private var headerButtons: some View {
+        if mode == .post, let post = detail?.post {
+            let editable = mayEdit(post)
+            if editable {
+                IconButton(symbol: "pencil", label: ChatPostEdit.title) { editingOpenPost = true }
+                    .accessibilityIdentifier("postEdit")
+            }
+            let deletable = deletePrompt(post) != nil
+            if editable || deletable {
+                ThemedMenu(actions: {
+                    var list: [MenuAction] = []
+                    if editable {
+                        list.append(
+                            MenuAction(title: ChatPostEdit.title, symbol: "pencil", identifier: "postMenuEdit") {
+                                editingOpenPost = true
+                            })
+                    }
+                    if deletable {
+                        list.append(
+                            MenuAction(
+                                title: ChatPostWords.deletePost, symbol: "trash", role: .destructive, identifier: "postDelete"
+                            ) { deletingOpenPost = true })
+                    }
+                    return list
+                }) {
+                    Image(systemName: "ellipsis").plimailFont(20).foregroundStyle(Color.ink)
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .accessibilityLabel(String(localized: "Plus d'actions"))
+                .accessibilityIdentifier("postMenu")
+            }
+        }
+        if mode != .post, let conversation {
+            if chat.canManage(conversation) {
+                IconButton(symbol: "person.2", label: String(localized: "Gérer le groupe")) { managing = true }
+                    .accessibilityIdentifier("chatManageGroup")
+            }
+            IconButton(symbol: conversation.isMuted ? "bell.slash" : "bell", label: String(localized: "Notifications")) {
+                settling = true
+            }
+            .accessibilityIdentifier("chatSettings")
+        }
+    }
+
     private var threadTitle: String {
         if mode == .post { return detail?.title ?? ChatPostWords.noTitle }
         return conversation?.name ?? ""
     }
 
     var body: some View {
-        content
+        VStack(spacing: 0) {
+            // Over the thread: the decoration of the photo reaches out of the line.
+            header.zIndex(1)
+            content
+        }
         .background(Color.canvas.ignoresSafeArea())
         .safeAreaInset(edge: .bottom, spacing: 0) {
             // Nobody answers a post that is not there (yet) or is deleted.
             if mode != .post || detail?.post.isDeleted == false { composer }
         }
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(Color.canvas, for: .navigationBar)
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                VStack(spacing: 0) {
-                    Text(threadTitle)
-                        .plimailFont(16, weight: .semibold).foregroundStyle(Color.ink).lineLimit(1)
-                        .accessibilityIdentifier("chatThreadTitle")
-                    if let line = headerLine {
-                        Text(line).plimailFont(11).foregroundStyle(Color.ink2).lineLimit(1)
-                            .accessibilityIdentifier("chatThreadSubtitle")
-                    }
-                }
-                // Opened from a notification, the conversation is not known yet: iOS 26 keeps the empty title's size, so the
-                // name that comes later never shows. A new title is a new view, measured again.
-                .id(threadTitle)
-            }
-            if mode == .post, let detail, mayEdit(detail.post) {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { editingOpenPost = true } label: {
-                        Image(systemName: "pencil").plimailFont(18).foregroundStyle(Color.ink)
-                            .frame(width: 44, height: 44).contentShape(Rectangle())
-                    }
-                    .accessibilityLabel(ChatPostEdit.title)
-                    .accessibilityIdentifier("postEdit")
-                }
-            }
-            if mode == .post, let detail, deletePrompt(detail.post) != nil || mayEdit(detail.post) {
-                ToolbarItem(placement: .topBarTrailing) {
-                    ThemedMenu(actions: {
-                        var list: [MenuAction] = []
-                        if mayEdit(detail.post) {
-                            list.append(
-                                MenuAction(title: ChatPostEdit.title, symbol: "pencil", identifier: "postMenuEdit") {
-                                    editingOpenPost = true
-                                })
-                        }
-                        if deletePrompt(detail.post) != nil {
-                            list.append(
-                                MenuAction(
-                                    title: ChatPostWords.deletePost, symbol: "trash", role: .destructive,
-                                    identifier: "postDelete"
-                                ) { deletingOpenPost = true })
-                        }
-                        return list
-                    }) {
-                        Image(systemName: "ellipsis.circle").plimailFont(18).foregroundStyle(Color.ink)
-                            .frame(width: 44, height: 44).contentShape(Rectangle())
-                    }
-                    .accessibilityLabel(String(localized: "Plus d'actions"))
-                    .accessibilityIdentifier("postMenu")
-                }
-            }
-            if mode != .post, let conversation {
-                ToolbarItem(placement: .topBarTrailing) { ChatSettingsMenu(conversation: conversation) { leave() } }
-            }
-            if mode != .post, let conversation, chat.canManage(conversation) {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { managing = true } label: {
-                        Image(systemName: "person.2").plimailFont(18).foregroundStyle(Color.ink)
-                            .frame(width: 44, height: 44).contentShape(Rectangle())
-                    }
-                    .accessibilityLabel(String(localized: "Gérer le groupe"))
-                    .accessibilityIdentifier("chatManageGroup")
-                }
-            }
-        }
+        .navigationBarBackButtonHidden(true)
+        .toolbar(.hidden, for: .navigationBar)
+        .background(PopGestureEnabler())
         .task(id: mode) {
             chat.openId = conversationId
             switch mode {
@@ -1050,6 +1238,12 @@ struct ChatThreadView: View {
                     identifier: "botSendHere"
                 ) { Task { await send(skippingBotCheck: true) } },
             ]
+        }
+        .sheet(isPresented: $settling) {
+            ChatNotificationsSheet(conversationId: conversationId) { leave() }.environment(store)
+        }
+        .sheet(isPresented: $showingPerson) {
+            if let peer = conversation?.peer { ChatPersonSheet(person: chat.person(peer.id) ?? peer).environment(store) }
         }
         .sheet(isPresented: $managing) {
             if let conversation {
@@ -1810,7 +2004,7 @@ private struct BubbleRow: View {
                     }
                 }
                 ForEach(Array(message.gifs.enumerated()), id: \.offset) { _, gif in gifTile(gif) }
-                if hasBubble { bubble }
+                if hasBubble || !previews.isEmpty { bubble }
             }
             // A long press opens the reactions; a tap on a picture or a file is the child's own.
             .onLongPressGesture(minimumDuration: 0.4) {
@@ -1818,15 +2012,6 @@ private struct BubbleRow: View {
                 showActions()
             }
             .accessibilityAction(named: Text("Réagir")) { showActions() }
-            // The cards of its links come after the message, by an `edit` event that leaves `editedAt` alone.
-            if !message.previews.isEmpty, !message.isDeleted {
-                VStack(alignment: row.isMine ? .trailing : .leading, spacing: 6) {
-                    ForEach(message.previews) { preview in
-                        LinkPreviewCard(preview: preview, remove: removePreview.map { remove in { remove(preview) } })
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: row.isMine ? .trailing : .leading)
-            }
             if !message.reactions.isEmpty { reactions }
             if row.showsTime {
                 Text(timeFormat.time(message.createdAt))
@@ -1839,6 +2024,9 @@ private struct BubbleRow: View {
         .padding(.top, row.startsGroup ? 10 : 2)
         .accessibilityElement(children: .contain)
     }
+
+    /// The cards of its links: they come after the message, by an `edit` event that leaves `editedAt` alone.
+    private var previews: [ChatLinkPreview] { message.isDeleted ? [] : message.previews }
 
     private var hasBubble: Bool { !message.isDeleted && (message.card != nil || !message.shownText.isEmpty) }
 
@@ -1951,7 +2139,30 @@ private struct BubbleRow: View {
         .padding(.horizontal, 2)
     }
 
+    /// The text, and under it the cards of its links: one block, of one width once there is a card.
     private var bubble: some View {
+        let wide: CGFloat? = previews.isEmpty ? nil : .infinity
+        return VStack(alignment: .leading, spacing: 0) {
+            if hasBubble {
+                bubbleText
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 9)
+                    .frame(maxWidth: wide, alignment: .leading)
+            }
+            ForEach(previews) { preview in
+                LinkPreviewCard(
+                    preview: preview, isMine: row.isMine, remove: removePreview.map { remove in { remove(preview) } })
+            }
+        }
+        .foregroundStyle(row.isMine ? Color.onPrimary : Color.ink)
+        .background(row.isMine ? Color.primaryFill : Color.surface2)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .frame(maxWidth: 300, alignment: row.isMine ? .trailing : .leading)
+        .frame(maxWidth: .infinity, alignment: row.isMine ? .trailing : .leading)
+        // No `textSelection`: it would take the long press that opens the reactions ("Copier le texte" is there).
+    }
+
+    private var bubbleText: some View {
         VStack(alignment: .leading, spacing: 4) {
             if let card = message.card {
                 if let title = card.title { Text(title).plimailFont(15, weight: .semibold) }
@@ -1972,16 +2183,6 @@ private struct BubbleRow: View {
                     .accessibilityIdentifier("chatEdited")
             }
         }
-        .foregroundStyle(row.isMine ? Color.onPrimary : Color.ink)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 9)
-        .background(
-            row.isMine ? Color.primaryFill : Color.surface2,
-            in: RoundedRectangle(cornerRadius: 18, style: .continuous)
-        )
-        .frame(maxWidth: 300, alignment: row.isMine ? .trailing : .leading)
-        .frame(maxWidth: .infinity, alignment: row.isMine ? .trailing : .leading)
-        // No `textSelection`: it would take the long press that opens the reactions ("Copier le texte" is there).
     }
 }
 

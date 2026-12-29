@@ -3,7 +3,7 @@ import SwiftUI
 import UIKit
 
 /// One tab as the bar sees it, or a screen with a list of its own (Contacts): the scrolling list tells it that it was
-/// scrolled down or up, and the bar, the compose button and the screen's own header follow. Each tab has its own, so
+/// scrolled down or up, and the bar and the screen's own header follow. Each tab has its own, so
 /// that what is open or scrolled in one never takes the bar from another. docs: ios-mockups/SPEC.md.
 @MainActor @Observable
 final class ShellPage {
@@ -14,7 +14,7 @@ final class ShellPage {
     private(set) var covered = false
 
     /// False for a screen that only borrows the scrolling of its list (Contacts): there is no bar under it.
-    private let hasBar: Bool
+    let hasBar: Bool
 
     var showsBar: Bool { hasBar && !scrolledDown && !covered }
 

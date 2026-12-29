@@ -308,17 +308,8 @@ struct ReadView: View {
     private var header: some View {
         let name = openDetail?.from?.label ?? current.sender
         return HStack(spacing: 0) {
-            Button { dismiss() } label: {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 19, weight: .semibold))
-                    .foregroundStyle(Color.ink)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .padding(.leading, 4)
-            .accessibilityLabel("Retour")
-            .accessibilityIdentifier("backButton")
+            BackButton { dismiss() }
+                .padding(.leading, 4)
             HStack(spacing: 10) {
                 SenderAvatar(
                     initial: current.senderInitial, background: Color.selected, domain: current.faviconDomain,
@@ -1022,20 +1013,6 @@ private struct ActionLabel: View {
             .frame(maxWidth: .infinity, minHeight: 48)
             .contentShape(Rectangle())
             .accessibilityLabel(title)
-    }
-}
-
-/// Lets the edge swipe pop the reader: the system bar that carries the gesture is hidden.
-private struct PopGestureEnabler: UIViewControllerRepresentable {
-    func makeUIViewController(context: Context) -> UIViewController { Probe() }
-    func updateUIViewController(_ controller: UIViewController, context: Context) {}
-
-    private final class Probe: UIViewController {
-        override func viewDidAppear(_ animated: Bool) {
-            super.viewDidAppear(animated)
-            navigationController?.interactivePopGestureRecognizer?.delegate = nil
-            navigationController?.interactivePopGestureRecognizer?.isEnabled = true
-        }
     }
 }
 

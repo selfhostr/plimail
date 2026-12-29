@@ -450,6 +450,16 @@ final class ChatBotsUITests: XCTestCase {
 
     private func element(_ app: XCUIApplication, _ id: String) -> XCUIElement { app.descendants(matching: .any)[id] }
 
+    /// The bots are the last of the list, which draws only what is near the screen.
+    @MainActor
+    private func botRow(_ app: XCUIApplication) -> XCUIElement {
+        XCTAssertTrue(element(app, "room-Café").waitForExistence(timeout: 20))
+        let row = element(app, "chat-bots")
+        for _ in 0..<5 where !(row.exists && row.isHittable) { app.collectionViews.firstMatch.swipeUp() }
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        return row
+    }
+
     @MainActor
     private func tapWhenReady(_ element: XCUIElement) {
         XCTAssertTrue(element.waitForExistence(timeout: 20), "\(element)")
@@ -460,8 +470,7 @@ final class ChatBotsUITests: XCTestCase {
     @MainActor
     func testTheBotChannelIsQuietAndItsMessagesCarryABadge() throws {
         let app = launch()
-        let row = element(app, "chat-bots")
-        XCTAssertTrue(row.waitForExistence(timeout: 20))
+        let row = botRow(app)
         XCTAssertFalse(row.label.contains("non lus"), row.label)
         tapWhenReady(row)
         XCTAssertTrue(element(app, "chatAuthor-djsnake").waitForExistence(timeout: 20))
@@ -471,7 +480,7 @@ final class ChatBotsUITests: XCTestCase {
     @MainActor
     func testTypingAPrefixListsTheCommands() throws {
         let app = launch()
-        tapWhenReady(element(app, "chat-bots"))
+        tapWhenReady(botRow(app))
         let field = element(app, "chatField")
         tapWhenReady(field)
         field.typeText("!")

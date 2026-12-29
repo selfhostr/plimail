@@ -141,6 +141,7 @@ extension ChatConversation {
             next.unread = max(unread, old.unread)
             next.mentioned = mentioned || old.mentioned
             next.hasNew = old.hasNew
+            next.isNew = old.isNew
         }
         return next
     }

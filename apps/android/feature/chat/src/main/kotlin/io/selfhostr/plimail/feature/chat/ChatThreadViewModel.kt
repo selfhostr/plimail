@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -28,6 +29,7 @@ import io.selfhostr.plimail.core.ui.ChatFocus
 import java.io.File
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import javax.inject.Inject
+import kotlinx.coroutines.withContext
 
 /**
  * A file picked for the next message. It uploads as soon as it is picked ([progress] 0..1), is [uploaded] once the
@@ -368,6 +370,8 @@ internal class ChatThreadViewModel @Inject constructor(
         // The bell of the top bar needs the conversation's settings, whatever its kind: read once, failures leave no bell.
         viewModelScope.launch {
             runCatching { repository.conversations() }.getOrNull()?.firstOrNull { it.id == id }?.let { c -> _state.update { it.copy(own = c) } }
+            // It may come after the messages: an empty new channel is marked then.
+            markNew()
         }
         viewModelScope.launch { repository.usualNotifications()?.let { u -> _state.update { it.copy(usual = u) } } }
         viewModelScope.launch { recorder.state.collect { r -> _state.update { it.copy(recorder = r) } } }
@@ -548,8 +552,9 @@ internal class ChatThreadViewModel @Inject constructor(
      */
     private suspend fun markListRead(head: ChatPostSummary?) {
         if (!following) return
-        val key = head?.let { "${it.id}/${it.lastActivityAt}/${it.replyCount}" }
-        if (key == null || key == markedHead) return
+        if (head == null) return markNew()
+        val key = "${head.id}/${head.lastActivityAt}/${head.replyCount}"
+        if (key == markedHead) return
         try {
             val newest = repository.messages(id, limit = 1).messages.lastOrNull() ?: return
             repository.markRead(id, newest.seq)
@@ -1561,19 +1566,41 @@ internal class ChatThreadViewModel @Inject constructor(
         }
     }
 
+    private var markedNew = false
+
+    /**
+     * A channel not opened yet (`isNew`) that has no message is marked "0", once: nothing else would tell the server. One
+     * with messages is marked by the usual path, up to the newest. Only once read, and on the front.
+     */
+    private suspend fun markNew() {
+        val s = _state.value
+        if (markedNew || !following || s.own?.isNew != true) return
+        if (postId != null || s.loading || s.error != null) return
+        if (if (postsList) s.postList.isNotEmpty() else s.messages.isNotEmpty()) return
+        markedNew = true
+        // Not arrived: the next read says it again.
+        if (!sayRead("0")) markedNew = false
+    }
+
+    /**
+     * The mark on its way is not cancelled with the read that asked for it (another one replaces it at once): cancelled
+     * after it left, it would be said twice. False when it did not arrive.
+     */
+    private suspend fun sayRead(seq: String): Boolean = withContext(NonCancellable) {
+        runCatching { repository.markRead(id, seq) }.isSuccess
+    }
+
     /** Moves the read mark to the newest message shown; a failure is silent (the next tick tries again). */
     private suspend fun markRead() {
         // A post's replies are not the whole channel: only the posts list (and a thread) mark it read.
         if (postId != null || postsList || _state.value.detached) return
-        val last = _state.value.messages.lastOrNull() ?: return
+        // The mark of a new channel waits for the screen to be on the front: read again on the way back, and said then.
+        if (!following && _state.value.own?.isNew == true) return
+        val last = _state.value.messages.lastOrNull() ?: return markNew()
         if (last.order <= markedSeq) return
-        try {
-            repository.markRead(id, last.seq)
-            markedSeq = last.order
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-        }
+        val before = markedSeq
+        markedSeq = last.order
+        if (!sayRead(last.seq) && markedSeq == last.order) markedSeq = before
     }
 
     internal companion object {

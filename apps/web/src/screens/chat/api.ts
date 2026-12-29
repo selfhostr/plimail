@@ -176,6 +176,18 @@ export function useMarkRead() {
   return useMutation({
     mutationFn: (v: { id: string; seq: string }) =>
       api.call(route('chat.markRead'), { params: { id: v.id }, body: { seq: v.seq } }),
+    // Opened: the dot of a new channel goes at once.
+    onMutate: ({ id }) => {
+      qc.setQueryData<CallResult<RouteById<'chat.conversations'>>>(
+        conversationsKey,
+        (old) =>
+          old && {
+            conversations: old.conversations.map((c) =>
+              c.id === id && c.isNew ? { ...c, isNew: false } : c,
+            ),
+          },
+      );
+    },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: conversationsKey });
       void qc.invalidateQueries({ queryKey: meKey });

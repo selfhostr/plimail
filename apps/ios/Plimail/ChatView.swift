@@ -378,6 +378,8 @@ private struct ChatRowView: View {
                     Spacer(minLength: 0)
                     if unread > 0 {
                         UnreadBadge(count: unread)
+                    } else if conversation.showsNewChannelDot {
+                        NewDot(label: String(localized: "Nouveau salon"))
                     } else if conversation.hasNewWhileQuiet {
                         NewDot()
                     }

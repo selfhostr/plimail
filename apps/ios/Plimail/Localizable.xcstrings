@@ -15450,6 +15450,29 @@
         }
       }
     },
+    "Nouveau salon" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New channel"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neuer Kanal"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nuovo canale"
+          }
+        }
+      }
+    },
     "Nouveau salon vocal" : {
       "extractionState" : "manual",
       "localizations" : {

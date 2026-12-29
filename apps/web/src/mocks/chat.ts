@@ -70,6 +70,8 @@ type Conv = {
   bots?: boolean;
   /** What the caller chose for it (specs/api/chat.md#mute-and-hide). */
   chosen?: ChatConversationSettings;
+  /** Someone else put the caller in it and they have not opened it (specs/api/chat.md#new-channels). */
+  unopened?: boolean;
 };
 type Hook = ChatWebhook & { conversationId: string };
 
@@ -578,6 +580,7 @@ function summary(c: Conv): ChatConversation {
     ...chosen,
     unread: silent ? 0 : unread.length,
     hasNew: silent && unread.length > 0,
+    ...(c.unopened && !silent ? { isNew: true } : {}),
     mentioned: !silent && unread.some((m) => m.mentions.includes(fx.me.id)),
     lastMessageAt: last.at(-1)?.createdAt ?? null,
     lastReadSeq: String(read),
@@ -768,6 +771,20 @@ if (typeof window !== 'undefined') {
       setMyChatRole(role);
       db().convs = [];
       broadcast?.(JSON.stringify({ type: 'chat', kind: 'conversations' }));
+    },
+    /** Someone else makes a team with the caller in it: empty, and new to them until opened. */
+    addedTo(name: string) {
+      const id = fx.id(7900 + db().convs.length);
+      db().convs.push({
+        id,
+        kind: 'team',
+        name,
+        members: new Set(db().people.map((p) => p.id)),
+        read: new Map(),
+        unopened: true,
+      });
+      broadcast?.(JSON.stringify({ type: 'chat', kind: 'conversations' }));
+      return id;
     },
     incoming(conversationId: string, text: string, username = 'theo', replyTo?: string) {
       const c = db().convs.find((x) => x.id === conversationId);
@@ -1415,6 +1432,7 @@ export const chatHandlers = [
     if (!c) return notFound();
     const { seq: at } = await body<{ seq: string }>(request);
     if (BigInt(at) > (c.read.get(fx.me.id) ?? 0n)) c.read.set(fx.me.id, BigInt(at));
+    delete c.unopened;
     return { ok: true };
   }),
   mockRoute(route('chat.uploadAttachment'), async ({ request, params }) => {

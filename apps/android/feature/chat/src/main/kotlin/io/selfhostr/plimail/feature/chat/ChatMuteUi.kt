@@ -47,10 +47,9 @@ internal fun MutedBell(modifier: Modifier = Modifier) {
     }
 }
 
-/** The dot of a muted or hidden conversation in which something is unread. */
+/** The dot of a muted or hidden conversation in which something is unread, or ([label]) of a channel not opened yet. */
 @Composable
-internal fun NewDot(modifier: Modifier = Modifier) {
-    val label = stringResource(R.string.chat_has_new)
+internal fun NewDot(modifier: Modifier = Modifier, label: String = stringResource(R.string.chat_has_new)) {
     Box(modifier.size(8.dp).background(PlimailTheme.colors.info, CircleShape).semantics { contentDescription = label })
 }
 

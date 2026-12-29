@@ -20,6 +20,7 @@
     <string name="chat_hidden_section">Salons masqués (%1$d)</string>
     <string name="chat_muted">Notifications coupées</string>
     <string name="chat_has_new">Nouveaux messages</string>
+    <string name="chat_new_channel">Nouveau salon</string>
     <string name="chat_show_name">Afficher %1$s</string>
     <string name="chat_you">Vous</string>
     <string name="chat_no_message">Aucun message pour l’instant.</string>

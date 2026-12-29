@@ -30,7 +30,9 @@ export const isMuted = (c: Pick<ChatConversation, 'notifications'>) => c.notific
 function withSettings(c: ChatConversation, change: Partial<ChatConversationSettings>): ChatConversation {
   const next = { ...c, ...change };
   const silent = next.hidden || isMuted(next);
-  return silent ? { ...next, unread: 0, mentioned: false, hasNew: c.hasNew || c.unread > 0 } : next;
+  return silent
+    ? { ...next, unread: 0, mentioned: false, isNew: false, hasNew: c.hasNew || c.unread > 0 }
+    : next;
 }
 
 /** Changes it at once on the screen; the server's answer, or its refusal, reads the lists again. */
@@ -166,6 +168,17 @@ export function MutedName({ hasNew, children }: { hasNew: boolean | undefined; c
         <IconBellOff size={14} />
       </span>
       {hasNew && <NewDot className={q.end} />}
+    </span>
+  );
+}
+
+/** The name of a channel someone else put the reader in, until they open it (specs/api/chat.md#new-channels). */
+export function NewChannelName({ children }: { children: ReactNode }) {
+  return (
+    <span className={q.newName}>
+      <span className={q.clip}>{children}</span>
+      <span className={cx(q.dot, q.newDot, q.end)} aria-hidden="true" title={tb.menu.newChannel} />
+      <span className="sr-only">{tb.menu.newChannel}</span>
     </span>
   );
 }

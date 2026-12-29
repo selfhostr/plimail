@@ -23,13 +23,16 @@ internal val ChatConversation.muted: Boolean get() = notifications == NOTIFY_NON
 /** Muted or hidden: counts nothing, says only that something is new. */
 internal val ChatConversation.silent: Boolean get() = hidden || muted
 
+/** The dot of a channel not opened yet. Once something is unread in it, the count says it. */
+internal val ChatConversation.newDot: Boolean get() = isNew && unread == 0 && !silent
+
 /**
  * What a row says once [notifications] and/or [hidden] change, before the server has answered (as the web's
  * `withSettings`): a silent conversation counts nothing and keeps a dot if something was unread.
  */
 internal fun ChatConversation.withSettings(notifications: String? = null, hidden: Boolean? = null): ChatConversation {
     val next = copy(notifications = notifications ?: this.notifications, hidden = hidden ?: this.hidden)
-    return if (next.silent) next.copy(unread = 0, mentioned = false, hasNew = this.hasNew || unread > 0) else next
+    return if (next.silent) next.copy(unread = 0, mentioned = false, hasNew = this.hasNew || unread > 0, isNew = false) else next
 }
 
 /**
@@ -38,7 +41,7 @@ internal fun ChatConversation.withSettings(notifications: String? = null, hidden
  */
 internal fun ChatConversation.restoringChoices(old: ChatConversation): ChatConversation {
     val back = copy(notifications = old.notifications, hidden = old.hidden)
-    return if (silent && !old.silent) back.copy(unread = maxOf(unread, old.unread), mentioned = mentioned || old.mentioned, hasNew = old.hasNew) else back
+    return if (silent && !old.silent) back.copy(unread = maxOf(unread, old.unread), mentioned = mentioned || old.mentioned, hasNew = old.hasNew, isNew = old.isNew) else back
 }
 
 /** The menu's line for [choice], with [marker] (« Par défaut ») when it is what the whole chat's default is. */

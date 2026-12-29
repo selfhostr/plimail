@@ -29,6 +29,19 @@ extension ChatConversation {
     /// Something new in a muted or hidden conversation: the dot of its row.
     public var hasNewWhileQuiet: Bool { (isMuted || isHidden) && (hasNew == true || unread > 0) }
 
+    /// The dot of a channel not opened yet. Once something is unread in it, the count says it.
+    public var showsNewChannelDot: Bool {
+        guard isNew == true, unread == 0 else { return false }
+        return !isMuted && !isHidden
+    }
+
+    /// Whether a read mark up to `seq` says something: something is unread, the message is newer than the mark, or the
+    /// channel was never opened.
+    public func needsReadMark(upTo seq: String) -> Bool {
+        if unread > 0 || isNew == true { return true }
+        return ChatThread.isAfter(seq, lastReadSeq)
+    }
+
     /// What the conversation adds to the app's badge. The server already sends 0 for a muted or hidden one; this keeps the
     /// count right whatever it sends (a server that does not know the setting sends neither). The bot channel counts
     /// only its mentions. With `computer` or `phone` the counts stay.
@@ -53,6 +66,7 @@ extension ChatConversation {
         unread = 0
         mentioned = false
         if hasNew == true { hasNew = false }
+        if isNew == true { isNew = false }
     }
 
     /// The same conversation with a choice applied at once, before the server answers: a conversation turned quiet counts
@@ -65,6 +79,7 @@ extension ChatConversation {
             if !(isMuted || isHidden) { next.hasNew = (hasNew == true) || unread > 0 }
             next.unread = 0
             next.mentioned = false
+            if next.isNew == true { next.isNew = false }
         }
         return next
     }

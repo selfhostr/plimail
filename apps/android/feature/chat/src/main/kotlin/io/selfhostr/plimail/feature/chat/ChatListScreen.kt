@@ -114,7 +114,10 @@ internal fun ChatListRoute(
     ChatListScreen(
         state,
         object : ChatListActions {
-            override fun open(conversation: ChatConversation) = onOpen(conversation)
+            override fun open(conversation: ChatConversation) {
+                viewModel.opening(conversation.id)
+                onOpen(conversation)
+            }
             override fun newMessage() = onNew()
             override fun newGroup() = onNewGroup()
             override fun refresh() = viewModel.refresh()
@@ -298,6 +301,7 @@ private fun ConversationRowView(
                         Text(whenText, style = TextStyle(fontSize = 12.sp), color = if (unread) colors.info else colors.ink3, maxLines = 1)
                     }
                     if (unread) UnreadBadge(c.unread)
+                    else if (c.newDot) NewDot(label = stringResource(R.string.chat_new_channel))
                     else if (c.muted || c.hasNew) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
                         if (c.hasNew) NewDot()
                         if (c.muted) MutedBell()

@@ -371,16 +371,3 @@ struct GmailSteps: View {
         }
     }
 }
-
-/// A screen with a code or a password: the picture iOS takes for the app switcher shows the mark instead, PIN or not.
-private struct AppSwitcherCover: ViewModifier {
-    @Environment(\.scenePhase) private var scenePhase
-
-    func body(content: Content) -> some View {
-        content.overlay { if scenePhase != .active { PrivacyCover() } }
-    }
-}
-
-extension View {
-    func hiddenInAppSwitcher() -> some View { modifier(AppSwitcherCover()) }
-}

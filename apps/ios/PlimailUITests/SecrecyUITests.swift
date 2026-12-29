@@ -1,6 +1,6 @@
 import XCTest
 
-/// What covers the app: the lock over a question of the app, a system alert and a call; the mark in the app switcher; and what
+/// What covers the app: the lock over a question of the app, a system alert and a call; what the app switcher shows; and what
 /// is asked before a server without encryption or a link that shows another address.
 final class SecrecyUITests: XCTestCase {
     override func setUp() {
@@ -110,7 +110,77 @@ final class SecrecyUITests: XCTestCase {
         comesBackLocked(app, over: bar, "carte-d-appel")
     }
 
-    /// The app switcher's picture shows the mark, also over a sheet (a draft).
+    /// Up from the bottom edge and held: the switcher.
+    @MainActor
+    private func openSwitcher(from app: XCUIApplication) {
+        let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.998))
+        edge.press(
+            forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55)), withVelocity: .slow,
+            thenHoldForDuration: 1.5)
+        sleep(2)
+    }
+
+    /// The share of the inside of the switcher's card that has its most common colour: 1 for an empty picture, less with text on it.
+    @MainActor
+    private func emptiness() throws -> Double {
+        let picture = try XCTUnwrap(XCUIScreen.main.screenshot().image.cgImage)
+        let (width, height) = (CGFloat(picture.width) * 0.55, CGFloat(picture.height) * 0.58)
+        let middle = CGRect(
+            x: (CGFloat(picture.width) - width) / 2, y: CGFloat(picture.height) * 0.19, width: width, height: height)
+        let crop = try XCTUnwrap(picture.cropping(to: middle))
+        let count = crop.width * crop.height
+        var pixels = [UInt32](repeating: 0, count: count)
+        let context = CGContext(
+            data: &pixels, width: crop.width, height: crop.height, bitsPerComponent: 8, bytesPerRow: crop.width * 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+        try XCTUnwrap(context).draw(crop, in: CGRect(x: 0, y: 0, width: crop.width, height: crop.height))
+        var seen: [UInt32: Int] = [:]
+        for pixel in pixels { seen[pixel, default: 0] += 1 }
+        return Double(seen.values.max() ?? 0) / Double(count)
+    }
+
+    /// Left for the home screen, then its picture in the switcher looked at.
+    @MainActor
+    private func pictureOnceAway(_ app: XCUIApplication, _ name: String) throws -> Double {
+        XCUIDevice.shared.press(.home)
+        sleep(3)
+        openSwitcher(from: XCUIApplication(bundleIdentifier: "com.apple.springboard"))
+        shot(name)
+        return try emptiness()
+    }
+
+    /// No PIN: nothing is ever hidden, the switcher shows the mail.
+    @MainActor
+    func testWithoutAPinTheAppIsSimplyThere() throws {
+        XCTAssertTrue(MockServerControl.setPin(false))
+        let app = launchSignedIn()
+        XCTAssertTrue(app.staticTexts["Dîner samedi ?"].firstMatch.waitForExistence(timeout: 30))
+        sleep(2)
+        XCTAssertLessThan(try pictureOnceAway(app, "selecteur-sans-pin"), 0.97, "the mail is on the picture")
+        app.activate()
+        XCTAssertTrue(app.staticTexts["Dîner samedi ?"].firstMatch.isHittable)
+        XCTAssertFalse(any(app, "secrecyCover").exists)
+    }
+
+    /// A password being typed is not on the picture, PIN or not; the app that is merely inactive stays as it is.
+    @MainActor
+    func testASecretIsHiddenWithoutAPin() throws {
+        XCTAssertTrue(MockServerControl.setPin(false))
+        let app = launchSignedIn()
+        press(app.buttons["profileButton"])
+        press(app.buttons["settingsButton"])
+        press(app.buttons["addAccountRow"])
+        sleep(2)
+        XCTAssertGreaterThan(try pictureOnceAway(app, "selecteur-secret"), 0.995, "nothing on the picture")
+        app.activate()
+        XCTAssertTrue(any(app, "secrecyCover").waitForNonExistence(timeout: 5))
+        sleep(1)
+        openSwitcher(from: app)
+        XCTAssertFalse(any(app, "secrecyCover").exists, "inactive only")
+    }
+
+    /// With a PIN: nothing changes while the app is merely inactive; once left, its picture shows nothing, not even a draft in
+    /// a sheet; back within the delay, everything is as it was.
     @MainActor
     func testTheAppSwitcherShowsNoDraft() throws {
         let app = launchSignedIn()
@@ -122,16 +192,15 @@ final class SecrecyUITests: XCTestCase {
         press(app.buttons["replyMenuReply"])
         XCTAssertTrue(app.textFields["subjectField"].waitForExistence(timeout: 15))
         XCTAssertFalse(any(app, "secrecyCover").exists)
-        // Up from the bottom edge and held: the switcher, with the app inactive.
-        let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.998))
-        edge.press(
-            forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55)), withVelocity: .slow,
-            thenHoldForDuration: 1.5)
-        sleep(1)
-        shot("selecteur-d-apps")
-        XCTAssertTrue(any(app, "secrecyCover").waitForExistence(timeout: 5), "the mark is over the draft")
+        openSwitcher(from: app)
+        shot("selecteur-inactif")
+        XCTAssertFalse(any(app, "secrecyCover").exists, "nothing covers an app that is only inactive")
         app.activate()
-        XCTAssertTrue(any(app, "secrecyCover").waitForNonExistence(timeout: 10), "gone with the return")
+        sleep(1)
+        XCTAssertGreaterThan(try pictureOnceAway(app, "selecteur-d-apps"), 0.995, "nothing on the picture")
+        app.activate()
+        XCTAssertTrue(any(app, "secrecyCover").waitForNonExistence(timeout: 5), "gone with the return")
+        XCTAssertFalse(app.staticTexts["lockTitle"].exists, "within the delay")
         XCTAssertTrue(app.textFields["subjectField"].isHittable, "the draft is as it was")
     }
 

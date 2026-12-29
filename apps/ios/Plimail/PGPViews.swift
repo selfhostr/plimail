@@ -193,6 +193,7 @@ struct PGPUnlockSheet: View {
         .presentationBackground(Color.canvas)
         .interactiveDismissDisabled(reader.unlocking)
         .onAppear { focused = true }
+        .hiddenInAppSwitcher()
     }
 
     private func submit() {

@@ -214,6 +214,13 @@ Le média passe par un serveur LiveKit (`specs/api/chat-rooms.md`) ; l'app le pa
   groupe `group.<id>` et l'extension `<id>.broadcast`, sinon les clés `RTCAppGroupIdentifier` et
   `RTCScreenSharingExtension` de l'`Info.plist`) ; (5) le groupe dans les entitlements et le profil de chaque cible.
 
+## Le temps de lancement
+
+Le journal du téléphone (Console, ou `xcrun simctl spawn <simulateur> log show --predicate 'category == "launch"'`) donne chaque
+étape en millisecondes depuis que iOS a créé le processus : `app`, `model in`, `model out`, puis `list` une fois la liste
+affichée. La première image montre la liste gardée (`MailCache.opening`, lue pendant que l'app démarre) ; rien n'attend le
+serveur avant elle.
+
 ## Traductions
 
 Le français est la langue des textes dans le code ; l'anglais, l'allemand et l'italien sont dans des String Catalogs

@@ -9,11 +9,14 @@ extension UIWindow.Level {
     static let lock = UIWindow.Level.alert + 3
 }
 
-/// What the app switcher shows of an account with a PIN: the mark, over everything the app has on screen. In a window, like the
-/// lock, so that it is above the sheets too (a draft, an attachment, a picture of the chat).
+/// What the app switcher shows of an account with a PIN, or of a screen with a secret: the app's empty ground, over everything
+/// the app has on screen. In a window, like the lock, so that it is above the sheets too (a draft, an attachment, a picture of
+/// the chat).
 ///
-/// Put up as the scene stops being active, before iOS takes its picture; taken away once the app is back and has decided
-/// whether it locks (`lift`), so that the mail does not show for an instant before the lock.
+/// Only in the background: iOS takes its picture once the app was told it is there. An app that is merely inactive (the
+/// switcher being opened, the notification or control centre, a swipe to another app) stays as it is. Taken away before the
+/// first frame of the return, unless the app locks: then once the lock's window is up (LockWindow), so that the mail does not
+/// show for an instant before it.
 @MainActor
 final class SecrecyCover {
     static let shared = SecrecyCover()
@@ -21,18 +24,29 @@ final class SecrecyCover {
     private var observers: [any NSObjectProtocol] = []
     /// Whether there is something to hide: an account with a PIN is open.
     private var hides: () -> Bool = { false }
+    /// Asked at the return: whether the app locks.
+    private var locks: () -> Bool = { false }
+    /// How many screens show a secret now, PIN or not (`hiddenInAppSwitcher`). Counted: when one step of a screen takes the place
+    /// of another, the new one appears before the old one has gone.
+    var secrets = 0
 
-    func start(hides: @escaping () -> Bool) {
+    func start(hides: @escaping () -> Bool, locks: @escaping () -> Bool) {
         self.hides = hides
+        self.locks = locks
         guard observers.isEmpty else { return }
-        for name in [UIScene.willDeactivateNotification, UIScene.didEnterBackgroundNotification] {
-            observers.append(
-                NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { note in
-                    let scene = note.object as? UIWindowScene
-                    MainActor.assumeIsolated { SecrecyCover.shared.cover(scene) }
-                })
-        }
-        // `lift` comes with the app's return; this one only makes sure that the cover never stays over an app in use.
+        observers.append(
+            NotificationCenter.default.addObserver(forName: UIScene.didEnterBackgroundNotification, object: nil, queue: .main) { note in
+                let scene = note.object as? UIWindowScene
+                MainActor.assumeIsolated { SecrecyCover.shared.cover(scene) }
+            })
+        observers.append(
+            NotificationCenter.default.addObserver(forName: UIScene.willEnterForegroundNotification, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated {
+                    let cover = SecrecyCover.shared
+                    if !cover.locks() { cover.lift() }
+                }
+            })
+        // This one only makes sure that the cover never stays over an app in use.
         observers.append(
             NotificationCenter.default.addObserver(forName: UIScene.didActivateNotification, object: nil, queue: .main) { note in
                 let scene = note.object as? UIWindowScene
@@ -45,12 +59,14 @@ final class SecrecyCover {
     }
 
     private func cover(_ scene: UIWindowScene?) {
-        guard window == nil, let scene, hides() else { return }
+        guard window == nil, let scene, hides() || secrets > 0 else { return }
         let cover = UIWindow(windowScene: scene)
         cover.windowLevel = .secrecyCover
         cover.overrideUserInterfaceStyle = scene.windows.first { $0.isKeyWindow }?.traitCollection.userInterfaceStyle ?? .unspecified
-        let host = UIHostingController(rootView: PrivacyCover().accessibilityIdentifier("secrecyCover"))
-        cover.rootViewController = host
+        let ground = UIViewController()
+        ground.view.backgroundColor = .token(.canvas)
+        ground.view.accessibilityIdentifier = "secrecyCover"
+        cover.rootViewController = ground
         // Never the key window: the keyboard and the field being typed in stay as they are.
         cover.isHidden = false
         cover.layoutIfNeeded()
@@ -60,6 +76,15 @@ final class SecrecyCover {
     func lift() {
         window?.isHidden = true
         window = nil
+    }
+}
+
+/// A screen with a code, a key or a password: the picture iOS takes for the app switcher does not show it, PIN or not.
+private struct HiddenInAppSwitcher: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .onAppear { SecrecyCover.shared.secrets += 1 }
+            .onDisappear { SecrecyCover.shared.secrets -= 1 }
     }
 }
 
@@ -84,7 +109,9 @@ private struct HiddenWhileCaptured: ViewModifier {
 }
 
 extension View {
-    func hiddenWhileCaptured() -> some View { modifier(HiddenWhileCaptured()) }
+    func hiddenInAppSwitcher() -> some View { modifier(HiddenInAppSwitcher()) }
+    /// Hidden from the app switcher too.
+    func hiddenWhileCaptured() -> some View { modifier(HiddenWhileCaptured()).hiddenInAppSwitcher() }
 }
 
 /// UI tests: `-sceneCaptured` plays a shared screen, which the simulator cannot.

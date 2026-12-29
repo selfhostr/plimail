@@ -10,6 +10,7 @@ struct MainView: View {
         case mail, agenda, chat
     }
 
+    private let user: User
     @State private var store: MailStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var assistant = AIAvailability.shared
@@ -23,8 +24,9 @@ struct MainView: View {
     private let call = CallCenter.shared
     @Bindable private var shares = ShareInbox.shared
 
-    init(client: PlimailClient, user: User, sample: SampleData? = nil) {
-        _store = State(initialValue: MailStore(client: client, user: user, sample: sample))
+    init(client: PlimailClient, user: User, sample: SampleData? = nil, opening: MailCache.Opening? = nil) {
+        self.user = user
+        _store = State(initialValue: MailStore(client: client, user: user, sample: sample, opening: opening))
     }
 
     /// The tab on screen decides alone.
@@ -34,7 +36,7 @@ struct MainView: View {
     /// type-check (« unable to type-check this expression in reasonable time ») once the share hooks joined it.
     private var tabs: some View {
         ZStack {
-            page(.mail) { InboxView() }
+            page(.mail) { InboxView(opening: store.opening) }
             page(.agenda) { AgendaView() }
             page(.chat) { ChatView() }
         }
@@ -109,6 +111,8 @@ struct MainView: View {
             chrome.page(before).scrolledDown = false
             chrome.page(next).scrolledDown = false
         }
+        // The app opened on the kept name: the server's follows.
+        .onChange(of: user.displayName) { _, name in store.setDisplayName(name) }
         .environment(store)
         .environment(\.timeFormat, store.preferences.timeFormat)
     }

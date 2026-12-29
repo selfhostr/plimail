@@ -881,6 +881,7 @@ let unlockFailures = 0;
 let offline = false;
 // `GET /__mock/slow?ms=8000`: every API answer comes that long after the request (a server that takes its time).
 var slowMs = 0;
+var pinOn = true;
 // `GET /__mock/silent?on=1`: a server that accepts the connection and never answers (a Wi-Fi that is connected and
 // answers nothing).
 var silent = false;
@@ -1137,6 +1138,7 @@ const mockServer = createServer(async (req, res) => {
     unlockFailures = 0;
     offline = false;
     slowMs = 0;
+    pinOn = true;
     silent = false;
     for (const key of Object.keys(keptLog)) keptLog[key] = [];
     captive = '';
@@ -1216,6 +1218,8 @@ const mockServer = createServer(async (req, res) => {
   // « Budget du projet Lac » conversation today (it is a few days old otherwise, far down the list), `?long=1` adds a
   // conversation of nine mails, `?together=0|1` writes the preference as the web would.
   if (route === 'GET /__mock/accounts') {
+    // `pin=off`: an account without a PIN.
+    if (url.searchParams.get('pin')) pinOn = url.searchParams.get('pin') === 'on';
     if (url.searchParams.get('places')) placesOn = url.searchParams.get('places') === 'on';
     return send(res, 200, { ok: true, placesOn, accounts: accounts.map((a) => ({ id: a.id, notifications: a.notifications ?? null, muted: !!a.notifications_muted })) });
   }
@@ -1425,7 +1429,7 @@ const mockServer = createServer(async (req, res) => {
   if (route === `POST /api/auth/qr/logins/${LOGIN_REQUEST}/deny`) return send(res, 200, { ok: true });
   if (route === 'GET /api/auth/me') {
     return send(res, 200, {
-      user: { ...user, hasPassword: true, hasLockPin: true, lockPinLength: 4, locked: false },
+      user: { ...user, hasPassword: true, hasLockPin: pinOn, lockPinLength: pinOn ? 4 : null, locked: false },
     });
   }
   // The assistant (specs/api/ai.md), once `GET /__mock/ai?on=1`: "compare" wants other mails, an `ask`, then, once allowed, a

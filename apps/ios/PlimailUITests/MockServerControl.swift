@@ -119,6 +119,7 @@ enum MockServerControl {
 
     /// The accounts, the chat's default and its conversations carry a choice for the computer and the phone apart (a newer
     /// server); without this call they do not (an older one).
+    static func setPin(_ on: Bool) -> Bool { call("accounts?pin=\(on ? "on" : "off")") }
     static func setNotificationPlaces(_ on: Bool) -> Bool { call("accounts?places=\(on ? "on" : "off")") }
 
     /// How accounts sign in: `server=old`, `google=on`, `outcome=pending|done|offline|<error code>`, `imap=on|off`, `life=<seconds>`,

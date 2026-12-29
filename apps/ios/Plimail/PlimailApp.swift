@@ -8,6 +8,7 @@ struct PlimailApp: App {
     @State private var model = AppModel()
 
     init() {
+        LaunchTrace.mark("app")
         // The theme's accent for UIKit's own text buttons, alerts and bars: not the system blue.
         UIView.appearance().tintColor = UIColor.token(.ink)
     }
@@ -35,14 +36,7 @@ struct RootView: View {
         Group {
             switch model.screen {
             case .launching:
-                // The mark sits at the middle of the screen, as in the launch screen (Info.plist); the spinner hangs below it.
-                PlimailMark(size: 104, radius: 26)
-                    .overlay(alignment: .bottom) {
-                        ProgressView().tint(Color.ink2).offset(y: 44)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color.canvas)
-                    .ignoresSafeArea()
+                LaunchingView()
             case .server:
                 ServerView()
             case .signIn:
@@ -57,11 +51,13 @@ struct RootView: View {
                 PairingView()
             case .mail(let user):
                 if let client = model.client {
-                    MainView(client: client, user: user)
+                    MainView(client: client, user: user, opening: model.opening(for: user))
                         .id(user.id)
                         // Under the lock nothing can be touched or read, not even by a tap that goes through.
                         .allowsHitTesting(!model.locked)
                         .accessibilityHidden(model.locked)
+                        // At a launch the lock's window can come a moment after the first frame.
+                        .overlay { if model.locked { Color.canvas.ignoresSafeArea() } }
                 }
             }
         }
@@ -69,11 +65,13 @@ struct RootView: View {
         .tint(Color.ink)
         .onAppear {
             // The app switcher's picture shows no mail of an account with a PIN.
-            SecrecyCover.shared.start { [model] in
-                guard case .mail = model.screen else { return false }
-                // Locked, the lock's own window hides everything already.
-                return !model.locked && model.lockSettings?.hasPin == true
-            }
+            SecrecyCover.shared.start(
+                hides: { [model] in
+                    guard case .mail = model.screen else { return false }
+                    // Locked, the lock's own window hides everything already.
+                    return !model.locked && model.lockSettings?.hasPin == true
+                },
+                locks: { [model] in model.willReturn() })
         }
         .onChange(of: lockedUser(), initial: true) { _, user in
             LockWindow.shared.show(user, model: model, scheme: appearance.colorScheme)
@@ -102,6 +100,22 @@ struct RootView: View {
             default: break
             }
         }
+    }
+}
+
+/// Signed in with nothing kept to show (the first launch after a restore): the app's empty ground, as the system's launch
+/// screen, and a spinner only when it lasts.
+private struct LaunchingView: View {
+    @State private var waits = false
+
+    var body: some View {
+        Color.canvas
+            .ignoresSafeArea()
+            .overlay { if waits { ProgressView().tint(Color.ink2) } }
+            .task {
+                try? await Task.sleep(for: .seconds(1))
+                waits = !Task.isCancelled
+            }
     }
 }
 

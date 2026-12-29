@@ -230,15 +230,6 @@ private struct KeyButton: View {
     }
 }
 
-/// What the app switcher shows of a locked account: nothing of the mail.
-struct PrivacyCover: View {
-    var body: some View {
-        PlimailMark()
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color.canvas.ignoresSafeArea())
-    }
-}
-
 #Preview("Verrouillage") {
     LockView(user: SampleData.preview.user).previewEnvironment()
 }

@@ -1,0 +1,171 @@
+{
+  "books": [
+    {
+      "id": "ab000001-0000-4000-8000-000000000001",
+      "accountId": "ac000001-0000-4000-8000-000000000001",
+      "accountName": "Bureau",
+      "name": "Clients",
+      "description": null,
+      "readOnly": false,
+      "contactCount": 2,
+      "lastError": null
+    },
+    {
+      "id": "ab000002-0000-4000-8000-000000000002",
+      "accountId": "ac000001-0000-4000-8000-000000000001",
+      "accountName": "Bureau",
+      "name": "Famille",
+      "description": null,
+      "readOnly": false,
+      "contactCount": 2,
+      "lastError": null
+    }
+  ],
+  "cards": [
+    {
+      "id": "ad000000-0000-4000-8000-000000000001",
+      "bookId": "ab000001-0000-4000-8000-000000000001",
+      "uid": "card-1",
+      "etag": "\"1-1\"",
+      "formattedName": "Nadia Keller",
+      "name": {
+        "family": "Keller",
+        "given": "Nadia",
+        "additional": "",
+        "prefixes": "",
+        "suffixes": ""
+      },
+      "emails": [
+        {
+          "value": "nadia@example.net",
+          "types": [
+            "work"
+          ],
+          "pref": false
+        }
+      ],
+      "phones": [
+        {
+          "value": "+41 27 555 01 01",
+          "types": [
+            "work"
+          ],
+          "pref": false
+        }
+      ],
+      "organization": "Atelier Keller",
+      "categories": [],
+      "hasPhoto": true,
+      "photo": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+      "addresses": [
+        {
+          "street": "Rue du Lac 3",
+          "city": "Sion",
+          "region": "VS",
+          "postalCode": "1950",
+          "country": "Suisse",
+          "types": [
+            "work"
+          ]
+        }
+      ],
+      "birthday": "1980-02-03",
+      "note": "Une note que le téléphone ne reçoit pas"
+    },
+    {
+      "id": "ad000000-0000-4000-8000-000000000002",
+      "bookId": "ab000001-0000-4000-8000-000000000001",
+      "uid": "card-2",
+      "etag": "\"2-1\"",
+      "formattedName": "Garage du Pont",
+      "name": null,
+      "emails": [],
+      "phones": [
+        {
+          "value": "+41 27 555 01 02",
+          "types": [
+            "work"
+          ],
+          "pref": false
+        }
+      ],
+      "organization": "Garage du Pont",
+      "categories": [],
+      "hasPhoto": false,
+      "photo": null,
+      "addresses": [],
+      "birthday": null,
+      "note": "Une note que le téléphone ne reçoit pas"
+    },
+    {
+      "id": "ad000000-0000-4000-8000-000000000003",
+      "bookId": "ab000002-0000-4000-8000-000000000002",
+      "uid": "card-3",
+      "etag": "\"3-1\"",
+      "formattedName": "Camille Durand",
+      "name": {
+        "family": "Durand",
+        "given": "Camille",
+        "additional": "",
+        "prefixes": "",
+        "suffixes": ""
+      },
+      "emails": [
+        {
+          "value": "camille@example.net",
+          "types": [
+            "home"
+          ],
+          "pref": false
+        }
+      ],
+      "phones": [
+        {
+          "value": "+41 79 123 45 67",
+          "types": [
+            "cell"
+          ],
+          "pref": false
+        }
+      ],
+      "organization": null,
+      "categories": [],
+      "hasPhoto": false,
+      "photo": null,
+      "addresses": [],
+      "birthday": "--07-14",
+      "note": "Une note que le téléphone ne reçoit pas"
+    },
+    {
+      "id": "ad000000-0000-4000-8000-000000000004",
+      "bookId": "ab000002-0000-4000-8000-000000000002",
+      "uid": "card-4",
+      "etag": "\"4-1\"",
+      "formattedName": "Paul Durand",
+      "name": {
+        "family": "Durand",
+        "given": "Paul",
+        "additional": "",
+        "prefixes": "",
+        "suffixes": ""
+      },
+      "emails": [],
+      "phones": [
+        {
+          "value": "+41 79 555 01 04",
+          "types": [
+            "cell"
+          ],
+          "pref": false
+        }
+      ],
+      "organization": null,
+      "categories": [],
+      "hasPhoto": false,
+      "photo": null,
+      "addresses": [],
+      "birthday": null,
+      "note": "Une note que le téléphone ne reçoit pas"
+    }
+  ]
+}

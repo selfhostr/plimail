@@ -56,6 +56,15 @@ public struct BoundedPicture {
         return frames.isEmpty ? nil : BoundedPicture(frames: frames, duration: duration)
     }
 
+    /// The first image as a JPEG.
+    public func jpeg(quality: Double = 0.7) -> Data? {
+        guard let image = frames.first else { return nil }
+        let data = NSMutableData()
+        guard let file = CGImageDestinationCreateWithData(data, "public.jpeg" as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(file, image, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
+        return CGImageDestinationFinalize(file) ? data as Data : nil
+    }
+
     private static func size(of source: CGImageSource, at index: Int) -> (width: Int, height: Int)? {
         guard let properties = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any],
             let width = properties[kCGImagePropertyPixelWidth] as? Int, let height = properties[kCGImagePropertyPixelHeight] as? Int

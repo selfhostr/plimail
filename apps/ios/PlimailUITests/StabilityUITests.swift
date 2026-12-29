@@ -425,8 +425,9 @@ final class StabilityUITests: XCTestCase {
 
     /// What closes the screens of the app, the most local first.
     private static let exits = [
-        "discardAndClose", "deleteDraftAndClose", "actionSheetCancel", "previewClose", "chatImageClose", "callMinimize", "closeEditorButton", "profileCloseButton",
-        "searchCancelButton", "selectionDoneButton", "backButton",
+        "discardAndClose", "deleteDraftAndClose", "actionSheetCancel", "previewClose", "chatImageClose", "callViewerClose", "callAudioClose",
+        "callCameraClose", "callEndedClose", "callMinimize", "closeEditorButton", "profileCloseButton", "decorationCloseButton",
+        "cancelComposeButton", "cancelEventButton", "cancelContactButton", "searchCancelButton", "selectionDoneButton", "backButton",
     ]
     private static let exitLabels = ["Annuler", "Fermer", "Terminé", "OK", "Refuser", "Retour", "Cancel", "Close", "Done", "Back"]
 
@@ -465,6 +466,12 @@ final class StabilityUITests: XCTestCase {
             }
             // The list read downward folds its bar: up again.
             if !bar.exists, any(app, "composeButton").exists, any(app, "composeButton").isHittable { tried.append("up"); app.swipeDown(); continue }
+            // A menu has no button: a tap beside it.
+            if any(app, "themedMenu").exists {
+                tried.append("beside the menu")
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.97)).tap()
+                if any(app, "themedMenu").waitForNonExistence(timeout: 2) { continue }
+            }
             if let exit = Self.exits.lazy.map({ app.buttons[$0].firstMatch }).first(where: { $0.exists && $0.isHittable }) {
                 tried.append(exit.identifier)
                 exit.tap()
@@ -474,6 +481,15 @@ final class StabilityUITests: XCTestCase {
             if let exit = named.first(where: \.isHittable) { tried.append(exit.label); exit.tap(); continue }
             let back = app.navigationBars.buttons.element(boundBy: 0)
             if back.exists, back.isHittable { tried.append("bar: \(back.label)"); back.tap(); continue }
+            // By its place: back from the agenda, XCTest finds the hidden tab over it, where a finger does not.
+            let selected = app.buttons["selectionDoneButton"]
+            if selected.exists, app.state == .runningForeground, !app.buttons["backButton"].exists {
+                tried.append("selection")
+                selected.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+                if selected.waitForNonExistence(timeout: 2) { continue }
+            }
+            // A shared screen in full screen: a tap brings its bar back.
+            if tried.last == "swipe down" { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
             tried.append("swipe down")
             app.swipeDown(velocity: .fast)
         }

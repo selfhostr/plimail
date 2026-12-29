@@ -10,7 +10,7 @@ const fixture = (name) => JSON.parse(readFileSync(new URL(`fixtures/${name}.json
 // The state the UI tests change (accounts muted, invitations answered, keys imported, reminders set, device
 // tokens...) is built here, and built again by `GET /__mock/reset`: each UI test starts from the fixtures, with
 // dates moved to the day of the reset.
-let chat, pushDevices, user, accounts, folders, messages, bodies, pgp, ownKeys, keyring, contacts, sessions, calendar, draftUid, prefs;
+let chat, pushDevices, user, accounts, folders, messages, bodies, pgp, ownKeys, keyring, contacts, addressBooks, sessions, calendar, draftUid, prefs;
 const day = 24 * 3600 * 1000;
 // OpenPGP: the user's key (Bob's test key, passphrase "bob passphrase"), the keyring (Alice, verified) and the raw
 // source of the two OpenPGP messages, all from PGPCore/testdata (made by OpenPGP.js, as the web app writes them).
@@ -611,6 +611,7 @@ function load() {
   }));
   keyring = pgp.keyring.map(({ file, ...row }) => ({ ...row, armored: testdata(file).toString('utf8') }));
   contacts = fixture('contacts');
+  addressBooks = fixture('address-books');
   sessions = fixture('sessions');
   calendar = fixture('calendar');
   for (const e of calendar.events) {
@@ -1062,6 +1063,14 @@ const mockServer = createServer(async (req, res) => {
   if (route === 'GET /__mock/contacts') {
     for (let i = 1; i <= 30; i++) contacts.push({ ...contacts[0], id: `c0000000-0000-4000-8000-${String(500 + i).padStart(12, '0')}`, display_name: `Voisin ${String(i).padStart(2, '0')}` });
     return send(res, 200, { contacts: contacts.length });
+  }
+  // Another device changed the address books: Nadia Keller is now Nadia Morand, Paul Durand is gone, Zoé Blanc is new.
+  if (route === 'GET /__mock/address-books') {
+    const [nadia, garage, camille] = addressBooks.cards;
+    const renamed = { ...nadia, etag: '"1-2"', formattedName: 'Nadia Morand', name: { ...nadia.name, family: 'Morand' } };
+    const added = { ...camille, id: 'ad000000-0000-4000-8000-000000000005', uid: 'card-5', etag: '"5-1"', formattedName: 'Zoé Blanc', name: { ...camille.name, given: 'Zoé', family: 'Blanc' }, emails: [], phones: [{ value: '+41 79 555 01 05', types: ['cell'], pref: false }] };
+    addressBooks.cards = [renamed, garage, camille, added];
+    return send(res, 200, { cards: addressBooks.cards.length });
   }
   // What the app told the WebSocket: `{ sockets, last, count, activity }` (every `activity` frame, oldest first).
   if (route === 'GET /__mock/ws-activity')
@@ -1823,6 +1832,15 @@ const mockServer = createServer(async (req, res) => {
   }
   if (/^POST \/api\/calendar\/events\/[^/]+\/reply$/.test(route))
     return send(res, 200, { ok: true, invitesSent: 1 });
+  if (route === 'GET /api/address-books') return send(res, 200, addressBooks.books);
+  const oneCard = /^GET \/api\/address-books\/contacts\/([^/]+)$/.exec(route);
+  if (oneCard) {
+    const card = addressBooks.cards.find((c) => c.id === oneCard[1]);
+    return card ? send(res, 200, card) : send(res, 404, { error: 'Not found' });
+  }
+  const oneBook = /^GET \/api\/address-books\/([^/]+)\/contacts$/.exec(route);
+  if (oneBook)
+    return send(res, 200, { contacts: addressBooks.cards.filter((c) => c.bookId === oneBook[1]), truncated: false });
   if (route === 'GET /api/contacts') {
     const q = (url.searchParams.get('q') ?? '').toLowerCase();
     const auto = url.searchParams.get('is_auto');

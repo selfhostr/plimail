@@ -372,6 +372,20 @@ public final class FixtureTransport: ClientTransport, @unchecked Sendable {
                 return try reply(404, ["error": "This invitation is no longer open", "code": "gone"])
             }
             return try reply(200, ["ok": true, "invitesSent": 1])
+        case "GET /api/address-books":
+            let books = try Self.fixture("address-books") as? [String: Any]
+            return try reply(200, books?["books"] ?? [])
+        case let path where path.hasPrefix("GET /api/address-books/contacts/"):
+            let books = try Self.fixture("address-books") as? [String: Any]
+            let cards = books?["cards"] as? [[String: Any]] ?? []
+            let id = path.split(separator: "/").last.map(String.init)
+            guard let card = cards.first(where: { $0["id"] as? String == id }) else { return try reply(404, ["error": "Not found"]) }
+            return try reply(200, card)
+        case let path where path.hasPrefix("GET /api/address-books/") && path.hasSuffix("/contacts"):
+            let books = try Self.fixture("address-books") as? [String: Any]
+            let cards = books?["cards"] as? [[String: Any]] ?? []
+            let list = cards.filter { card in (card["bookId"] as? String).map { path.contains($0) } ?? false }
+            return try reply(200, ["contacts": list, "truncated": false])
         case "GET /api/contacts":
             let all = try Self.fixture("contacts") as? [[String: Any]] ?? []
             let q = (query["q"] ?? "").lowercased()

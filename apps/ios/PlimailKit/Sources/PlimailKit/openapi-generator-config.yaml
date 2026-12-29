@@ -87,7 +87,11 @@ filter:
     - calendar_dueReminders
     - calendar_listInvitations
     - calendar_replyInvitation
+    - addressBooks_list
+    - addressBooks_listContacts
+    - addressBooks_getContact
     - contacts_list
+    - contacts_get
     - contacts_create
     - contacts_update
     - contacts_delete

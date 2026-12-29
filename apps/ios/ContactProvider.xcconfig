@@ -1,0 +1,8 @@
+// The contact provider extension: the app's identity and switches (Plimail.xcconfig, then Local.xcconfig), its own bundle
+// identifier under the app's, and its own entitlements (the App Group only).
+#include "Plimail.xcconfig"
+
+PRODUCT_BUNDLE_IDENTIFIER = $(PLIMAIL_BUNDLE_ID).contacts
+PLIMAIL_ENTITLEMENTS_NO_YES = ContactProvider/ContactProvider.entitlements
+PLIMAIL_ENTITLEMENTS_YES_NO = ContactProvider/ContactProvider.entitlements
+PLIMAIL_ENTITLEMENTS_YES_YES = ContactProvider/ContactProvider.entitlements

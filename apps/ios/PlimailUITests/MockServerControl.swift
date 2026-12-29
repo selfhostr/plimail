@@ -38,6 +38,9 @@ enum MockServerControl {
     /// A loaded account for the scrolling measure: `count` events from `before` days ago to two years ahead.
     static func loadAgenda(_ count: Int, before: Int = 60) -> Bool { call("agenda?load=\(count)&before=\(before)") }
 
+    /// Another device changed the address books: Nadia Keller is now Nadia Morand, Paul Durand is gone, Zoé Blanc is new.
+    static func changeAddressBooks() -> Bool { call("address-books") }
+
     /// How many invitations wait and how many reminders fall in the next 24 hours, whatever the time of day.
     static func setAgenda(invitations: Int? = nil, reminders: Int? = nil) -> Bool {
         var query: [String] = []

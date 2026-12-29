@@ -24793,6 +24793,98 @@
           }
         }
       }
+    },
+    "Afficher mes contacts dans le téléphone" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show my contacts in the phone"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meine Kontakte im Telefon anzeigen"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostra i miei contatti nel telefono"
+          }
+        }
+      }
+    },
+    "Visibles aussi quand Plimail est verrouillé." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Also visible while Plimail is locked."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auch sichtbar, wenn Plimail gesperrt ist."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Visibili anche quando Plimail è bloccato."
+          }
+        }
+      }
+    },
+    "Ajoutés dans Plimail" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Added in Plimail"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In Plimail hinzugefügt"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aggiunti in Plimail"
+          }
+        }
+      }
+    },
+    "L'iPhone ne l'a pas permis. Activez Plimail dans Réglages › Apps › Contacts." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The iPhone did not allow it. Turn on Plimail in Settings › Apps › Contacts."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das iPhone hat es nicht erlaubt. Aktivieren Sie Plimail in Einstellungen › Apps › Kontakte."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L'iPhone non lo ha consentito. Attivi Plimail in Impostazioni › App › Contatti."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

@@ -19,6 +19,13 @@ joue le test UI contre `MockServer/`.
 5. Sur l'iPhone, la première fois : Réglages › Général › VPN et gestion de l'appareil › faire confiance au développeur.
 6. Avec une Personal Team, l'app expire au bout de 7 jours : relancez-la depuis Xcode.
 
+## Contacts dans le téléphone
+
+L'extension `ContactProvider/` (cible `PlimailContacts`, identifiant `<PLIMAIL_BUNDLE_ID>.contacts`, iOS 18 et plus récent) montre
+les contacts de Plimail dans l'app Contacts de l'iPhone quand on active Réglages › Contacts › « Afficher mes contacts dans le
+téléphone ». Elle ne lit que la copie écrite par l'app dans le groupe d'apps : il faut `PLIMAIL_USE_APP_GROUP = YES`, comme pour
+les widgets, sinon le réglage n'apparaît pas. Les règles sont dans `specs/mobile-phone-contacts.md`.
+
 ## Widgets
 
 L'extension `Widgets/` (cible `PlimailWidgets`, identifiant `<PLIMAIL_BUNDLE_ID>.widgets`, embarquée dans l'app)

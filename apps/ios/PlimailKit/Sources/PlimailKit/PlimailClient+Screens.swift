@@ -576,7 +576,7 @@ extension PlimailClient {
         let body = Components.Schemas.CreateEventBody(
             calendarId: event.calendarId,
             lang: AppLanguage.current,
-            timezone: event.allDay ? nil : TimeZone.current.identifier,
+            timezone: event.allDay ? nil : event.timeZone,
             summary: event.summary,
             location: event.location.nilIfEmpty,
             allDay: event.allDay,
@@ -627,7 +627,7 @@ extension PlimailClient {
         let dates = event.apiDates()
         let body = Components.Schemas.UpdateEventBody(
             lang: AppLanguage.current,
-            timezone: event.allDay ? nil : TimeZone.current.identifier,
+            timezone: event.allDay ? nil : event.timeZone,
             summary: event.summary,
             location: event.location,
             allDay: event.allDay,

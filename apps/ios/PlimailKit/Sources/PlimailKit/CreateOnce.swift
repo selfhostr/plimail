@@ -8,6 +8,8 @@ public enum CreateProblem: Error, Sendable, Equatable {
     case gone
     /// An earlier try had no answer, and the server takes no key any more to say what became of it. Asked again, it is made.
     case cannotTell
+    /// It is to be moved, and the phone could not keep it meanwhile (`KeptMove`): it was left where it is.
+    case notKept
 
     public func text(forContact: Bool) -> String { words(forContact: forContact).text }
 
@@ -16,6 +18,7 @@ public enum CreateProblem: Error, Sendable, Equatable {
         case .noAnswer: forContact ? Self.contactNoAnswer : Self.eventNoAnswer
         case .gone: forContact ? Self.contactGone : Self.eventGone
         case .cannotTell: forContact ? Self.contactCannotTell : Self.eventCannotTell
+        case .notKept: forContact ? Self.contactNotKept : Self.eventNotKept
         }
     }
 
@@ -39,6 +42,16 @@ public enum CreateProblem: Error, Sendable, Equatable {
         en: "This contact was created, then deleted. Try again to create it anew.",
         de: "Dieser Kontakt wurde erstellt und dann gelöscht. Versuchen Sie es erneut, um ihn neu zu erstellen.",
         it: "Questo contatto è stato creato, poi eliminato. Riprova per crearlo di nuovo.")
+    private static let eventNotKept = Translated(
+        fr: "L'événement n'a pas été déplacé : l'iPhone n'a pas pu en garder une copie. Libérez de l'espace, puis réessayez.",
+        en: "The event was not moved: the iPhone could not keep a copy of it. Free up some space, then try again.",
+        de: "Der Termin wurde nicht verschoben: Das iPhone konnte keine Kopie davon aufbewahren. Geben Sie Speicherplatz frei und versuchen Sie es erneut.",
+        it: "L'evento non è stato spostato: l'iPhone non ha potuto conservarne una copia. Libera spazio, poi riprova.")
+    private static let contactNotKept = Translated(
+        fr: "Le contact n'a pas été déplacé : l'iPhone n'a pas pu en garder une copie. Libérez de l'espace, puis réessayez.",
+        en: "The contact was not moved: the iPhone could not keep a copy of it. Free up some space, then try again.",
+        de: "Der Kontakt wurde nicht verschoben: Das iPhone konnte keine Kopie davon aufbewahren. Geben Sie Speicherplatz frei und versuchen Sie es erneut.",
+        it: "Il contatto non è stato spostato: l'iPhone non ha potuto conservarne una copia. Libera spazio, poi riprova.")
     private static let eventCannotTell = Translated(
         fr: "Le premier envoi est resté sans réponse et Plimail ne peut pas vérifier si l'événement est déjà dans cet agenda. Enregistrez de nouveau pour l'ajouter quand même.",
         en: "The first attempt got no answer and Plimail cannot check whether the event is already in this calendar. Save again to add it anyway.",
@@ -130,6 +143,33 @@ enum CreateRefusal: Error, Equatable {
     }
 }
 
+/// Where a move is: something deleted where it was, to be made anew where it is wanted. Kept on the phone with the content
+/// (`KeptMove`), it is ended or told after the app was killed.
+struct MoveProgress: Sendable, Codable, Equatable {
+    enum Step: String, Sendable, Codable {
+        /// The delete is about to be sent, or was; nothing that was sent can have made the thing anew.
+        case notCreated
+        /// It is deleted; the creation is about to be sent, or was and may have made it.
+        case creating
+    }
+
+    struct Key: Sendable, Codable, Equatable {
+        var value = UUID().uuidString
+        /// Not later than its first use.
+        var at = Date.now
+    }
+
+    var id = UUID()
+    /// What is deleted, and the key that made it: the server tells by the key whether it is gone, or under another id.
+    var originalId: String
+    var originalKey: Key
+    /// The key of the creation to come.
+    var key = Key()
+    var step = Step.notCreated
+    /// A creation was sent without a key: another one could make a second item.
+    var isUntold = false
+}
+
 /// One thing to create, however many times it is asked: every try carries the same `X-Idempotency-Key`, so that a lost answer
 /// never makes a second one. One for each form: its key ends with it. The same rules as the web's (`app/createOnce.ts`).
 ///
@@ -145,12 +185,25 @@ public final class CreateOnce<Content: Sendable, Made: Sendable> {
         /// be deleted and made anew there.
         var update: @MainActor (_ id: String, _ wanted: Content, _ tried: [Content]) async throws -> Made?
         var remove: @MainActor (_ id: String) async throws -> Void
+        /// What is left once it is made (the reminders of an event).
+        var complete: @MainActor (_ content: Content, _ made: Made) async -> Made = { $1 }
+        var moves: Moves?
+    }
+
+    /// What keeps a move on the phone.
+    struct Moves {
+        /// Throws when it could not be written.
+        var keep: @MainActor (_ content: Content, _ move: MoveProgress) throws -> Void
+        /// It is over.
+        var forget: @MainActor (_ id: UUID) -> Void
+        /// Whether a form or a save has it in hand: nothing else goes on with it then.
+        var hold: @MainActor (_ id: UUID, _ isHeld: Bool) -> Void
     }
 
     private let steps: Steps
     /// The waits before the tries that follow the first one.
     private let pauses: [Duration]
-    private var key = UUID().uuidString
+    private var key = MoveProgress.Key()
     /// What was sent without an answer, to create it or to change it.
     private var tried: [Content] = []
     /// The id of what an earlier try made, once the server named it.
@@ -162,11 +215,39 @@ public final class CreateOnce<Content: Sendable, Made: Sendable> {
     /// A try had no answer, and nothing can tell what became of it: it had no key, or the server takes none any more.
     private var untold = false
     /// The form is closed: a try under way ends, no other follows.
-    fileprivate var closed = false
+    fileprivate var closed = false { didSet { letGo() } }
+    private var saving = false
+    /// The move under way, as the phone keeps it.
+    private var move: MoveProgress?
 
     init(steps: Steps, pauses: [Duration] = [.seconds(2), .seconds(5)]) {
         self.steps = steps
         self.pauses = pauses
+    }
+
+    /// The end of a move that another run of the app, or another form, began: `content` was to be made, and what it replaces is
+    /// deleted. `isKeyUsable`: the server still remembers its key.
+    convenience init(steps: Steps, pauses: [Duration] = [.seconds(2), .seconds(5)], ending move: MoveProgress, content: Content, isKeyUsable: Bool) {
+        self.init(steps: steps, pauses: pauses)
+        self.move = move
+        removed = true
+        let wasSent: Bool = move.step == .creating
+        if isKeyUsable {
+            key = move.key
+            tried = wasSent ? [content] : []
+            untold = move.isUntold
+        } else {
+            untold = wasSent || move.isUntold
+        }
+        letGo()
+    }
+
+    /// The phone keeps a move that is not over.
+    var isKept: Bool { move != nil && steps.moves != nil }
+
+    private func letGo() {
+        guard let move else { return }
+        steps.moves?.hold(move.id, !closed || saving)
     }
 
     /// The thing is there, or may be, in whole or in part. False: nothing that was sent can have made it, whatever the last
@@ -177,9 +258,18 @@ public final class CreateOnce<Content: Sendable, Made: Sendable> {
 
     /// Throws `CreateProblem`, `CreateRemoved`, `CancellationError` once the form is closed, or what the server refused.
     public func save(_ content: Content) async throws -> Made {
+        saving = true
+        defer {
+            saving = false
+            letGo()
+        }
+        // What is wanted last is what the phone keeps, even when nothing can be sent.
+        if let move { try? steps.moves?.keep(content, move) }
         do {
-            let done = try await attempts(content)
+            let made = try await attempts(content)
             removed = false
+            let done = await steps.complete(content, made)
+            forgetMove()
             return done
         } catch {
             guard removed else { throw error }
@@ -205,6 +295,7 @@ public final class CreateOnce<Content: Sendable, Made: Sendable> {
             guard keyed else {
                 // Never a second try on such a server without the person asking: it would make two.
                 guard tried.isEmpty else { throw cannotTell() }
+                keepCreating(content, hasKey: false)
                 do {
                     return try await steps.create(content, nil)
                 } catch {
@@ -227,8 +318,9 @@ public final class CreateOnce<Content: Sendable, Made: Sendable> {
 
     private func send(_ content: Content) async throws -> Made {
         let id: String
+        keepCreating(content, hasKey: true)
         do {
-            return try await steps.create(content, key)
+            return try await steps.create(content, key.value)
         } catch CreateRefusal.gone {
             renew()
             removed = false
@@ -236,7 +328,7 @@ public final class CreateOnce<Content: Sendable, Made: Sendable> {
         } catch CreateRefusal.changed(let named) {
             id = named
         } catch {
-            if LateFailure(error) == .unsure { tried.append(content) }
+            if LateFailure(error) == .unsure { tried.append(content) } else if tried.isEmpty { keepRefused(content) }
             throw error
         }
         made = id
@@ -254,6 +346,7 @@ public final class CreateOnce<Content: Sendable, Made: Sendable> {
                 return done
             }
             deleting = true
+            try keepDeleting(id, content)
             try await remove(id)
         } catch PlimailError.rejected("notFound", _) where !again {
             // Another id after a sync, or deleted: the server knows by the key.
@@ -262,6 +355,8 @@ public final class CreateOnce<Content: Sendable, Made: Sendable> {
                 return try await finish(now, content, again: true)
             }
             guard deleting else {
+                // Not deleted by this move: there is none any more.
+                forgetMove()
                 renew()
                 throw CreateProblem.gone
             }
@@ -277,8 +372,50 @@ public final class CreateOnce<Content: Sendable, Made: Sendable> {
             try await steps.remove(id)
         } catch {
             if LateFailure(error) == .unsure { removing = true }
+            // Refused, and never sent before: it is where it was.
+            if !removing, case PlimailError.rejected(let name, _) = error, name != "notFound" { forgetMove() }
             throw error
         }
+    }
+
+    // MARK: The move kept on the phone
+
+    /// Before anything is deleted. Not written: nothing is deleted.
+    private func keepDeleting(_ id: String, _ content: Content) throws {
+        guard let moves = steps.moves else { return }
+        var next = move ?? MoveProgress(originalId: id, originalKey: key)
+        // The key of an earlier creation of this move made what is deleted now.
+        if next.key == key { next.key = MoveProgress.Key() }
+        next.originalId = id
+        next.originalKey = key
+        next.step = .notCreated
+        do { try moves.keep(content, next) } catch { throw CreateProblem.notKept }
+        move = next
+    }
+
+    /// Before each creation: it is `content` that is wanted now. Not written, it is sent all the same: what is on the phone still
+    /// names the key, and waiting would leave the thing nowhere.
+    private func keepCreating(_ content: Content, hasKey: Bool) {
+        guard var next = move else { return }
+        next.key = key
+        next.step = .creating
+        if !hasKey { next.isUntold = true }
+        try? steps.moves?.keep(content, next)
+        move = next
+    }
+
+    /// The creation was refused, or never left, and none before it can have made the thing.
+    private func keepRefused(_ content: Content) {
+        guard var next = move, !next.isUntold else { return }
+        next.step = .notCreated
+        try? steps.moves?.keep(content, next)
+        move = next
+    }
+
+    private func forgetMove() {
+        guard let done = move else { return }
+        move = nil
+        steps.moves?.forget(done.id)
     }
 
     /// Asked again, it is a first try.
@@ -304,7 +441,7 @@ public final class CreateOnce<Content: Sendable, Made: Sendable> {
         // Without a key it would be one more.
         guard try await steps.takesKeys() else { throw cannotTell() }
         do {
-            let there = try await steps.create(content, key)
+            let there = try await steps.create(content, key.value)
             return steps.idOf(there)
         } catch CreateRefusal.gone {
             return nil
@@ -315,7 +452,8 @@ public final class CreateOnce<Content: Sendable, Made: Sendable> {
 
     /// The key did its work: what comes next is another thing.
     private func renew() {
-        key = UUID().uuidString
+        // What replaces a deleted item has its key already, on the phone.
+        if let move, move.step == .notCreated, move.originalKey == key { key = move.key } else { key = MoveProgress.Key() }
         tried = []
         made = nil
         removing = false
@@ -339,6 +477,9 @@ public final class OpenForm<Content: Sendable, Made: Sendable> {
         return creation
     }
 
+    /// The phone keeps the move of this form's save: `KeptMoves` ends it, or says what became of it.
+    public var isKept: Bool { kept?.isKept ?? false }
+
     /// What to say outside the form of a save that failed; nil while the form is open and says it.
     public func late(_ error: any Error) -> LateFailure? {
         if isOpen { return nil }
@@ -356,13 +497,16 @@ public struct MadeEvent: Sendable, Equatable {
     public let id: String
     /// What became of the mail to its guests.
     public let mail: EventMail
+    public var remindersSaved = true
 }
 
 extension PlimailClient {
-    /// The creation of one event.
+    /// The creation of one event, with its reminders. `moves`: where it is kept while it is in no calendar.
     @MainActor
-    public func eventCreation() -> CreateOnce<NewEvent, MadeEvent> {
-        CreateOnce(steps: eventSteps())
+    public func eventCreation(keptIn moves: KeptMoves?) -> CreateOnce<NewEvent, MadeEvent> {
+        var steps = eventSteps()
+        steps.moves = moves?.keeping
+        return CreateOnce(steps: steps)
     }
 
     @MainActor
@@ -385,10 +529,20 @@ extension PlimailClient {
                     return nil
                 }
             },
-            remove: { id in _ = try await self.deleteEvent(eventId: id) })
+            remove: { id in _ = try await self.deleteEvent(eventId: id) },
+            complete: { event, made in
+                guard !event.reminders.isEmpty else { return made }
+                var done = made
+                do {
+                    try await self.setEventReminders(eventId: made.id, event.reminders, scope: "all")
+                } catch {
+                    done.remindersSaved = false
+                }
+                return done
+            })
     }
 
-    /// The creation of one contact.
+    /// The creation of one contact. It is never deleted to be made anew: the form names no address book.
     @MainActor
     public func contactCreation() -> CreateOnce<NewContact, Contact> { CreateOnce(steps: contactSteps()) }
 

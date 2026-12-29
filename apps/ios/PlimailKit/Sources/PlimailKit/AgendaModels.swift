@@ -109,7 +109,7 @@ public struct CalendarEvent: Sendable, Hashable, Identifiable {
 }
 
 /// A new event, as the form fills it.
-public struct NewEvent: Sendable, Hashable {
+public struct NewEvent: Sendable, Hashable, Codable {
     public var calendarId: String
     public var summary: String
     public var location: String
@@ -118,10 +118,14 @@ public struct NewEvent: Sendable, Hashable {
     public var end: Date
     /// What the request says of the event's own colour.
     public var colorChange: ColorChange
+    /// Written by their own route once the event is made (`eventCreation`); an update leaves them out.
+    public var reminders: [EventReminder]
+    /// The zone it was typed in: asked again from another one, it is still the same event on the same days.
+    public var timeZone: String
 
     public init(
         calendarId: String, summary: String, location: String = "", allDay: Bool, start: Date, end: Date,
-        colorChange: ColorChange = .unchanged
+        colorChange: ColorChange = .unchanged, reminders: [EventReminder] = [], timeZone: String = TimeZone.current.identifier
     ) {
         self.calendarId = calendarId
         self.summary = summary
@@ -130,10 +134,39 @@ public struct NewEvent: Sendable, Hashable {
         self.start = start
         self.end = end
         self.colorChange = colorChange
+        self.reminders = reminders
+        self.timeZone = timeZone
+    }
+
+    private var ownCalendar: Calendar {
+        var calendar = Calendar.current
+        calendar.timeZone = TimeZone(identifier: timeZone) ?? .current
+        return calendar
+    }
+
+    /// The same event for a form shown in `zone`: an all-day one keeps its days, whose midnights are at other instants there.
+    public func shown(in zone: TimeZone = .current) -> NewEvent {
+        var event = self
+        event.timeZone = zone.identifier
+        guard allDay, zone.identifier != timeZone else { return event }
+        let from = ownCalendar
+        var to = from
+        to.timeZone = zone
+        let moved = { (date: Date) -> Date in
+            let day = from.dateComponents([.era, .year, .month, .day], from: date)
+            return to.date(from: day) ?? date
+        }
+        event.start = moved(start)
+        event.end = moved(end)
+        let shift: TimeInterval = event.start.timeIntervalSince(from.startOfDay(for: start))
+        event.reminders = reminders.map { $0.moved(by: shift) }
+        return event
     }
 
     /// `start` and `end` as the API takes them: ISO instants, or `YYYY-MM-DD` with an exclusive end day.
-    public func apiDates(in calendar: Calendar = .current) -> (start: String, end: String) {
+    /// `calendar`: that of its own zone when nil.
+    public func apiDates(in calendar: Calendar? = nil) -> (start: String, end: String) {
+        let calendar: Calendar = calendar ?? ownCalendar
         if allDay {
             let first = calendar.startOfDay(for: start)
             let last = max(first, calendar.startOfDay(for: end))

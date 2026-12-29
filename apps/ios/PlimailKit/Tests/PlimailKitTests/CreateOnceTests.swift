@@ -7,7 +7,7 @@ import Testing
 
 /// A server that keeps the events and contacts it makes, with the keys of specs/api/calendar.md#create-keys, and loses its first
 /// `lose` answers to a creation.
-private final class CreatingServer: ClientTransport, @unchecked Sendable {
+final class CreatingServer: ClientTransport, @unchecked Sendable {
     /// What an update gets, which then changes nothing.
     enum Refusal { case lost, refused(code: String?) }
 
@@ -29,6 +29,17 @@ private final class CreatingServer: ClientTransport, @unchecked Sendable {
     private let status: Int?
     /// What `auth.me` says at each question, the last one from then on.
     private var takesKeys: [Bool]
+    private var reminders: [String: Int] = [:]
+    /// The app is killed there: the request arrives (`after`) or not (`before`), and nothing of that run goes through any more. A
+    /// creation: the one that follows a delete.
+    enum Kill { case before(String), after(String) }
+    private var kill: Kill?
+    private func isKilled(at operation: String) -> Bool { operation != "calendar_createEvent" || routes.contains("calendar_deleteEvent") }
+    private var isDown = false
+    /// The status of the creations from now on.
+    private var refusal: Int?
+    /// The events are there, and a question about their reminders says 404.
+    private var hidesReminders = false
 
     init(lose: Int = 0, loseUpdates: Int = 0, firstUpdates: [Refusal] = [], status: Int? = nil, takesKeys: [Bool] = [true]) {
         losses = lose
@@ -41,6 +52,16 @@ private final class CreatingServer: ClientTransport, @unchecked Sendable {
     var items: [String: [String: Any]] { lock.withLock { stored } }
     var keys: [String?] { lock.withLock { keysSent } }
     var asked: [String] { lock.withLock { routes } }
+
+    /// How many were made in all: each one told its guests.
+    var madeCount: Int { lock.withLock { made } }
+    func remindersCount(_ id: String) -> Int? { lock.withLock { reminders[id] } }
+    func killApp(_ kill: Kill) { lock.withLock { self.kill = kill } }
+    /// No network, or one again.
+    func setDown(_ down: Bool) { lock.withLock { (isDown, kill) = (down, nil) } }
+    func refuseCreations(_ status: Int?) { lock.withLock { refusal = status } }
+    func setTakesKeys(_ takes: Bool) { lock.withLock { takesKeys = [takes] } }
+    func hideReminders() { lock.withLock { hidesReminders = true } }
 
     func deleteAll() { lock.withLock { stored = [:] } }
 
@@ -62,50 +83,71 @@ private final class CreatingServer: ClientTransport, @unchecked Sendable {
         let header = request.headerFields[HTTPField.Name("X-Idempotency-Key")!]
         let id = request.path?.split(separator: "?").first?.split(separator: "/").last.map(String.init) ?? ""
         return try lock.withLock {
+            let isAtKill: Bool = isKilled(at: operationID)
+            if case .before(operationID)? = kill, isAtKill { isDown = true }
+            if isDown { throw URLError(.notConnectedToInternet) }
             routes.append(operationID)
-            switch operationID {
-            case "auth_me":
-                let takes = takesKeys.count > 1 ? takesKeys.removeFirst() : takesKeys[0]
-                var user = Self.user
-                if takes { user["createKeys"] = true }
-                return try Self.answer(200, ["user": user])
-            case "calendar_createEvent", "contacts_create":
-                keysSent.append(header)
-                let answer = try create(json, data: data, key: header, isEvent: operationID == "calendar_createEvent")
-                if losses > 0 {
-                    losses -= 1
-                    throw URLError(.networkConnectionLost)
-                }
-                return answer
-            case "calendar_updateEvent", "contacts_update":
-                if !refusals.isEmpty {
-                    switch refusals.removeFirst() {
-                    case .lost: throw URLError(.networkConnectionLost)
-                    case .refused(let code): return try Self.answer(400, code.map { ["error": "x", "code": $0] } ?? ["error": "x"])
-                    }
-                }
-                guard var item = stored[id] else { return try Self.answer(404, ["error": "Not found"]) }
-                if let calendar = json["calendarId"] as? String, calendar == "other", item["calendarId"] as? String != "other" {
-                    return try Self.answer(400, ["error": "x", "code": "other_account"])
-                }
-                item.merge(json) { _, new in new }
-                stored[id] = item
-                if updateLosses > 0 {
-                    updateLosses -= 1
-                    throw URLError(.networkConnectionLost)
-                }
-                return try Self.answer(200, operationID == "contacts_update" ? Self.contact(id, item) : ["ok": true])
-            case "calendar_deleteEvent":
-                stored[id] = nil
-                return try Self.answer(200, ["ok": true])
-            default:
-                return try Self.answer(404, ["error": "Not found"])
+            let answer = try answer(operationID, request, json, data, header, id)
+            if case .after(operationID)? = kill, isAtKill {
+                isDown = true
+                throw URLError(.networkConnectionLost)
             }
+            return answer
+        }
+    }
+
+    private func answer(_ operationID: String, _ request: HTTPRequest, _ json: [String: Any], _ data: Data, _ header: String?, _ id: String)
+        throws -> (HTTPResponse, HTTPBody?)
+    {
+        let event = request.path?.split(separator: "/").dropLast().last.map(String.init) ?? ""
+        switch operationID {
+        case "calendar_getEventReminders":
+            if stored[event] == nil || hidesReminders { return try Self.answer(404, ["error": "Event not found"]) }
+            return try Self.answer(200, ["reminders": []])
+        case "calendar_setEventReminders":
+            reminders[event] = (json["reminders"] as? [Any])?.count
+            return try Self.answer(200, ["ok": true])
+        case "auth_me":
+            let takes = takesKeys.count > 1 ? takesKeys.removeFirst() : takesKeys[0]
+            var user = Self.user
+            if takes { user["createKeys"] = true }
+            return try Self.answer(200, ["user": user])
+        case "calendar_createEvent", "contacts_create":
+            keysSent.append(header)
+            let answer = try create(json, data: data, key: header, isEvent: operationID == "calendar_createEvent")
+            if losses > 0 {
+                losses -= 1
+                throw URLError(.networkConnectionLost)
+            }
+            return answer
+        case "calendar_updateEvent", "contacts_update":
+            if !refusals.isEmpty {
+                switch refusals.removeFirst() {
+                case .lost: throw URLError(.networkConnectionLost)
+                case .refused(let code): return try Self.answer(400, code.map { ["error": "x", "code": $0] } ?? ["error": "x"])
+                }
+            }
+            guard var item = stored[id] else { return try Self.answer(404, ["error": "Not found"]) }
+            if let calendar = json["calendarId"] as? String, calendar == "other", item["calendarId"] as? String != "other" {
+                return try Self.answer(400, ["error": "x", "code": "other_account"])
+            }
+            item.merge(json) { _, new in new }
+            stored[id] = item
+            if updateLosses > 0 {
+                updateLosses -= 1
+                throw URLError(.networkConnectionLost)
+            }
+            return try Self.answer(200, operationID == "contacts_update" ? Self.contact(id, item) : ["ok": true])
+        case "calendar_deleteEvent":
+            stored[id] = nil
+            return try Self.answer(200, ["ok": true])
+        default:
+            return try Self.answer(404, ["error": "Not found"])
         }
     }
 
     private func create(_ json: [String: Any], data: Data, key: String?, isEvent: Bool) throws -> (HTTPResponse, HTTPBody?) {
-        if let status { return try Self.answer(status, ["error": "x"]) }
+        if let status = refusal ?? status { return try Self.answer(status, ["error": "x"]) }
         let content = try JSONSerialization.data(withJSONObject: json, options: .sortedKeys)
         let success = { (id: String) in
             try Self.answer(isEvent ? 200 : 201, isEvent ? ["ok": true, "eventId": id] : Self.contact(id, json))

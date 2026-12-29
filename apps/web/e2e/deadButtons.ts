@@ -142,7 +142,8 @@ function collect(args: { selector: string; scope?: string; exclude: string[] }):
       const parts: string[] = [];
       for (let node = walker.nextNode(); node; node = walker.nextNode()) {
         const parent = node.parentElement;
-        if (parent?.checkVisibility() && !parent.closest('[aria-hidden="true"]')) parts.push(node.textContent ?? '');
+        if (parent?.checkVisibility() && !parent.closest('[aria-hidden="true"]'))
+          parts.push(node.textContent ?? '');
       }
       const said = parts.join(' ').replace(/\s+/g, ' ').trim();
       if (said) return said.slice(0, 80);

@@ -309,26 +309,48 @@ struct ChatView: View {
     }
 }
 
-/// The round mark of a conversation: a `#` for a team, the person's photo or initial with their status dot.
+/// The measures every row of the Messagerie shares: a person, a channel, a voice room, a bot.
+enum ChatRowMetrics {
+    static let inset: CGFloat = 16
+    static let disc: CGFloat = 44
+    /// Between the disc and the text: a decoration reaches out of the disc, and stops before the name.
+    static let gap: CGFloat = 16
+    static let height: CGFloat = 64
+}
+
+/// The disc of a channel or a voice room: its sign, white on the colour its id gives (`ChannelColor`), the same on every
+/// client. Paler when the channel is muted.
+struct ChannelDisc<Sign: View>: View {
+    let id: String
+    var size: CGFloat = ChatRowMetrics.disc
+    var pale = false
+    @ViewBuilder let sign: Sign
+
+    var body: some View {
+        sign
+            .foregroundStyle(.white)
+            .frame(width: size, height: size)
+            .background(Color(uiColor: UIColor(hex: ChannelColor.hex(of: id))), in: Circle())
+            .opacity(pale ? 0.45 : 1)
+            .accessibilityHidden(true)
+    }
+}
+
+/// The round mark of a conversation: a `#` on its colour for a channel, the person's photo or initial with their status
+/// dot.
 struct ChatAvatar: View {
     let conversation: ChatConversation
-    var size: CGFloat = 44
+    var size: CGFloat = ChatRowMetrics.disc
 
     var body: some View {
         Group {
             switch conversation.kind {
             case .team where conversation.isBotChannel:
-                Image(systemName: "terminal")
-                    .font(.system(size: size * 0.4, weight: .medium))
-                    .foregroundStyle(Color.ink2)
-                    .frame(width: size, height: size)
-                    .background(Color.surface2, in: Circle())
+                BotDisc(size: size)
             case .team:
-                Text("#")
-                    .font(.system(size: size * 0.42, weight: .semibold))
-                    .foregroundStyle(Color.ink)
-                    .frame(width: size, height: size)
-                    .background(Color.lineStrong, in: Circle())
+                ChannelDisc(id: conversation.id, size: size, pale: conversation.isMuted) {
+                    Text("#").font(.system(size: size * 0.42, weight: .semibold))
+                }
             case .direct:
                 ChatPerson(
                     initial: conversation.peer?.initial ?? "?", userId: conversation.peer?.id, size: size,
@@ -336,6 +358,20 @@ struct ChatAvatar: View {
             }
         }
         .accessibilityHidden(true)
+    }
+}
+
+/// The disc of a bot: it has no photo.
+struct BotDisc: View {
+    var size: CGFloat = ChatRowMetrics.disc
+
+    var body: some View {
+        Image(systemName: "terminal")
+            .font(.system(size: size * 0.4, weight: .medium))
+            .foregroundStyle(Color.ink2)
+            .frame(width: size, height: size)
+            .background(Color.surface2, in: Circle())
+            .accessibilityHidden(true)
     }
 }
 
@@ -350,7 +386,7 @@ private struct ChatRowView: View {
     private var quiet: Bool { conversation.isBotChannel }
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: ChatRowMetrics.gap) {
             ChatAvatar(conversation: conversation)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -383,10 +419,9 @@ private struct ChatRowView: View {
                     }
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: ChatRowMetrics.height, alignment: .leading)
         }
-        .padding(.horizontal, 16)
-        .background(Color.canvas)
+        .padding(.horizontal, ChatRowMetrics.inset)
     }
 
     private var previewText: String {

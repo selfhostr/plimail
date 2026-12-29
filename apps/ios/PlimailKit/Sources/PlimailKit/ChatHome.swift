@@ -124,26 +124,55 @@ public struct ChatOrder: Equatable, Sendable {
 
 /// What the home list shows, in order.
 public struct ChatHomeList: Equatable, Sendable {
-    /// The groups (the bot channel included) that are not hidden, in the user's order.
+    /// The people: the conversations first, then the others.
+    public var people: [ChatPeopleEntry]
+    /// The groups that are not hidden, in the user's order.
     public var teams: [ChatConversation]
     /// The voice rooms that are not hidden, in the user's order.
     public var rooms: [ChatRoom]
+    /// The conversation the bots share, unless it is hidden: the last of the list.
+    public var botChannel: ChatConversation?
+    /// The bots that are on: each is a way into `botChannel`.
+    public var bots: [ChatBot]
     /// Everything the user hid, under « Salons masqués »: groups, direct messages and rooms.
     public var hiddenConversations: [ChatConversation]
     public var hiddenRooms: [ChatRoom]
-    /// The people: the conversations first, then the others.
-    public var people: [ChatPeopleEntry]
 
     public var hiddenCount: Int { hiddenConversations.count + hiddenRooms.count }
 
-    public init(conversations: [ChatConversation], rooms: [ChatRoom], members: [ChatMember], me: String?, order: ChatOrder) {
+    public init(
+        conversations: [ChatConversation], rooms: [ChatRoom], members: [ChatMember], me: String?, order: ChatOrder,
+        bots: [ChatBot] = []
+    ) {
         let teams = ChatOrder.sorted(conversations.filter { $0.kind == .team }, by: order.teams)
         let ordered = ChatOrder.sorted(rooms, by: order.rooms)
-        self.teams = teams.filter { !$0.isHidden }
+        self.teams = teams.filter { !$0.isHidden && !$0.isBotChannel }
+        botChannel = teams.first { !$0.isHidden && $0.isBotChannel }
+        self.bots = bots.filter(\.enabled)
         self.rooms = ordered.filter { !$0.hidden }
         hiddenConversations = teams.filter(\.isHidden) + conversations.filter { $0.kind == .direct && $0.isHidden }
         hiddenRooms = ordered.filter(\.hidden)
         people = ChatPeopleEntry.entries(members: members, conversations: conversations, me: me)
+    }
+
+    /// What a search finds, in the order of the list: by the name, and the username of a person. What is hidden is found
+    /// too, at its place among the others.
+    public func matching(_ query: String) -> ChatHomeList {
+        let words = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !words.isEmpty else { return self }
+        let hit = { (name: String) in name.localizedStandardContains(words) }
+        var found = self
+        found.people = people.filter { hit($0.member.name) || hit($0.member.username) || hit($0.conversation?.name ?? "") }
+        found.teams = (teams + hiddenConversations.filter { $0.kind == .team && !$0.isBotChannel }).filter { hit($0.name) }
+        found.rooms = (rooms + hiddenRooms).filter { hit($0.name) }
+        // The channel's own name finds every bot.
+        if let channel = botChannel, !hit(channel.name) {
+            found.bots = bots.filter { hit($0.name) }
+            if found.bots.isEmpty { found.botChannel = nil }
+        }
+        found.hiddenConversations = []
+        found.hiddenRooms = []
+        return found
     }
 }
 

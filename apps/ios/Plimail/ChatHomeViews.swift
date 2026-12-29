@@ -129,8 +129,8 @@ struct ChatPersonRow: View {
 
     var body: some View {
         Button(action: open) {
-            HStack(spacing: 12) {
-                ChatPerson(initial: member.initial, userId: member.id, size: 44, fallbackOnline: member.online)
+            HStack(spacing: ChatRowMetrics.gap) {
+                ChatPerson(initial: member.initial, userId: member.id, size: ChatRowMetrics.disc, fallbackOnline: member.online)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 8) {
                         Text(member.name).plimailFont(16).foregroundStyle(Color.ink).lineLimit(1)
@@ -144,9 +144,8 @@ struct ChatPersonRow: View {
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 16)
-            .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
-            .background(Color.canvas)
+            .padding(.horizontal, ChatRowMetrics.inset)
+            .frame(maxWidth: .infinity, minHeight: ChatRowMetrics.height, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -195,10 +194,9 @@ struct ChatHiddenSection: View {
                         title: room.name, muted: false, news: false, open: nil,
                         show: { await store.chat.setRoomHidden(room.id, false) }
                     ) {
-                        Image(systemName: "speaker.wave.2.fill")
-                            .font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.ink)
-                            .frame(width: 36, height: 36).background(Color.lineStrong, in: Circle())
-                            .accessibilityHidden(true)
+                        ChannelDisc(id: room.id, size: 36) {
+                            Image(systemName: "speaker.wave.2.fill").font(.system(size: 14, weight: .semibold))
+                        }
                     }
                 }
             }

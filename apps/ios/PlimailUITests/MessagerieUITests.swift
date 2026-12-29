@@ -1,7 +1,7 @@
 import XCTest
 
 /// The Messagerie as a whole against `MockServer/server.mjs`: the order of the list, its search, the long press, the sheet of
-/// the notifications, the top line of a conversation with the person's photo, and the rows that a decoration does not move.
+/// the notifications, and the top line of a conversation with the person's photo.
 /// The captures are taken light and dark, and with a large text.
 final class MessagerieUITests: XCTestCase {
     private var mockURL: String { MockServerControl.url }
@@ -11,7 +11,6 @@ final class MessagerieUITests: XCTestCase {
         XCTAssertTrue(MockServerControl.reset(), "the mock API answers \(MockServerControl.url)/__mock/reset")
         XCTAssertTrue(MockServerControl.enableRooms())
         XCTAssertTrue(MockServerControl.enableBots())
-        XCTAssertTrue(MockServerControl.enableDecorations())
         XCTAssertTrue(MockServerControl.setNotificationPlaces(true))
     }
 
@@ -56,7 +55,7 @@ final class MessagerieUITests: XCTestCase {
         tapWhenReady(app.buttons["tab-chat"])
         XCTAssertTrue(element(app, "chat-general").waitForExistence(timeout: 20))
         XCTAssertTrue(element(app, "room-Café").waitForExistence(timeout: 20))
-        sleep(2)  // the decorations are read after the list
+        sleep(2)
     }
 
     @MainActor
@@ -86,40 +85,6 @@ final class MessagerieUITests: XCTestCase {
         // The same row for all: height, edges.
         XCTAssertEqual(person.height, channel.height, accuracy: 1)
         XCTAssertEqual(bots.frame.height, channel.height, accuracy: 1)
-    }
-
-    /// The decorated and the plain avatars have the same place and the same size.
-    @MainActor
-    func testADecorationMovesNothing() throws {
-        XCTAssertTrue(MockServerControl.giveMeAChatPhoto())
-        let app = launchSignedIn()
-        tapWhenReady(app.buttons["tab-chat"])
-        // Before its image is there, and after.
-        XCTAssertTrue(element(app, "chat-Camille Roy").waitForExistence(timeout: 20))
-        let title = app.staticTexts["chatTitle"].frame
-        let row = element(app, "chat-Camille Roy").frame
-        sleep(4)
-        XCTAssertEqual(app.staticTexts["chatTitle"].frame, title)
-        XCTAssertEqual(element(app, "chat-Camille Roy").frame, row)
-        XCTAssertEqual(row.height, element(app, "chatPerson-marc").frame.height, accuracy: 1)
-    }
-
-    @MainActor
-    func testTheDecorationIsThereOnReturn() throws {
-        XCTAssertTrue(MockServerControl.giveMeAChatPhoto())
-        let app = launchSignedIn()
-        openList(app)
-        sleep(4)  // the photo, the ring of the title row and the one of the list
-        screenshot("retour-avant")
-        let fetched = MockServerControl.decorationFetches().count
-        XCTAssertGreaterThan(fetched, 0)
-        XCUIDevice.shared.press(.home)
-        sleep(3)
-        app.activate()
-        XCTAssertTrue(app.staticTexts["chatTitle"].waitForExistence(timeout: 10))
-        screenshot("retour-aussitot")
-        sleep(3)
-        XCTAssertEqual(MockServerControl.decorationFetches().count, fetched, "no image is read again: \(MockServerControl.decorationFetches())")
     }
 
     @MainActor

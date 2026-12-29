@@ -19,7 +19,7 @@ final class ChatMedia {
         cache.totalCostLimit = 192 << 20
         return cache
     }()
-    /// The profile photos and their decorations: small, on every row, and wanted at once. The system empties an `NSCache`
+    /// The profile photos: small, on every row, and wanted at once. The system empties an `NSCache`
     /// when the app goes behind another one, and often says then that memory is short: these stay, unless they have grown
     /// (a large organisation) past `heldLimit`.
     private var held: [String: UIImage] = [:]
@@ -56,7 +56,7 @@ final class ChatMedia {
     /// A picture asked for with `keep`, if memory still has it.
     func kept(_ path: String) -> UIImage? { held[path] }
 
-    /// Reads a picture and holds it for the session: a profile photo, a decoration.
+    /// Reads a picture and holds it for the session: a profile photo.
     @discardableResult
     func keep(_ path: String) async -> UIImage? {
         if let hit = held[path] { return hit }

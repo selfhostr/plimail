@@ -202,14 +202,13 @@ struct ChatView: View {
     private var header: some View {
         HStack(spacing: 4) {
             ProfileAvatarButton(showsPhoto: true).padding(.leading, -6)
-            TabHeaderTitle(text: String(localized: "Messagerie"), identifier: "chatTitle").padding(.leading, 8)
+            TabHeaderTitle(text: String(localized: "Messagerie"), identifier: "chatTitle").padding(.leading, 2)
             Spacer(minLength: 8)
         }
         .frame(height: 44)
         .padding(.horizontal, 16)
         .padding(.top, 4)
         .padding(.bottom, 4)
-        .zIndex(1)  // the decoration of the avatar reaches over what is under
     }
 
     /// The capsule of Courrier: a person first, then a channel, a room or a bot, among what the list holds.
@@ -412,8 +411,8 @@ struct ChatView: View {
 enum ChatRowMetrics {
     static let inset: CGFloat = 16
     static let disc: CGFloat = 44
-    /// Between the disc and the text: a decoration reaches out of the disc, and stops before the name.
-    static let gap: CGFloat = 16
+    /// Between the disc and the text.
+    static let gap: CGFloat = 12
     static let height: CGFloat = 64
 }
 
@@ -562,8 +561,7 @@ private struct ChatBotRow: View {
 }
 
 extension View {
-    /// A row of the Messagerie's lists: like `listRowStyle`, without a ground of its own, so that the decoration of a
-    /// neighbour which reaches over it is not cut.
+    /// A row of the Messagerie's lists: like `listRowStyle`, without a ground of its own.
     func chatRowStyle() -> some View {
         listRowInsets(EdgeInsets()).listRowSeparator(.hidden).listRowBackground(Color.clear)
     }
@@ -1103,8 +1101,7 @@ struct ChatThreadView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // Over the thread: the decoration of the photo reaches out of the line.
-            header.zIndex(1)
+            header
             content
         }
         .background(Color.canvas.ignoresSafeArea())

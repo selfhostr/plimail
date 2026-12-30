@@ -469,13 +469,19 @@ describe('the lock screen', () => {
     await u.type(input, '12');
     expect(document.activeElement).toBe(input);
     expect(input.value).toBe('12');
+    // The window takes the keyboard for itself as soon as the lock goes, before it is given back.
+    let took = false;
+    const unlocked = new MutationObserver(() => {
+      if (document.documentElement.hasAttribute('data-locked')) return;
+      unlocked.disconnect();
+      opened.focus();
+      took = document.activeElement === opened;
+    });
+    unlocked.observe(document.documentElement, { attributeFilter: ['data-locked'] });
     act(() => {
       queryClient.setQueryData(['auth.me'], { user: { ...fx.me, hasLockPin: true, locked: false } });
     });
-    await waitFor(() => expect(document.documentElement.hasAttribute('data-locked')).toBe(false));
-    // The window takes the keyboard for itself before it is given back.
-    act(() => opened.focus());
-    expect(document.activeElement).toBe(opened);
+    await waitFor(() => expect(took).toBe(true));
     // The keyboard is back where it was.
     await waitFor(() => expect(document.activeElement).toBe(button));
     win.unmount();

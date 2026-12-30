@@ -59,6 +59,20 @@ suspend fun Routes.awaitCalls(route: String, count: Int = 1): List<RecordedReque
     }
 }
 
+/** Waits (real time, 5 s at most) until this route has had no new call for [quietMs], and gives how many it had. */
+suspend fun Routes.settledCalls(route: String, quietMs: Long = 300): Int = withContext(Dispatchers.Default) {
+    withTimeout(5_000) {
+        var seen = calls(route).size
+        while (true) {
+            delay(quietMs)
+            val now = calls(route).size
+            if (now == seen) break
+            seen = now
+        }
+        seen
+    }
+}
+
 /** Waits (real time, 5 s at most) until someone collects this flow: a `MutableSharedFlow` without replay drops what nobody listens to. */
 suspend fun <T> kotlinx.coroutines.flow.MutableSharedFlow<T>.subscribed() {
     withContext(Dispatchers.Default) { withTimeout(5_000) { subscriptionCount.first { it > 0 } } }

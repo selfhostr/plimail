@@ -357,16 +357,13 @@ class ChatBotThreadTest {
         backgroundScope.launch { vm.follow() }
         vm.sync()
         vm.state.until { it.messages.isNotEmpty() && it.bots.isNotEmpty() }
-        // The delays below are virtual: on a busy machine only this says that the thread is listening.
-        edits.subscriptionCount.first { it > 0 }
-        // Let the subscription start, then read: two reads so far (the opening, the bots' arrival).
+        edits.subscribed()
+        // The reads of the opening and of the return to the front end in real time, which a virtual delay does not wait for.
+        val before = routes.settledCalls("GET /api/chat/conversations/$CHANNEL/messages")
+        edits.emit(TEAM)
+        assertEquals(before, routes.settledCalls("GET /api/chat/conversations/$CHANNEL/messages"))
         routes.reset("GET /api/chat/conversations/$CHANNEL/messages")
         routes.on("GET /api/chat/conversations/$CHANNEL/messages", 200, page(message("b1", 1, null, "DJ", "Titre suivant", conversation = CHANNEL, botId = "bot-1")))
-        kotlinx.coroutines.delay(300)
-        val before = routes.calls("GET /api/chat/conversations/$CHANNEL/messages").size
-        edits.emit(TEAM)
-        kotlinx.coroutines.delay(300)
-        assertEquals(before, routes.calls("GET /api/chat/conversations/$CHANNEL/messages").size)
         edits.emit(CHANNEL)
         val s = vm.state.until { it.messages.singleOrNull()?.text == "Titre suivant" }
         assertEquals(1, s.messages.size)

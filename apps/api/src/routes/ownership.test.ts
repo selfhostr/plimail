@@ -1569,6 +1569,10 @@ const EXEMPT: Record<string, string> = {
   'chat.messages': 'not a member of the conversation: 404 (chat.test.ts, chat: security)',
   'chat.send': 'not a member of the conversation: 404, nothing stored (chat.test.ts, chat: security)',
   'chat.markRead': 'not a member of the conversation: 404 (chat.test.ts, chat: security)',
+  'chat.markUnread': 'not a member of the conversation: 404 (chatActions.test.ts)',
+  'chat.leaveTeam': 'a team the caller is not in, or of another org: 404 (chatActions.test.ts)',
+  'chat.deleteDirect':
+    'not a member of the direct message: 404; the other person keeps everything (chatActions.test.ts)',
   'chat.setConversationSettings':
     'not a member of the conversation: 404, nothing stored; a member writes their own row only (chatMute.test.ts)',
   'chat.setRoomSettings':

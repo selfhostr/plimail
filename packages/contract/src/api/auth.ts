@@ -187,6 +187,11 @@ export const Preferences = z.object({
   chatOrder: z
     .object({ teams: z.array(z.string()).optional(), rooms: z.array(z.string()).optional() })
     .optional(),
+  /**
+   * What the Messagerie column of the web shows first: the people (`people`, also when absent) or the text teams and the
+   * voice rooms (`channels`).
+   */
+  chatFirst: z.enum(['people', 'channels']).optional(),
   listSort: z.record(z.string(), ListSortEntry).optional(),
   defaultSender: z.string().optional(),
   /** New default of every message written (Réglages › Courrier › Rédaction): a CSS font stack. Absent or empty: the client's font. */

@@ -424,6 +424,8 @@ export function normalizePreferencesPatch(body: Record<string, unknown>): Prefer
 
   if (body.calendarTimezone != null) put('calendarTimezone', body.calendarTimezone as string);
   if (body.weekStart != null) put('weekStart', body.weekStart as string);
+  const chatFirst = oneOf(body.chatFirst, ['people', 'channels']);
+  if (chatFirst) put('chatFirst', chatFirst);
   if (body.chatNotifications != null) put('chatNotifications', body.chatNotifications as string);
   put('workingHours', workingHours);
   put('eventReminderMinutes', eventReminderMinutes);

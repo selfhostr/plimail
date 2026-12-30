@@ -1866,6 +1866,14 @@ const APP_MIGRATIONS: Migration[] = [
          ADD COLUMN IF NOT EXISTS answers JSONB NOT NULL DEFAULT '{"": ""}'::jsonb`,
     ],
   },
+  {
+    // specs/api/chat.md#chatdeletedirect: the last message of the conversation this member deleted for themselves. 0 hides
+    // nothing: what the members of before have, and those an older image adds.
+    name: '0114_chat_cleared',
+    statements: [
+      'ALTER TABLE chat_conversation_members ADD COLUMN IF NOT EXISTS cleared_seq BIGINT NOT NULL DEFAULT 0',
+    ],
+  },
 ];
 /**
  * Every migration, apps/api's and the mail engine's (@plimail/core: pending_flag_pushes, ...), run in the

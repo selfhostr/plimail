@@ -320,6 +320,15 @@ const matrix = (c: Crowd): Record<string, Line> => {
       mine: [{ path: `/api/chat/teams/${c.shared}`, status: 403 }],
       hidden: { ids: conversations, ask: (id) => ({ path: `/api/chat/teams/${id}` }) },
     },
+    // Not their direct message by the route of the teams, nor a team by that of the direct messages.
+    'chat.leaveTeam': {
+      mine: [{ path: `/api/chat/teams/${c.direct}/leave`, status: 404 }],
+      hidden: { ids: conversations, ask: (id) => ({ path: `/api/chat/teams/${id}/leave` }) },
+    },
+    'chat.deleteDirect': {
+      mine: [{ path: `/api/chat/directs/${c.shared}`, status: 404 }],
+      hidden: { ids: conversations, ask: (id) => ({ path: `/api/chat/directs/${id}` }) },
+    },
     'chat.openDirect': {
       mine: [
         { path: '/api/chat/directs', body: { userId: c.peer }, status: 200 },
@@ -388,6 +397,10 @@ const matrix = (c: Crowd): Record<string, Line> => {
     'chat.markRead': {
       mine: [{ path: conv(c.direct, '/read'), body: { seq: '1' }, status: 200 }],
       hidden: inConversation('/read', { seq: '1' }),
+    },
+    'chat.markUnread': {
+      mine: [{ path: conv(c.direct, '/unread'), status: 200 }],
+      hidden: inConversation('/unread'),
     },
     'chat.uploadAttachment': {
       mine: [

@@ -350,6 +350,11 @@ export const ChatFeatures = z.object({
   rooms: z.boolean().optional(),
   /** The caller may make teams and voice rooms. Since v2.6; an older server leaves it out, and everyone may. */
   createChannels: z.boolean().optional(),
+  /**
+   * chat.markUnread, chat.leaveTeam and chat.deleteDirect are there. Since v2.8; an older server leaves it out, and an
+   * app then offers none of the three.
+   */
+  conversationActions: z.boolean().optional(),
 });
 export type ChatFeatures = z.infer<typeof ChatFeatures>;
 
@@ -633,6 +638,31 @@ export const chatRoutes = defineRoutes([
     spec: `${SPEC}#chatdeleteteam`,
   },
   {
+    id: 'chat.leaveTeam',
+    method: 'POST',
+    path: '/api/chat/teams/:id/leave',
+    auth: 'session',
+    params: IdParams,
+    responses: {
+      200: OkBody,
+      400: ErrorBody,
+      401: ErrorBody,
+      404: NotFound,
+      409: CodedErrorBody,
+      429: CodedErrorBody,
+    },
+    spec: `${SPEC}#chatleaveteam`,
+  },
+  {
+    id: 'chat.deleteDirect',
+    method: 'DELETE',
+    path: '/api/chat/directs/:id',
+    auth: 'session',
+    params: IdParams,
+    responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody, 404: NotFound, 429: CodedErrorBody },
+    spec: `${SPEC}#chatdeletedirect`,
+  },
+  {
     id: 'chat.openDirect',
     method: 'POST',
     path: '/api/chat/directs',
@@ -827,6 +857,15 @@ export const chatRoutes = defineRoutes([
     body: z.object({ seq: Seq }),
     responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody, 404: NotFound },
     spec: `${SPEC}#chatmarkread`,
+  },
+  {
+    id: 'chat.markUnread',
+    method: 'POST',
+    path: '/api/chat/conversations/:id/unread',
+    auth: 'session',
+    params: IdParams,
+    responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody, 404: NotFound, 429: CodedErrorBody },
+    spec: `${SPEC}#chatmarkunread`,
   },
   {
     id: 'chat.setConversationSettings',

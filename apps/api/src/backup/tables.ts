@@ -874,6 +874,8 @@ export const RECORDS: readonly RecordSpec[] = [
       joined_at: true,
       // Absent from an older backup: nothing is new then.
       unopened: true,
+      // Absent from an older backup: nobody had deleted a direct message for themselves.
+      cleared_seq: true,
     },
   },
   {

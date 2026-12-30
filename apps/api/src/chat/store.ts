@@ -35,6 +35,7 @@ import { gifLinksOf, isOnlyGifs } from './gifs.ts';
 import { previewsOf, removePreview } from './linkPreviewStore.ts';
 import { setMemberAddress } from './memberAddress.ts';
 import {
+  AdminStaysError,
   admit,
   enterEverywhere,
   holdMaker,
@@ -47,7 +48,7 @@ import {
 import { namePost } from './postTitle.ts';
 import { photoUrl } from './profile.ts';
 import { reactionsOf } from './reactions.ts';
-import { comeBack, isSilent, notificationsOf, notSilent } from './settings.ts';
+import { comeBack, isSilent, notificationsOf, notSilent, setConversationSettings } from './settings.ts';
 
 export {
   AdminStaysError,
@@ -314,7 +315,10 @@ export async function listConversations(
 ): Promise<ChatConversation[]> {
   const { orgId, userId } = viewer;
   const { rows } = await sql<ConversationRow>`
-    SELECT c.id, c.kind, c.name, c.last_message_at,
+    SELECT c.id, c.kind, c.name,
+      -- Not the date of what the caller deleted for themselves.
+      CASE WHEN m.cleared_seq = 0 OR EXISTS (SELECT 1 FROM chat_messages y
+        WHERE y.conversation_id = c.id AND y.seq > m.cleared_seq) THEN c.last_message_at END AS last_message_at,
       CASE WHEN NOT ${viewer.external}::boolean OR EXISTS (SELECT 1 FROM chat_conversation_members cc
         WHERE cc.conversation_id = c.id AND cc.user_id = c.created_by) THEN c.created_by END AS created_by,
       EXISTS (SELECT 1 FROM chat_posts_channels pc WHERE pc.conversation_id = c.id) AS posts,
@@ -353,7 +357,7 @@ export async function listConversations(
         FROM chat_attachments a WHERE a.message_id = x.id
         ORDER BY a.created_at, a.id LIMIT 1
       ) f ON true
-      WHERE x.conversation_id = c.id AND x.org_id = c.org_id AND ${notDeleted('x')}
+      WHERE x.conversation_id = c.id AND x.org_id = c.org_id AND x.seq > m.cleared_seq AND ${notDeleted('x')}
       ORDER BY x.seq DESC LIMIT 1
     ) lm ON true
     LEFT JOIN users pu ON pu.id = p.user_id
@@ -365,8 +369,11 @@ export async function listConversations(
       AND (${only ?? null}::uuid IS NULL OR c.id = ${only ?? null}::uuid)
       AND (c.kind <> 'direct' OR EXISTS (SELECT 1 FROM chat_messages z WHERE z.conversation_id = c.id)
         OR c.created_by = ${userId}::uuid)
+      -- Deleted by the caller for themselves, until something new is in it or they open it again (comeBack).
+      AND NOT (m.cleared_seq > 0 AND coalesce(cs.hidden, false) AND NOT EXISTS (SELECT 1 FROM chat_messages y
+        WHERE y.conversation_id = c.id AND y.seq > m.cleared_seq))
     ORDER BY (c.kind = 'direct'), CASE WHEN c.kind = 'team' THEN lower(c.name) END,
-      c.last_message_at DESC NULLS LAST, c.created_at DESC`.execute(db);
+      last_message_at DESC NULLS LAST, c.created_at DESC`.execute(db);
   const out: ChatConversation[] = [];
   for (const r of rows) {
     let peer: ChatMember | null = null;
@@ -589,6 +596,36 @@ export async function updateTeam(
   }
 }
 
+/** The caller is in the bot channel, which nobody leaves. */
+export class BotChannelStaysError extends Error {}
+
+/** Takes the user out of a team they are in, with their webhooks; who was in it before, null when they were not. */
+export async function leaveTeam(
+  db: Database,
+  orgId: string,
+  teamId: string,
+  userId: string,
+): Promise<string[] | null> {
+  return db.transaction().execute(async (trx) => {
+    await holdOrg(trx, orgId);
+    const team = await conversationKindOf(trx, orgId, teamId);
+    const before = await conversationMemberIds(trx, orgId, teamId);
+    if (team?.kind !== 'team' || !before.includes(userId)) return null;
+    if (team.bots) throw new BotChannelStaysError();
+    if ((await orgAdminIds(trx, orgId)).includes(userId)) throw new AdminStaysError();
+    // In this order, as in setTeamMembers: a webhook being made holds the membership.
+    await sql`DELETE FROM chat_conversation_members
+      WHERE org_id = ${orgId}::uuid AND conversation_id = ${teamId}::uuid AND user_id = ${userId}::uuid`.execute(
+      trx,
+    );
+    await sql`DELETE FROM chat_webhooks
+      WHERE org_id = ${orgId}::uuid AND conversation_id = ${teamId}::uuid AND created_by = ${userId}::uuid`.execute(
+      trx,
+    );
+    return before;
+  });
+}
+
 export async function deleteTeam(db: Database, orgId: string, teamId: string): Promise<boolean> {
   const { rows } = await sql`DELETE FROM chat_conversations
     WHERE id = ${teamId}::uuid AND org_id = ${orgId}::uuid AND kind = 'team' RETURNING id`.execute(db);
@@ -627,6 +664,41 @@ export async function openDirect(db: Database, orgId: string, a: string, b: stri
     // Who opens it wants to see it again.
     await comeBack(trx, id, a);
     return id;
+  });
+}
+
+/**
+ * Deletes a direct message for this member only: nothing written so far is theirs to see any more. Hidden as well, so that
+ * the next message or openDirect brings it back (comeBack). The last message deleted, null when it is not theirs.
+ */
+export async function clearDirect(
+  db: Database,
+  orgId: string,
+  conversationId: string,
+  userId: string,
+): Promise<string | null> {
+  return db.transaction().execute(async (trx) => {
+    await holdOrg(trx, orgId);
+    // The membership then the conversation, the order of a message being sent (holdSender), which is waited for: it is
+    // either deleted with the rest or numbered after it.
+    await sql`SELECT 1 FROM chat_conversation_members
+      WHERE conversation_id = ${conversationId}::uuid AND user_id = ${userId}::uuid FOR NO KEY UPDATE`.execute(
+      trx,
+    );
+    const { rows: held } = await sql`SELECT id FROM chat_conversations
+      WHERE id = ${conversationId}::uuid AND org_id = ${orgId}::uuid AND kind = 'direct' FOR UPDATE`.execute(
+      trx,
+    );
+    if (held.length === 0) return null;
+    const { rows } = await sql<{ seq: string }>`
+      UPDATE chat_conversation_members m SET cleared_seq = l.seq, last_read_seq = GREATEST(m.last_read_seq, l.seq)
+      FROM (SELECT coalesce(max(seq), 0) AS seq FROM chat_messages WHERE conversation_id = ${conversationId}::uuid) l
+      WHERE m.conversation_id = ${conversationId}::uuid AND m.user_id = ${userId}::uuid
+      RETURNING m.cleared_seq::text AS seq`.execute(trx);
+    const seq = rows[0]?.seq;
+    if (seq === undefined) return null;
+    await setConversationSettings(trx, conversationId, userId, { hidden: true });
+    return String(seq);
   });
 }
 
@@ -834,6 +906,8 @@ async function messagesBeside(
   side: '<' | '<=' | '>',
   seq: string | null,
   n: number,
+  /** Whose page it is: what they deleted for themselves is not in it. */
+  viewerId: string,
 ): Promise<MessageRow[]> {
   if (n <= 0) return [];
   // `ORDER BY chat_messages.seq`, the BIGINT: a bare `seq` would be the text column of MESSAGE_COLUMNS.
@@ -849,6 +923,8 @@ async function messagesBeside(
   const { rows } = await sql<MessageRow>`
     SELECT ${MESSAGE_COLUMNS} FROM chat_messages
     WHERE org_id = ${orgId}::uuid AND conversation_id = ${conversationId}::uuid AND ${bound}
+      AND seq > coalesce((SELECT cm.cleared_seq FROM chat_conversation_members cm
+        WHERE cm.conversation_id = ${conversationId}::uuid AND cm.user_id = ${viewerId}::uuid), 0)
     ORDER BY chat_messages.seq ${older ? sql`DESC` : sql`ASC`} LIMIT ${n}`.execute(db);
   return rows;
 }
@@ -870,27 +946,35 @@ export async function listMessages(
   let hasBefore: boolean;
   let hasAfter: boolean;
   if (anchor.after !== undefined) {
-    const newer = await messagesBeside(db, orgId, conversationId, '>', anchor.after, limit + 1);
+    const newer = await messagesBeside(db, orgId, conversationId, '>', anchor.after, limit + 1, viewerId);
     hasAfter = newer.length > limit;
     rows = newer.slice(0, limit);
     const first = rows[0];
     hasBefore =
       (first
-        ? await messagesBeside(db, orgId, conversationId, '<', first.seq, 1)
-        : await messagesBeside(db, orgId, conversationId, '<=', anchor.after, 1)
+        ? await messagesBeside(db, orgId, conversationId, '<', first.seq, 1, viewerId)
+        : await messagesBeside(db, orgId, conversationId, '<=', anchor.after, 1, viewerId)
       ).length > 0;
   } else if (anchor.around !== undefined) {
     const up = Math.ceil(limit / 2);
     const down = limit - up;
     const [older, newer] = await Promise.all([
-      messagesBeside(db, orgId, conversationId, '<=', anchor.around, up + 1),
-      messagesBeside(db, orgId, conversationId, '>', anchor.around, down + 1),
+      messagesBeside(db, orgId, conversationId, '<=', anchor.around, up + 1, viewerId),
+      messagesBeside(db, orgId, conversationId, '>', anchor.around, down + 1, viewerId),
     ]);
     hasBefore = older.length > up;
     hasAfter = newer.length > down;
     rows = [...older.slice(0, up).reverse(), ...newer.slice(0, down)];
   } else {
-    const older = await messagesBeside(db, orgId, conversationId, '<', anchor.before ?? null, limit + 1);
+    const older = await messagesBeside(
+      db,
+      orgId,
+      conversationId,
+      '<',
+      anchor.before ?? null,
+      limit + 1,
+      viewerId,
+    );
     hasBefore = older.length > limit;
     rows = older.slice(0, limit).reverse();
     hasAfter =
@@ -903,6 +987,7 @@ export async function listMessages(
           '>',
           rows.at(-1)?.seq ?? String(BigInt(anchor.before) - 1n),
           1,
+          viewerId,
         )
       ).length > 0;
   }
@@ -976,6 +1061,8 @@ async function holdSender(
           WHERE id = ${m.webhookId}::uuid AND conversation_id = ${conversationId}::uuid FOR KEY SHARE`
   ).execute(trx);
   if (rows.length === 0) throw new SenderGoneError();
+  // Before the message takes its number: one deleted with its conversation (clearDirect) has a number seen there.
+  await sql`SELECT 1 FROM chat_conversations WHERE id = ${conversationId}::uuid FOR KEY SHARE`.execute(trx);
 }
 
 /** SenderGoneError when its author may not write it any more, ReplyTargetError when it answers nothing of the conversation. */
@@ -1570,8 +1657,8 @@ export async function searchMessages(
   const { rows } = await sql<MessageRow>`
     SELECT ${MESSAGE_COLUMNS} FROM chat_messages x
     WHERE x.org_id = ${orgId}::uuid
-      AND x.conversation_id IN (SELECT conversation_id FROM chat_conversation_members
-        WHERE org_id = ${orgId}::uuid AND user_id = ${userId}::uuid)
+      AND EXISTS (SELECT 1 FROM chat_conversation_members cm WHERE cm.conversation_id = x.conversation_id
+        AND cm.org_id = ${orgId}::uuid AND cm.user_id = ${userId}::uuid AND x.seq > cm.cleared_seq)
       AND (${opts.conversationId ?? null}::uuid IS NULL OR x.conversation_id = ${opts.conversationId ?? null}::uuid)
       AND (${opts.before ?? null}::bigint IS NULL OR x.seq < ${opts.before ?? null}::bigint)
       AND (x.body ILIKE ${like} ESCAPE '\\'
@@ -1620,6 +1707,26 @@ export async function markRead(
     WHERE org_id = ${orgId}::uuid AND conversation_id = ${conversationId}::uuid AND user_id = ${userId}::uuid
     RETURNING last_read_seq::text AS last_read_seq`.execute(db);
   return String(rows[0]?.last_read_seq ?? '0');
+}
+
+/** Puts the read mark back before the last message that counts as unread for this member (specs/api/chat.md#chatmarkunread). */
+export async function markUnread(
+  db: Database,
+  orgId: string,
+  conversationId: string,
+  userId: string,
+): Promise<void> {
+  await sql`
+    UPDATE chat_conversation_members m SET last_read_seq = LEAST(m.last_read_seq, l.seq - 1)
+    FROM (SELECT max(x.seq) AS seq FROM chat_messages x
+      JOIN chat_conversations c ON c.id = x.conversation_id
+      JOIN chat_conversation_members v ON v.conversation_id = c.id AND v.user_id = ${userId}::uuid
+      WHERE c.id = ${conversationId}::uuid AND c.org_id = ${orgId}::uuid AND x.seq > v.cleared_seq
+        AND x.author_id IS DISTINCT FROM ${userId}::uuid AND ${notDeleted('x')}
+        AND ${quietUnlessMentioned('c', 'x', sql`${userId}::uuid`)}) l
+    WHERE m.conversation_id = ${conversationId}::uuid AND m.user_id = ${userId}::uuid AND l.seq IS NOT NULL`.execute(
+    db,
+  );
 }
 
 /** The member opened the conversation: it is not new to them any more. False when it was not (any more). */

@@ -494,8 +494,12 @@ function normalized(r: RecordSpec, row: Row, includesSecrets: boolean, after: bi
     return { ...row, webhook_id: null, seq: String(BigInt(String(row.seq)) + after) };
   }
   // 0: nothing read yet.
-  if (r.kind === 'chatConversationMember' && after > 0n && /^[1-9]\d*$/.test(String(row.last_read_seq)))
-    return { ...row, last_read_seq: String(BigInt(String(row.last_read_seq)) + after) };
+  if (r.kind === 'chatConversationMember' && after > 0n) {
+    const moved = { ...row };
+    for (const mark of ['last_read_seq', 'cleared_seq'])
+      if (/^[1-9]\d*$/.test(String(row[mark]))) moved[mark] = String(BigInt(String(row[mark])) + after);
+    return moved;
+  }
   return row;
 }
 

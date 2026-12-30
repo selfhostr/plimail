@@ -29,7 +29,9 @@ import { listRoomRecords } from '../chat/rooms.ts';
 import { setConversationSettings } from '../chat/settings.ts';
 import {
   AdminStaysError,
+  BotChannelStaysError,
   type ConversationRef,
+  clearDirect,
   conversationKindOf,
   conversationMemberIds,
   conversationOf,
@@ -48,6 +50,7 @@ import {
   insertMessage,
   isPostOf,
   knownIds,
+  leaveTeam,
   listConversationMembers,
   listConversations,
   listMessages,
@@ -58,6 +61,7 @@ import {
   MessageChangeError,
   markOpened,
   markRead,
+  markUnread,
   messageOf,
   NO_VIEWER,
   NotInTeamError,
@@ -337,6 +341,7 @@ export function registerChatRoutes(api: Api): void {
             deps.config.livekit != null &&
             (!seat?.external || (await listRoomRecords(db, seat.userId)).length > 0),
           createChannels: seat !== null && !seat.external,
+          conversationActions: true,
         },
         unreadTotal: seat ? await unreadTotal(db, seat.orgId, c.get('userId')) : 0,
         calendarDnd: await calendarDndOf(c.get('userId')),
@@ -443,6 +448,38 @@ export function registerChatRoutes(api: Api): void {
     if (!mayManage(seat, team)) return managerRequired(c);
     if (!(await deleteTeam(db, seat.orgId, team.id))) return notFound(c);
     tellConversations(deps, team.memberIds);
+    return c.json({ ok: true as const }, 200);
+  });
+
+  api.route(byId['chat.leaveTeam'], async (c, { params }) => {
+    const seat = await seatOf(c);
+    if (!seat) return notFound(c);
+    const slow = tooOften(c, seat, 'edits');
+    if (slow) return slow;
+    try {
+      const before = await leaveTeam(db, seat.orgId, params.id, seat.userId);
+      if (!before) return notFound(c);
+      tellConversations(deps, before);
+    } catch (err) {
+      if (err instanceof AdminStaysError) return adminStays(c);
+      if (err instanceof BotChannelStaysError) {
+        return c.json({ error: 'Nobody leaves the bot channel', code: 'chat_bot_channel_stays' }, 409);
+      }
+      throw err;
+    }
+    return c.json({ ok: true as const }, 200);
+  });
+
+  api.route(byId['chat.deleteDirect'], async (c, { params }) => {
+    const found = await inConversation(c, params.id);
+    if (!found) return notFound(c);
+    const slow = tooOften(c, found.seat, 'edits');
+    if (slow) return slow;
+    const userId = c.get('userId');
+    const seq = await clearDirect(db, found.seat.orgId, params.id, userId);
+    if (seq === null) return notFound(c);
+    tellConversations(deps, [userId]);
+    void deps.chatPush?.read(userId, params.id, seq);
     return c.json({ ok: true as const }, 200);
   });
 
@@ -719,6 +756,17 @@ export function registerChatRoutes(api: Api): void {
     tell(deps, [userId], { type: 'chat', kind: 'read', conversationId: params.id, seq });
     void deps.chatPush?.read(userId, params.id, seq);
     await opened(c, found.conversation);
+    return c.json({ ok: true as const }, 200);
+  });
+
+  api.route(byId['chat.markUnread'], async (c, { params }) => {
+    const found = await inConversation(c, params.id);
+    if (!found) return notFound(c);
+    const slow = tooOften(c, found.seat, 'edits');
+    if (slow) return slow;
+    await markUnread(db, found.seat.orgId, params.id, c.get('userId'));
+    // Not a `read` event: an app keeps the furthest mark it was told.
+    tellConversations(deps, [c.get('userId')]);
     return c.json({ ok: true as const }, 200);
   });
 

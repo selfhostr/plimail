@@ -96,6 +96,7 @@ describe('chat: visibility', () => {
         voiceTranscription: false,
         rooms: false,
         createChannels: false,
+        conversationActions: true,
         maxAttachmentBytes: 26_214_400,
       },
       unreadTotal: 0,

@@ -712,6 +712,7 @@ describe('MIGRATIONS', () => {
     // 0112 adds a column with a constant default to chat_conversation_members, a table of this backend (0074): an older
     // image never names it, and the rows it adds get the default.
     // 0113 adds a column with a default to calendar_untold_replies (0111): an older image names neither it nor all columns.
+    // 0114 adds a column with a constant default to chat_conversation_members, like 0112.
     // 0092: one statement points the foreign keys of the chat tables at chat_org_people instead of chat_org_members.
     // It drops and adds constraints of tables of this backend, no column and no row; the rest of 0092 is held to the
     // list like any other.
@@ -723,7 +724,7 @@ describe('MIGRATIONS', () => {
     // 0101 adds a column with a constant default to chat_conversation_settings, a table of this backend (0095); 0102 adds two nullable columns.
     for (const m of MIGRATIONS.filter(
       (x) =>
-        !/^(000[34]|0063|0064|0066|0085|0089|0098|0100|0101|0102|0103|0105|0106|0108|0109|0112|0113)_/.test(
+        !/^(000[34]|0063|0064|0066|0085|0089|0098|0100|0101|0102|0103|0105|0106|0108|0109|0112|0113|0114)_/.test(
           x.name,
         ),
     )) {

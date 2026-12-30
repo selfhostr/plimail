@@ -514,6 +514,14 @@ export default defineFixtures({
     malformed({ seq: '1' }),
     unknown({ seq: '1' }),
   ],
+  'chat.markUnread': [w({ name: 'ok', params: (ctx) => ({ id: teamId(ctx) }) }), malformed(), unknown()],
+  // The caller is an organisation admin, who stays in every team.
+  'chat.leaveTeam': [
+    w({ name: 'an admin stays', params: (ctx) => ({ id: teamId(ctx) }), expectStatus: 409 }),
+    malformed(),
+    unknown(),
+  ],
+  'chat.deleteDirect': [malformed(), unknown()],
   'chat.setConversationSettings': [
     w({
       name: 'ok',

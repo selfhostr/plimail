@@ -429,6 +429,14 @@ describe('chat order', () => {
   });
 });
 
+describe('what the chat shows first', () => {
+  it('stores people or channels, and drops anything else', () => {
+    expect(normalizePreferencesPatch({ chatFirst: 'channels' })).toEqual({ set: { chatFirst: 'channels' } });
+    expect(normalizePreferencesPatch({ chatFirst: 'bots' })).toEqual({ set: {} });
+    expect(effectivePreferences({ chatFirst: 'channels' })).toHaveProperty('chatFirst', 'channels');
+  });
+});
+
 describe('sender address', () => {
   it('keeps showSenderAddress as a boolean', () => {
     expect(normalizePreferencesPatch({ showSenderAddress: false })).toEqual({

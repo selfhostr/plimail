@@ -232,6 +232,30 @@ history, already read, and a [new channel](#new-channels). A list that takes an 
 `DELETE /api/chat/teams/:id`. The team's creator, while in it, or an organisation admin. Deletes the team, its messages and webhooks. 200
 `{ "ok": true }`; its members get a `conversations` event.
 
+## chat.leaveTeam
+
+`POST /api/chat/teams/:id/leave`. The caller leaves a team they are in, its creator too (the organisation admins then manage
+it). As when someone takes them out: nothing of the conversation is left to them, their webhooks in it stop posting, and
+only someone in the team can put them back. An [organisation admin](#organisation-admins) stays in every team: `409 chat_admin_stays`. Nobody
+leaves the bot channel: `409 chat_bot_channel_stays` (it can be muted). A team the caller is not in, or a direct message, is
+`404 chat_not_found`.
+
+200 `{ "ok": true }`. The members before get a `conversations` event, the caller too.
+
+## chat.deleteDirect
+
+`DELETE /api/chat/directs/:id`. The caller deletes a direct message **for themselves**: the other person keeps theirs, whole,
+and is not told. What was in it is no longer in [chat.messages](#chatmessages), [chat.search](#chatsearch), the counts nor
+the last message, for the caller, on every device, and does not come back. The conversation leaves
+[chat.conversations](#chatconversations), the hidden ones too, until the next message in it or until the caller opens it
+again ([chat.openDirect](#chatopendirect)): it then holds only what came after. A team is `404 chat_not_found`.
+
+200 `{ "ok": true }`. The caller's own sockets get a `conversations` event, and the notifications of the conversation leave
+their phones.
+
+Storage: `chat_conversation_members.cleared_seq` (migration `0114_chat_cleared`), the last message the member no longer sees,
+0 by default. It is in the [backups](admin.md#backup-team-chat).
+
 ## chat.openDirect
 
 `POST /api/chat/directs`. Body `{ "userId": uuid }`, a member of the organisation other than the caller (the
@@ -438,6 +462,14 @@ key and foreign key to `chat_messages` ON DELETE CASCADE, the org and conversati
 forward to `seq` (never back, never past the last message). 200 `{ "ok": true }`; the caller's other tabs get a
 `chat` event `read`. It opens the conversation ([New channels](#new-channels)), also one without a message: `seq` is then
 `"0"`.
+
+## chat.markUnread
+
+`POST /api/chat/conversations/:id/unread`. Puts the caller's read mark back just before the last message that counts as unread
+for them (someone else's, not deleted; in the bot channel, one that mentions them): the conversation has something unread
+again, as in a mail list. Nothing changes when there is no such message, or when it is unread already. 200 `{ "ok": true
+}`; the caller's own sockets get a `conversations` event, and nobody else is told. The mark goes forward again with
+chat.markRead: a client closes the conversation before it asks, or it would be read at once.
 
 ## New channels
 

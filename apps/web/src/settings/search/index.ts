@@ -65,6 +65,7 @@ export function allSettings(): Setting[] {
       [t.groups.display, null, [g.theme, 'theme'], [g.textSize, 'size'], [g.density, 'density']],
       [t.groups.keyboard, null, [g.language, 'language'], [g.timeFormat, 'time'], [g.shortcuts, 'keys']],
       [a.profile.title, 'profile', a.profile.label, a.profile.photo],
+      [tb.column.title, null, tb.column.first],
     ),
     ...page(
       { section: 'accounts' },

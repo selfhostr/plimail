@@ -102,10 +102,15 @@ export function ChatPage() {
   // No conversation asked for (or one the user lost): the first one opens.
   // Not while the list is read again: a conversation just created or opened is not in the old one yet.
   const settled = !conversations.isFetching;
+  // Closed on purpose (marked as unread): opening another one, or it again, would read it.
+  const closed = useRouterState({ select: ({ location }) => location.state.chatClosed === true });
+  const asked = search.c;
   useEffect(() => {
-    if (settled && list && !current && first && !roomId)
-      void navigate({ to: '/chat', search: { c: first.id }, replace: true });
-  }, [settled, list, current, first, navigate, roomId]);
+    if (!settled || !list || current || roomId) return;
+    if (first && !closed) void navigate({ to: '/chat', search: { c: first.id }, replace: true });
+    // The one asked for is gone and there is no other: the address does not keep it.
+    else if (!first && asked) void navigate({ to: '/chat', replace: true });
+  }, [settled, list, current, first, navigate, roomId, closed, asked]);
 
   if (me.isPending) return <div className={s.page} />;
   if (!me.data?.org) return <Navigate to="/mail" replace />;

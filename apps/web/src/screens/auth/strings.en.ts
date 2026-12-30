@@ -108,6 +108,11 @@ export const a: Shape<typeof fr> = {
     triesLeft: (n: number) => `Wrong code. ${n} ${n === 1 ? 'try' : 'tries'} left, then the session closes.`,
     forgot: 'Forgot the code?',
     signOut: 'Sign out',
+    signOutTitle: 'Sign out?',
+    signOutText: 'You will have to sign in again to come back.',
+    forgotTitle: 'Sign out to change the code?',
+    forgotText: 'You will sign in again, then choose a new PIN.',
+    cancel: 'Cancel',
     noPin: 'No PIN code is set for this account: sign out, then sign in again.',
   },
 

@@ -26,6 +26,13 @@ async function signIn(username: string, password = 'correct horse') {
 }
 
 /** The account's folder toggle: the sync-status dot sits beside it with a name that starts the same. */
+/** A way out of the lock screen: its link, then the question it asks. */
+async function signOutFromLock(link = 'Se déconnecter') {
+  await user().click(await screen.findByRole('button', { name: link }));
+  const question = await screen.findByRole('alertdialog');
+  await user().click(within(question).getByRole('button', { name: 'Se déconnecter' }));
+}
+
 async function findAccountRow() {
   const rows = await screen.findAllByRole('button', { name: /^Gmail/ });
   const row = rows.find((b) => b.hasAttribute('aria-expanded'));
@@ -282,7 +289,7 @@ describe('a session that expires or locks while the app is open', () => {
     const { router } = await renderApp('/mail');
     await heading('Session verrouillée');
     expect(screen.queryByRole('navigation', { name: 'Boîtes aux lettres' })).toBeNull();
-    await user().click(screen.getByRole('button', { name: 'Se déconnecter' }));
+    await signOutFromLock();
     await heading('Connexion');
     expect(router.state.location.search).toEqual({ notice: 'signedOut' });
   });
@@ -303,7 +310,7 @@ describe('a session that expires or locks while the app is open', () => {
     });
     await renderApp('/mail');
     await heading('Session verrouillée');
-    await user().click(screen.getByRole('button', { name: 'Se déconnecter' }));
+    await signOutFromLock();
     await heading('Connexion');
     await waitFor(() => expect(names.has(INLINE_CACHE)).toBe(false));
     for (const store of ['queries', 'renders', 'queue'] as const) expect(await kv.keys(store)).toEqual([]);
@@ -324,7 +331,7 @@ describe('a session that expires or locks while the app is open', () => {
       }),
     );
     const first = await renderApp('/mail');
-    await user().click(await screen.findByRole('button', { name: 'Se déconnecter' }));
+    await signOutFromLock();
     await heading('Déconnexion en attente');
     expect(screen.queryByText('Vous êtes déconnecté.')).toBeNull();
     first.unmount();
@@ -483,10 +490,43 @@ describe('the lock screen', () => {
     expect(await alertText()).toBe('Code incorrect.');
   });
 
+  it.each([
+    ['Se déconnecter', 'Se déconnecter ?'],
+    ['Code oublié ?', 'Se déconnecter pour changer de code ?'],
+  ])('"%s" asks first; « Annuler » and Escape give the PIN field back', async (link, title) => {
+    resetMockSession('locked');
+    let signedOut = 0;
+    server.use(
+      http.post('*/api/auth/logout', () => {
+        signedOut += 1;
+        return HttpResponse.json({ ok: true, endSessionUrl: null });
+      }),
+    );
+    await renderApp('/mail');
+    const u = user();
+    const field = () => screen.getByLabelText('Code PIN');
+    await u.click(await screen.findByRole('button', { name: link }));
+    const question = screen.getByRole('alertdialog', { name: title });
+    const cancel = within(question).getByRole('button', { name: 'Annuler' });
+    expect(document.activeElement).toBe(cancel);
+    await u.click(cancel);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(document.activeElement).toBe(field());
+
+    // From the keyboard alone.
+    screen.getByRole('button', { name: link }).focus();
+    await u.keyboard('{Enter}');
+    expect(screen.getByRole('alertdialog', { name: title })).toBeTruthy();
+    await u.keyboard('{Escape}');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(document.activeElement).toBe(field());
+    expect(signedOut).toBe(0);
+  });
+
   it('"Code oublié ?" signs out to the sign-in page with a notice', async () => {
     resetMockSession('locked');
     const { router } = await renderApp('/mail');
-    await user().click(await screen.findByRole('button', { name: 'Code oublié ?' }));
+    await signOutFromLock('Code oublié ?');
     await heading('Connexion');
     expect(router.state.location.search).toEqual({ notice: 'pinForgotten' });
     expect(screen.getByRole('status').textContent).toBe(
@@ -501,7 +541,7 @@ describe('the lock screen', () => {
       if (request.url.endsWith('/api/auth/lock-pin')) sent.push(await request.clone().json());
     });
     const { router } = await renderApp('/mail');
-    await user().click(await screen.findByRole('button', { name: 'Code oublié ?' }));
+    await signOutFromLock('Code oublié ?');
     await heading('Connexion');
     const u = await signIn('noe');
     await heading('Nouveau code PIN');

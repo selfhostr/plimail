@@ -71,6 +71,10 @@ export const tb: Shape<typeof fr> = {
     volume: 'Volume',
     message: 'Invia un messaggio',
     read: 'Segna come letto',
+    unread: 'Segna come non letto',
+    leave: 'Esci dal canale',
+    deleteTeam: 'Elimina il canale',
+    deleteDirect: 'Elimina la conversazione',
     notifications: 'Notifiche',
     all: 'Computer e telefono',
     computer: 'Solo computer',
@@ -83,6 +87,23 @@ export const tb: Shape<typeof fr> = {
     muted: 'Notifiche disattivate',
     news: 'Nuovi messaggi',
     newChannel: 'Nuovo canale',
+  },
+  leave: {
+    title: 'Uscire da questo canale?',
+    text: (name: string) =>
+      `Non avrai più accesso ai messaggi di « ${name} ». Solo qualcuno del canale potrà aggiungerti di nuovo.`,
+    action: 'Esci',
+  },
+  deleteDirect: {
+    title: 'Eliminare questa conversazione?',
+    text: (name: string) => `Scompare solo per te: ${name} conserva la sua. L’azione è definitiva.`,
+    action: 'Elimina',
+  },
+  column: {
+    title: 'Chat',
+    first: 'Mostra per primi',
+    people: 'Le persone',
+    channels: 'I canali',
   },
   room: {
     status: (name: string) => `Cosa sta facendo ${name}`,

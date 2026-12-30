@@ -73,6 +73,10 @@ export const tb = defineStrings('screens.chat.moreStrings.tb', {
     volume: 'Volume',
     message: 'Envoyer un message',
     read: 'Marquer comme lu',
+    unread: 'Marquer comme non lu',
+    leave: 'Quitter le salon',
+    deleteTeam: 'Supprimer le salon',
+    deleteDirect: 'Supprimer la discussion',
     // Muting and hiding (specs/api/chat.md#mute-and-hide).
     notifications: 'Notifications',
     all: 'Ordinateur et téléphone',
@@ -86,6 +90,25 @@ export const tb = defineStrings('screens.chat.moreStrings.tb', {
     muted: 'Notifications coupées',
     news: 'Nouveaux messages',
     newChannel: 'Nouveau salon',
+  },
+  // Leaving a channel, deleting a direct message for oneself (specs/api/chat.md#chatleaveteam, #chatdeletedirect).
+  leave: {
+    title: 'Quitter ce salon ?',
+    text: (name: string) =>
+      `Vous n’aurez plus accès aux messages de « ${name} ». Seule une personne du salon pourra vous y remettre.`,
+    action: 'Quitter',
+  },
+  deleteDirect: {
+    title: 'Supprimer cette discussion ?',
+    text: (name: string) =>
+      `Elle disparaît pour vous seulement : ${name} garde la sienne. Cette action est définitive.`,
+    action: 'Supprimer',
+  },
+  column: {
+    title: 'Messagerie',
+    first: 'Afficher en premier',
+    people: 'Les personnes',
+    channels: 'Les salons',
   },
   // A bot in a voice room.
   room: {

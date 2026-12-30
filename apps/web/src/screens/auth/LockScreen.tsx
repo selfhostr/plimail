@@ -4,10 +4,10 @@
 // the last digit unlocks by itself. While it is unknown (a PIN from before it was kept, until the next unlock)
 // there are six boxes: the sixth digit unlocks by itself, a shorter PIN is sent with Enter.
 import { ApiError, route, SessionExpiredError } from '@plimail/client';
-import { cx } from '@plimail/ui';
+import { Button, cx } from '@plimail/ui';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, type Me } from '../../app/api.ts';
 import { leave } from '../../app/leave.ts';
 import { unfinishedLock } from '../../app/unfinished.ts';
@@ -66,6 +66,29 @@ export function LockScreen({ user }: { user: Me | undefined }) {
   const queryClient = useQueryClient();
   const router = useRouter();
   const signOut = useSignOut();
+  // Both ways out of the lock end the session: each is asked about first, in the card.
+  const [asking, setAsking] = useState<'signOut' | 'forgot' | null>(null);
+  const [leaving, setLeaving] = useState(false);
+  const pinRef = useRef<HTMLInputElement>(null);
+  const askRef = useRef<HTMLDivElement>(null);
+  const forgotRef = useRef<HTMLButtonElement>(null);
+  const signOutRef = useRef<HTMLButtonElement>(null);
+  const asked = useRef<'signOut' | 'forgot' | null>(null);
+  useEffect(() => {
+    const was = asked.current;
+    asked.current = asking;
+    // « Annuler » is the first button: an Enter pressed too soon signs nobody out.
+    if (asking) askRef.current?.querySelector('button')?.focus();
+    // Back to the PIN field; without one, to the link that asked.
+    else if (was) (pinRef.current ?? (was === 'forgot' ? forgotRef : signOutRef).current)?.focus();
+  }, [asking]);
+  const confirm = async () => {
+    setLeaving(true);
+    // Resolves too when the question about unsent text is answered « no ».
+    await signOut(asking === 'forgot' ? 'pinForgotten' : undefined);
+    setLeaving(false);
+    setAsking(null);
+  };
   const hasPin = user?.hasLockPin !== false;
   const length = user?.lockPinLength ?? MAX_PIN;
   const boxes = Array.from({ length }, (_, i) => i);
@@ -139,7 +162,16 @@ export function LockScreen({ user }: { user: Me | undefined }) {
   return (
     <main id="main" className={s.lock}>
       <Silhouette />
-      <section className={s.card}>
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: Escape, from the question or from the PIN field */}
+      <section
+        className={s.card}
+        onKeyDown={(e) => {
+          if (e.key !== 'Escape' || !asking || leaving) return;
+          e.preventDefault();
+          e.stopPropagation();
+          setAsking(null);
+        }}
+      >
         <div className={s.avatarWrap}>
           <div className={s.avatar} aria-hidden="true">
             {(name ?? '?').trim().charAt(0).toUpperCase()}
@@ -162,6 +194,7 @@ export function LockScreen({ user }: { user: Me | undefined }) {
           >
             <label className={s.pinField}>
               <input
+                ref={pinRef}
                 aria-label={a.lock.pin}
                 className={s.pinInput}
                 name="pin"
@@ -203,16 +236,41 @@ export function LockScreen({ user }: { user: Me | undefined }) {
           </p>
         )}
         <div className={s.rule} aria-hidden="true" />
-        <div className={cx(s.links, !hasPin && s.linksSolo)}>
-          {hasPin ? (
-            <button type="button" className={s.link} onClick={() => void signOut('pinForgotten')}>
-              {a.lock.forgot}
+        {asking ? (
+          <div
+            ref={askRef}
+            role="alertdialog"
+            aria-labelledby="lock-ask-title"
+            aria-describedby="lock-ask-text"
+            className={s.ask}
+          >
+            <h2 id="lock-ask-title" className={s.askTitle}>
+              {asking === 'forgot' ? a.lock.forgotTitle : a.lock.signOutTitle}
+            </h2>
+            <p id="lock-ask-text" className={s.askText}>
+              {asking === 'forgot' ? a.lock.forgotText : a.lock.signOutText}
+            </p>
+            <div className={s.askActions}>
+              <Button isDisabled={leaving} onPress={() => setAsking(null)}>
+                {a.lock.cancel}
+              </Button>
+              <Button variant="primary" isDisabled={leaving} onPress={() => void confirm()}>
+                {a.lock.signOut}
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div className={cx(s.links, !hasPin && s.linksSolo)}>
+            {hasPin ? (
+              <button ref={forgotRef} type="button" className={s.link} onClick={() => setAsking('forgot')}>
+                {a.lock.forgot}
+              </button>
+            ) : null}
+            <button ref={signOutRef} type="button" className={s.link} onClick={() => setAsking('signOut')}>
+              {a.lock.signOut}
             </button>
-          ) : null}
-          <button type="button" className={s.link} onClick={() => void signOut()}>
-            {a.lock.signOut}
-          </button>
-        </div>
+          </div>
+        )}
       </section>
     </main>
   );

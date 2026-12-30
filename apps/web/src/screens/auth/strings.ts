@@ -111,6 +111,11 @@ export const a = defineStrings('screens.auth.strings.a', {
       `Code incorrect. Encore ${n} ${n === 1 ? 'essai' : 'essais'}, puis la session se ferme.`,
     forgot: 'Code oublié ?',
     signOut: 'Se déconnecter',
+    signOutTitle: 'Se déconnecter ?',
+    signOutText: 'Il faudra vous reconnecter pour revenir.',
+    forgotTitle: 'Se déconnecter pour changer de code ?',
+    forgotText: 'Vous vous reconnecterez, puis choisirez un nouveau code PIN.',
+    cancel: 'Annuler',
     noPin: "Aucun code PIN n'est défini pour ce compte : déconnectez-vous, puis reconnectez-vous.",
   },
 

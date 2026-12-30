@@ -71,6 +71,10 @@ export const tb: Shape<typeof fr> = {
     volume: 'Volume',
     message: 'Send a message',
     read: 'Mark as read',
+    unread: 'Mark as unread',
+    leave: 'Leave channel',
+    deleteTeam: 'Delete channel',
+    deleteDirect: 'Delete conversation',
     notifications: 'Notifications',
     all: 'Computer and phone',
     computer: 'Computer only',
@@ -83,6 +87,23 @@ export const tb: Shape<typeof fr> = {
     muted: 'Notifications off',
     news: 'New messages',
     newChannel: 'New channel',
+  },
+  leave: {
+    title: 'Leave this channel?',
+    text: (name: string) =>
+      `You will no longer have access to the messages of “${name}”. Only someone in the channel can add you back.`,
+    action: 'Leave',
+  },
+  deleteDirect: {
+    title: 'Delete this conversation?',
+    text: (name: string) => `It goes for you only: ${name} keeps theirs. This cannot be undone.`,
+    action: 'Delete',
+  },
+  column: {
+    title: 'Chat',
+    first: 'Show first',
+    people: 'People',
+    channels: 'Channels',
   },
   room: {
     status: (name: string) => `What ${name} is doing`,

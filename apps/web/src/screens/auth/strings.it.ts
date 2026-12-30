@@ -111,6 +111,11 @@ export const a: Shape<typeof fr> = {
       `Codice errato. ${n === 1 ? '1 tentativo rimasto' : `${n} tentativi rimasti`}, poi la sessione si chiude.`,
     forgot: 'Codice dimenticato?',
     signOut: 'Esci',
+    signOutTitle: 'Disconnettersi?',
+    signOutText: 'Per tornare dovrai accedere di nuovo.',
+    forgotTitle: 'Disconnettersi per cambiare il codice?',
+    forgotText: 'Accederai di nuovo, poi sceglierai un nuovo codice PIN.',
+    cancel: 'Annulla',
     noPin: 'Nessun codice PIN impostato per questo account: esci, poi accedi di nuovo.',
   },
 

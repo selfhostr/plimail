@@ -1,6 +1,7 @@
 import type { TimeFormat } from '../i18n/core.ts';
 import { LANGUAGES, type Language } from '../i18n/languages.ts';
 import { useChatEnabled } from '../screens/chat/me.ts';
+import { tb } from '../screens/chat/moreStrings.ts';
 import { LoadError } from '../status/StateViews.tsx';
 import { t } from '../strings.ts';
 import type { Density, TextSize } from './appearance.ts';
@@ -105,6 +106,23 @@ export function GeneralFields() {
         </Row>
       </Group>
       {chat && <ProfileGroup />}
+      {chat && (
+        <Group title={tb.column.title}>
+          <Row label={tb.column.first}>
+            {() => (
+              <Segmented<'people' | 'channels'>
+                legend={tb.column.first}
+                value={h.query.data?.chatFirst ?? 'people'}
+                onChange={(chatFirst) => h.patch.mutate({ chatFirst })}
+                options={[
+                  { value: 'people', label: tb.column.people },
+                  { value: 'channels', label: tb.column.channels },
+                ]}
+              />
+            )}
+          </Row>
+        </Group>
+      )}
       {h.query.isError && (
         <LoadError message={t.settingsPage.prefsError} onRetry={() => void h.query.refetch()} />
       )}

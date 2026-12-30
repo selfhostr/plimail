@@ -71,6 +71,10 @@ type Conv = {
   chosen?: ChatConversationSettings;
   /** Someone else put the caller in it and they have not opened it (specs/api/chat.md#new-channels). */
   unopened?: boolean;
+  /** A direct message the caller deleted for themselves (chat.deleteDirect): the last message they no longer see. */
+  cleared?: bigint;
+  /** Deleted and not opened again: off the list until the next message. */
+  gone?: boolean;
 };
 type Hook = ChatWebhook & { conversationId: string };
 
@@ -103,6 +107,14 @@ const chatOff = () => {
     return false;
   }
 };
+
+/** A server without « mark unread », « leave » and « delete the conversation » (`__mockNoConversationActions`). */
+const actionsOff = () =>
+  !!(globalThis as { __mockNoConversationActions?: boolean }).__mockNoConversationActions;
+
+/** The messages of a conversation the caller still sees. */
+const seenOf = (c: Conv) =>
+  db().messages.filter((m) => m.conversationId === c.id && BigInt(m.seq) > (c.cleared ?? 0n));
 
 /** No speech-to-text service: voice notes are sent without a transcription (`plimail.mock.sttOff`, or `__mockNoStt` in tests). */
 const sttOff = () => {
@@ -562,7 +574,7 @@ const settingsOfConv = (c: Conv): ChatConversationSettings =>
 
 function summary(c: Conv): ChatConversation {
   const s = db();
-  const last = s.messages.filter((m) => m.conversationId === c.id && !m.deletedAt);
+  const last = seenOf(c).filter((m) => !m.deletedAt);
   const read = c.read.get(fx.me.id) ?? 0n;
   const newest = last.at(-1);
   // The bot channel is quiet: only a message that mentions the reader counts.
@@ -1061,6 +1073,7 @@ export const chatHandlers = [
             voiceTranscription: !sttOff(),
             rooms: !roomsOff(),
             createChannels: !roleOf(fx.me.id).external,
+            conversationActions: !actionsOff(),
           },
           calendarDnd: db().mySettings.calendarDnd,
           unreadTotal: db()
@@ -1072,7 +1085,7 @@ export const chatHandlers = [
   mockRoute(route('chat.conversations'), () => {
     if (chatOff()) return notFound();
     const all = db()
-      .convs.filter((c) => c.members.has(fx.me.id))
+      .convs.filter((c) => c.members.has(fx.me.id) && (!c.gone || seenOf(c).some((m) => !m.deletedAt)))
       .map(summary);
     const teams = all.filter((c) => c.kind === 'team').sort((a, b) => a.name.localeCompare(b.name));
     const directs = all
@@ -1127,6 +1140,36 @@ export const chatHandlers = [
     s.convs = s.convs.filter((c) => c.id !== params.id);
     return { ok: true };
   }),
+  mockRoute(route('chat.markUnread'), ({ params }) => {
+    const c = mine(params.id);
+    if (!c) return notFound();
+    const last = seenOf(c)
+      .filter((m) => !m.deletedAt && m.authorId !== fx.me.id && (!c.bots || m.mentions.includes(fx.me.id)))
+      .at(-1);
+    if (last && BigInt(last.seq) <= (c.read.get(fx.me.id) ?? 0n)) {
+      c.read.set(fx.me.id, BigInt(last.seq) - 1n);
+      broadcast?.(JSON.stringify({ type: 'chat', kind: 'conversations' }));
+    }
+    return { ok: true };
+  }),
+  mockRoute(route('chat.leaveTeam'), ({ params }) => {
+    const c = mine(params.id);
+    if (c?.kind !== 'team') return notFound();
+    if (c.bots) return fail(409, 'Nobody leaves the bot channel', { code: 'chat_bot_channel_stays' });
+    if ((db().roles.get(fx.me.id) ?? 'member') === 'admin')
+      return fail(409, 'Organisation admins stay in every channel', { code: 'chat_admin_stays' });
+    c.members.delete(fx.me.id);
+    broadcast?.(JSON.stringify({ type: 'chat', kind: 'conversations' }));
+    return { ok: true };
+  }),
+  mockRoute(route('chat.deleteDirect'), ({ params }) => {
+    const c = mine(params.id);
+    if (c?.kind !== 'direct') return notFound();
+    c.cleared = seq;
+    c.gone = true;
+    broadcast?.(JSON.stringify({ type: 'chat', kind: 'conversations' }));
+    return { ok: true };
+  }),
   mockRoute(route('chat.openDirect'), async ({ request }) => {
     const { userId } = await body<{ userId: string }>(request);
     const s = db();
@@ -1143,6 +1186,7 @@ export const chatHandlers = [
       s.convs.push(c);
     }
     if (c.chosen) c.chosen.hidden = false;
+    c.gone = false;
     return { conversation: summary(c) };
   }),
   mockRoute(route('chat.conversationMembers'), ({ params }) => {
@@ -1162,7 +1206,7 @@ export const chatHandlers = [
     const [before, after, around] = [q.get('before'), q.get('after'), q.get('around')];
     if ([before, after, around].filter((v) => v !== null).length > 1)
       return fail(400, 'Use one of before, after and around');
-    const all = db().messages.filter((m) => m.conversationId === c.id);
+    const all = seenOf(c);
     let start: number;
     let end: number;
     if (around !== null) {
@@ -1543,6 +1587,7 @@ export const chatHandlers = [
       .messages.filter(
         (m) =>
           mineIds.has(m.conversationId) &&
+          BigInt(m.seq) > (db().convs.find((c) => c.id === m.conversationId)?.cleared ?? 0n) &&
           !m.deletedAt &&
           (m.text.toLowerCase().includes(needle) ||
             m.attachments.some((a) => a.voice?.transcript.text?.toLowerCase().includes(needle)) ||

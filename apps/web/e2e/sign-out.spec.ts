@@ -81,14 +81,22 @@ test('from the lock screen, a text that would be lost is asked about over the lo
   }, user);
   await page.goto('/mail');
   await expect(page.getByLabel('Code PIN')).toBeVisible();
-  await page.getByRole('button', { name: 'Se déconnecter' }).click();
+  // The lock asks first, then what would be lost is asked about.
+  const signOutFromLock = async () => {
+    await page.getByRole('button', { name: 'Se déconnecter' }).click();
+    await page
+      .getByRole('alertdialog', { name: 'Se déconnecter ?' })
+      .getByRole('button', { name: 'Se déconnecter' })
+      .click();
+  };
+  await signOutFromLock();
   const dialog = page.getByRole('alertdialog', { name: "Un message n'est pas enregistré" });
   await expect(dialog).toBeVisible();
   // A real click: it lands only if nothing covers the button.
   await dialog.getByRole('button', { name: 'Annuler' }).click();
   await expect(dialog).toHaveCount(0);
   await expect(page.getByLabel('Code PIN')).toBeVisible();
-  await page.getByRole('button', { name: 'Se déconnecter' }).click();
+  await signOutFromLock();
   await dialog.getByRole('button', { name: 'Se déconnecter quand même' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Connexion' })).toBeVisible();
   const left = await page.evaluate(() => JSON.stringify(Object.entries(localStorage)));

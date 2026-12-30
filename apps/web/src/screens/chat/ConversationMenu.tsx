@@ -4,6 +4,7 @@ import { Menu, Separator } from 'react-aria-components';
 import { type MenuPoint, PointPopover } from '../calendar/ContextMenu.tsx';
 import p from '../mail/Popover.module.css';
 import type { ChatConversation } from './api.ts';
+import type { ConversationActions } from './conversationActions.tsx';
 import m from './Menus.module.css';
 import { HideItem, MoveItems, settingsItems, useSettingsAction } from './mute.tsx';
 import { tc } from './strings.ts';
@@ -13,6 +14,7 @@ export default function ConversationMenu({
   canUp,
   canDown,
   onMove,
+  actions,
   at,
   onClose,
 }: {
@@ -20,6 +22,7 @@ export default function ConversationMenu({
   canUp: boolean;
   canDown: boolean;
   onMove: (by: -1 | 1) => void;
+  actions: ConversationActions;
   at: MenuPoint;
   onClose: () => void;
 }) {
@@ -34,13 +37,16 @@ export default function ConversationMenu({
         onAction={(key) => {
           onClose();
           if (key === 'up' || key === 'down') onMove(key === 'up' ? -1 : 1);
-          else act(conversation, String(key));
+          else if (!actions.run(conversation, String(key))) act(conversation, String(key));
         }}
       >
         {settingsItems(conversation, false)}
         <Separator className={p.separator} />
+        {actions.readItem(conversation)}
+        {actions.unreadItem(conversation)}
         <MoveItems canUp={canUp} canDown={canDown} />
         <HideItem />
+        {actions.removeItems(conversation)}
       </Menu>
     </PointPopover>
   );

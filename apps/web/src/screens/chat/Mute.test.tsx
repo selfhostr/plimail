@@ -233,7 +233,7 @@ describe('hiding', () => {
       within(menu)
         .getAllByRole('menuitem')
         .map((i) => i.textContent),
-    ).toEqual(['Descendre', 'Masquer']);
+    ).toEqual(['Marquer comme non lu', 'Descendre', 'Masquer', 'Supprimer le salon']);
     expect(within(menu).getAllByRole('menuitemradio')).toHaveLength(4);
     await user.click(within(menu).getByRole('menuitem', { name: 'Descendre' }));
     await waitFor(() => expect(order()).toEqual(['zone', 'général']));

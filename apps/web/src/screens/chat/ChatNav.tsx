@@ -1,11 +1,12 @@
 // The top of the left column on the Discussions screen: « Nouveau message » (a menu: message, team, voice room), the search, the text teams with their
-// unread counters, the voice rooms, then the people: those the user has a conversation with, the others, and last the
-// bots.
+// unread counters and the voice rooms, and the people: those the user has a conversation with, the others, and last the
+// bots. The people come before the teams and rooms, unless the user chose otherwise (`chatFirst`).
 import { Button, cx, IconPlus, IconSearch, NavItem } from '@plimail/ui';
 import { useNavigate, useSearch } from '@tanstack/react-router';
-import { type CSSProperties, type ReactNode, Suspense, useState } from 'react';
+import { type CSSProperties, Fragment, type ReactNode, Suspense, useState } from 'react';
 import { Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
 import { lazy } from '../../app/lazyFile.tsx';
+import { usePreferencesQuery } from '../../settings/prefs.ts';
 import { showToast } from '../../toast/store.ts';
 import { type MenuPoint, menuOn } from '../calendar/ContextMenu.tsx';
 import p from '../mail/Popover.module.css';
@@ -25,6 +26,7 @@ import { ChannelIcon } from './ChannelIcon.tsx';
 import s from './Chat.module.css';
 import n from './ChatNav.module.css';
 import { sortByOrder, useChannelOrder, useSortable } from './channelOrder.ts';
+import { useConversationActions } from './conversationActions.tsx';
 import { DirectDialog, TeamDialog } from './Dialogs.tsx';
 import { MarkedName } from './ExternalTag.tsx';
 import { failureText } from './failure.ts';
@@ -71,6 +73,9 @@ export function ChatNav() {
   const colorOf = (userId: string | undefined) => members.find((x) => x.id === userId)?.avatarColor;
   const openDirect = useOpenDirect();
   const { openPerson, personMenu } = usePersonMenu();
+  const actions = useConversationActions();
+  // The people first, or the text teams and voice rooms (Réglages › Général › Messagerie).
+  const channelsFirst = usePreferencesQuery().data?.chatFirst === 'channels';
   const [query, setQuery] = useState('');
   const [everyone, setEveryone] = useState(false);
   const [creating, setCreating] = useState<'message' | 'team' | 'room' | null>(null);
@@ -154,6 +159,129 @@ export function ChatNav() {
         }),
     });
 
+  // Two blocks, in the order chosen: the DOM follows it, so the keyboard does too.
+  const channelsBlock = (
+    <Fragment key="channels">
+      {teamsShown && (
+        <>
+          <h3 className={n.title} id="chat-teams">
+            {tc.teams}
+          </h3>
+          <ul className={n.list} aria-labelledby="chat-teams">
+            {teams.map((c) => (
+              // biome-ignore lint/a11y/noNoninteractiveElementInteractions: dragging is a mouse shortcut, Alt + arrows and the menu reorder
+              <li key={c.id} {...sort.row(c.id)}>
+                {/* biome-ignore lint/a11y/noStaticElementInteractions: the menu of the link inside */}
+                <div className={q.holder} {...menuOn((at) => setMenu({ id: c.id, at }))}>
+                  <NavItem
+                    href={`/chat?c=${c.id}`}
+                    icon={<ChannelIcon id={c.id} posts={c.posts} muted={isMuted(c)} />}
+                    isActive={search.c === c.id}
+                    count={c.unread}
+                    countLabel={(x) => (c.mentioned ? `${tc.unread(x)}, ${tc.mentioned}` : tc.unread(x))}
+                    className={cx(n.row, c.unread > 0 && n.unread, c.mentioned && n.mention)}
+                  >
+                    {marked(c, c.name)}
+                  </NavItem>
+                  <MoreButton name={c.name} open={(at) => setMenu({ id: c.id, at })} />
+                </div>
+              </li>
+            ))}
+          </ul>
+          {teams.length === 0 && (typed || !conversations.some((c) => c.kind === 'team' && !c.bots)) && (
+            <p className={s.navEmpty}>{typed ? tc.noMatch : tc.noTeams}</p>
+          )}
+        </>
+      )}
+      <RoomsNav members={members} selfId={me.userId} enabled={rooms} openPerson={openPerson} />
+    </Fragment>
+  );
+  const peopleBlock = (
+    <Fragment key="people">
+      <h3 className={n.title} id="chat-people">
+        {tc.people}
+      </h3>
+      <ul className={cx(n.list, n.people)} aria-labelledby="chat-people">
+        {directs.map((c) => (
+          // biome-ignore lint/a11y/noNoninteractiveElementInteractions: the menu of the link inside
+          <li
+            key={c.id}
+            className={q.holder}
+            {...(c.peer && menuOn(openPerson({ name: c.name, userId: c.peer.id, conversation: c })))}
+          >
+            <NavItem
+              href={`/chat?c=${c.id}`}
+              icon={
+                <div className={n.face}>
+                  <Avatar name={c.name} userId={c.peer?.id} online={c.peer?.online ?? false} small />
+                </div>
+              }
+              isActive={search.c === c.id}
+              count={c.unread}
+              countLabel={tc.unread}
+              className={cx(n.row, c.unread > 0 && n.unread, bandOf(colorOf(c.peer?.id)) && n.band)}
+              style={bandOf(colorOf(c.peer?.id)) ?? {}}
+            >
+              <TypingName conversationId={c.id}>
+                {muted(c, <MarkedName name={c.name} of={c.peer} />)}
+              </TypingName>
+            </NavItem>
+            {c.peer && (
+              <MoreButton
+                name={c.name}
+                open={openPerson({ name: c.name, userId: c.peer.id, conversation: c })}
+              />
+            )}
+          </li>
+        ))}
+        {people.map((x) => (
+          <li key={x.id}>
+            <button
+              type="button"
+              className={cx(n.row, n.person, bandOf(x.avatarColor) && n.band)}
+              style={bandOf(x.avatarColor)}
+              onClick={() => startDirect(x.id)}
+            >
+              <div className={n.face}>
+                <Avatar name={nameOf(x)} userId={x.id} online={x.online} small />
+              </div>
+              <MarkedName name={nameOf(x)} of={x} />
+            </button>
+          </li>
+        ))}
+        {channel &&
+          botRows.map((b) => (
+            // biome-ignore lint/a11y/noNoninteractiveElementInteractions: the menu of the link inside
+            <li key={b.id} {...menuOn(openPerson({ name: b.name, userId: null, conversation: channel }))}>
+              <NavItem
+                href={`/chat?c=${channel.id}`}
+                icon={
+                  <div className={n.face}>
+                    <BotAvatar small online={b.online} />
+                  </div>
+                }
+                isActive={search.c === channel.id && b === shownBot}
+                onPress={() => setPickedBot(b.id)}
+                count={b === botRows[0] ? channel.unread : 0}
+                countLabel={(x) => `${tc.unread(x)}, ${tc.mentioned}`}
+                className={cx(n.row, b === botRows[0] && channel.unread > 0 && cx(n.unread, n.mention))}
+              >
+                {(b === botRows[0] ? marked : muted)(channel, <BotName name={b.name} />)}
+              </NavItem>
+            </li>
+          ))}
+      </ul>
+      {!typed && !everyone && people.length < others.length && !listed.isPending && (
+        <button type="button" className={n.seeAll} onClick={() => setEveryone(true)}>
+          {tc.seeEveryone(others.length)}
+        </button>
+      )}
+      {!listed.isPending && botRows.length + directs.length + people.length === 0 && (
+        <p className={s.navEmpty}>{typed ? tc.noMatch : tc.noDirects}</p>
+      )}
+    </Fragment>
+  );
+
   return (
     <>
       <MenuTrigger>
@@ -195,122 +323,11 @@ export function ChatNav() {
         </label>
       </search>
       <nav aria-label={tc.nav} className={n.nav}>
-        {teamsShown && (
-          <>
-            <h3 className={n.title} id="chat-teams">
-              {tc.teams}
-            </h3>
-            <ul className={n.list} aria-labelledby="chat-teams">
-              {teams.map((c) => (
-                // biome-ignore lint/a11y/noNoninteractiveElementInteractions: dragging is a mouse shortcut, Alt + arrows and the menu reorder
-                <li key={c.id} {...sort.row(c.id)}>
-                  {/* biome-ignore lint/a11y/noStaticElementInteractions: the menu of the link inside */}
-                  <div className={q.holder} {...menuOn((at) => setMenu({ id: c.id, at }))}>
-                    <NavItem
-                      href={`/chat?c=${c.id}`}
-                      icon={<ChannelIcon id={c.id} posts={c.posts} muted={isMuted(c)} />}
-                      isActive={search.c === c.id}
-                      count={c.unread}
-                      countLabel={(x) => (c.mentioned ? `${tc.unread(x)}, ${tc.mentioned}` : tc.unread(x))}
-                      className={cx(n.row, c.unread > 0 && n.unread, c.mentioned && n.mention)}
-                    >
-                      {marked(c, c.name)}
-                    </NavItem>
-                    <MoreButton name={c.name} open={(at) => setMenu({ id: c.id, at })} />
-                  </div>
-                </li>
-              ))}
-            </ul>
-            {teams.length === 0 && (typed || !conversations.some((c) => c.kind === 'team' && !c.bots)) && (
-              <p className={s.navEmpty}>{typed ? tc.noMatch : tc.noTeams}</p>
-            )}
-          </>
-        )}
-        <RoomsNav members={members} selfId={me.userId} enabled={rooms} openPerson={openPerson} />
-        <h3 className={n.title} id="chat-people">
-          {tc.people}
-        </h3>
-        <ul className={cx(n.list, n.people)} aria-labelledby="chat-people">
-          {directs.map((c) => (
-            // biome-ignore lint/a11y/noNoninteractiveElementInteractions: the menu of the link inside
-            <li
-              key={c.id}
-              className={q.holder}
-              {...(c.peer && menuOn(openPerson({ name: c.name, userId: c.peer.id, conversation: c })))}
-            >
-              <NavItem
-                href={`/chat?c=${c.id}`}
-                icon={
-                  <div className={n.face}>
-                    <Avatar name={c.name} userId={c.peer?.id} online={c.peer?.online ?? false} small />
-                  </div>
-                }
-                isActive={search.c === c.id}
-                count={c.unread}
-                countLabel={tc.unread}
-                className={cx(n.row, c.unread > 0 && n.unread, bandOf(colorOf(c.peer?.id)) && n.band)}
-                style={bandOf(colorOf(c.peer?.id)) ?? {}}
-              >
-                <TypingName conversationId={c.id}>
-                  {muted(c, <MarkedName name={c.name} of={c.peer} />)}
-                </TypingName>
-              </NavItem>
-              {c.peer && (
-                <MoreButton
-                  name={c.name}
-                  open={openPerson({ name: c.name, userId: c.peer.id, conversation: c })}
-                />
-              )}
-            </li>
-          ))}
-          {people.map((x) => (
-            <li key={x.id}>
-              <button
-                type="button"
-                className={cx(n.row, n.person, bandOf(x.avatarColor) && n.band)}
-                style={bandOf(x.avatarColor)}
-                onClick={() => startDirect(x.id)}
-              >
-                <div className={n.face}>
-                  <Avatar name={nameOf(x)} userId={x.id} online={x.online} small />
-                </div>
-                <MarkedName name={nameOf(x)} of={x} />
-              </button>
-            </li>
-          ))}
-          {channel &&
-            botRows.map((b) => (
-              // biome-ignore lint/a11y/noNoninteractiveElementInteractions: the menu of the link inside
-              <li key={b.id} {...menuOn(openPerson({ name: b.name, userId: null, conversation: channel }))}>
-                <NavItem
-                  href={`/chat?c=${channel.id}`}
-                  icon={
-                    <div className={n.face}>
-                      <BotAvatar small online={b.online} />
-                    </div>
-                  }
-                  isActive={search.c === channel.id && b === shownBot}
-                  onPress={() => setPickedBot(b.id)}
-                  count={b === botRows[0] ? channel.unread : 0}
-                  countLabel={(x) => `${tc.unread(x)}, ${tc.mentioned}`}
-                  className={cx(n.row, b === botRows[0] && channel.unread > 0 && cx(n.unread, n.mention))}
-                >
-                  {(b === botRows[0] ? marked : muted)(channel, <BotName name={b.name} />)}
-                </NavItem>
-              </li>
-            ))}
-        </ul>
-        {!typed && !everyone && people.length < others.length && !listed.isPending && (
-          <button type="button" className={n.seeAll} onClick={() => setEveryone(true)}>
-            {tc.seeEveryone(others.length)}
-          </button>
-        )}
-        {!listed.isPending && botRows.length + directs.length + people.length === 0 && (
-          <p className={s.navEmpty}>{typed ? tc.noMatch : tc.noDirects}</p>
-        )}
+        {channelsFirst ? [channelsBlock, peopleBlock] : [peopleBlock, channelsBlock]}
         <HiddenNav conversations={conversations} rooms={rooms} match={match} />
       </nav>
       {personMenu}
+      {actions.dialog}
       {menu && menuTeam && (
         <Suspense fallback={null}>
           <ConversationMenu
@@ -318,6 +335,7 @@ export function ChatNav() {
             canUp={sort.can(menuTeam.id, -1)}
             canDown={sort.can(menuTeam.id, 1)}
             onMove={(by) => sort.step(menuTeam.id, by)}
+            actions={actions}
             at={menu.at}
             onClose={() => setMenu(null)}
           />

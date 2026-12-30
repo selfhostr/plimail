@@ -12,13 +12,13 @@ import { Avatar } from './Avatar.tsx';
 import {
   type ChatConversation,
   useConversations,
-  useMarkRead,
   useMember,
   useMuteParticipant,
   useOpenDirect,
   useRemoveParticipant,
 } from './api.ts';
 import { BotAvatar } from './BotAvatar.tsx';
+import { type ConversationActions, useConversationActions } from './conversationActions.tsx';
 import { ExternalTag } from './ExternalTag.tsx';
 import { failureText } from './failure.ts';
 import { IconCheck, IconMessage, IconMicOff, IconOut } from './icons.tsx';
@@ -41,9 +41,18 @@ export type MenuPerson = {
 export function usePersonMenu() {
   const [menu, setMenu] = useState<{ person: MenuPerson; at: MenuPoint } | null>(null);
   const openPerson = useCallback((person: MenuPerson) => (at: MenuPoint) => setMenu({ person, at }), []);
+  // Held here and not by the menu, which is gone when its confirmation shows.
+  const actions = useConversationActions();
   return {
     openPerson,
-    personMenu: menu && <PersonMenu person={menu.person} at={menu.at} onClose={() => setMenu(null)} />,
+    personMenu: (
+      <>
+        {menu && (
+          <PersonMenu person={menu.person} at={menu.at} actions={actions} onClose={() => setMenu(null)} />
+        )}
+        {actions.dialog}
+      </>
+    ),
   };
 }
 
@@ -69,12 +78,21 @@ function Volume({ identity, name }: { identity: string; name: string }) {
   );
 }
 
-function PersonMenu({ person, at, onClose }: { person: MenuPerson; at: MenuPoint; onClose: () => void }) {
+function PersonMenu({
+  person,
+  at,
+  actions,
+  onClose,
+}: {
+  person: MenuPerson;
+  at: MenuPoint;
+  actions: ConversationActions;
+  onClose: () => void;
+}) {
   const { name, userId, room, conversation } = person;
   const member = useMember(userId ?? undefined);
   const navigate = useNavigate();
   const openDirect = useOpenDirect();
-  const markRead = useMarkRead();
   const setSettings = useSettingsAction();
   const mute = useMuteParticipant(room?.id ?? '');
   const remove = useRemoveParticipant(room?.id ?? '');
@@ -96,14 +114,14 @@ function PersonMenu({ person, at, onClose }: { person: MenuPerson; at: MenuPoint
       if (userId === null) return botChannel && open(botChannel);
       return void openDirect.mutateAsync(userId).then((d) => open(d.conversation.id), failed);
     }
-    if (key === 'read' && conversation?.lastMessage)
-      return void markRead
-        .mutateAsync({ id: conversation.id, seq: conversation.lastMessage.seq })
-        .catch(failed);
+    if (conversation && actions.run(conversation, key)) return;
     if (!room) return;
     if (key === 'mute') void mute.mutateAsync(room.identity).catch(failed);
     if (key === 'remove') void remove.mutateAsync(room.identity).catch(failed);
   };
+
+  // The bots share one conversation: nothing is done to it from the row of one.
+  const own = conversation && userId !== null ? conversation : undefined;
 
   const items = [
     ...(userId !== null || botChannel
@@ -122,6 +140,7 @@ function PersonMenu({ person, at, onClose }: { person: MenuPerson; at: MenuPoint
           </MenuItem>,
         ]
       : []),
+    ...(own ? actions.unreadItem(own) : []),
     // A bot has no microphone to close: it is taken out.
     ...(room?.canManage && userId !== null
       ? [
@@ -146,6 +165,7 @@ function PersonMenu({ person, at, onClose }: { person: MenuPerson; at: MenuPoint
           ...settingsItems(conversation, userId !== null),
         ]
       : []),
+    ...(own ? actions.removeItems(own) : []),
   ];
 
   return (

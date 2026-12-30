@@ -335,6 +335,7 @@ describe('settings page', () => {
       'H2 Aperçu',
       'H2 Langue et clavier',
       'H2 Mon profil dans la Messagerie',
+      'H2 Messagerie',
     ]);
     unmount();
     await openMail();

@@ -72,6 +72,10 @@ export const tb: Shape<typeof fr> = {
     volume: 'Lautstärke',
     message: 'Nachricht senden',
     read: 'Als gelesen markieren',
+    unread: 'Als ungelesen markieren',
+    leave: 'Kanal verlassen',
+    deleteTeam: 'Kanal löschen',
+    deleteDirect: 'Unterhaltung löschen',
     notifications: 'Benachrichtigungen',
     all: 'Computer und Telefon',
     computer: 'Nur Computer',
@@ -84,6 +88,24 @@ export const tb: Shape<typeof fr> = {
     muted: 'Benachrichtigungen aus',
     news: 'Neue Nachrichten',
     newChannel: 'Neuer Kanal',
+  },
+  leave: {
+    title: 'Diesen Kanal verlassen?',
+    text: (name: string) =>
+      `Sie haben keinen Zugriff mehr auf die Nachrichten von „${name}“. Nur jemand aus dem Kanal kann Sie wieder aufnehmen.`,
+    action: 'Verlassen',
+  },
+  deleteDirect: {
+    title: 'Diese Unterhaltung löschen?',
+    text: (name: string) =>
+      `Sie verschwindet nur bei Ihnen: ${name} behält seine. Das lässt sich nicht rückgängig machen.`,
+    action: 'Löschen',
+  },
+  column: {
+    title: 'Chat',
+    first: 'Zuerst anzeigen',
+    people: 'Personen',
+    channels: 'Kanäle',
   },
   room: {
     status: (name: string) => `Was ${name} gerade macht`,

@@ -113,6 +113,11 @@ export const a: Shape<typeof fr> = {
       `Falscher Code. ${n === 1 ? 'Noch 1 Versuch' : `Noch ${n} Versuche`}, danach wird die Sitzung beendet.`,
     forgot: 'Code vergessen?',
     signOut: 'Abmelden',
+    signOutTitle: 'Abmelden?',
+    signOutText: 'Um zurückzukehren, müssen Sie sich neu anmelden.',
+    forgotTitle: 'Abmelden, um den Code zu ändern?',
+    forgotText: 'Sie melden sich neu an und wählen dann eine neue PIN.',
+    cancel: 'Abbrechen',
     noPin: 'Für dieses Konto ist kein PIN-Code festgelegt: Abmelden und danach erneut anmelden.',
   },
 

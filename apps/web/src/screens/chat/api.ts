@@ -63,9 +63,30 @@ export const webhooksKey = (id: string) => ['chat.webhooks', { id }] as const;
 export function useConversations(enabled = true) {
   return useQuery({
     queryKey: conversationsKey,
-    queryFn: ({ signal }) => api.call(route('chat.conversations'), {}, { signal }),
+    queryFn: async ({ signal, client }) => {
+      const data = await api.call(route('chat.conversations'), {}, { signal });
+      // One that was there and is not any more (left or deleted here, on another device, or by someone else): what was
+      // kept of it goes, so that it is not shown again if the conversation comes back.
+      const before = client.getQueryData<CallResult<RouteById<'chat.conversations'>>>(conversationsKey);
+      const now = new Set(data.conversations.map((c) => c.id));
+      for (const c of before?.conversations ?? []) if (!now.has(c.id)) dropConversation(client, c.id);
+      return data;
+    },
     enabled,
   });
+}
+
+/** Forgets what was read of a conversation: its messages, posts, members and webhooks, and the search results. */
+export function dropConversation(qc: QueryClient, id: string) {
+  for (const name of [
+    'chat.messages',
+    'chat.posts',
+    'chat.post',
+    'chat.conversationMembers',
+    'chat.webhooks',
+  ])
+    qc.removeQueries({ queryKey: [name, { id }] });
+  qc.removeQueries({ queryKey: ['chat.search'] });
 }
 
 const membersQuery = {

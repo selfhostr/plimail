@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.3.1 (2026-12-31)
+
+### Team chat
+
+- Mark a conversation as unread, leave a channel, and delete a direct message. Deleting one clears it for you only:
+  the other person keeps theirs. If they write again, it opens with the new messages only.
+- Web: people come before the channels. Each person can put the channels first again.
+- Web: a picture opens large in the middle again. It opened tiny, in a corner, in 0.3.0.
+
+### PIN screen
+
+- Web and iPhone: signing out from the PIN screen asks first.
+- Web: once the PIN is typed, the keyboard goes back to the window that was open.
+
+### iPhone 0.1.42 and Android 0.1.39 (in testing)
+
+- Mark as unread, leave or delete a channel, and delete a direct message, from a long press or from the conversation.
+
 ## 0.3.0 (2026-12-30)
 
 ### Mail

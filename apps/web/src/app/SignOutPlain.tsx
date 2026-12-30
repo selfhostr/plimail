@@ -19,7 +19,9 @@ export function PlainLeaveDialog({ onAnswer }: { onAnswer: (go: boolean) => void
   }, []);
   const { title, body, go } = p.signOut.lost;
   return createPortal(
-    <div data-over-lock="">
+    <div>
+      {/* Inside the box, not on it: Gate.module.css draws over the lock the box of <body> that has one. */}
+      <span hidden data-over-lock="" />
       <dialog
         ref={box}
         role="alertdialog"

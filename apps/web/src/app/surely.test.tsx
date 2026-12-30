@@ -1,5 +1,6 @@
 import { act, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { PlainLeaveDialog } from './SignOutPlain.tsx';
 import { PATIENCE_MS, surely } from './surely.tsx';
 
 const Full = ({ to }: { to: string }) => <p>full {to}</p>;
@@ -45,4 +46,13 @@ it('shows the stand-in at once when the file fails, and asks for it again the ne
   render(<Sure to="you" />);
   await wait(0);
   expect(screen.getByText('full you')).toBeTruthy();
+});
+
+// Under the lock only a box of <body> that *has* `data-over-lock` inside is drawn (Gate.module.css): a stand-in that
+// carried it on the box itself was modal and invisible there.
+it('marks the box of the stand-in question so that it shows over the lock screen', () => {
+  const { unmount } = render(<PlainLeaveDialog onAnswer={() => {}} />);
+  const box = [...document.body.children].find((el) => el.querySelector('dialog'));
+  expect(box?.querySelector('[data-over-lock]')).toBeTruthy();
+  unmount();
 });

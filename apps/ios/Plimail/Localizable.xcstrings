@@ -17210,19 +17210,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Leave room"
+            "value" : "Leave channel"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Raum verlassen"
+            "value" : "Kanal verlassen"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Esci dalla sala"
+            "value" : "Esci dal canale"
           }
         }
       }
@@ -19941,29 +19941,6 @@
         }
       }
     },
-    "Supprimer ce groupe ?" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Delete this group?"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Diese Gruppe löschen?"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Eliminare questo gruppo?"
-          }
-        }
-      }
-    },
     "Supprimer ce partage" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -20332,29 +20309,6 @@
         }
       }
     },
-    "Supprimer le groupe" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Delete group"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gruppe löschen"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Elimina gruppo"
-          }
-        }
-      }
-    },
     "Supprimer le rappel « %@ »" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -20384,19 +20338,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Delete room"
+            "value" : "Delete channel"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Raum löschen"
+            "value" : "Kanal löschen"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Elimina la sala"
+            "value" : "Elimina il canale"
           }
         }
       }
@@ -20407,19 +20361,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Delete the room “%@”?"
+            "value" : "Delete the channel “%@”?"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Den Raum „%@“ löschen?"
+            "value" : "Den Kanal „%@“ löschen?"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Eliminare la sala «%@»?"
+            "value" : "Eliminare il canale «%@»?"
           }
         }
       }
@@ -20788,29 +20742,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tutti gli account"
-          }
-        }
-      }
-    },
-    "Tous ses messages sont supprimés pour tout le monde." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "All its messages are deleted for everyone."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Alle Nachrichten werden für alle gelöscht."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tutti i suoi messaggi vengono eliminati per tutti."
           }
         }
       }
@@ -24399,6 +24330,213 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Profilo di %@"
+          }
+        }
+      }
+    },
+    "Quitter le salon vocal" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leave voice room"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sprachraum verlassen"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esci dalla sala vocale"
+          }
+        }
+      }
+    },
+    "Supprimer le salon vocal" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete voice room"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sprachraum löschen"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elimina la sala vocale"
+          }
+        }
+      }
+    },
+    "Supprimer le salon vocal « %@ » ?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete the voice room “%@”?"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Den Sprachraum „%@“ löschen?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eliminare la sala vocale «%@»?"
+          }
+        }
+      }
+    },
+    "Quitter le salon « %@ » ?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leave the channel “%@”?"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Den Kanal „%@“ verlassen?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lasciare il canale «%@»?"
+          }
+        }
+      }
+    },
+    "Supprimer la discussion" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete conversation"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unterhaltung löschen"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elimina la conversazione"
+          }
+        }
+      }
+    },
+    "Supprimer la discussion avec %@ ?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete the conversation with %@?"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Unterhaltung mit %@ löschen?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eliminare la conversazione con %@?"
+          }
+        }
+      }
+    },
+    "Vous n'aurez plus accès à ses messages. Quelqu'un du salon devra vous y remettre." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You will no longer have access to its messages. Someone in the channel will have to add you back."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sie haben dann keinen Zugriff mehr auf die Nachrichten. Jemand aus dem Kanal muss Sie wieder hinzufügen."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non avrai più accesso ai messaggi. Qualcuno del canale dovrà aggiungerti di nuovo."
+          }
+        }
+      }
+    },
+    "Le salon et tous ses messages sont supprimés pour tout le monde. Cette action est définitive." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The channel and all its messages are deleted for everyone. This can’t be undone."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Kanal und alle seine Nachrichten werden für alle gelöscht. Dies lässt sich nicht rückgängig machen."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il canale e tutti i suoi messaggi vengono eliminati per tutti. L’azione è definitiva."
+          }
+        }
+      }
+    },
+    "Elle est supprimée pour vous seulement, définitivement. L'autre personne garde la sienne." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It is deleted for you only, permanently. The other person keeps theirs."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sie wird nur für Sie gelöscht, endgültig. Die andere Person behält ihre."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Viene eliminata solo per te, definitivamente. L’altra persona conserva la sua."
           }
         }
       }

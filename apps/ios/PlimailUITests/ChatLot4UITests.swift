@@ -153,8 +153,8 @@ final class ChatLot4UITests: XCTestCase {
         tapWhenReady(app.buttons["chatManageGroup"])
         let rename = app.textFields["chatGroupRename"]
         XCTAssertTrue(rename.waitForExistence(timeout: 20))
-        tapWhenReady(app.buttons["chatGroupDelete"])
-        tapWhenReady(app.buttons["chatGroupDeleteConfirm"])
+        tapWhenReady(app.buttons["chatChannelDelete"])
+        tapWhenReady(app.buttons["chatChannelDeleteConfirm"])
         XCTAssertTrue(app.descendants(matching: .any)["chat-Camille Roy"].waitForExistence(timeout: 20), "back on the list")
         XCTAssertFalse(app.descendants(matching: .any)["chat-general"].exists, "the group is gone")
     }

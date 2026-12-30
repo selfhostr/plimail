@@ -46,6 +46,7 @@ struct ChatView: View {
     /// The conversation whose notifications, or whose name and people, are open over the list.
     @State private var settling: ConversationTarget?
     @State private var managing: ConversationTarget?
+    @State private var removing: PendingChatRemoval?
     @State private var searching = false
     @State private var query = ""
     @FocusState private var searchFocused: Bool
@@ -161,18 +162,24 @@ struct ChatView: View {
                 ChatGroupSheet(conversation: conversation) {}.environment(store)
             }
         }
+        .chatRemovalConfirmation($removing)
+        // Left or deleted, here or on another device: its sheets over the list have nothing to show any more.
+        .onChange(of: chat.conversations.map(\.id)) { _, ids in
+            if let target = settling, !ids.contains(target.id) { settling = nil }
+            if let target = managing, !ids.contains(target.id) { managing = nil }
+        }
         .sheet(item: $roomSheet) { target in
             RoomEditorSheet(room: target.room).environment(store)
         }
         .themedConfirmation(
-            deletingRoom.map { String(localized: "Supprimer le salon « \($0.name) » ?") },
+            deletingRoom.map { String(localized: "Supprimer le salon vocal « \($0.name) » ?") },
             isPresented: Binding(get: { deletingRoom != nil }, set: { if !$0 { deletingRoom = nil } }),
             message: String(localized: "Les personnes connectées en seront déconnectées.")
         ) {
             guard let room = deletingRoom else { return [] }
             return [
                 MenuAction(
-                    title: String(localized: "Supprimer le salon"), symbol: "trash", role: .destructive,
+                    title: String(localized: "Supprimer le salon vocal"), symbol: "trash", role: .destructive,
                     identifier: "roomDeleteConfirm"
                 ) { Task { await delete(room) } }
             ]
@@ -401,7 +408,8 @@ struct ChatView: View {
                 ChatHomeMenu.sections(
                     conversation, store: store,
                     notifications: { settling = ConversationTarget(id: conversation.id) },
-                    manage: { managing = ConversationTarget(id: conversation.id) })
+                    manage: { managing = ConversationTarget(id: conversation.id) },
+                    remove: { removing = PendingChatRemoval($0, conversation) })
             }
             .chatRowStyle()
     }

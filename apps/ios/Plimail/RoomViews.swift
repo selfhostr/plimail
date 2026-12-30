@@ -171,7 +171,7 @@ struct RoomRow: View {
         [
             MenuAction(title: String(localized: "Modifier le salon"), symbol: "pencil", identifier: "roomEditAction", action: edit),
             MenuAction(
-                title: String(localized: "Supprimer le salon"), symbol: "trash", role: .destructive,
+                title: String(localized: "Supprimer le salon vocal"), symbol: "trash", role: .destructive,
                 identifier: "roomDeleteAction", action: delete),
         ]
     }

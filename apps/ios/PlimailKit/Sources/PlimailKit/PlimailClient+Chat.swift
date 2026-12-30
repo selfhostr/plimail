@@ -116,6 +116,21 @@ extension PlimailClient {
         _ = try await manageCall("POST", ["chat", "conversations", conversationId, "read"], body: Input(seq: seq))
     }
 
+    /// The conversation has something unread again (`features.conversationActions`).
+    public func chatMarkUnread(conversationId: String) async throws {
+        _ = try await manageCall("POST", ["chat", "conversations", conversationId, "unread"], coded: true)
+    }
+
+    /// The user leaves a channel: only someone in it can put them back.
+    public func chatLeaveTeam(id: String) async throws {
+        _ = try await manageCall("POST", ["chat", "teams", id, "leave"], coded: true)
+    }
+
+    /// The user deletes a direct message for themselves; the other person keeps theirs.
+    public func chatDeleteDirect(id: String) async throws {
+        _ = try await manageCall("DELETE", ["chat", "directs", id], coded: true)
+    }
+
     /// The direct message with `userId`, created the first time.
     public func chatOpenDirect(userId: String) async throws -> ChatConversation {
         struct Input: Encodable, Sendable { var userId: String }

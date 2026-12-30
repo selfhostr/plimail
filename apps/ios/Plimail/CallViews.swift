@@ -489,7 +489,7 @@ struct CallScreen: View {
             }
             routeMenu
             roundButton(
-                symbol: "phone.down.fill", filled: true, label: String(localized: "Quitter le salon"), id: "callLeave",
+                symbol: "phone.down.fill", filled: true, label: String(localized: "Quitter le salon vocal"), id: "callLeave",
                 tint: PresenceDot.color(.dnd)
             ) { call.leave() }
         }
@@ -588,7 +588,7 @@ struct CallBar: View {
                 barButton(symbol: state.micEnabled ? "mic.fill" : "mic.slash.fill",
                     label: state.micEnabled ? String(localized: "Couper le micro") : String(localized: "Réactiver le micro"),
                     id: "callBarMic") { call.toggleMicrophone() }
-                barButton(symbol: "phone.down.fill", label: String(localized: "Quitter le salon"), id: "callBarLeave") {
+                barButton(symbol: "phone.down.fill", label: String(localized: "Quitter le salon vocal"), id: "callBarLeave") {
                     call.leave()
                 }
             }

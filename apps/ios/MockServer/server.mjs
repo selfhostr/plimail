@@ -176,6 +176,8 @@ function loadChat() {
     voiceUploads: [],
     // Voice rooms (specs/api/chat-rooms.md): off until `GET /__mock/chat?rooms=on` (then `features.rooms` is true).
     roomsOn: false,
+    // `GET /__mock/chat?actions=on`: `features.conversationActions` (mark unread, leave a channel, delete a direct message).
+    actionsOn: false,
     rooms: [],
     // What the rooms' routes received, for the UI tests: `join:<room>`, `mute:<identity>`, `remove:<identity>`.
     roomActions: [],
@@ -1013,6 +1015,7 @@ const mockServer = createServer(async (req, res) => {
     if (url.searchParams.get('role')) chat.role = url.searchParams.get('role');
     // `createChannels=off`: chat.me says `createChannels: false` (an external user); `hooks=1`: two webhooks in "general", each
     // with a message (the user made "CI"), see `GET .../webhooks`.
+    if (url.searchParams.get('actions') === 'on') chat.actionsOn = true;
     if (url.searchParams.get('createChannels')) chat.createChannels = url.searchParams.get('createChannels') !== 'off';
     if (url.searchParams.get('hooks') === '1' && !chat.messages.some((m) => m.webhook)) {
       chat.hooks = [{ id: 'wh-ci', name: 'CI', mine: true }, { id: 'wh-alerts', name: 'Alertes', mine: false }];
@@ -1921,7 +1924,7 @@ const mockServer = createServer(async (req, res) => {
     if (route === 'GET /api/chat/me')
       return send(res, 200, {
         org: chat.org, role: chat.org ? chat.role : null, userId: me.id,
-        features: { gifs: chat.gifSearch, maxAttachmentBytes: 26214400, ...(chat.voiceMode === 'old' ? {} : { voiceTranscription: chat.voiceMode !== 'off' }), ...(chat.roomsOn ? { rooms: true } : {}) },
+        features: { gifs: chat.gifSearch, maxAttachmentBytes: 26214400, ...(chat.voiceMode === 'old' ? {} : { voiceTranscription: chat.voiceMode !== 'off' }), ...(chat.roomsOn ? { rooms: true } : {}), ...(chat.actionsOn ? { conversationActions: true } : {}) },
         calendarDnd: chat.presenceSettings.calendarDnd,
         unreadTotal: chat.org ? chatUnreadTotal() : 0,
         ...(chat.createChannels === false ? { createChannels: false } : {}),
@@ -2068,6 +2071,27 @@ const mockServer = createServer(async (req, res) => {
       const c = { id: `b1000000-0000-4000-8000-${String(100 + chat.conversations.length).padStart(12, '0')}`, kind: 'team', name, peer: null, lastReadSeq: '0', createdBy: me.id, memberIds };
       chat.conversations.push(c);
       return send(res, 201, { team: teamOf(c) });
+    }
+    // specs/api/chat.md#chatmarkunread, #chatleaveteam, #chatdeletedirect.
+    const act = chat.actionsOn && /^(?:(POST) \/api\/chat\/conversations\/([^/]+)\/unread|(POST) \/api\/chat\/teams\/([^/]+)\/leave|(DELETE) \/api\/chat\/directs\/([^/]+))$/.exec(route);
+    if (act) {
+      const id = act[2] ?? act[4] ?? act[6];
+      const c = chat.conversations.find((x) => x.id === id && x.memberIds.includes(me.id));
+      if (!c) return closed();
+      if (act[1]) {
+        const last = chat.messages.filter((x) => x.conversationId === id && !x.deletedAt && x.authorId !== me.id).at(-1);
+        if (last) c.lastReadSeq = String(Number(last.seq) - 1);
+      } else if (act[3]) {
+        if (c.kind !== 'team') return closed();
+        if (chat.role === 'admin') return send(res, 409, { error: 'Organisation admins stay', code: 'chat_admin_stays' });
+        c.memberIds = c.memberIds.filter((x) => x !== me.id);
+      } else {
+        if (c.kind !== 'direct') return closed();
+        chat.conversations = chat.conversations.filter((x) => x !== c);
+        chat.messages = chat.messages.filter((x) => x.conversationId !== id);
+      }
+      chatPush({ type: 'chat', kind: 'conversations' });
+      return send(res, 200, { ok: true });
     }
     const team = /^(PATCH|DELETE) \/api\/chat\/teams\/([^/]+)$/.exec(route);
     if (team) {

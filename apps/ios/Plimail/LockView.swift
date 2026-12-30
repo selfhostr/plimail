@@ -27,6 +27,7 @@ struct LockView: View {
     @State private var authenticating = false
     /// The automatic request was made since the app came to the foreground.
     @State private var prompted = false
+    @State private var confirmingSignOut = false
 
     private let keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9"]
 
@@ -80,7 +81,7 @@ struct LockView: View {
                 .padding(.vertical, 8)
             keypad
             Spacer(minLength: 16)
-            Button(String(localized: "Se déconnecter")) { Task { await model.signOut() } }
+            Button(String(localized: "Se déconnecter")) { confirmingSignOut = true }
                 .plimailFont(14)
                 .foregroundStyle(Color.ink2)
                 .frame(minHeight: 44)
@@ -94,6 +95,11 @@ struct LockView: View {
         .padding(.top, 72)
         .padding(.bottom, 24)
         .frame(maxWidth: .infinity)
+        // The system's alert: the lock screen's window is over that of the themed questions.
+        .alert(String(localized: "Se déconnecter de Plimail ?"), isPresented: $confirmingSignOut) {
+            Button("Se déconnecter", role: .destructive) { Task { await model.signOut() } }
+            Button("Annuler", role: .cancel) {}
+        }
     }
 
     /// One box per digit: the PIN's length when known, else at least four and one more per digit typed.

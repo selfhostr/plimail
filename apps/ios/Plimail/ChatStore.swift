@@ -96,6 +96,8 @@ final class ChatStore {
     private(set) var bots: [ChatBot] = []
     /// The bot channel, once the server says which: where commands are typed.
     private(set) var botChannelId: String?
+    /// How many times each conversation was dropped (left, deleted): an answer asked for before is not kept.
+    @ObservationIgnored private var forgotten: [String: Int] = [:]
     /// A text carried to another conversation (a command sent to the bot channel instead), by conversation id.
     @ObservationIgnored private var carriedDrafts: [String: String] = [:]
     @ObservationIgnored private var readingRooms: Task<Void, Never>?
@@ -203,6 +205,10 @@ final class ChatStore {
             let list = try await client.chatConversations()
             // A choice moved meanwhile: this list may not have it, and the change ends with a read of its own.
             if phase != .ready || moves == choiceMoves {
+                // Left or deleted on another device: nothing of it stays here.
+                let gone = Set(conversations.map(\.id)).subtracting(list.map(\.id))
+                for id in gone { forget(id) }
+                if !gone.isEmpty { Task { await ShareInbox.shared.feed() } }
                 conversations = Self.sorted(list)
             }
             phase = .ready
@@ -536,8 +542,11 @@ final class ChatStore {
         guard let client, !isSample else { markRead(id); return }
         let wasDetached = detached.contains(id)
         let begun = freshness.begin()
+        let drops = forgotten[id]
+        let before = Set((threads[id] ?? []).map(\.id))
         do {
             let page = try await client.chatMessages(conversationId: id, limit: 50)
+            guard forgotten[id] == drops else { return }
             if detached.contains(id) {
                 // A page around an old message was opened while this one was on its way: it stays on the screen.
                 guard wasDetached else { return }
@@ -550,12 +559,17 @@ final class ChatStore {
                 let known = threads[id] != nil
                 threads[id] = ChatThread.merged(threads[id] ?? [], with: page.messages)
                 if !known { hasOlder[id] = page.hasMore }
+                if !page.hasMore, conversation(id)?.kind == .direct {
+                    threads[id] = ChatThread.withoutCleared(threads[id] ?? [], before: before, page: page.messages)
+                    hasOlder[id] = false
+                }
             }
             freshness.end(id, begun)
             if let last = page.messages.last(where: { !$0.isDeleted }) { noteLast(last) }
             // The app was away while this answer was on its way: it is asked for once more.
             if openId == id, !isCurrent(id) { catchUp() } else { markRead(id) }
         } catch {
+            guard forgotten[id] == drops else { return }
             if threads[id] == nil { threads[id] = [] }
         }
         await loadWebhooks(id)
@@ -585,7 +599,9 @@ final class ChatStore {
     /// then waits for `loadThread` to go back to the newest messages.
     func loadAround(_ seq: String, in id: String) async -> String? {
         guard let client, !isSample else { return nil }
+        let drops = forgotten[id]
         guard let page = try? await client.chatMessages(conversationId: id, around: seq, limit: 50),
+            forgotten[id] == drops,
             let target = page.messages.first(where: { $0.seq == seq })
         else { return nil }
         let have = threads[id] ?? []
@@ -868,12 +884,61 @@ final class ChatStore {
         await refresh()
     }
 
-    /// Deletes a group with its messages (its creator or an organisation admin).
-    func deleteGroup(_ id: String) async throws {
-        if let client, !isSample { try await client.chatDeleteTeam(id: id) }
+    /// Leaves or deletes a channel, or deletes a direct message for oneself, then drops all of it. One that is gone already
+    /// (another device) counts as done.
+    func remove(_ removal: ChatRemoval, _ id: String) async throws {
+        if let client, !isSample {
+            do {
+                switch removal {
+                case .leaveChannel: try await client.chatLeaveTeam(id: id)
+                case .deleteChannel: try await client.chatDeleteTeam(id: id)
+                case .deleteDirect: try await client.chatDeleteDirect(id: id)
+                }
+            } catch let refusal as ChatAPIError where refusal.code == "chat_not_found" {
+            }
+        }
+        forget(id)
+    }
+
+    /// Drops what the phone holds of a conversation: the list's row, its messages and posts (kept in memory only), its
+    /// notifications. A read of the list or of the thread asked for before does not bring them back.
+    private func forget(_ id: String) {
+        choiceMoves += 1
+        forgotten[id, default: 0] += 1
+        if openId == id { openId = nil }
         conversations.removeAll { $0.id == id }
         threads[id] = nil
         hasOlder[id] = nil
+        detached.remove(id)
+        heldBack[id] = nil
+        mineWebhooks[id] = nil
+        postLists[id] = nil
+        postsHasMore[id] = nil
+        postsLoad[id] = nil
+        for (post, detail) in postDetails where detail.post.conversationId == id {
+            postDetails[post] = nil
+            postLoad[post] = nil
+        }
+        carriedDrafts[id] = nil
+        if !isSample { PushCenter.shared.clearChat(id) }
+    }
+
+    /// « Marquer comme non lu »: shown at once, then as the server counts it. The conversation is closed first, or the app's
+    /// own read mark would undo it.
+    func markUnread(_ id: String) async -> Bool {
+        guard let index = conversations.firstIndex(where: { $0.id == id }) else { return false }
+        if openId == id { openId = nil }
+        choiceMoves += 1
+        conversations[index].countUnread()
+        guard let client, !isSample else { return true }
+        do {
+            try await client.chatMarkUnread(conversationId: id)
+            await refresh()
+            return true
+        } catch {
+            await refresh()
+            return false
+        }
     }
 
     /// A group of `members` named `name`; returns its conversation. Its creator may manage it.

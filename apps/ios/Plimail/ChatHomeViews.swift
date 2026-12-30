@@ -26,10 +26,12 @@ enum ChatHomeMenu {
         }
     }
 
-    /// « Marquer comme lu » when something is unread (the server has no way back to unread), where it notifies, « Gérer » for
-    /// who may, and « Masquer » (the bot channel is only muted, as on the web).
+    /// « Marquer comme lu » when something is unread, « Marquer comme non lu » when the other side wrote last, where it
+    /// notifies, « Gérer » for who may, and « Masquer » (the bot channel is only muted, as on the web). Apart, at the end:
+    /// leaving or deleting, which `remove` confirms first.
     static func sections(
-        _ conversation: ChatConversation, store: MailStore, notifications: @escaping () -> Void, manage: @escaping () -> Void
+        _ conversation: ChatConversation, store: MailStore, notifications: @escaping () -> Void, manage: @escaping () -> Void,
+        remove: @escaping (ChatRemoval) -> Void
     ) -> [MenuSection] {
         let id = conversation.id
         var actions: [MenuAction] = []
@@ -37,6 +39,14 @@ enum ChatHomeMenu {
             actions.append(
                 MenuAction(title: String(localized: "Marquer comme lu"), symbol: "envelope.open", identifier: "chatMarkRead") {
                     Task { await apply(store) { await store.chat.markAllRead(id) } }
+                })
+        }
+        if ChatConversationActions.mayMarkUnread(conversation, me: store.chat.me) {
+            actions.append(
+                MenuAction(
+                    title: String(localized: "Marquer comme non lu"), symbol: "envelope.badge", identifier: "chatMarkUnread"
+                ) {
+                    Task { await apply(store) { await store.chat.markUnread(id) } }
                 })
         }
         actions.append(
@@ -54,7 +64,13 @@ enum ChatHomeMenu {
                     Task { await apply(store) { await store.chat.setSettings(id, hidden: true) } }
                 })
         }
-        return [MenuSection(actions)]
+        let removals = ChatConversationActions.removals(for: conversation, me: store.chat.me).map { removal in
+            MenuAction(
+                title: ChatRemovalWords.action(removal), symbol: ChatRemovalWords.symbol(removal), role: .destructive,
+                identifier: ChatRemovalWords.identifier(removal)
+            ) { remove(removal) }
+        }
+        return removals.isEmpty ? [MenuSection(actions)] : [MenuSection(actions), MenuSection(removals)]
     }
 
     /// A voice room only hides (it notifies nobody).
@@ -78,13 +94,121 @@ enum ChatHomeMenu {
     }
 }
 
-/// Where a conversation notifies: four choices, the one in force ticked, then « Masquer ». From the bell of the open
+/// The words of leaving or deleting a conversation.
+@MainActor
+enum ChatRemovalWords {
+    static func action(_ removal: ChatRemoval) -> String {
+        switch removal {
+        case .leaveChannel: String(localized: "Quitter le salon")
+        case .deleteChannel: String(localized: "Supprimer le salon")
+        case .deleteDirect: String(localized: "Supprimer la discussion")
+        }
+    }
+
+    static func symbol(_ removal: ChatRemoval) -> String {
+        removal == .leaveChannel ? "rectangle.portrait.and.arrow.right" : "trash"
+    }
+
+    static func identifier(_ removal: ChatRemoval) -> String {
+        switch removal {
+        case .leaveChannel: "chatChannelLeave"
+        case .deleteChannel: "chatChannelDelete"
+        case .deleteDirect: "chatDirectDelete"
+        }
+    }
+
+    /// The button that confirms.
+    static func confirmation(_ removal: ChatRemoval) -> String {
+        switch removal {
+        case .leaveChannel: "chatChannelLeaveConfirm"
+        case .deleteChannel: "chatChannelDeleteConfirm"
+        case .deleteDirect: "chatDirectDeleteConfirm"
+        }
+    }
+
+    static func question(_ removal: ChatRemoval, name: String) -> String {
+        switch removal {
+        case .leaveChannel: String(localized: "Quitter le salon « \(name) » ?")
+        case .deleteChannel: String(localized: "Supprimer le salon « \(name) » ?")
+        case .deleteDirect: String(localized: "Supprimer la discussion avec \(name) ?")
+        }
+    }
+
+    static func consequence(_ removal: ChatRemoval) -> String {
+        switch removal {
+        case .leaveChannel:
+            String(localized: "Vous n'aurez plus accès à ses messages. Quelqu'un du salon devra vous y remettre.")
+        case .deleteChannel:
+            String(localized: "Le salon et tous ses messages sont supprimés pour tout le monde. Cette action est définitive.")
+        case .deleteDirect:
+            String(localized: "Elle est supprimée pour vous seulement, définitivement. L'autre personne garde la sienne.")
+        }
+    }
+}
+
+/// A removal asked for and not confirmed yet.
+struct PendingChatRemoval: Equatable {
+    let removal: ChatRemoval
+    let conversationId: String
+    let name: String
+
+    init(_ removal: ChatRemoval, _ conversation: ChatConversation) {
+        self.removal = removal
+        conversationId = conversation.id
+        name = conversation.name
+    }
+}
+
+private struct ChatRemovalConfirmation: ViewModifier {
+    @Binding var pending: PendingChatRemoval?
+    let done: () -> Void
+    @Environment(MailStore.self) private var store
+
+    func body(content: Content) -> some View {
+        content.themedConfirmation(
+            pending.map { ChatRemovalWords.question($0.removal, name: $0.name) },
+            isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
+            message: pending.map { ChatRemovalWords.consequence($0.removal) }
+        ) {
+            guard let asked = pending else { return [] }
+            return [
+                MenuAction(
+                    title: ChatRemovalWords.action(asked.removal), symbol: ChatRemovalWords.symbol(asked.removal),
+                    role: .destructive, identifier: ChatRemovalWords.confirmation(asked.removal)
+                ) { Task { await run(asked) } }
+            ]
+        }
+    }
+
+    private func run(_ asked: PendingChatRemoval) async {
+        do {
+            try await store.chat.remove(asked.removal, asked.conversationId)
+            done()
+            // What other apps may share to no longer lists it.
+            await ShareInbox.shared.feed()
+        } catch let coded as ChatAPIError {
+            store.show(coded.text, isError: true)
+        } catch {
+            store.show(String(localized: "L’action a échoué."), isError: true)
+        }
+    }
+}
+
+extension View {
+    /// Asks before leaving or deleting a conversation, does it, then calls `done`.
+    func chatRemovalConfirmation(_ pending: Binding<PendingChatRemoval?>, done: @escaping () -> Void = {}) -> some View {
+        modifier(ChatRemovalConfirmation(pending: pending, done: done))
+    }
+}
+
+/// Where a conversation notifies: four choices, the one in force ticked, then « Masquer ». Under them, leaving or deleting. From the bell of the open
 /// conversation and from the long press of the list.
 struct ChatNotificationsSheet: View {
     let conversationId: String
     var onHidden: () -> Void = {}
     @Environment(MailStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @State private var removing: PendingChatRemoval?
     /// The height of what is inside, which the sheet takes: it grows with the text size.
     @State private var height: CGFloat = 380
     @ScaledMetric(relativeTo: .body) private var iconWidth: CGFloat = 26
@@ -127,6 +251,20 @@ struct ChatNotificationsSheet: View {
                         }
                     }
                 }
+                if let conversation {
+                    let removals = ChatConversationActions.removals(for: conversation, me: chat.me)
+                    if !removals.isEmpty {
+                        Card {
+                            ForEach(removals, id: \.self) { removal in
+                                if removal != removals.first { RowDivider().padding(.leading, 26 + iconWidth) }
+                                line(
+                                    ChatRemovalWords.action(removal), symbol: ChatRemovalWords.symbol(removal),
+                                    destructive: true, identifier: ChatRemovalWords.identifier(removal)
+                                ) { removing = PendingChatRemoval(removal, conversation) }
+                            }
+                        }
+                    }
+                }
             }
             .padding(.horizontal, 16)
             .padding(.top, 24)
@@ -138,17 +276,20 @@ struct ChatNotificationsSheet: View {
         .presentationBackground(Color.canvas)
         .presentationDetents([.height(height)])
         .presentationDragIndicator(.visible)
+        .chatRemovalConfirmation($removing) { dismiss() }
     }
 
     private func line(
-        _ title: String, symbol: String, usual: Bool = false, checked: Bool = false, identifier: String,
-        action: @escaping () -> Void
+        _ title: String, symbol: String, usual: Bool = false, checked: Bool = false, destructive: Bool = false,
+        identifier: String, action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                Image(systemName: symbol).plimailFont(18).foregroundStyle(Color.ink).frame(width: iconWidth)
+                Image(systemName: symbol).plimailFont(18).foregroundStyle(destructive ? Color.warningInk : Color.ink)
+                    .frame(width: iconWidth)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(title).plimailFont(16, weight: checked ? .semibold : .regular).foregroundStyle(Color.ink)
+                    Text(title).plimailFont(16, weight: checked ? .semibold : .regular)
+                        .foregroundStyle(destructive ? Color.warningInk : Color.ink)
                         .multilineTextAlignment(.leading)
                     if usual { Text("Par défaut").plimailFont(13).foregroundStyle(Color.ink2) }
                 }

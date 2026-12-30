@@ -452,7 +452,7 @@ struct ChatNewGroupSheet: View {
 // MARK: Managing a group
 
 /// A group's name and people, for its creator or an organisation admin (the server refuses anyone else with
-/// `chat_team_manager_required`): rename it, add or remove people, delete it with its messages.
+/// `chat_team_manager_required`): rename it, add or remove people, leave it, delete it with its messages.
 struct ChatGroupSheet: View {
     let conversation: ChatConversation
     let deleted: () -> Void
@@ -465,7 +465,7 @@ struct ChatGroupSheet: View {
     @State private var original: Set<String> = []
     @State private var loaded = false
     @State private var saving = false
-    @State private var confirmingDelete = false
+    @State private var removing: PendingChatRemoval?
     @State private var failure: String?
 
     private var chat: ChatStore { store.chat }
@@ -542,37 +542,41 @@ struct ChatGroupSheet: View {
                     .accessibilityIdentifier("manage-\(person.username)")
                     .listRowStyle()
                 }
-                Button { confirmingDelete = true } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: "trash").plimailFont(17).foregroundStyle(Color.warningInk).frame(width: 24)
-                        Text("Supprimer le groupe").plimailFont(16).foregroundStyle(Color.warningInk)
-                        Spacer()
-                    }
-                    .padding(.horizontal, 20)
-                    .frame(minHeight: 56)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("chatGroupDelete")
-                .listRowStyle()
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .scrollDismissesKeyboard(.interactively)
             .overlay { if !loaded { ProgressView().tint(Color.ink2) } }
+            // Under the people and not among them: found without scrolling to the end of the organisation.
+            let removals = ChatConversationActions.removals(for: conversation, me: chat.me)
+            if query.isEmpty, !removals.isEmpty {
+                Card {
+                    ForEach(removals, id: \.self) { removal in
+                        if removal != removals.first { RowDivider().padding(.leading, 50) }
+                        Button { removing = PendingChatRemoval(removal, conversation) } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: ChatRemovalWords.symbol(removal)).plimailFont(17)
+                                    .foregroundStyle(Color.warningInk).frame(width: 24)
+                                Text(ChatRemovalWords.action(removal)).plimailFont(16).foregroundStyle(Color.warningInk)
+                                Spacer()
+                            }
+                            .padding(.horizontal, 14)
+                            .frame(minHeight: 52)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier(ChatRemovalWords.identifier(removal))
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+            }
         }
         .background(Color.canvas.ignoresSafeArea())
         .presentationDetents([.large])
-        .themedConfirmation(
-            String(localized: "Supprimer ce groupe ?"), isPresented: $confirmingDelete,
-            message: String(localized: "Tous ses messages sont supprimés pour tout le monde.")
-        ) {
-            [
-                MenuAction(
-                    title: String(localized: "Supprimer le groupe"), symbol: "trash", role: .destructive,
-                    identifier: "chatGroupDeleteConfirm"
-                ) { Task { await remove() } }
-            ]
+        .chatRemovalConfirmation($removing) {
+            dismiss()
+            deleted()
         }
         .task {
             name = conversation.name
@@ -600,16 +604,6 @@ struct ChatGroupSheet: View {
                 conversation.id, name: title != conversation.name ? title : nil,
                 memberIds: chosen != original ? memberIds() : nil)
             dismiss()
-        } catch {
-            failure = model.failure(error)
-        }
-    }
-
-    private func remove() async {
-        do {
-            try await chat.deleteGroup(conversation.id)
-            dismiss()
-            deleted()
         } catch {
             failure = model.failure(error)
         }

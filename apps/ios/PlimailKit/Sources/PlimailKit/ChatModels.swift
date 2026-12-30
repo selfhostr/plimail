@@ -67,18 +67,24 @@ public struct ChatFeatures: Codable, Equatable, Sendable {
     public var voiceNotes: Bool
     /// Voice rooms are set up on the server (`features.rooms`, specs/api/chat-rooms.md); false when absent.
     public var rooms: Bool
+    /// The server can mark a conversation unread, take the user out of a channel and delete a direct message for them
+    /// (`features.conversationActions`); false when absent.
+    public var conversationActions: Bool
     public init(
         gifs: Bool = false, maxAttachmentBytes: Int = 25 * 1024 * 1024, voiceTranscription: Bool = false,
-        voiceNotes: Bool? = nil, rooms: Bool = false
+        voiceNotes: Bool? = nil, rooms: Bool = false, conversationActions: Bool = false
     ) {
         self.rooms = rooms
+        self.conversationActions = conversationActions
         self.gifs = gifs
         self.maxAttachmentBytes = maxAttachmentBytes
         self.voiceTranscription = voiceTranscription
         self.voiceNotes = voiceNotes ?? voiceTranscription
     }
 
-    private enum CodingKeys: String, CodingKey { case gifs, maxAttachmentBytes, voiceTranscription, rooms }
+    private enum CodingKeys: String, CodingKey {
+        case gifs, maxAttachmentBytes, voiceTranscription, rooms, conversationActions
+    }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -88,6 +94,7 @@ public struct ChatFeatures: Codable, Equatable, Sendable {
         voiceTranscription = transcription ?? false
         voiceNotes = transcription != nil
         rooms = try c.decodeIfPresent(Bool.self, forKey: .rooms) ?? false
+        conversationActions = try c.decodeIfPresent(Bool.self, forKey: .conversationActions) ?? false
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -96,6 +103,7 @@ public struct ChatFeatures: Codable, Equatable, Sendable {
         try c.encode(maxAttachmentBytes, forKey: .maxAttachmentBytes)
         if voiceNotes { try c.encode(voiceTranscription, forKey: .voiceTranscription) }
         if rooms { try c.encode(true, forKey: .rooms) }
+        if conversationActions { try c.encode(true, forKey: .conversationActions) }
     }
 }
 
@@ -805,6 +813,8 @@ public struct ChatAPIError: Error, Equatable, Sendable {
         switch code {
         case "chat_team_manager_required": String(localized: "Seul le créateur du groupe ou un administrateur de l'organisation peut le modifier.", bundle: .module)
         case "chat_admin_required": String(localized: "Seul un administrateur de l'organisation peut le faire.", bundle: .module)
+        case "chat_admin_stays": String(localized: "Un administrateur de l'organisation reste dans tous les salons.", bundle: .module)
+        case "chat_bot_channel_stays": String(localized: "Personne ne quitte le salon des bots : vous pouvez couper ses notifications.", bundle: .module)
         case "chat_team_exists": String(localized: "Un groupe porte déjà ce nom.", bundle: .module)
         case "chat_not_author": String(localized: "Vous ne pouvez modifier ou supprimer que vos propres messages.", bundle: .module)
         case "chat_message_webhook": String(localized: "Ce message vient d'un webhook : il ne peut pas être modifié.", bundle: .module)

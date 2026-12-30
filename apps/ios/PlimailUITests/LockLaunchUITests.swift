@@ -39,6 +39,26 @@ final class LockLaunchUITests: XCTestCase {
     }
 
     @MainActor
+    func testSigningOutFromThePinScreenAsksFirst() {
+        signInAndQuit()
+        XCTAssertTrue(MockServerControl.setSilent(true))
+        let app = relaunch()
+        XCTAssertTrue(app.staticTexts["lockTitle"].waitForExistence(timeout: 10))
+        let signOut = app.buttons["Se déconnecter"].firstMatch
+        XCTAssertTrue(signOut.waitForExistence(timeout: 5))
+        signOut.tap()
+        let question = app.alerts["Se déconnecter de Plimail ?"]
+        XCTAssertTrue(question.waitForExistence(timeout: 5))
+        question.buttons["Annuler"].tap()
+        XCTAssertTrue(app.staticTexts["lockTitle"].exists, "still signed in, still locked")
+        XCTAssertTrue(MockServerControl.setSilent(false))
+        signOut.tap()
+        XCTAssertTrue(question.waitForExistence(timeout: 5))
+        question.buttons["Se déconnecter"].tap()
+        XCTAssertTrue(app.buttons["scanQRButton"].waitForExistence(timeout: 30), "signed out")
+    }
+
+    @MainActor
     func testTheLockComesAtOnceWhenTheServerAnswersNothing() throws {
         signInAndQuit()
         XCTAssertTrue(MockServerControl.setSilent(true))

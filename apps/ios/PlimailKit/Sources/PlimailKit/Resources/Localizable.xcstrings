@@ -4877,6 +4877,52 @@
           }
         }
       }
+    },
+    "Un administrateur de l'organisation reste dans tous les salons." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An organisation administrator stays in every channel."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein Administrator der Organisation bleibt in allen Kanälen."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un amministratore dell’organizzazione resta in tutti i canali."
+          }
+        }
+      }
+    },
+    "Personne ne quitte le salon des bots : vous pouvez couper ses notifications." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nobody leaves the bot channel: you can turn off its notifications."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Niemand verlässt den Bot-Kanal: Sie können seine Benachrichtigungen ausschalten."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nessuno lascia il canale dei bot: puoi disattivarne le notifiche."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

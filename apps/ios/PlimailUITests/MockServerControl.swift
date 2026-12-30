@@ -58,6 +58,9 @@ enum MockServerControl {
     /// Makes the user an organisation `admin` or a plain `member` (a member cannot create groups).
     static func setChatRole(_ role: String) -> Bool { call("chat?role=\(role)") }
 
+    /// The server can mark a conversation unread, take the user out of a channel and delete a direct message.
+    static func enableChatActions() -> Bool { call("chat?actions=on") }
+
     /// `chat.me` says `createChannels: false` (an external user) or says nothing (allowed).
     static func setChatCreateChannels(_ on: Bool) -> Bool { call("chat?createChannels=\(on ? "on" : "off")") }
 

@@ -215,6 +215,8 @@ final class MessagerieUITests: XCTestCase {
         XCTAssertTrue(app.buttons["chatNotify-all"].waitForNonExistence(timeout: 5))
         back(app)
         let channel = element(app, "chat-general")
+        // The list is still sliding back: looked for at once, the channel is not there yet and the swipes go past it.
+        for _ in 0..<10 where !channel.isHittable { usleep(500_000) }
         for _ in 0..<4 where !channel.isHittable { app.collectionViews.firstMatch.swipeUp() }
         tapWhenReady(channel)
         XCTAssertTrue(element(app, "linkPreview-pv-text").waitForExistence(timeout: 20))

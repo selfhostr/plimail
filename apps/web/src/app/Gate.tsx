@@ -71,8 +71,10 @@ function keepFocus(): () => void {
   return () => {
     // Once the app is drawn again: a hidden element cannot take the focus.
     requestAnimationFrame(() => {
-      const taken = document.activeElement && document.activeElement !== document.body;
-      if (taken || !(focused instanceof HTMLElement) || !focused.isConnected) return;
+      if (!(focused instanceof HTMLElement) || !focused.isConnected) return;
+      // An open window may have taken it first, for itself: what it holds still gets it back.
+      const now = document.activeElement;
+      if (now && now !== focused && !now.contains(focused)) return;
       focused.focus({ preventScroll: true });
       if (range && document.activeElement === focused) {
         selection?.removeAllRanges();

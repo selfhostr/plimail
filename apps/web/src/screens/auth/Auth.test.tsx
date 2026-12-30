@@ -462,6 +462,9 @@ describe('the lock screen', () => {
       queryClient.setQueryData(['auth.me'], { user: { ...fx.me, hasLockPin: true, locked: false } });
     });
     await waitFor(() => expect(document.documentElement.hasAttribute('data-locked')).toBe(false));
+    // The window takes the keyboard for itself before it is given back.
+    act(() => opened.focus());
+    expect(document.activeElement).toBe(opened);
     // The keyboard is back where it was.
     await waitFor(() => expect(document.activeElement).toBe(button));
     win.unmount();

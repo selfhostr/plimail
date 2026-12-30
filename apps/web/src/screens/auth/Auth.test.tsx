@@ -33,6 +33,15 @@ async function findAccountRow() {
   return row;
 }
 
+/** The error of the form. Its region is on the page before the words are: an empty one is not an answer yet. */
+async function alertText() {
+  return waitFor(() => {
+    const text = screen.getByRole('alert').textContent;
+    if (!text) throw new Error('the alert is still empty');
+    return text;
+  });
+}
+
 describe('sign-in page', () => {
   it('opens on any page of the app without a session, and comes back to that page after signing in', async () => {
     resetMockSession('signedOut');
@@ -50,10 +59,7 @@ describe('sign-in page', () => {
   it('says a wrong password plainly, empties the password, keeps the name and stays on the page', async () => {
     const { router } = await renderApp('/login');
     await signIn('noe', 'wrong');
-    expect(await screen.findByRole('alert')).toHaveProperty(
-      'textContent',
-      "Nom d'utilisateur ou mot de passe incorrect.",
-    );
+    expect(await alertText()).toBe("Nom d'utilisateur ou mot de passe incorrect.");
     expect((screen.getByLabelText('Mot de passe') as HTMLInputElement).value).toBe('');
     expect((screen.getByLabelText("Nom d'utilisateur") as HTMLInputElement).value).toBe('noe');
     expect(screen.getByLabelText('Mot de passe').getAttribute('aria-invalid')).toBe('true');
@@ -63,7 +69,7 @@ describe('sign-in page', () => {
   it('says when the server blocks sign-in after too many attempts', async () => {
     await renderApp('/login');
     await signIn('lent');
-    expect((await screen.findByRole('alert')).textContent).toMatch(/^Trop d'essais/);
+    expect(await alertText()).toMatch(/^Trop d'essais/);
   });
 
   it('never puts what was typed in the address bar', async () => {
@@ -83,7 +89,7 @@ describe('sign-in page', () => {
 
     await u.type(screen.getByLabelText('Code'), '000000');
     await u.click(screen.getByRole('button', { name: 'Vérifier' }));
-    expect((await screen.findByRole('alert')).textContent).toMatch(/^Code incorrect/);
+    expect(await alertText()).toMatch(/^Code incorrect/);
 
     await u.type(screen.getByLabelText('Code'), '123 456');
     await u.click(screen.getByRole('button', { name: 'Vérifier' }));
@@ -179,7 +185,7 @@ describe('sign-in page', () => {
     expect(screen.queryByLabelText('Mot de passe')).toBeNull();
     expect(screen.queryByRole('link', { name: 'Mot de passe oublié ?' })).toBeNull();
     await user().click(screen.getByRole('button', { name: 'Connexion par téléphone' }));
-    expect((await screen.findByRole('alert')).textContent).toBeTruthy();
+    expect(await alertText()).toBeTruthy();
   });
 
   it('follows the computer while signed out, and opens in the theme of whoever signs in', async () => {
@@ -250,9 +256,7 @@ describe('a session that expires or locks while the app is open', () => {
     const u = user();
     // A wrong PIN of six digits is sent by itself: no button. The boxes empty and say how many tries remain.
     await u.type(screen.getByLabelText('Code PIN'), '000000');
-    expect((await screen.findByRole('alert')).textContent).toBe(
-      'Code incorrect. Encore 4 essais, puis la session se ferme.',
-    );
+    expect(await alertText()).toBe('Code incorrect. Encore 4 essais, puis la session se ferme.');
     expect(screen.queryByRole('button', { name: 'Déverrouiller' })).toBeNull();
     expect((screen.getByLabelText('Code PIN') as HTMLInputElement).value).toBe('');
 
@@ -262,7 +266,7 @@ describe('a session that expires or locks while the app is open', () => {
     await u.type(screen.getByLabelText('Code PIN'), '999999');
     await screen.findByText(/Encore 2 essais/);
     await u.type(screen.getByLabelText('Code PIN'), '999999');
-    expect((await screen.findByRole('alert')).textContent).toMatch(/Encore 1 essai, puis/);
+    expect(await alertText()).toMatch(/Encore 1 essai, puis/);
 
     // A PIN shorter than six digits is sent with Enter.
     await u.type(screen.getByLabelText('Code PIN'), '1234{Enter}');
@@ -402,7 +406,7 @@ describe('the lock screen', () => {
     expect(screen.queryByText(/chiffre/)).toBeNull();
     await u.type(input, '6');
     // 123456 is not the PIN of the mock (1234): the sixth digit was sent and refused.
-    expect((await screen.findByRole('alert')).textContent).toMatch(/Code incorrect\. Encore 4 essais/);
+    expect(await alertText()).toMatch(/Code incorrect\. Encore 4 essais/);
   });
 
   it('draws as many boxes as the PIN has digits and unlocks on the last one, without Enter', async () => {
@@ -476,7 +480,7 @@ describe('the lock screen', () => {
     server.use(mock('auth.unlock', () => ({ error: 'Incorrect PIN' }), 401));
     await renderApp('/mail');
     await user().type(await screen.findByLabelText('Code PIN'), '123456');
-    expect((await screen.findByRole('alert')).textContent).toBe('Code incorrect.');
+    expect(await alertText()).toBe('Code incorrect.');
   });
 
   it('"Code oublié ?" signs out to the sign-in page with a notice', async () => {
@@ -504,7 +508,7 @@ describe('the lock screen', () => {
     await u.type(screen.getByLabelText('Nouveau code PIN'), '2468');
     await u.type(screen.getByLabelText('Confirmez le code'), '2460');
     await u.click(screen.getByRole('button', { name: 'Enregistrer le code' }));
-    expect((await screen.findByRole('alert')).textContent).toBe('Les deux codes ne sont pas identiques.');
+    expect(await alertText()).toBe('Les deux codes ne sont pas identiques.');
     await u.clear(screen.getByLabelText('Confirmez le code'));
     await u.type(screen.getByLabelText('Confirmez le code'), '2468');
     await u.click(screen.getByRole('button', { name: 'Enregistrer le code' }));
@@ -555,7 +559,7 @@ describe('account recovery', () => {
     const u = user();
     await u.type(screen.getByLabelText('Adresse de récupération'), 'pas-une-adresse');
     await u.click(screen.getByRole('button', { name: 'Envoyer le lien' }));
-    expect((await screen.findByRole('alert')).textContent).toBe("Cette adresse n'est pas valable.");
+    expect(await alertText()).toBe("Cette adresse n'est pas valable.");
     await u.clear(screen.getByLabelText('Adresse de récupération'));
     await u.type(screen.getByLabelText('Adresse de récupération'), 'noe@example.com');
     await u.click(screen.getByRole('button', { name: 'Envoyer le lien' }));
@@ -579,9 +583,7 @@ describe('account recovery', () => {
     await u.type(screen.getByLabelText('Nouveau mot de passe'), 'long enough');
     await u.type(screen.getByLabelText('Confirmez le mot de passe'), 'long enougH');
     await u.click(screen.getByRole('button', { name: 'Changer le mot de passe' }));
-    expect((await screen.findByRole('alert')).textContent).toBe(
-      'Les deux mots de passe ne sont pas identiques.',
-    );
+    expect(await alertText()).toBe('Les deux mots de passe ne sont pas identiques.');
 
     await u.clear(screen.getByLabelText('Confirmez le mot de passe'));
     await u.type(screen.getByLabelText('Confirmez le mot de passe'), 'long enough');
@@ -690,9 +692,7 @@ describe('registration', () => {
     await u.type(screen.getByLabelText('Mot de passe'), 'court');
     await u.type(screen.getByLabelText('Confirmez le mot de passe'), 'court');
     await u.click(screen.getByRole('button', { name: 'Créer le compte' }));
-    expect((await screen.findByRole('alert')).textContent).toBe(
-      'Le mot de passe doit faire 8 caractères au moins.',
-    );
+    expect(await alertText()).toBe('Le mot de passe doit faire 8 caractères au moins.');
     await u.clear(screen.getByLabelText('Mot de passe'));
     await u.clear(screen.getByLabelText('Confirmez le mot de passe'));
     await u.type(screen.getByLabelText('Mot de passe'), 'long enough');

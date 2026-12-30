@@ -46,6 +46,8 @@ async function openWithTheme(page: Page, path: string, theme: 'Clair' | 'Systèm
   if (link)
     await page.getByRole('navigation', { name: 'Applications' }).getByRole('link', { name: link }).click();
   await ready(page);
+  // « Exporter » is greyed until the address books are here: axe would measure its colour half-way.
+  if (path === '/contacts') await expect(page.getByRole('button', { name: 'Exporter' })).toBeEnabled();
 }
 
 async function violations(page: Page) {

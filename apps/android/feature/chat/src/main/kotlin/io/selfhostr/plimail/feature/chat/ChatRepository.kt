@@ -1,5 +1,6 @@
 package io.selfhostr.plimail.feature.chat
 
+import io.selfhostr.plimail.core.network.ApiException
 import io.selfhostr.plimail.core.network.NotificationPlaces
 import io.selfhostr.plimail.core.network.PlimailHttp
 import io.selfhostr.plimail.core.network.bodyOrThrow
@@ -67,8 +68,12 @@ internal class ChatRepository @Inject constructor(private val api: ChatApi, priv
 
     suspend fun conversations(): List<ChatConversation> {
         val asked = recents.turn
-        return api.conversations().bodyOrThrow().conversations.also { recents.read(asked, conversations = it) }
+        val order = recents.ask()
+        return api.conversations().bodyOrThrow().conversations.also { recents.read(asked, conversations = it, order = order) }
     }
+
+    /** The conversations deleted or left, here or on another device, by id ([RecentChats.gone]). */
+    val gone get() = recents.gone
 
     /** The bots and the bot channel; null on an older server (no such route) and on any failure. */
     internal suspend fun bots(): ChatBotList? = softly { api.bots().bodyOrThrow() }
@@ -125,8 +130,31 @@ internal class ChatRepository @Inject constructor(private val api: ChatApi, priv
     suspend fun updateTeam(id: String, name: String? = null, memberIds: List<String>? = null): ChatTeam =
         api.updateTeam(id, UpdateTeamBody(name, memberIds)).bodyOrThrow().team
 
-    suspend fun deleteTeam(id: String) {
-        api.deleteTeam(id).bodyOrThrow()
+    suspend fun deleteTeam(id: String) = end(id) { api.deleteTeam(id).bodyOrThrow() }
+
+    suspend fun leaveTeam(id: String) = end(id) { api.leaveTeam(id).bodyOrThrow() }
+
+    /** For the caller only: the other person keeps theirs. */
+    suspend fun deleteDirect(id: String) = end(id) { api.deleteDirect(id).bodyOrThrow() }
+
+    /** [call] takes the conversation away; one that is not there any more (`chat_not_found`) is taken away already. */
+    private suspend fun end(id: String, call: suspend () -> Unit) {
+        try {
+            call()
+        } catch (e: ApiException) {
+            if (!e.isChatGone()) throw e
+        }
+        recents.forget(id)
+    }
+
+    /** Counted in [settingsPending], so that a list read before does not take the count away again. */
+    suspend fun markUnread(id: String) {
+        settingsPending.incrementAndGet()
+        try {
+            api.markUnread(id).bodyOrThrow()
+        } finally {
+            settingsPending.decrementAndGet()
+        }
     }
 
     /** The members of one conversation, with what each shows (photo, status, job title). */

@@ -32,6 +32,11 @@ enum class ChatError(@StringRes val message: Int) {
     NotManager(R.string.chat_error_manager),
     TeamEdit(R.string.chat_error_team_edit),
     TeamDelete(R.string.chat_error_team_delete),
+    Leave(R.string.chat_error_leave),
+    DirectDelete(R.string.chat_error_direct_delete),
+
+    /** `chat_admin_stays`: an organisation admin is in every channel. */
+    AdminStays(R.string.chat_error_admin_stays),
 
     /** `chat_not_author` or `chat_message_webhook`: only the author changes their own message. */
     NotAuthor(R.string.chat_error_not_author),
@@ -82,6 +87,14 @@ enum class ChatError(@StringRes val message: Int) {
     OriginalGone(R.string.chat_reply_original_gone),
 }
 
+/** What is said when [this] did not work. */
+internal val ConversationEnd.failure: ChatError
+    get() = when (this) {
+        ConversationEnd.Leave -> ChatError.Leave
+        ConversationEnd.Delete -> ChatError.TeamDelete
+        ConversationEnd.DeleteDirect -> ChatError.DirectDelete
+    }
+
 /** See [ChatError.EarlierSent]. */
 internal class EarlierSent : Exception()
 
@@ -95,6 +108,7 @@ internal fun Throwable.toChatError(fallback: ChatError): ChatError {
         payload?.code == "chat_not_found" -> ChatError.Gone
         payload?.code == "chat_team_exists" -> ChatError.TeamExists
         payload?.code == "chat_admin_required" -> ChatError.NotAdmin
+        payload?.code == "chat_admin_stays" -> ChatError.AdminStays
         payload?.code == "chat_team_manager_required" -> ChatError.NotManager
         payload?.code == "chat_not_author" || payload?.code == "chat_message_webhook" -> ChatError.NotAuthor
         payload?.code == "chat_edit_conflict" -> ChatError.EditConflict

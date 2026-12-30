@@ -114,6 +114,17 @@ class PictureCacheTest {
     }
 
     @Test
+    fun `the pictures of a deleted conversation leave, the others stay`() {
+        val pictures = PictureCache(folder)
+        val calls = pictures.start()
+        val paths = listOf("api/chat/conversations/c1/attachments/a1", "api/chat/conversations/c2/attachments/a1")
+        paths.forEach { calls.get(it) }
+        pictures.forgetConversation("c1")
+        paths.forEach { calls.get(it) }
+        assertEquals(3, requests.size)
+    }
+
+    @Test
     fun `the folder stays under its size`() {
         val calls = PictureCache(folder, maxBytes = 200_000).start()
         answer = { picture(PNG + ByteArray(50_000)) }

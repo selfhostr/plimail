@@ -103,7 +103,7 @@
     <string name="chat_cancel">Cancel</string>
     <string name="chat_error_manager">Only the group’s creator and the organisation’s administrators can change it.</string>
     <string name="chat_error_team_edit">The group could not be changed.</string>
-    <string name="chat_error_team_delete">The group could not be deleted.</string>
+    <string name="chat_error_team_delete">The channel could not be deleted.</string>
     <string name="chat_error_not_author">You cannot edit this message.</string>
     <string name="chat_error_message_deleted">This message was deleted.</string>
     <string name="chat_error_message_empty">A message without a file cannot be empty.</string>
@@ -113,8 +113,8 @@
     <string name="chat_group_members_count">Members (%1$d)</string>
     <string name="chat_group_add_title">Add people</string>
     <string name="chat_group_rename">Rename group</string>
-    <string name="chat_group_delete">Delete group</string>
-    <string name="chat_group_delete_title">Delete this group?</string>
+    <string name="chat_group_delete">Delete channel</string>
+    <string name="chat_group_delete_title">Delete this channel?</string>
     <string name="chat_group_delete_body">“%1$s”, its messages and its files will be deleted for all its members. This cannot be undone.</string>
     <string name="chat_group_readonly">Only the group’s creator and the organisation’s administrators can rename it, change its members or delete it.</string>
     <string name="chat_edit">Edit</string>
@@ -259,4 +259,15 @@
     <string name="chat_manage">Manage</string>
     <string name="chat_members">Members</string>
     <string name="chat_open_profile">Open the profile</string>
+    <string name="chat_mark_unread">Mark as unread</string>
+    <string name="chat_leave_channel">Leave channel</string>
+    <string name="chat_leave">Leave</string>
+    <string name="chat_leave_title">Leave this channel?</string>
+    <string name="chat_leave_body">You will no longer have access to the messages of “%1$s”. Someone in the channel will have to add you again.</string>
+    <string name="chat_direct_delete">Delete conversation</string>
+    <string name="chat_direct_delete_title">Delete this conversation?</string>
+    <string name="chat_direct_delete_body">The conversation with %1$s is deleted for you only; the other person keeps theirs. This cannot be undone.</string>
+    <string name="chat_error_leave">The channel could not be left.</string>
+    <string name="chat_error_direct_delete">The conversation could not be deleted.</string>
+    <string name="chat_error_admin_stays">An administrator of the organisation stays in every channel.</string>
 </resources>

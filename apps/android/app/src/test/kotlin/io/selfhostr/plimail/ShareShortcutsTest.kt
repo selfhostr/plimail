@@ -45,4 +45,13 @@ class ShareShortcutsTest {
         ShareShortcuts.apply(context, ShortcutPlan.Publish(chats.take(1)))
         assertEquals(listOf("c1"), manager.dynamicShortcuts.map { it.id })
     }
+
+    @Test
+    fun `a conversation deleted or left is not proposed any more`() {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val manager = context.getSystemService(ShortcutManager::class.java)
+        ShareShortcuts.apply(context, ShortcutPlan.Publish(chats))
+        ShareShortcuts.forget(context, "c1")
+        assertEquals(listOf("c2"), manager.dynamicShortcuts.map { it.id })
+    }
 }

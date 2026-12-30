@@ -27,6 +27,7 @@ import io.selfhostr.plimail.core.push.PushRegistrar
 import io.selfhostr.plimail.core.ui.UndoCenter
 import io.selfhostr.plimail.feature.compose.SendWatcher
 import io.selfhostr.plimail.feature.compose.scheduled.ScheduledSends
+import io.selfhostr.plimail.feature.chat.ChatLeftovers
 import io.selfhostr.plimail.feature.chat.RecentChats
 import io.selfhostr.plimail.feature.chat.ShareWork
 import io.selfhostr.plimail.feature.contacts.phone.PhoneContactsWork
@@ -68,6 +69,9 @@ class PlimailApplication : Application() {
 
     @Inject
     lateinit var recentChats: RecentChats
+
+    @Inject
+    lateinit var chatLeftovers: ChatLeftovers
 
     @Inject
     lateinit var pictures: PictureCache
@@ -114,6 +118,8 @@ class PlimailApplication : Application() {
         // What other apps shared: at a sign-out it waits for the same account, never seen nor sent by another; and the direct share.
         ShareWork.follow(this, sessions.state, scope)
         ShareShortcuts.follow(this, sessions, appLock, push, recentChats, scope)
+        // A conversation deleted or left: its notification and what was kept of it go.
+        chatLeftovers.follow(scope)
         // What a long wait ended in while nobody looked is kept, and told at the next opening.
         undo.visible = { screen.now }
         // The whole app (not one screen, not a rotation) going to the background and back.

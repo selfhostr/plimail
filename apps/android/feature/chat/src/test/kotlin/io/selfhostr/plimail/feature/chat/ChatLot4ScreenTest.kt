@@ -308,4 +308,103 @@ class ChatLot4ScreenTest {
         compose.onNodeWithTag("groupInfoButton").assertDoesNotExist()
         assertNull(null)
     }
+
+    // --- Leaving, deleting, marking unread ---
+
+    private fun listOfTwo(actions: Boolean, admin: Boolean = false, createdBy: String = ME) = ChatListUiState(
+        loading = false,
+        org = ChatOrg("o1", "Atelier Lac"),
+        myId = ME,
+        admin = admin,
+        conversationActions = actions,
+        rows = listOf(
+            ConversationRow(ChatConversation("t1", "team", "général", createdBy = createdBy, lastMessageAt = Instant.now().toString(), lastMessage = ChatLastMessage("5", LEA, "Léa", "Bonjour", Instant.now().toString()))),
+            ConversationRow(ChatConversation("d1", "direct", "Léa Martin", peer = lea, lastMessageAt = Instant.now().toString(), lastMessage = ChatLastMessage("4", ME, "Nina", "Merci", Instant.now().toString()))),
+        ),
+    )
+
+    private class ListCalls : ChatListActions {
+        val calls = mutableListOf<String>()
+        override fun markUnread(conversation: ChatConversation) { calls += "unread:${conversation.id}" }
+        override fun end(conversation: ChatConversation, end: ConversationEnd) { calls += "$end:${conversation.id}" }
+    }
+
+    private fun longPress(id: String) = compose.onNodeWithTag("conversation-$id").performTouchInput { longClick() }
+
+    @Test
+    fun theMenuOfAChannelOffersUnreadLeaveAndDelete_eachEndAskedFirst() {
+        val actions = ListCalls()
+        ui { ChatListScreen(listOfTwo(actions = true), actions) }
+        longPress("t1")
+        compose.onNodeWithText("Marquer comme non lu").performClick()
+        longPress("t1")
+        compose.onNodeWithText("Quitter le salon").performClick()
+        assertEquals(listOf("unread:t1"), actions.calls)
+        compose.onNodeWithTag("endConfirm").performClick()
+        longPress("t1")
+        compose.onNodeWithText("Supprimer le salon").performClick()
+        compose.onNodeWithText("Annuler").performClick()
+        assertEquals(listOf("unread:t1", "Leave:t1"), actions.calls)
+        longPress("t1")
+        compose.onNodeWithText("Supprimer le salon").performClick()
+        compose.onNodeWithTag("endConfirm").performClick()
+        assertEquals(listOf("unread:t1", "Leave:t1", "Delete:t1"), actions.calls)
+    }
+
+    @Test
+    fun theMenuOfADirectMessageDeletesItForMe_noUnreadAfterMyOwnMessage() {
+        val actions = ListCalls()
+        ui { ChatListScreen(listOfTwo(actions = true), actions) }
+        longPress("d1")
+        compose.onNodeWithText("Marquer comme non lu").assertDoesNotExist()
+        compose.onNodeWithText("Quitter le salon").assertDoesNotExist()
+        compose.onNodeWithText("Supprimer la discussion").performClick()
+        assertTrue(actions.calls.isEmpty())
+        compose.onNodeWithTag("endConfirm").performClick()
+        assertEquals(listOf("DeleteDirect:d1"), actions.calls)
+    }
+
+    @Test
+    fun anAdminDoesNotLeaveButDeletes() {
+        ui { ChatListScreen(listOfTwo(actions = true, admin = true, createdBy = LEA), object : ChatListActions {}) }
+        longPress("t1")
+        compose.onNodeWithText("Quitter le salon").assertDoesNotExist()
+        compose.onNodeWithText("Supprimer le salon").assertExists()
+    }
+
+    @Test
+    fun anOlderServerHasNoneOfTheNewEntries() {
+        ui { ChatListScreen(listOfTwo(actions = false), object : ChatListActions {}) }
+        longPress("t1")
+        compose.onNodeWithText("Marquer comme non lu").assertDoesNotExist()
+        compose.onNodeWithText("Quitter le salon").assertDoesNotExist()
+        compose.onNodeWithText("Supprimer le salon").assertExists()
+    }
+
+    @Test
+    fun theBarOfADirectMessageHasItsDelete_askedFirst() {
+        var deleted = 0
+        var state by mutableStateOf(withChanges.copy(direct = true, title = "Léa Martin", features = ChatFeatures(conversationActions = true)))
+        ui { ChatThreadScreen(state, object : ChatThreadActions { override fun deleteDiscussion() { deleted++ } }) }
+        compose.onNodeWithTag("directMenuButton").performClick()
+        compose.onNodeWithText("Supprimer la discussion").performClick()
+        assertEquals(0, deleted)
+        compose.onNodeWithTag("endConfirm").performClick()
+        assertEquals(1, deleted)
+        state = state.copy(features = ChatFeatures())
+        compose.waitForIdle()
+        compose.onNodeWithTag("directMenuButton").assertDoesNotExist()
+    }
+
+    @Test
+    fun theGroupPageOffersToLeave_askedFirst() {
+        var left = 0
+        ui { GroupInfoScreen(group(ME, LEA, false).copy(conversationActions = true), object : GroupInfoActions { override fun leave() { left++ } }) }
+        compose.onNodeWithTag("groupDelete").assertDoesNotExist()
+        compose.onNodeWithTag("groupLeave").performScrollTo().performClick()
+        assertEquals(0, left)
+        compose.onNodeWithTag("groupLeaveConfirm").performClick()
+        assertEquals(1, left)
+    }
+
 }

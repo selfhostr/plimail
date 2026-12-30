@@ -76,6 +76,16 @@ class PictureCache(private val directory: File, maxBytes: Long = MAX_BYTES) {
         }
     }
 
+    /** Forgets the pictures of the chat's conversation [id], deleted or left. Blocking. */
+    fun forgetConversation(id: String) {
+        val kept = cache.urls()
+        while (kept.hasNext()) {
+            // …/api/chat/conversations/{id}/…
+            val path = kept.next().toHttpUrlOrNull()?.pathSegments ?: continue
+            if (path.zipWithNext().any { it.first == "conversations" && it.second == id }) kept.remove()
+        }
+    }
+
     /**
      * Once: the images of the avatar decorations an earlier version kept here (their licence does not allow them any more).
      * Blocking.

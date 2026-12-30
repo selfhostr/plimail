@@ -111,7 +111,7 @@
     <string name="chat_cancel">Annuler</string>
     <string name="chat_error_manager">Seuls le créateur du groupe et les administrateurs de l’organisation peuvent le modifier.</string>
     <string name="chat_error_team_edit">Le groupe n’a pas pu être modifié.</string>
-    <string name="chat_error_team_delete">Le groupe n’a pas pu être supprimé.</string>
+    <string name="chat_error_team_delete">Le salon n’a pas pu être supprimé.</string>
     <string name="chat_error_not_author">Vous ne pouvez pas modifier ce message.</string>
     <string name="chat_error_message_deleted">Ce message a été supprimé.</string>
     <string name="chat_error_message_empty">Un message sans fichier ne peut pas être vide.</string>
@@ -122,8 +122,8 @@
     <string name="chat_group_members_count">Membres (%1$d)</string>
     <string name="chat_group_add_title">Ajouter des personnes</string>
     <string name="chat_group_rename">Renommer le groupe</string>
-    <string name="chat_group_delete">Supprimer le groupe</string>
-    <string name="chat_group_delete_title">Supprimer ce groupe ?</string>
+    <string name="chat_group_delete">Supprimer le salon</string>
+    <string name="chat_group_delete_title">Supprimer ce salon ?</string>
     <string name="chat_group_delete_body">« %1$s », ses messages et ses fichiers seront supprimés pour tous ses membres. Cette action est définitive.</string>
     <string name="chat_group_readonly">Seuls le créateur du groupe et les administrateurs de l’organisation peuvent le renommer, changer ses membres ou le supprimer.</string>
 
@@ -276,4 +276,15 @@
     <string name="chat_manage">Gérer</string>
     <string name="chat_members">Membres</string>
     <string name="chat_open_profile">Ouvrir le profil</string>
+    <string name="chat_mark_unread">Marquer comme non lu</string>
+    <string name="chat_leave_channel">Quitter le salon</string>
+    <string name="chat_leave">Quitter</string>
+    <string name="chat_leave_title">Quitter ce salon ?</string>
+    <string name="chat_leave_body">Vous n’aurez plus accès aux messages de « %1$s ». Quelqu’un du salon devra vous y remettre.</string>
+    <string name="chat_direct_delete">Supprimer la discussion</string>
+    <string name="chat_direct_delete_title">Supprimer cette discussion ?</string>
+    <string name="chat_direct_delete_body">La discussion avec %1$s est supprimée pour vous seulement ; l’autre personne garde la sienne. Cette action est définitive.</string>
+    <string name="chat_error_leave">Le salon n’a pas pu être quitté.</string>
+    <string name="chat_error_direct_delete">La discussion n’a pas pu être supprimée.</string>
+    <string name="chat_error_admin_stays">Un administrateur de l’organisation reste dans tous les salons.</string>
 </resources>

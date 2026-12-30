@@ -101,6 +101,18 @@ internal interface ChatApi {
     @DELETE("api/chat/teams/{id}")
     suspend fun deleteTeam(@Path("id") id: String): Response<OkBody>
 
+    /** The caller leaves the channel (v2.8, `features.conversationActions`). */
+    @POST("api/chat/teams/{id}/leave")
+    suspend fun leaveTeam(@Path("id") id: String): Response<OkBody>
+
+    /** Deletes a direct message for the caller only (v2.8). */
+    @DELETE("api/chat/directs/{id}")
+    suspend fun deleteDirect(@Path("id") id: String): Response<OkBody>
+
+    /** Puts the caller's read mark back before the last message of someone else (v2.8). */
+    @POST("api/chat/conversations/{id}/unread")
+    suspend fun markUnread(@Path("id") id: String): Response<OkBody>
+
     /** The members of one conversation, with their photo and status (v2.1). */
     @GET("api/chat/conversations/{id}/members")
     suspend fun conversationMembers(@Path("id") id: String): Response<MembersResponse>

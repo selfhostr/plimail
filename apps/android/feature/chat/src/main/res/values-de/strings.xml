@@ -103,7 +103,7 @@
     <string name="chat_cancel">Abbrechen</string>
     <string name="chat_error_manager">Nur der Ersteller der Gruppe und die Administratoren der Organisation können sie ändern.</string>
     <string name="chat_error_team_edit">Die Gruppe konnte nicht geändert werden.</string>
-    <string name="chat_error_team_delete">Die Gruppe konnte nicht gelöscht werden.</string>
+    <string name="chat_error_team_delete">Der Kanal konnte nicht gelöscht werden.</string>
     <string name="chat_error_not_author">Sie können diese Nachricht nicht bearbeiten.</string>
     <string name="chat_error_message_deleted">Diese Nachricht wurde gelöscht.</string>
     <string name="chat_error_message_empty">Eine Nachricht ohne Datei darf nicht leer sein.</string>
@@ -113,8 +113,8 @@
     <string name="chat_group_members_count">Mitglieder (%1$d)</string>
     <string name="chat_group_add_title">Personen hinzufügen</string>
     <string name="chat_group_rename">Gruppe umbenennen</string>
-    <string name="chat_group_delete">Gruppe löschen</string>
-    <string name="chat_group_delete_title">Diese Gruppe löschen?</string>
+    <string name="chat_group_delete">Kanal löschen</string>
+    <string name="chat_group_delete_title">Diesen Kanal löschen?</string>
     <string name="chat_group_delete_body">„%1$s“ sowie ihre Nachrichten und Dateien werden für alle Mitglieder gelöscht. Dies lässt sich nicht rückgängig machen.</string>
     <string name="chat_group_readonly">Nur der Ersteller der Gruppe und die Administratoren der Organisation können sie umbenennen, ihre Mitglieder ändern oder sie löschen.</string>
     <string name="chat_edit">Bearbeiten</string>
@@ -259,4 +259,15 @@
     <string name="chat_manage">Verwalten</string>
     <string name="chat_members">Mitglieder</string>
     <string name="chat_open_profile">Profil öffnen</string>
+    <string name="chat_mark_unread">Als ungelesen markieren</string>
+    <string name="chat_leave_channel">Kanal verlassen</string>
+    <string name="chat_leave">Verlassen</string>
+    <string name="chat_leave_title">Diesen Kanal verlassen?</string>
+    <string name="chat_leave_body">Sie haben dann keinen Zugriff mehr auf die Nachrichten von „%1$s“. Jemand aus dem Kanal muss Sie wieder hinzufügen.</string>
+    <string name="chat_direct_delete">Unterhaltung löschen</string>
+    <string name="chat_direct_delete_title">Diese Unterhaltung löschen?</string>
+    <string name="chat_direct_delete_body">Die Unterhaltung mit %1$s wird nur für Sie gelöscht; die andere Person behält ihre. Dies lässt sich nicht rückgängig machen.</string>
+    <string name="chat_error_leave">Der Kanal konnte nicht verlassen werden.</string>
+    <string name="chat_error_direct_delete">Die Unterhaltung konnte nicht gelöscht werden.</string>
+    <string name="chat_error_admin_stays">Ein Administrator der Organisation bleibt in allen Kanälen.</string>
 </resources>

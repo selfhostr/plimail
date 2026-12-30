@@ -30,6 +30,8 @@ data class ChatFeatures(
     val rooms: Boolean = false,
     /** v2.6, `features.createChannels`: false for an external user (no group, no voice room); absent from an older server: allowed. */
     val createChannels: Boolean = true,
+    /** v2.8: mark unread, leave a channel and delete a direct message are there; absent from an older server, then false. */
+    val conversationActions: Boolean = false,
 )
 
 internal const val DEFAULT_MAX_ATTACHMENT = 26_214_400L

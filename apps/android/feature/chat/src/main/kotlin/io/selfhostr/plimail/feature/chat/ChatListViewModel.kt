@@ -51,6 +51,8 @@ internal data class ChatListUiState(
     val roomsEnabled: Boolean = false,
     /** `chat.me` says `createChannels: false` (an external user): no group and no voice room is offered. */
     val canCreateChannels: Boolean = true,
+    /** `chat.me` says `features.conversationActions`: mark unread, leave and delete a direct message are offered. */
+    val conversationActions: Boolean = false,
     /** An administrator of the organisation: manages every channel. */
     val admin: Boolean = false,
     /** The bots of the organisation; empty when there is none or they could not be read. */
@@ -82,6 +84,14 @@ internal class ChatListViewModel @Inject constructor(
     private val _state = MutableStateFlow(ChatListUiState())
     val state: StateFlow<ChatListUiState> = _state.asStateFlow()
     private var load: Job? = null
+
+    init {
+        viewModelScope.launch {
+            repository.gone.collect { id ->
+                _state.update { st -> st.copy(rows = st.rows.filterNot { it.conversation.id == id }).let { it.copy(unreadTotal = it.unread) } }
+            }
+        }
+    }
 
     /** The socket holds: [follow] keeps the list current, the poll rests. */
     val connected: StateFlow<Boolean> get() = live.connected
@@ -179,6 +189,7 @@ internal class ChatListViewModel @Inject constructor(
                         myId = seat.userId,
                         roomsEnabled = seat.features.rooms,
                         canCreateChannels = seat.createChannels,
+                        conversationActions = seat.features.conversationActions,
                         admin = seat.isAdmin,
                         bots = bots ?: it.bots,
                         error = null,
@@ -233,15 +244,20 @@ internal class ChatListViewModel @Inject constructor(
     }
 
     /** « Marquer comme lu »: the count goes at once and the mark is sent; refused, it comes back with a notice. */
-    fun markRead(conversation: ChatConversation) {
+    fun markRead(conversation: ChatConversation) = mark(conversation, { it.read() }) { repository.markReadFromList(conversation) }
+
+    /** « Marquer comme non lu »: shown at once, as « lu ». The conversation is not open here, so nothing reads it back. */
+    fun markUnread(conversation: ChatConversation) = mark(conversation, { it.unreadAgain() }) { repository.markUnread(conversation.id) }
+
+    private fun mark(conversation: ChatConversation, shown: (ChatConversation) -> ChatConversation, call: suspend () -> Unit) {
         fun show(change: (ChatConversation) -> ChatConversation) = _state.update { st ->
             st.copy(rows = st.rows.map { if (it.conversation.id == conversation.id) it.copy(conversation = change(it.conversation)) else it })
                 .let { it.copy(unreadTotal = it.unread) }
         }
-        show { it.read() }
+        show(shown)
         viewModelScope.launch {
             try {
-                repository.markReadFromList(conversation)
+                call()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -249,6 +265,25 @@ internal class ChatListViewModel @Inject constructor(
                 _state.update { it.copy(notice = e.toChatError(ChatError.Settings)) }
             }
             if (repository.settingsPending.get() == 0) reload(refreshing = false)
+        }
+    }
+
+    /** Leave or delete, once confirmed: the row goes when the server has done it ([ChatRepository.gone]). */
+    fun end(conversation: ChatConversation, end: ConversationEnd) {
+        viewModelScope.launch {
+            try {
+                when (end) {
+                    ConversationEnd.Leave -> repository.leaveTeam(conversation.id)
+                    ConversationEnd.Delete -> repository.deleteTeam(conversation.id)
+                    ConversationEnd.DeleteDirect -> repository.deleteDirect(conversation.id)
+                }
+                // A read asked before would bring the row back.
+                reload(refreshing = false)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { it.copy(notice = e.toChatError(end.failure)) }
+            }
         }
     }
 

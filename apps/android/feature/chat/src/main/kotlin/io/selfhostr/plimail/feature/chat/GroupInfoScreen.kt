@@ -19,12 +19,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
@@ -66,6 +64,7 @@ internal interface GroupInfoActions {
     fun add(member: ChatMember) {}
     fun remove(member: ChatMember) {}
     fun delete() {}
+    fun leave() {}
     fun retry() {}
     fun dismissError() {}
 }
@@ -93,6 +92,7 @@ internal fun GroupInfoRoute(
                 override fun add(member: ChatMember) = viewModel.add(member)
                 override fun remove(member: ChatMember) = viewModel.remove(member)
                 override fun delete() = viewModel.delete()
+                override fun leave() = viewModel.leave()
                 override fun retry() = viewModel.retry()
                 override fun dismissError() = viewModel.dismissError()
             },
@@ -102,12 +102,12 @@ internal fun GroupInfoRoute(
 
 /**
  * A group's page: its name (a field for its creator or an organisation admin), its members (each with a remove button for
- * them), the people of the organisation who are not in it (a tap adds), and « Supprimer le groupe ».
+ * them), the people of the organisation who are not in it (a tap adds), « Quitter le salon » and « Supprimer le salon ».
  */
 @Composable
 internal fun GroupInfoScreen(state: GroupInfoUiState, actions: GroupInfoActions) {
     val colors = PlimailTheme.colors
-    var confirming by remember { mutableStateOf(false) }
+    var ending by remember { mutableStateOf<ConversationEnd?>(null) }
     Surface(Modifier.fillMaxSize(), color = colors.canvas) {
         Column(Modifier.fillMaxSize().statusBarsPadding().imePadding().testTag("groupInfo")) {
             Row(Modifier.padding(start = 2.dp, end = 16.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -146,19 +146,17 @@ internal fun GroupInfoScreen(state: GroupInfoUiState, actions: GroupInfoActions)
                                 }
                             }
                         }
-                        if (state.canManage) {
-                            item(key = "delete") {
-                                Row(
-                                    Modifier.fillMaxWidth().padding(top = Space.s8).heightIn(min = 56.dp).clickable(role = Role.Button) { confirming = true }
-                                        .padding(horizontal = 20.dp).testTag("groupDelete"),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(Space.s6),
-                                ) {
-                                    Icon(Symbols.Delete, contentDescription = null, tint = colors.warningInk, modifier = Modifier.size(22.dp))
-                                    Text(stringResource(R.string.chat_group_delete), style = TextStyle(fontSize = 16.sp), color = colors.warningInk)
-                                }
+                        if (state.canLeave) {
+                            item(key = "leave") {
+                                EndRow(ChatIcons.Leave, stringResource(R.string.chat_leave_channel), "groupLeave", enabled = !state.busy) { ending = ConversationEnd.Leave }
                             }
-                        } else if (!state.loading) {
+                        }
+                        if (state.canDelete) {
+                            item(key = "delete") {
+                                EndRow(Symbols.Delete, stringResource(R.string.chat_group_delete), "groupDelete", enabled = !state.busy) { ending = ConversationEnd.Delete }
+                            }
+                        }
+                        if (!state.canManage) {
                             item(key = "readonly") {
                                 Text(
                                     stringResource(R.string.chat_group_readonly),
@@ -174,18 +172,29 @@ internal fun GroupInfoScreen(state: GroupInfoUiState, actions: GroupInfoActions)
             }
         }
     }
-    if (confirming) {
-        AlertDialog(
-            onDismissRequest = { confirming = false },
-            title = { Text(stringResource(R.string.chat_group_delete_title)) },
-            text = { Text(stringResource(R.string.chat_group_delete_body, state.savedName)) },
-            confirmButton = {
-                TextButton(onClick = { confirming = false; actions.delete() }, modifier = Modifier.testTag("groupDeleteConfirm")) {
-                    Text(stringResource(R.string.chat_group_delete), color = colors.warningInk)
-                }
-            },
-            dismissButton = { TextButton(onClick = { confirming = false }) { Text(stringResource(R.string.chat_cancel)) } },
+    ending?.let { end ->
+        ConversationEndDialog(
+            end,
+            state.savedName,
+            onDismiss = { ending = null },
+            onConfirm = { if (end == ConversationEnd.Leave) actions.leave() else actions.delete() },
+            confirmTag = if (end == ConversationEnd.Leave) "groupLeaveConfirm" else "groupDeleteConfirm",
         )
+    }
+}
+
+/** « Quitter le salon » or « Supprimer le salon », at the foot of the page. */
+@Composable
+private fun EndRow(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, tag: String, enabled: Boolean, onClick: () -> Unit) {
+    val colors = PlimailTheme.colors
+    Row(
+        Modifier.fillMaxWidth().padding(top = Space.s4).heightIn(min = 56.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 20.dp).testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Space.s6),
+    ) {
+        Icon(icon, contentDescription = null, tint = colors.warningInk, modifier = Modifier.size(22.dp))
+        Text(label, style = TextStyle(fontSize = 16.sp), color = colors.warningInk)
     }
 }
 

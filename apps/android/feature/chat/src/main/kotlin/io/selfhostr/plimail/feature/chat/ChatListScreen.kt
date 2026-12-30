@@ -93,6 +93,10 @@ internal interface ChatListActions {
     fun openPerson(member: ChatMember) {}
     fun markRead(conversation: ChatConversation) {}
     fun manage(conversation: ChatConversation) {}
+    fun markUnread(conversation: ChatConversation) {}
+
+    /** Leave or delete, once confirmed. */
+    fun end(conversation: ChatConversation, end: ConversationEnd) {}
 }
 
 @Composable
@@ -144,6 +148,8 @@ internal fun ChatListRoute(
                 Notices.cancel(context, NoticeKind.Chat, ChatFocus.notificationTag(conversation.id), ChatFocus.NOTIFICATION_ID)
             }
             override fun manage(conversation: ChatConversation) = onManage(conversation)
+            override fun markUnread(conversation: ChatConversation) = viewModel.markUnread(conversation)
+            override fun end(conversation: ChatConversation, end: ConversationEnd) = viewModel.end(conversation, end)
         },
         onTab,
         rooms,
@@ -357,7 +363,7 @@ private fun ConversationRowView(row: ConversationRow, state: ChatListUiState, ac
                 }
             }
             if (!last) RowDivider(Modifier.align(Alignment.BottomCenter))
-            ConversationMenu(c, c.canBeManaged(state.myId, state.admin), menu, state.usual, { menu = false }, actions)
+            ConversationMenu(c, state, menu, { menu = false }, actions)
         }
     }
 }

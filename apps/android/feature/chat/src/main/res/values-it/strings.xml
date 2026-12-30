@@ -105,7 +105,7 @@
     <string name="chat_cancel">Annulla</string>
     <string name="chat_error_manager">Solo il creatore del gruppo e gli amministratori dell’organizzazione possono modificarlo.</string>
     <string name="chat_error_team_edit">Impossibile modificare il gruppo.</string>
-    <string name="chat_error_team_delete">Impossibile eliminare il gruppo.</string>
+    <string name="chat_error_team_delete">Impossibile eliminare il canale.</string>
     <string name="chat_error_not_author">Non puoi modificare questo messaggio.</string>
     <string name="chat_error_message_deleted">Questo messaggio è stato eliminato.</string>
     <string name="chat_error_message_empty">Un messaggio senza file non può essere vuoto.</string>
@@ -115,8 +115,8 @@
     <string name="chat_group_members_count">Membri (%1$d)</string>
     <string name="chat_group_add_title">Aggiungi persone</string>
     <string name="chat_group_rename">Rinomina gruppo</string>
-    <string name="chat_group_delete">Elimina gruppo</string>
-    <string name="chat_group_delete_title">Eliminare questo gruppo?</string>
+    <string name="chat_group_delete">Elimina il canale</string>
+    <string name="chat_group_delete_title">Eliminare questo canale?</string>
     <string name="chat_group_delete_body">«%1$s», i suoi messaggi e i suoi file saranno eliminati per tutti i membri. L’azione è definitiva.</string>
     <string name="chat_group_readonly">Solo il creatore del gruppo e gli amministratori dell’organizzazione possono rinominarlo, cambiarne i membri o eliminarlo.</string>
     <string name="chat_edit">Modifica</string>
@@ -264,4 +264,15 @@
     <string name="chat_manage">Gestisci</string>
     <string name="chat_members">Membri</string>
     <string name="chat_open_profile">Apri il profilo</string>
+    <string name="chat_mark_unread">Segna come non letto</string>
+    <string name="chat_leave_channel">Esci dal canale</string>
+    <string name="chat_leave">Esci</string>
+    <string name="chat_leave_title">Uscire da questo canale?</string>
+    <string name="chat_leave_body">Non avrai più accesso ai messaggi di «%1$s». Qualcuno del canale dovrà aggiungerti di nuovo.</string>
+    <string name="chat_direct_delete">Elimina la conversazione</string>
+    <string name="chat_direct_delete_title">Eliminare questa conversazione?</string>
+    <string name="chat_direct_delete_body">La conversazione con %1$s viene eliminata solo per te; l’altra persona conserva la sua. L’azione è definitiva.</string>
+    <string name="chat_error_leave">Impossibile uscire dal canale.</string>
+    <string name="chat_error_direct_delete">Impossibile eliminare la conversazione.</string>
+    <string name="chat_error_admin_stays">Un amministratore dell’organizzazione resta in tutti i canali.</string>
 </resources>

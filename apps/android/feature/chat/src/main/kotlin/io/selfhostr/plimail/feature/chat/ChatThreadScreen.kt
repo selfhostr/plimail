@@ -147,6 +147,7 @@ internal interface ChatThreadActions : VoiceActions, RecorderActions {
     fun deleteMessage(messageId: String) {}
     fun removePreview(messageId: String, previewId: String) {}
     fun openGroup() {}
+    fun deleteDiscussion() {}
     fun chooseSuggestion(suggestion: ChatBotSuggestion) {}
     fun sendHere() {}
     fun dismissMisplaced() {}
@@ -180,6 +181,7 @@ internal fun ChatThreadRoute(
     onOpenPost: (postId: String) -> Unit = {},
     onEditPost: (postId: String) -> Unit = {},
     onSwitchToPosts: () -> Unit = {},
+    onGone: () -> Unit = {},
     viewModel: ChatThreadViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -198,6 +200,8 @@ internal fun ChatThreadRoute(
         Notices.cancel(context, NoticeKind.Chat, ChatFocus.notificationTag(viewModel.conversationId), ChatFocus.NOTIFICATION_ID)
         onPauseOrDispose { ChatFocus.closed(viewModel.conversationId) }
     }
+    // Deleted or left: nothing to show any more.
+    LaunchedEffect(state.closed) { if (state.closed) onGone() }
     // A conversation opened from a notification that turns out to be a posts channel: its posts take the place of the thread.
     LaunchedEffect(state.conversation?.posts, state.mode) {
         if (state.mode == ThreadMode.Thread && state.conversation?.posts == true) onSwitchToPosts()
@@ -250,6 +254,7 @@ internal fun ChatThreadRoute(
                 override fun deleteMessage(messageId: String) = viewModel.deleteMessage(messageId)
                 override fun removePreview(messageId: String, previewId: String) = viewModel.removePreview(messageId, previewId)
                 override fun openGroup() = onGroupInfo(state.title)
+                override fun deleteDiscussion() = viewModel.deleteDiscussion()
                 override fun chooseSuggestion(suggestion: ChatBotSuggestion) = viewModel.chooseSuggestion(suggestion)
                 override fun sendHere() = viewModel.sendHere()
                 override fun dismissMisplaced() = viewModel.dismissMisplaced()
@@ -467,12 +472,29 @@ private fun ThreadBar(state: ChatThreadUiState, actions: ChatThreadActions, menu
             } else {
                 state.own?.takeIf { bellShown(it, state.postId) }?.let { ThreadBell(it, state.usual, actions) }
             }
+            if (state.postId == null && state.direct && state.features.conversationActions) DirectMenu(state.title, actions::deleteDiscussion)
             if (state.postId == null && !state.direct && state.kindResolved) {
                 HeaderButton(Symbols.Group, stringResource(R.string.chat_group_info), actions::openGroup, Modifier.testTag("groupInfoButton"))
             }
         }
         RowDivider()
     }
+}
+
+/** The top bar's menu of a direct message: « Supprimer la discussion », asked first. */
+@Composable
+private fun DirectMenu(name: String, onDelete: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    var asking by remember { mutableStateOf(false) }
+    Box {
+        HeaderButton(Symbols.MoreHoriz, stringResource(R.string.chat_row_menu), { open = true }, Modifier.testTag("directMenuButton"))
+        ThemedMenu(
+            expanded = open,
+            onDismiss = { open = false },
+            sections = listOf(listOf(MenuAction(stringResource(R.string.chat_direct_delete), Symbols.Delete, destructive = true) { open = false; asking = true })),
+        )
+    }
+    if (asking) ConversationEndDialog(ConversationEnd.DeleteDirect, name, onDismiss = { asking = false }, onConfirm = onDelete)
 }
 
 /** Who or what the conversation is: the person's photo and status, or the channel's coloured disc, beside the name. A tap opens their page. */

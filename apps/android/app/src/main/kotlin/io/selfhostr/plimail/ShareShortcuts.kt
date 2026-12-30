@@ -59,6 +59,16 @@ internal object ShareShortcuts {
                 shortcutPlan(auth, settings.hasPin, preview, chats)
             }.distinctUntilChanged().collect { apply(app, it) }
         }
+        scope.launch { recents.gone.collect { forget(app, it) } }
+    }
+
+    /** A conversation deleted or left: not proposed any more, and one pinned on the home screen no longer opens it. */
+    fun forget(context: Context, conversationId: String) {
+        runCatching {
+            ShortcutManagerCompat.removeDynamicShortcuts(context, listOf(conversationId))
+            val pinned = ShortcutManagerCompat.getShortcuts(context, ShortcutManagerCompat.FLAG_MATCH_PINNED).any { it.id == conversationId }
+            if (pinned) ShortcutManagerCompat.disableShortcuts(context, listOf(conversationId), context.getString(R.string.share_shortcut_off))
+        }
     }
 
     /**

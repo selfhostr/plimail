@@ -212,6 +212,8 @@ data class ChatThreadUiState(
     /** The page shown was read around an old message: the newest messages are not in [messages] (and nothing is marked read). */
     val detached: Boolean = false,
     val loadingNewer: Boolean = false,
+    /** The conversation was deleted or left, here or on another device: nothing of it stays, the screen leaves. */
+    val closed: Boolean = false,
 ) {
     /** The bar above the field: the message being answered as it is now (it may have been edited or deleted meanwhile). */
     internal val replyBar: ChatReplies.Shown? get() = replyingTo?.let { ChatReplies.shownAsOriginal(messages.firstOrNull { m -> m.id == it.id } ?: it) }
@@ -391,11 +393,39 @@ internal class ChatThreadViewModel @Inject constructor(
                 load?.join()
             }
         }
+        viewModelScope.launch { repository.gone.collect { if (it == id) close() } }
         // The group's page, closed after a rename, leaves the new name for the title.
         viewModelScope.launch { handle.getStateFlow<String?>(RENAMED_KEY, null).collect { name -> if (name != null) _state.update { it.copy(title = name) } } }
     }
 
-    fun sync() = reload(refreshing = false)
+    /** The conversation is not the user's any more: what was read of it goes, and nothing more is read or marked. */
+    private fun close() {
+        following = false
+        load?.cancel()
+        older?.cancel()
+        ChatFocus.closed(id)
+        _state.update { it.copy(closed = true, messages = emptyList(), postList = emptyList(), draft = "", replyingTo = null, editing = null, loading = false, refreshing = false) }
+    }
+
+    /** Reads the list again: a conversation that left it is told by [ChatRepository.gone]. */
+    private fun checkStillThere() {
+        viewModelScope.launch { runCatching { repository.conversations() } }
+    }
+
+    /** « Supprimer la discussion », once confirmed: for the user only. */
+    fun deleteDiscussion() {
+        viewModelScope.launch {
+            try {
+                repository.deleteDirect(id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { it.copy(notice = e.toChatError(ChatError.DirectDelete)) }
+            }
+        }
+    }
+
+    fun sync() = if (_state.value.closed) Unit else reload(refreshing = false)
 
     /** « Pas de connexion au serveur » is true no more: anything that succeeded says so. The refused text stays in the field. */
     private fun clearNetworkNotice() = _state.update { if (it.notice == ChatError.Network) it.copy(notice = null) else it }
@@ -461,6 +491,8 @@ internal class ChatThreadViewModel @Inject constructor(
                 // Who is on, who has a photo and what each shows change slowly: one read of the members every few ticks, and on a pull.
                 if (ticks++ % DIRECTORY_EVERY == 0 || refreshing || peopleStale) {
                     peopleStale = false
+                    // Without the socket, this is how a conversation deleted on another device is found out.
+                    if (ticks > 1) checkStillThere()
                     val directory = repository.directory(id)
                     _state.update { s ->
                         // A direct message's other person is the member who is not the user.
@@ -520,6 +552,8 @@ internal class ChatThreadViewModel @Inject constructor(
                 }
                 if (ticks++ % DIRECTORY_EVERY == 0 || refreshing || peopleStale) {
                     peopleStale = false
+                    // Without the socket, this is how a conversation deleted on another device is found out.
+                    if (ticks > 1) checkStillThere()
                     val directory = repository.directory(id)
                     _state.update { s -> s.copy(photos = directory.photos, presence = directory.presence, people = directory.people) }
                 }
@@ -680,6 +714,7 @@ internal class ChatThreadViewModel @Inject constructor(
                 // Back on the front: what came meanwhile is new to the reader.
                 cut = true
                 syncSoon()
+                checkStillThere()
                 // Back on the front: the bots (their status, their answers) may have changed meanwhile, nothing is replayed.
                 if (_state.value.bots.isNotEmpty()) {
                     readBots()
@@ -734,9 +769,12 @@ internal class ChatThreadViewModel @Inject constructor(
                     s.copy(presence = s.presence + (event.userId to status), people = s.people + (event.userId to member.copy(status = event.status)))
                 }
             }
-            is LiveEvent.Changed -> if (event.people) {
-                peopleStale = true
-                syncSoon()
+            is LiveEvent.Changed -> {
+                checkStillThere()
+                if (event.people) {
+                    peopleStale = true
+                    syncSoon()
+                }
             }
             is LiveEvent.Quote -> if (event.conversationId == id) {
                 ChatReplies.parseQuote(event.quote)?.let { q -> _state.update { it.copy(messages = ChatReplies.applyQuote(it.messages, q)) } }

@@ -27,11 +27,17 @@ data class GroupInfoUiState(
     val loading: Boolean = true,
     val busy: Boolean = false,
     val error: ChatError? = null,
-    /** The group was deleted: the screen leaves, and the conversation with it. */
+    /** The server has `chat.leaveTeam`. */
+    val conversationActions: Boolean = false,
+    /** The bot channel: neither left nor deleted. */
+    val bots: Boolean = false,
+    /** The group was deleted or left: the screen leaves, and the conversation with it. */
     val deleted: Boolean = false,
 ) {
     /** Only the group's creator or an organisation admin renames, empties or deletes it (`chat_team_manager_required`). */
     val canManage: Boolean get() = admin || (createdBy != null && createdBy == myId)
+    val canDelete: Boolean get() = canManage && !bots
+    val canLeave: Boolean get() = conversationActions && !bots && !admin
     val cleanName: String get() = name.trim().trimStart('#').trim()
     val canRename: Boolean get() = canManage && !busy && cleanName.isNotEmpty() && cleanName.length <= NAME_MAX && cleanName != savedName
 
@@ -62,6 +68,8 @@ internal class GroupInfoViewModel @Inject constructor(
     val state: StateFlow<GroupInfoUiState> = _state.asStateFlow()
 
     init {
+        // Deleted or left, here or on another device.
+        viewModelScope.launch { repository.gone.collect { gone -> if (gone == id) _state.update { it.copy(busy = false, deleted = true) } } }
         load()
     }
 
@@ -82,6 +90,8 @@ internal class GroupInfoViewModel @Inject constructor(
                     it.copy(
                         myId = seat.userId,
                         admin = seat.isAdmin,
+                        conversationActions = seat.features.conversationActions,
+                        bots = conversation?.bots == true,
                         createdBy = conversation?.createdBy,
                         savedName = conversation?.name ?: it.savedName,
                         name = if (it.name == it.savedName) conversation?.name ?: it.name else it.name,
@@ -141,17 +151,24 @@ internal class GroupInfoViewModel @Inject constructor(
     }
 
     fun delete() {
-        val s = _state.value
-        if (!s.canManage || s.busy) return
+        if (_state.value.canDelete) end(ConversationEnd.Delete) { repository.deleteTeam(id) }
+    }
+
+    fun leave() {
+        if (_state.value.canLeave) end(ConversationEnd.Leave) { repository.leaveTeam(id) }
+    }
+
+    private fun end(end: ConversationEnd, call: suspend () -> Unit) {
+        if (_state.value.busy) return
         _state.update { it.copy(busy = true, error = null) }
         viewModelScope.launch {
             try {
-                repository.deleteTeam(id)
+                call()
                 _state.update { it.copy(busy = false, deleted = true) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.update { it.copy(busy = false, error = e.toChatError(ChatError.TeamDelete)) }
+                _state.update { it.copy(busy = false, error = e.toChatError(end.failure)) }
             }
         }
     }

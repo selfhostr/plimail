@@ -83,6 +83,9 @@ internal interface ChatMedia : ChatPictures {
     suspend fun file(path: String, name: String): File
 
     override fun reset() {}
+
+    /** Drops what was read of [conversationId], deleted or left: pictures, files opened, voice notes. */
+    fun forget(conversationId: String) {}
 }
 
 /** No picture: previews, and screens whose pictures are not the point. */
@@ -161,6 +164,15 @@ internal class ChatMediaLoader @Inject constructor(
         bytes.evictAll()
         avatars.evictAll()
         pictures.deleteRecursively()
+    }
+
+    override fun forget(conversationId: String) {
+        val part = "/conversations/$conversationId/"
+        bytes.snapshot().keys.filter { part in it }.forEach { bytes.remove(it) }
+        avatars.snapshot().keys.filter { part in it }.forEach { avatars.remove(it) }
+        listOf(pictures, opened).forEach { dir ->
+            dir.listFiles().orEmpty().filter { it.name.startsWith("$conversationId.") }.forEach { it.deleteRecursively() }
+        }
     }
 
     private suspend fun fetch(path: String): PictureInput {
@@ -259,13 +271,17 @@ internal class ChatMediaLoader @Inject constructor(
         target
     }
 
-    private fun keyOf(path: String): String =
-        MessageDigest.getInstance("SHA-256").digest(path.toByteArray()).joinToString("") { "%02x".format(it) }
+    /** The name of what is kept of [path]; a conversation's starts with its id, for [forget]. */
+    private fun keyOf(path: String): String {
+        val hash = MessageDigest.getInstance("SHA-256").digest(path.toByteArray()).joinToString("") { "%02x".format(it) }
+        return CONVERSATION.find(path)?.let { "${it.groupValues[1]}.$hash" } ?: hash
+    }
 
     private fun safeName(name: String): String =
         name.map { if (it.isLetterOrDigit() || it in "._- ") it else '_' }.joinToString("").trim().ifEmpty { "fichier" }.take(120)
 
     companion object {
+        private val CONVERSATION = Regex("/conversations/([0-9a-fA-F-]+)/")
         private const val CACHE_BYTES = 24 * 1024 * 1024
         private const val AVATAR_PX = 256
         private const val AVATAR_BYTES = 12 * 1024 * 1024

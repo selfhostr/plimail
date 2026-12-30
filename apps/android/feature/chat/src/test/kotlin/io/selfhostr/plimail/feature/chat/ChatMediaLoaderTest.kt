@@ -65,6 +65,23 @@ class ChatMediaLoaderTest {
     private val kept get() = File(context.cacheDir, "attachments/chat/.pictures").listFiles().orEmpty()
 
     @Test
+    fun `what a deleted conversation left is dropped, the others stay`() = runBlocking {
+        val mine = "/api/chat/conversations/$DM/attachments/a1"
+        val other = "/api/chat/conversations/$TEAM/attachments/a2"
+        files[mine] = png(10, 10)
+        files[other] = png(10, 10)
+        val gone = media.file(mine, "a.png")
+        val kept = media.file(other, "b.png")
+        media.picture(mine, 256, animate = false)
+        media.picture(other, 256, animate = false)
+        media.forget(DM)
+        assertFalse(gone.exists())
+        assertNull(media.pictureNow(mine, 256))
+        assertTrue(kept.exists())
+        assertNotNull(media.pictureNow(other, 256))
+    }
+
+    @Test
     fun `a heavy picture goes through a file, a light one is drawn at the size asked for`() = runBlocking {
         files["/light"] = png(3000, 1500)
         val light = media.picture("/light", 720, animate = true) as ChatPicture.Still

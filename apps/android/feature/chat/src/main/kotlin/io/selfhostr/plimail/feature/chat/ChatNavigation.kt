@@ -51,6 +51,12 @@ class ChatBadge @Inject internal constructor(private val repository: ChatReposit
 /** The key under which a group's new name travels to the thread that opened its page. */
 internal const val RENAMED_KEY = "renamed"
 
+/** The conversation is gone: back to the list. */
+private fun NavController.leaveConversation() {
+    // Opened from a notification over a share: there is no list under it, only the conversation to leave.
+    if (!popBackStack<ChatListDestination>(inclusive = false)) popBackStack<ChatThreadDestination>(inclusive = true)
+}
+
 /** [onTab]: the bottom bar of the list, handled by the app. */
 fun NavGraphBuilder.chatGraph(navController: NavController, onTab: (MainTab) -> Unit = {}) {
     navigation<ChatGraph>(startDestination = ChatListDestination) {
@@ -70,11 +76,13 @@ fun NavGraphBuilder.chatGraph(navController: NavController, onTab: (MainTab) -> 
             ChatThreadRoute(
                 onBack = { navController.popBackStack() },
                 onGroupInfo = {},
+                onGone = { navController.leaveConversation() },
             )
         }
         composable<ChatThreadDestination> {
             ChatThreadRoute(
                 onBack = { navController.popBackStack() },
+                onGone = { navController.leaveConversation() },
                 onOpenPost = { postId ->
                     val here = navController.currentBackStackEntry?.toRoute<ChatThreadDestination>()
                     if (here != null) navController.navigate(ChatPostDestination(here.id, here.name, postId))
@@ -105,10 +113,7 @@ fun NavGraphBuilder.chatGraph(navController: NavController, onTab: (MainTab) -> 
                 // The thread underneath takes the new name when the page closes.
                 onRenamed = { navController.previousBackStackEntry?.savedStateHandle?.set(RENAMED_KEY, it) },
                 // The group is gone, and its conversation with it: back to the list.
-                onDeleted = {
-                    // Opened from a notification over a share: there is no list under it, only the conversation to leave.
-                    if (!navController.popBackStack<ChatListDestination>(inclusive = false)) navController.popBackStack<ChatThreadDestination>(inclusive = true)
-                },
+                onDeleted = { navController.leaveConversation() },
             )
         }
         composable<NewGroupDestination> {

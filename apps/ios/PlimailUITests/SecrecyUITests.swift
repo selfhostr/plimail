@@ -239,7 +239,7 @@ final class SecrecyUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["CI"].waitForExistence(timeout: 20) || any(app, "chatAuthor-CI").waitForExistence(timeout: 5))
         XCTAssertTrue(any(app, "chatAuthor-CI").label.contains("Webhook"), any(app, "chatAuthor-CI").label)
         shot("webhook")
-        app.buttons["backButton"].firstMatch.exists ? app.buttons["backButton"].firstMatch.tap() : app.navigationBars.buttons.firstMatch.tap()
+        press(app.buttons["chatBackButton"])
         press(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Lien à vérifier")).firstMatch)
         let link = app.links["https://mail.example.org/login"].firstMatch
         let text = app.staticTexts["https://mail.example.org/login"].firstMatch

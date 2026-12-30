@@ -73,7 +73,7 @@ final class OfflineMailUITests: XCTestCase {
         sleep(4)
         XCTAssertFalse(offline.staticTexts["Cette pièce jointe n'est pas gardée sur le téléphone."].exists)
         XCTAssertFalse(offline.staticTexts["Impossible d’ouvrir la pièce jointe."].exists)
-        XCTAssertTrue(offline.buttons["Parcours-Moléson.pdf"].exists || offline.navigationBars.count > 0, "the PDF is shown")
+        XCTAssertTrue(offline.buttons["previewClose"].isHittable, "the PDF is shown, with its way out")
     }
 
     @MainActor

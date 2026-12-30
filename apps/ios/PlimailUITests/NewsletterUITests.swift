@@ -98,6 +98,12 @@ enum NewsUITest {
     static func scroll(to element: XCUIElement, in app: XCUIApplication) {
         for _ in 0..<6 where !(element.exists && element.isHittable) { app.swipeUp() }
         XCTAssertTrue(element.waitForExistence(timeout: 10))
+        // Scrolled too far, it is under the page's header, which takes the tap.
+        let page = app.windows.firstMatch
+        for _ in 0..<4 where element.frame.midY < page.frame.height * 0.2 {
+            page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(
+                forDuration: 0.05, thenDragTo: page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.65)))
+        }
     }
 
     static func wait(for call: String) {

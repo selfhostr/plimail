@@ -628,12 +628,17 @@ final class AppModel {
         rememberSession()
     }
 
-    /// The app leaves the screen: the time away counts from now.
+    /// The app is in the background: the time away counts from now. Written as iOS says so, not at the next update of a view: a
+    /// busy app stopped before that update would ask for the PIN after a few seconds, and one that made it only on its return
+    /// would count no absence at all.
+    func noteDeparture() {
+        guard case .mail = screen, LockOnReturn.recordsDeparture(locked: locked) else { return }
+        defaults.set(try? JSONEncoder().encode(Departure()), forKey: Self.leftKey)
+    }
+
+    /// The app has left the screen.
     func didLeave() {
         guard case .mail = screen else { return }
-        if LockOnReturn.recordsDeparture(locked: locked) {
-            defaults.set(try? JSONEncoder().encode(Departure()), forKey: Self.leftKey)
-        }
         // What was changed in the agenda reaches the widgets.
         refreshWidgets(force: true)
     }

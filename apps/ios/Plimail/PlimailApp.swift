@@ -75,6 +75,7 @@ struct RootView: View {
                     // Locked, the lock's own window hides everything already.
                     return !model.locked && model.lockSettings?.hasPin == true
                 },
+                left: { [model] in model.noteDeparture() },
                 locks: { [model] in model.willReturn() })
             // Started in the background by a push, then opened much later: iOS may have said that the app returns before anything
             // listened. The lock is decided again before the first frame.

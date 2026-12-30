@@ -24,20 +24,26 @@ final class SecrecyCover {
     private var observers: [any NSObjectProtocol] = []
     /// Whether there is something to hide: an account with a PIN is open.
     private var hides: () -> Bool = { false }
+    /// Told as iOS says that the app is in the background: the time away counts from then.
+    private var left: () -> Void = {}
     /// Asked at the return: whether the app locks.
     private var locks: () -> Bool = { false }
     /// How many screens show a secret now, PIN or not (`hiddenInAppSwitcher`). Counted: when one step of a screen takes the place
     /// of another, the new one appears before the old one has gone.
     var secrets = 0
 
-    func start(hides: @escaping () -> Bool, locks: @escaping () -> Bool) {
+    func start(hides: @escaping () -> Bool, left: @escaping () -> Void, locks: @escaping () -> Bool) {
         self.hides = hides
+        self.left = left
         self.locks = locks
         guard observers.isEmpty else { return }
         observers.append(
             NotificationCenter.default.addObserver(forName: UIScene.didEnterBackgroundNotification, object: nil, queue: .main) { note in
                 let scene = note.object as? UIWindowScene
-                MainActor.assumeIsolated { SecrecyCover.shared.cover(scene) }
+                MainActor.assumeIsolated {
+                    SecrecyCover.shared.left()
+                    SecrecyCover.shared.cover(scene)
+                }
             })
         observers.append(
             NotificationCenter.default.addObserver(forName: UIScene.willEnterForegroundNotification, object: nil, queue: .main) { _ in

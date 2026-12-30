@@ -44,9 +44,9 @@ const base = defineStrings('screens.chat.strings.tc', {
   membersCount: (n: number) => `${n} membre${n > 1 ? 's' : ''}`,
   details: 'Détails de la discussion',
   editTeam: 'Modifier l’équipe',
-  deleteTeam: 'Supprimer l’équipe',
+  deleteTeam: 'Supprimer le salon',
   deleteTeamConfirm: (name: string) =>
-    `Supprimer l’équipe « ${name} » ? Ses messages et ses webhooks seront supprimés.`,
+    `Supprimer le salon « ${name} » ? Ses messages et ses webhooks seront supprimés.`,
   teamName: 'Nom de l’équipe',
   teamMembers: 'Membres de l’équipe',
   teamPosts: 'Salon de posts',

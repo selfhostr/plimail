@@ -187,7 +187,7 @@ describe('leaving and deleting', () => {
     const teams = await list('Salons');
     const menu = await menuOf(user, teams, 'support');
     await user.click(within(menu).getByRole('menuitem', { name: 'Supprimer le salon' }));
-    const dialog = await screen.findByRole('alertdialog', { name: 'Supprimer l’équipe' });
+    const dialog = await screen.findByRole('alertdialog', { name: 'Supprimer le salon' });
     await user.click(within(dialog).getByRole('button', { name: 'Supprimer' }));
     await waitFor(() => expect(within(teams).queryByRole('link', { name: /support/ })).toBeNull());
     expect(sent).toContain(`DELETE /api/chat/teams/${SUPPORT}`);

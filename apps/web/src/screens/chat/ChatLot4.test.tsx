@@ -400,7 +400,7 @@ describe('who manages a team', () => {
     await user.click(await screen.findByRole('button', { name: 'Enregistrer' }));
     const refused = /Seul le créateur de l’équipe ou un administrateur de l’organisation/;
     expect((await screen.findByText(refused)).textContent).toMatch(refused);
-    await user.click(screen.getByRole('button', { name: 'Supprimer l’équipe' }));
+    await user.click(screen.getByRole('button', { name: 'Supprimer le salon' }));
     await user.click(
       await within(await screen.findByRole('alertdialog')).findByRole('button', { name: 'Supprimer' }),
     );

@@ -43,9 +43,9 @@ export const tc: Shape<Omit<typeof fr, 'app' | 'unreadTotal' | 'rooms'>> = {
   membersCount: (n: number) => `${n} Mitglied${n === 1 ? '' : 'er'}`,
   details: 'Details der Unterhaltung',
   editTeam: 'Team bearbeiten',
-  deleteTeam: 'Team löschen',
+  deleteTeam: 'Kanal löschen',
   deleteTeamConfirm: (name: string) =>
-    `Das Team « ${name} » löschen? Seine Nachrichten und Webhooks werden gelöscht.`,
+    `Den Kanal « ${name} » löschen? Seine Nachrichten und Webhooks werden gelöscht.`,
   teamName: 'Name des Teams',
   teamMembers: 'Mitglieder des Teams',
   teamPosts: 'Beitragskanal',

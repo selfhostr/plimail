@@ -1,15 +1,39 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 (2026-12-30)
 
-- Team chat: each channel's mark has its own colour; a message that is just a link is one block with its preview.
-- Emoji are no longer animated.
-- iPhone: the number on the app icon goes away by itself once everything was read on another device. Update the server
-  and the push relay; the relay first or last, either works.
-- The decorations around the chat photos are removed (their images could not be licensed).
-- The push relay can change its name without losing a phone (`PUSH_RELAY_PREVIOUS_URLS`).
+### Mail
+
+- The Promotions folder belongs to its mailbox, the provider's own one too, with one icon everywhere.
 - Web: a dragged folder or favorite shows where it will land, as a faded row that opens at that place. "Move up" and
   "Move down" left the folder menu; Alt + arrows still reorder.
+
+### Calendar
+
+- Invitation routes refuse a message id that is not valid, and the name of an exported calendar is escaped.
+
+### Team chat
+
+- Each channel's mark has its own colour, the same on every device. People and bots are rows like the channels, bots
+  last.
+- A message that is just a link is one block with its preview.
+- Emoji are no longer animated.
+- The decorations around the chat photos are removed (their images could not be licensed).
+
+### Push relay
+
+- The relay can change its name without losing a phone (`PUSH_RELAY_PREVIOUS_URLS`).
+- iPhone: the number on the app icon goes away by itself once everything was read on another device. Update the server
+  and the push relay, in either order.
+
+### iPhone 0.1.41 and Android 0.1.38 (in testing)
+
+- Folders as a tree, one mailbox at a time, also when moving a mail.
+- The agenda is kept on the phone and shows before the server answers.
+- Plimail's contacts can show in the phone's own contacts, one way only, off by default.
+- An event or a contact being moved to another account survives the end of the app.
+- A phone set to a language Plimail does not have reads English.
+- iPhone: many fixes for stability, the keyboard, previews, large text and the PIN screen.
 
 ## 0.2.0 (2026-12-28)
 

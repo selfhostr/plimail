@@ -22,9 +22,9 @@ export function PhotoLightbox({
         if (!isOpen) onClose();
       }}
     >
-      <Modal className={s.lightboxModal}>
-        <Dialog aria-label={tc.profile.photoOf(name)} className={s.lightboxDialog}>
-          <div className={s.lightbox}>
+      <Modal className={s.photoLargeModal}>
+        <Dialog aria-label={tc.profile.photoOf(name)} className={s.photoLargeDialog}>
+          <div className={s.photoLarge}>
             <Avatar name={name} userId={userId} fill plain />
           </div>
         </Dialog>

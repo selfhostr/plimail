@@ -3050,21 +3050,21 @@
 }
 
 /* A photo opened large (PhotoLightbox.tsx): no box, the picture on the dimmed page. */
-.lightboxModal {
+.photoLargeModal {
   outline: none;
 }
 
-.lightboxDialog {
+.photoLargeDialog {
   padding: 0;
   outline: none;
 }
 
-.lightbox {
+.photoLarge {
   position: relative;
   width: min(300px, 80vw);
   height: min(300px, 80vw);
 }
 
-.lightbox > span {
+.photoLarge > span {
   font-size: 6rem;
 }

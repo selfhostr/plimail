@@ -72,6 +72,8 @@ async function arrive(
        clock_timestamp())`,
     [ACCOUNT, uid, id, `Hello ${uid}`, email, arrivedAgoMs],
   );
+  // The next one arrives later: two in the same millisecond are answered in any order.
+  await new Promise((done) => setTimeout(done, 3));
   return id;
 }
 

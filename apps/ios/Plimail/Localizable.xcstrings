@@ -1573,29 +1573,6 @@
         }
       }
     },
-    "Actions du salon %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Actions for the room %@"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aktionen für den Raum %@"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Azioni per la sala %@"
-          }
-        }
-      }
-    },
     "Actions pour %@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3409,29 +3386,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nessuna delle tue chiavi corrisponde a questo messaggio."
-          }
-        }
-      }
-    },
-    "Aucune discussion. Écrivez à quelqu'un avec « Nouveau message »." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No conversation. Write to someone with “New message”."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Keine Unterhaltung. Schreiben Sie jemandem mit „Neue Nachricht“."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nessuna conversazione. Scrivi a qualcuno con «Nuovo messaggio»."
           }
         }
       }
@@ -13012,29 +12966,6 @@
         }
       }
     },
-    "Licence" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Licence"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Lizenz"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Licenza"
-          }
-        }
-      }
-    },
     "Lieu" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -19845,29 +19776,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Uscita audio"
-          }
-        }
-      }
-    },
-    "Source" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Source"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Quelle"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Origine"
           }
         }
       }

@@ -96,7 +96,8 @@ struct FolderTreeRow: View {
     }
 
     private var spokenState: String {
-        let level = String(localized: "Niveau \(row.depth + 1)")
+        let number = row.depth + 1
+        let level = String(localized: "Niveau \(number)")
         guard row.hasChildren else { return level }
         let state = row.isOpen ? String(localized: "Ouvert") : String(localized: "Fermé")
         return "\(level), \(state)"

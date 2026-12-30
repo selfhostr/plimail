@@ -27,7 +27,8 @@ permissions:
 jobs:
   web-e2e-real:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # Ten minutes as a rule; the system packages of the browser alone have taken seven on a bad day.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0

@@ -148,7 +148,16 @@ async function world(opts: Options = {}) {
     }
     throw new Error('transcription did not settle');
   };
-  return { deps, call, ok, org, upload, sendVoice, settled, voiceRow, sent, root };
+  /** The voice events sent, once there are `count`: they leave just after the status is stored. */
+  const told = async (count: number) => {
+    for (let i = 0; i < 100; i++) {
+      const events = sent.filter(([, e]) => e.type === 'chat' && e.kind === 'voice');
+      if (events.length >= count) return events;
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    throw new Error('the members were not told');
+  };
+  return { deps, call, ok, org, upload, sendVoice, settled, voiceRow, sent, told, root };
 }
 
 const whisper = (text: string, language = 'fr') => {
@@ -249,7 +258,7 @@ describe('voice notes: transcription', () => {
       language: 'fr',
       words: 8,
     });
-    const events = w.sent.filter(([, e]) => e.type === 'chat' && e.kind === 'voice');
+    const events = await w.told(3);
     expect(events.map(([u]) => u).sort()).toEqual([a.admin, a.m1, a.m2].sort());
     expect(events[0]?.[1]).toMatchObject({
       conversationId: a.team,
@@ -418,7 +427,7 @@ describe('voice notes: transcription', () => {
     const message = await w.sendVoice(a.m1, a.team);
     const id = message.attachments[0]?.id as string;
     expect((await w.settled(id)).status).toBe('failed');
-    const event = w.sent.filter(([, e]) => e.type === 'chat' && e.kind === 'voice').at(-1)?.[1] as {
+    const event = (await w.told(3)).at(-1)?.[1] as {
       transcript: { status: string; text: string | null };
     };
     expect(event.transcript).toMatchObject({ status: 'failed', text: null });

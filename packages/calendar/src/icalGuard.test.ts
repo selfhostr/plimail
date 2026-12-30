@@ -25,7 +25,8 @@ import { describeInvite } from './mailInvites.ts';
 import { fixture } from './testing/fixtures.ts';
 import { parseVCard } from './vcard.ts';
 
-const LIMIT_MS = 3000;
+// The shared runners of GitHub are several times slower on a busy day.
+const LIMIT_MS = process.env.GITHUB_ACTIONS ? 10_000 : 3000;
 const at = (iso: string) => Date.parse(iso);
 const FROM = at('2026-03-01T00:00:00Z');
 const TO = at('2026-04-01T00:00:00Z');

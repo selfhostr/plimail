@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isSelected
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
@@ -122,7 +123,8 @@ class TabsSmokeTest {
         // 96: the contacts, behind the icon of the mail's capsule, keep the bottom bar.
         open("tab-mail")
         compose.onNodeWithTag("contactsButton").performClick()
-        waitForText("Nouveau contact")
+        // The round « + »: its words are only for the screen reader.
+        compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("Nouveau contact").fetchSemanticsNodes().isNotEmpty() }
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("contactsButton").fetchSemanticsNodes().isEmpty() }
         assertTabBar()
         shot("4-contacts")

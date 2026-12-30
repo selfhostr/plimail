@@ -116,7 +116,8 @@ test('the left column folds to its icons and opens over the page until a click e
   await menu.click();
   await expect(menu).toHaveAttribute('aria-expanded', 'true');
   await expect(folder).toBeVisible();
-  expect((await aside.boundingBox())?.width).toBeGreaterThanOrEqual(240);
+  // The column opens with a transition of its width: its size is read once it is there.
+  await expect.poll(async () => (await aside.boundingBox())?.width).toBeGreaterThanOrEqual(240);
   // The rail stays at the left, uncovered: the open column and its scrim start after it.
   expect((await aside.boundingBox())?.x).toBe(56);
   expect(await rail.boundingBox()).toMatchObject({ x: 0, width: 56 });

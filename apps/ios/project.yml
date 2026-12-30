@@ -22,8 +22,8 @@ settings:
     SWIFT_VERSION: "6.0"
     # Nothing uses the generated symbols, and two texts that differ by a sign only (« Connexion », « Connexion… ») clash.
     STRING_CATALOG_GENERATE_SYMBOLS: NO
-    MARKETING_VERSION: "0.1.41"
-    CURRENT_PROJECT_VERSION: "41"
+    MARKETING_VERSION: "0.1.42"
+    CURRENT_PROJECT_VERSION: "42"
 targets:
   Plimail:
     type: application

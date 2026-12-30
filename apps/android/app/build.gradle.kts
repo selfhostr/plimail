@@ -9,8 +9,8 @@ android {
     namespace = "io.selfhostr.plimail"
     defaultConfig {
         applicationId = "io.selfhostr.plimail"
-        versionCode = 38
-        versionName = "0.1.38"
+        versionCode = 39
+        versionName = "0.1.39"
         // The type of the phone's account that carries the contacts (feature/contacts, PhoneContacts): the app's own id, so that
         // two builds never take each other's.
         resValue("string", "phone_contacts_account_type", applicationId!!)

@@ -117,6 +117,18 @@ const justified: readonly Exemption[] = [
     }),
   ),
   {
+    route: 'chat.leaveTeam',
+    want: 'success',
+    reason:
+      'the member who would leave is asked for again by the later chat routes: apps/api routes/chatActions.test.ts covers it',
+  },
+  {
+    route: 'chat.deleteDirect',
+    want: 'success',
+    reason:
+      'the run keeps no direct message of its own to delete: apps/api routes/chatActions.test.ts covers it, for both people',
+  },
+  {
     route: 'chat.uploadAttachment',
     want: 503,
     reason: 'the memory for uploads taken for 8 s: apps/api routes/chatLimits.test.ts covers it',
